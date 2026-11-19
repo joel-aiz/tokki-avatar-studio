@@ -7,13 +7,13 @@ usage:
   options: --motions idle smile ...   --force (regenerate up-to-date items)   --progress-json
 
 Every avatar shares the base body and face, so an item can be rigged on its own
-and stacked later. The store (manifest format 4):
+and stacked later. The store (manifest format 4; rigged/ is the catalog version's own, RIGGED):
 
-  catalog/rigged/manifest.json                  motions (hash, face span), items (what each has)
-  catalog/rigged/_tracks/<motion>.json          the motion's bone tracks, pivot-free: shared by all items
-  catalog/rigged/_tracks/<motion>@<type>.json   its version for a motion type (special items; motion_types)
-  catalog/rigged/<slot>/<item>/static.json      the item at rest: made once, whatever the motion
-  catalog/rigged/<slot>/<item>/<motion>.json    only the layers the motion changes (none: no file)
+  rigged/manifest.json                  motions (hash, face span), items (what each has)
+  rigged/_tracks/<motion>.json          the motion's bone tracks, pivot-free: shared by all items
+  rigged/_tracks/<motion>@<type>.json   its version for a motion type (special items; motion_types)
+  rigged/<slot>/<item>/static.json      the item at rest: made once, whatever the motion
+  rigged/<slot>/<item>/<motion>.json    only the layers the motion changes (none: no file)
 
 A layer needs a motion fragment when the motion bends it (skinned outfit,
 arms moving), morphs it (mouth, lids), fades it (effects) or tints its color
@@ -62,11 +62,13 @@ from fragments import EYE_COVER_FADE, FACE_ITEM_FADE, REST, compose_layers, eye_
     motion_hash, motion_layers, motion_tracks
 from raster import part_mask
 from rig_model import Motion
+import catalog_store
 import motions as motion_defs
 import user_motions
 
 ROOT = Path(__file__).resolve().parent.parent
-RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged")  # env: a separate store (tests)
+# env: a separate store (tests); else the version in use keeps its own (a plain folder: catalog/rigged, as before)
+RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or catalog_store.work_path("rigged", ROOT / "catalog" / "rigged"))
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2

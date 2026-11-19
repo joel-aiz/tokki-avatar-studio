@@ -35,9 +35,13 @@ ROOT = Path(__file__).resolve().parent.parent
 for _p in (ROOT / "pipeline", ROOT / "tools"):  # (the workers import this file again: they need them too)
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
-RUNS =Path(os.environ.get("AVATAR_CHECK_RUNS") or ROOT / "build" / "check_runs")
-KEPT = Path(os.environ.get("AVATAR_CHECK_KEPT") or ROOT / "check_kept")  # the runs picked to keep (the 점검 tab's 보관)
-STORE = Path(os.environ.get("AVATAR_CHECK_STORE") or ROOT / "build" / "check_store")
+import catalog_store  # noqa: E402
+
+# env: a separate folder (tests); else the version in use keeps its own (a plain folder: where they were before)
+RUNS = Path(os.environ.get("AVATAR_CHECK_RUNS") or catalog_store.work_path("check_runs", ROOT / "build" / "check_runs"))
+KEPT = Path(os.environ.get("AVATAR_CHECK_KEPT")  # the runs picked to keep (the 점검 tab's 보관)
+            or catalog_store.work_path("check_kept", ROOT / "check_kept"))
+STORE = Path(os.environ.get("AVATAR_CHECK_STORE") or catalog_store.work_path("check_store", ROOT / "build" / "check_store"))
 COMBOS = ROOT / "catalog" / "check_combos.json"
 IGNORES = Path(os.environ.get("AVATAR_CHECK_IGNORES") or ROOT / "catalog" / "check_ignores.json")
 FIXED = Path(os.environ.get("AVATAR_CHECK_FIXED") or ROOT / "catalog" / "check_fixed.json")  # written as they are fixed

@@ -25,11 +25,12 @@ from pathlib import Path
 
 import numpy as np
 
+import catalog_store
 from rig_model import LINEAR, Bone, BoneMotion, Skin, Track, cubic_bezier_ease
 from svg_to_lottie import bezier_points, load_svg_paths, parse_d
 
 ROOT = Path(__file__).resolve().parent.parent
-HAIR_MOTION = Path(os.environ.get("AVATAR_HAIR_MOTION") or ROOT / "catalog" / "hair_motion.json")
+HAIR_MOTION = Path(os.environ.get("AVATAR_HAIR_MOTION") or catalog_store.settings_path("hair_motion.json"))
 HAIR_SLOT = "hair"
 VERSION = 1  # what the fragments of a hair are made with: raised when how it moves changes (they go stale)
 

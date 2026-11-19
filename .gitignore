@@ -11,6 +11,9 @@ build/
 # rigged motion fragments (regenerated from the studio / pipeline/catalog_rig.py)
 catalog/rigged/
 
+# the catalog versions loaded on this Mac (each with its own settings and work: pipeline/catalog_store.py)
+catalogs/
+
 __pycache__/
 .DS_Store
 

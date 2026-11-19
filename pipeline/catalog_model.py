@@ -10,9 +10,11 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import catalog_store
+
 ROOT = Path(__file__).resolve().parent.parent
-CATALOG_DIR = ROOT / "catalog"
-FIXES = CATALOG_DIR / "fixes.json"
+CONFIG_DIR = ROOT / "catalog"  # what git keeps beside the catalog: its corrections (fixes.json) and the studio's settings
+FIXES = CONFIG_DIR / "fixes.json"
 
 
 def apply_fixes(raw, fixes_path=FIXES):
@@ -42,7 +44,8 @@ class Layer:
 
 
 class Catalog:
-    def __init__(self, path=CATALOG_DIR / "catalog.json"):
+    def __init__(self, path=None):
+        path = catalog_store.catalog_json() if path is None else path  # (the version in use; none: NoCatalog)
         self.dir = Path(path).parent
         self.raw = json.loads(Path(path).read_text())
         self.fixes = apply_fixes(self.raw)

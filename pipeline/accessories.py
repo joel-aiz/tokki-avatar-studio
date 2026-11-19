@@ -39,11 +39,12 @@ from pathlib import Path
 
 import numpy as np
 
+import catalog_store
 from rig_model import LINEAR, BoneMotion, Motion, Track
 from svg_to_lottie import bezier_points, parse_d
 
 ROOT = Path(__file__).resolve().parent.parent
-ACCESSORY_PARTS = Path(os.environ.get("AVATAR_ACCESSORY_PARTS") or ROOT / "catalog" / "accessory_parts.json")
+ACCESSORY_PARTS = Path(os.environ.get("AVATAR_ACCESSORY_PARTS") or catalog_store.settings_path("accessory_parts.json"))
 SPARKLES, RIPPLES, BUBBLES = 3, 2, 4
 SPARKLE_KINDS = tuple(f"sparkle_{n}" for n in range(1, SPARKLES + 1))
 RIPPLE_KINDS = tuple(f"ripple_{n}" for n in range(1, RIPPLES + 1))

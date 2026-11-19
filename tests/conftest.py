@@ -7,6 +7,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
+# the catalog the tests are written against (0.52.5, tests/fixtures/catalog), whichever one this Mac has loaded: set
+# before any pipeline module is imported (they keep its paths), and the servers and tools the tests start inherit it
+os.environ["AVATAR_CATALOG_DIR"] = str(ROOT / "tests" / "fixtures" / "catalog")
+# nor the rigged fragments this Mac keeps (catalog/rigged or a version's rigged/): an empty store of the tests' own
+_NO_RIGGED = tempfile.TemporaryDirectory(prefix="avatar_rigged_")
+os.environ.setdefault("AVATAR_RIGGED_DIR", _NO_RIGGED.name)
 # the checks look at every animation in the tests (pipeline/checks.py keeps what it found otherwise: a test that
 # changes a limit or draws on a store of its own must not meet what another run kept)
 os.environ.setdefault("AVATAR_CHECK_CACHE", "off")

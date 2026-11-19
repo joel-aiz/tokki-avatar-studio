@@ -28,6 +28,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
+import catalog_store  # noqa: E402
 
 DIFF = 40            # channel difference that counts a pixel as changed
 POP_PX = 60          # px a frame must change to be a pop
@@ -221,7 +222,7 @@ def _through_end(lottie):
 # animation as it is played (its numbers to 6 places: an acted script's bone angles differ in their last bits from
 # one run to the next), what it is compared with (the rest picture's animation), and the check itself (this file
 # and the renderer: a new limit or rule looks at everything again). AVATAR_CHECK_CACHE=off looks at everything.
-CACHE = os.environ.get("AVATAR_CHECK_CACHE") or str(ROOT / "build" / "check_cache")
+CACHE = os.environ.get("AVATAR_CHECK_CACHE") or str(catalog_store.work_path("check_cache", ROOT / "build" / "check_cache"))
 _stamp = None
 
 

@@ -250,6 +250,7 @@ from svgpathtools import parse_path  # noqa: E402
 
 import accessories  # noqa: E402
 import catalog_rig  # noqa: E402
+import catalog_store  # noqa: E402
 import hair_motion  # noqa: E402
 import hair_plan  # noqa: E402
 import item_brief  # noqa: E402
@@ -3666,6 +3667,14 @@ class Handler(SimpleHTTPRequestHandler):
             if ".." in rel.parts:
                 return str(catalog_rig.RIGGED / "__invalid__")
             return str(catalog_rig.RIGGED / rel)
+        # the catalog's data and pictures come from the version in use (catalog_store), the page beside them from catalog/
+        if clean == "/viewer-data.js":
+            return str(catalog_store.viewer_data())
+        if clean.startswith("/assets/"):
+            rel = Path(unquote(clean[len("/assets/"):]))
+            if ".." in rel.parts:
+                return str(catalog_store.assets() / "__invalid__")
+            return str(catalog_store.assets() / rel)
         return super().translate_path(path)
 
     def end_headers(self):

@@ -1,8 +1,8 @@
 """Bundle the downloaded avatar catalog for catalog/viewer.html.
 
-usage: python3 tools/build_catalog_viewer.py [--catalog catalog]
+usage: python3 tools/build_catalog_viewer.py [--catalog <folder>] [--fixes catalog/fixes.json] [--vendor catalog/vendor]
 
-Reads <catalog>/catalog.json (written by tools/fetch_catalog.py) and writes
+Reads <catalog>/catalog.json (written by tools/fetch_catalog.py; default: the catalog version in use) and writes
 <catalog>/viewer-data.js with the catalog plus the text of every SVG and the
 animation JSON of every .lottie (dotLottie = zip; its first animation), so
 the viewer works from file:// without a server (browsers block fetch() there).
@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
+import catalog_store  # noqa: E402
 from catalog_model import apply_fixes  # noqa: E402
 LOTTIE_JS = ROOT / "tools/node_modules/lottie-web/build/player/lottie.min.js"
 
@@ -84,14 +85,12 @@ def item_thumbnails(catalog, base):
     return thumbs
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--catalog", type=Path, default=ROOT / "catalog")
-    args = ap.parse_args()
-    base = args.catalog
-
+def build(base, fixes, vendor):
+    """<base>/viewer-data.js from <base>/catalog.json and its assets, the corrections in `fixes` applied, lottie-web
+    copied into `vendor` (None: not copied). -> {"version", "files": SVGs and animations bundled, "bytes": its size}"""
+    base = Path(base)
     catalog = json.loads((base / "catalog.json").read_text())
-    fixes = apply_fixes(catalog, base / "fixes.json")  # same corrections the pipeline applies
+    applied = apply_fixes(catalog, fixes)  # same corrections the pipeline applies
     dropped = drop_unavailable_items(catalog, base)
     paths = set()
     asset_paths(catalog, paths)
@@ -116,16 +115,17 @@ def main():
             f"window.AVATAR_THUMBS = {json.dumps(thumbs, separators=(',', ':'))};\n")
     (base / "viewer-data.js").write_text(data)
 
-    vendor = base / "vendor"
-    vendor.mkdir(exist_ok=True)
-    if LOTTIE_JS.exists():
-        shutil.copyfile(LOTTIE_JS, vendor / "lottie.min.js")
-    else:
-        print("lottie-web not installed (run ./run.sh once): the viewer falls back to the cdnjs copy")
+    if vendor is not None:
+        vendor = Path(vendor)
+        vendor.mkdir(exist_ok=True)
+        if LOTTIE_JS.exists():
+            shutil.copyfile(LOTTIE_JS, vendor / "lottie.min.js")
+        else:
+            print("lottie-web not installed (run ./run.sh once): the viewer falls back to the cdnjs copy")
 
     print(f"catalog {catalog.get('version')}: {len(files)} files bundled "
           f"({len(data) / 1e6:.1f} MB) -> {base / 'viewer-data.js'}")
-    for fix in fixes:
+    for fix in applied:
         print(f"  fixed {fix['slot']}/{fix['item']} layer {fix['layer']}: {fix['why']}")
     if dropped:
         print(f"  {len(dropped)} items left out (an asset was not downloaded): {', '.join(dropped)}")
@@ -133,6 +133,16 @@ def main():
         print(f"  missing: {rel}")
     for rel in mislabeled:
         print(f"  not an SVG (dotLottie zip), bundled as an animation: {rel}")
+    return {"version": catalog.get("version"), "files": len(files), "bytes": len(data)}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--catalog", type=Path, help="default: the catalog version in use (pipeline/catalog_store.py)")
+    ap.add_argument("--fixes", type=Path, default=ROOT / "catalog" / "fixes.json")
+    ap.add_argument("--vendor", type=Path, default=ROOT / "catalog" / "vendor")
+    args = ap.parse_args()
+    build(args.catalog or catalog_store.require(), args.fixes, args.vendor)
 
 
 if __name__ == "__main__":

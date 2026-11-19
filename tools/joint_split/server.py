@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import export  # noqa: E402
+import catalog_store  # noqa: E402  (pipeline/ is on the path: export put it there)
 from export import ROOT, Catalog, catalog_rig  # noqa: E402
 
 PORT = 8777
@@ -50,8 +51,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
             return self.send(200, (HERE / "page.html").read_bytes(), "text/html; charset=utf-8")
-        if path == "/viewer-data.js":
-            return self.send(200, (ROOT / "catalog" / "viewer-data.js").read_bytes(), "text/javascript; charset=utf-8")
+        if path == "/viewer-data.js":  # (the version in use's: none loaded, or not built, is not found)
+            try:
+                data = catalog_store.viewer_data().read_bytes()
+            except (catalog_store.NoCatalog, OSError):
+                return self.send(404, {"error": "not found"})
+            return self.send(200, data, "text/javascript; charset=utf-8")
         if path == "/sets":
             out = []
             for f in sorted((ROOT / "sets").glob("*.json"), key=lambda f: f.stat().st_mtime):
