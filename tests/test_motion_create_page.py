@@ -1397,6 +1397,36 @@ def test_the_item_lists_preview_the_item_picked():
                             "previews": 5}, out["short"]
 
 
+def test_an_item_lists_preview_is_a_still_with_a_ring_while_it_is_made():
+    """While the item picked is asked and its preview made, the list's preview is its still picture with the ring over
+    it: an accessory alone cut to its area (white till the area is told), a hair on 편집's face and hair; the ring goes
+    when it plays, or when it fails (said)."""
+    out = run("list-still")
+    assert out["asking"] == {"busy": True, "stills": 0, "hint": True}, out["asking"]
+    face = {"faceexpression": "faceexpression001-01"}
+    assert out["making"] == {"busy": True, "player": False, "still": {
+        "sel": {**face, "hair": "hair001", "bditem": "backitem004"}, "box": [30, 30, 510, 370], "only": True}}, out["making"]
+    assert out["keeps"] == [True, False], out  # (the item's parts alone)
+    assert out["shown"] == {"busy": False, "played": 1, "player": True}, out["shown"]
+    on_avatar = {"sel": {**face, "hair": "hair017"}, "box": None, "only": False}
+    assert out["hairAsking"] == {"busy": True, "still": on_avatar}, out["hairAsking"]
+    assert out["hairMaking"] == {"busy": True, "still": on_avatar}, out["hairMaking"]
+    assert out["hairPlayed"] is False, out
+    assert out["failed"]["busy"] is False and out["failed"]["hint"].startswith("프리뷰를 만들지 못했습니다"), out["failed"]
+
+
+def test_the_item_editors_preview_is_a_still_with_a_ring_while_it_is_made():
+    """Each time the editor asks for its preview (opened, the card changed, the view switched) the still picture is
+    drawn with the ring over it, the item alone cut to the area its last preview had; 「모션 재생」 waits for it."""
+    out = run("editor-still")
+    alone = {"box": [7, 281, 540, 541], "only": True}
+    assert out["opening"] == {"busy": True, "still": alone, "mode": "itemedit", "play": True}, out["opening"]
+    assert out["opened"] == {"busy": False, "play": False}, out["opened"]
+    assert out["again"] == {"busy": True, "still": alone}, out["again"]
+    assert out["avatar"] == {"busy": True, "still": {"box": None, "only": False}}, out["avatar"]
+    assert out["avatarPlayed"] is False, out
+
+
 def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
     """악세사리 shows 헤드웨어 · 헤드템 · 페이스템, 바디템 아이템 · 백아이템; an item picked opens its saved motion as a plan
     card: each part in a sentence, 「지금 있는 움직임」, its one choice 「지금 그대로」 (the server's sentence not said twice).

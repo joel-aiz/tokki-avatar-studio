@@ -24,19 +24,38 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       fetchJson = async (u, opts) => {
         if (u !== 'api/item-motion/preview') return real(u, opts);
         window.__previews.push(JSON.parse(opts.body));
+        if (window.__gate) await window.__gate;  // (the preview being made, till the test lets it come)
         const alone = JSON.parse(opts.body).alone === true;
         return { lottie: { v: '5.7.0', fr: 30, ip: 0, op: 60, w: alone ? 533 : 545, h: alone ? 260 : 763, layers: [] },
                  frames: 60, missing: [], made: [], fixes: [], box: alone ? [7, 281, 540, 541] : [0, 0, 545, 763] };
       };
     });
     const out = { errors };
+    // the 「모션」 badge of a cell in a grid, by the item's name (null: none)
+    const badges = (grid, ids) => page.evaluate((grid, ids) => Object.fromEntries(ids.map((id) => [id,
+      [...document.querySelectorAll(`${grid} .cell`)].find((c) => c.querySelector('.name')?.textContent === id)
+        ?.querySelector('.badge.motion')?.textContent ?? null])), grid, ids);
+    // 편집's 헤어: a hair that bends has the badge as a moving accessory has, one too short to bend none
+    await page.evaluate(() => [...document.querySelectorAll('#tabs button')].find((b) => b.textContent === '헤어').click());
+    await page.waitForFunction(() => [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === 'hair017'));
+    out.editBadges = await badges('#grid', ['hair017', 'hair005']);
     await page.click('#modes button[data-mode="bodyitems"]');
     await page.waitForSelector('#items-slots button');
     out.slots = await page.$$eval('#items-slots button', (bs) => bs.map((b) => b.textContent));
     await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '백아이템').click());
     await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'backitem004'));
+    await page.evaluate(() => { window.__gate = new Promise((r) => { window.__open = r; }); });
     await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]
       .find((c) => c.querySelector('.name')?.textContent === 'backitem004').click());
+    // while its preview is made: the item's still alone, cut to its area, the ring over it
+    await page.waitForFunction(() => window.__previews.length > 0);
+    out.making = await page.evaluate(() => {
+      const crop = document.querySelector('#frame > .still-crop'), frame = document.getElementById('frame').getBoundingClientRect();
+      return { ring: getComputedStyle(document.getElementById('frame-busy')).display !== 'none',
+               layers: crop ? crop.querySelectorAll('.layer').length : 0,
+               bigger: crop ? crop.getBoundingClientRect().width > frame.width : false };
+    });
+    await page.evaluate(() => { window.__gate = null; window.__open(); });
     // the list: the preview column with the item picked playing alone, its player; the bar of the item picked; the
     // grid all shown (no height of its own to scroll in)
     await page.waitForFunction(() => !document.getElementById('items-actions').hidden);
@@ -45,7 +64,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       preview: getComputedStyle(document.querySelector('.preview-col')).display, player: !document.getElementById('player').hidden,
       name: document.getElementById('items-actions-name').textContent, button: document.getElementById('btn-items-edit').textContent,
       previews: window.__previews.length, alone: window.__previews.at(-1).alone,
-      grid: getComputedStyle(document.getElementById('items-grid')).maxHeight }));
+      grid: getComputedStyle(document.getElementById('items-grid')).maxHeight,
+      ring: getComputedStyle(document.getElementById('frame-busy')).display !== 'none' }));
     await page.click('#btn-items-edit');
     await page.waitForSelector('#items-card .plan-item');
     out.editor = await page.evaluate(() => ({
@@ -119,6 +139,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // 헤어: hair017 picked (the server tells what it does), 수정: the editor on the avatar, a motion box to preview it in
     await page.click('#modes button[data-mode="hairitems"]');
     await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'hair017'));
+    out.hairList = { badges: await badges('#items-grid', ['hair017', 'hair005']),
+                     filter: await page.$$eval('#items-filter button', (bs) => bs.map((b) => b.textContent)) };
     await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]
       .find((c) => c.querySelector('.name')?.textContent === 'hair017').click());
     await page.waitForFunction(() => document.getElementById('items-actions-state').textContent !== '불러오는 중…');

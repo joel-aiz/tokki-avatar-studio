@@ -31,6 +31,9 @@
 //                 shuts 수정
 //   list-preview  the list's left column: a hint till an item is picked, then the item moving as it is saved (an
 //                 accessory alone, a hair on the avatar in the server's motion), not asked again for the one shown
+//   list-still    the list's preview while it is made: the still picture (an accessory alone cut to its area, a hair on
+//                 the avatar) with the ring over it, gone when it plays or fails
+//   editor-still  the editor's preview while it is made: the still with the ring each time it is asked
 //   hair-retry    a hair's bar when the server did not answer: said, 수정 open, asked again on the next pick
 //   hair-editor   the editor on a hair: the avatar by default, a motion box to preview it in, the whole part as where it
 //                 moves, a strength picked saved; an accessory after it: alone, no motion box
@@ -302,9 +305,10 @@ const ITEM_AI = () => {
 const ITEM_INFO = () => ({ item: "backitem004", slot: "bditem", rules: { flap_L: { ids: ["Union"], side: "L" },
   flap_R: { ids: ["Union"], side: "R" } }, layers: [], mid: 272.5, plan: ITEM_SAVED(),
   elements: [{ n: 1, id: "Union", layer: "back_bditem", box: [100, 100, 440, 300], across: true },
-             { n: 2, id: "Star", layer: "back_bditem", box: [200, 150, 250, 200], across: false }] });
+             { n: 2, id: "Star", layer: "back_bditem", box: [200, 150, 250, 200], across: false }], box: [30, 30, 510, 370] });
 let itemPlanAnswer = null;  // (what an item plan job's result plan is: ITEM_AI() when none)
 let itemPreviewFails = false;  // (api/item-motion/preview refuses: a clash, 400)
+let itemPreviewGate = null;  // (a promise api/item-motion/preview's answer waits for: the preview being made)
 let hairInfoFails = 0;  // (api/item-motion/item fails this many times more for a hair: the server not answering)
 const itemInfoOverride = {};  // (api/item-motion/item's answer for these items in place of ITEM_INFO's)
 const ITEM_SLOT_ITEMS = { headwear: ["headwear029"], headitem: ["headitem001"], faceitem: ["faceitem001"], bddeco: ["item023"],
@@ -317,6 +321,7 @@ const HAIR_PART = (part, n) => ({ id: `${part}_follow`, title: `${part === "fron
               said: "고개와 몸을 따라 끝이 출렁입니다" }], removed: false, comment: "", revised: false });
 const HAIR_DEFAULT = { front: { follow: "normal", wind: null }, back: { follow: "normal", wind: null } };
 const HAIR_INFO = (id) => ({ item: id, slot: "hair", settings: HAIR_DEFAULT, saved: false, mid: 272.5, layers: [],
+  box: [80, 60, 470, 560],
   motions: [{ name: "tease", label: "놀리기" }, { name: "hop", label: "폴짝" }], motion: "tease",
   ...(id === "hair005" ? { places: {}, elements: [], plan: { read: "", items: [], asks: [] } } : {
     places: { front: [1], back: [2] },
@@ -351,7 +356,12 @@ const sandbox = {
   selectedItemId: () => "faceexpression001-01",
   FACE_PREFIXES: ["faceexpression001-"],
   effectiveSelection: (s) => s,
-  drawAvatar: () => { seen.stills += 1; },
+  // (a still drawn: what of, the parts it keeps and the area it is cut to)
+  drawAvatar: (frame, sel, opts = {}) => {
+    seen.stills += 1;
+    seen.stillDraws = [...(seen.stillDraws || []), { sel, box: opts.box || null, only: opts.only || null }];
+  },
+  frameBusy: (on) => { element("frame-busy").hidden = !on; },  // (avatar.js's: the ring over the preview)
   playerLength() {},
   destroyAvatar() {}, resolveAvatar: () => ({}),
   // (paused when it is not to play by itself, as lottie-web's own is)
@@ -412,6 +422,7 @@ sandbox.fetchJson = async (url, opts) => {
   if (url === "api/item-motion/preview") {
     const body = JSON.parse(opts.body);
     seen.itemPreviews = [...(seen.itemPreviews || []), body];
+    if (itemPreviewGate) await itemPreviewGate;
     if (itemPreviewFails) throw Object.assign(new Error("두 부분이 같은 곳을 움직입니다"), { status: 400 });
     return { lottie: { op: 60, fr: 30, w: body.alone ? 533 : 545, h: body.alone ? 260 : 763 }, frames: 60, missing: [], made: [],
              fixes: [], box: body.alone ? [7, 281, 540, 541] : [0, 0, 545, 763] };
@@ -904,6 +915,68 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('pickListItem("hair005")', sandbox);
     await settle();
     out.short = left();
+  } else if (scenario === "list-still") {
+    // while the item picked is asked and its preview made: its still picture with the ring over it (an accessory
+    // alone cut to its area, white till the area is told; a hair on 편집's avatar), the ring gone when it plays or fails
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01", hair: "hair001", top: "top002"}', sandbox);
+    const busy = () => !element("frame-busy").hidden;
+    const still = () => { const d = (seen.stillDraws || []).at(-1); return d ? { sel: d.sel, box: d.box, only: !!d.only } : null; };
+    const gate = () => { let open; itemPreviewGate = new Promise((r) => { open = r; }); return () => { itemPreviewGate = null; open(); }; };
+    let open = gate();
+    vm.runInContext('mode = "bodyitems"; leaveItems(); openItems(); pickListItem("backitem004")', sandbox);
+    out.asking = { busy: busy(), stills: seen.stills, hint: element("items-list-hint").hidden };
+    await settle();
+    out.making = { busy: busy(), still: still(), player: !element("player").hidden };
+    const keeps = (seen.stillDraws || []).at(-1)?.only;
+    out.keeps = keeps ? [keeps({ slotKey: "bditem", itemId: "backitem004" }), keeps({ slotKey: "hair", itemId: "hair001" })] : null;
+    const played = seen.played;
+    open();
+    await settle();
+    out.shown = { busy: busy(), played: seen.played - played, player: !element("player").hidden };
+    open = gate();
+    vm.runInContext('mode = "hairitems"; leaveItems(); openItems(); pickListItem("hair017")', sandbox);
+    out.hairAsking = { busy: busy(), still: still() };
+    await settle();
+    out.hairMaking = { busy: busy(), still: still() };
+    open();
+    await settle();
+    out.hairPlayed = busy();
+    itemPreviewFails = true;
+    vm.runInContext('pickListItem("hair005")', sandbox);
+    await settle();
+    out.failed = { busy: busy(), hint: element("items-list-hint").textContent };
+    itemPreviewFails = false;
+  } else if (scenario === "editor-still") {
+    // the editor's preview while it is made: the still picture with the ring over it each time it is asked (opened, the
+    // card changed, the view switched), the item alone cut to the area its last preview had; the ring gone when it plays
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    const busy = () => !element("frame-busy").hidden;
+    const still = () => { const d = (seen.stillDraws || []).at(-1); return d ? { box: d.box, only: !!d.only } : null; };
+    let open;
+    itemPreviewGate = new Promise((r) => { open = r; });
+    vm.runInContext('mode = "bodyitems"; openItems(); pickListItem("backitem004")', sandbox);
+    await settle();
+    itemPreviewGate = null; open();
+    await settle();
+    sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
+    itemPreviewGate = new Promise((r) => { open = r; });
+    element("btn-items-edit").onclick();
+    await settle();
+    out.opening = { busy: busy(), still: still(), mode: vm.runInContext("mode", sandbox), play: element("btn-itemedit-play").disabled };
+    itemPreviewGate = null; open();
+    await settle();
+    out.opened = { busy: busy(), play: element("btn-itemedit-play").disabled };
+    itemPreviewGate = new Promise((r) => { open = r; });
+    vm.runInContext("renderItemsPreview()", sandbox);
+    out.again = { busy: busy(), still: still() };  // (the area its last preview had)
+    itemPreviewGate = null; open();
+    await settle();
+    itemPreviewGate = new Promise((r) => { open = r; });
+    element("btn-itemedit-avatar").onclick();
+    out.avatar = { busy: busy(), still: still() };
+    itemPreviewGate = null; open();
+    await settle();
+    out.avatarPlayed = busy();
   } else if (scenario === "hair-retry") {
     // the server did not answer once: said on the bar, 수정 left open, and the hair asked again when picked again
     const bar = () => ({ state: element("items-actions-state").textContent, disabled: element("btn-items-edit").disabled });

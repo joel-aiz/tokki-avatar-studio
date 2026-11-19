@@ -216,7 +216,7 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["slots"] == ["아이템", "백아이템"], out["slots"]
     # (the list: the item picked playing alone in the preview column, the bar of the item picked, the grid all shown)
     assert out["list"] == {"preview": "flex", "player": True, "name": "백아이템 · backitem004", "button": "수정",
-                           "previews": 1, "alone": True, "grid": "none"}, out["list"]
+                           "previews": 1, "alone": True, "grid": "none", "ring": False}, out["list"]  # (the ring gone)
     assert out["editor"] == {"panel": True, "list": False, "pressed": "bodyitems", "stage": True, "player": True,
                              "title": "백아이템 · backitem004"}, out["editor"]
     assert out["alone"] is True, out  # (the item alone by default)
@@ -240,6 +240,12 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["asked"] == {"shown": True, "title": "연출안을 다시 생성할까요?"} and out["cancelled"] is True, out
     assert out["stayed"] is True and out["left"] == {"list": True, "stage": False, "bar": True}, out
     assert out["dialogs"] == ["backitem004의 저장하지 않은 연출안을 버릴까요?"] * 2, out["dialogs"]
+    # while the list's preview is made: the item's still alone (its layers, the canvas scaled up to its area), the ring
+    assert out["making"] == {"ring": True, "layers": 1, "bigger": True}, out["making"]  # (its one layer, not the avatar's)
+    # a hair that bends has the 「모션」 badge an accessory that moves has, in 편집 and in 헤어; one too short to bend none
+    assert out["editBadges"] == {"hair017": "모션", "hair005": None}, out["editBadges"]
+    assert out["hairList"] == {"badges": {"hair017": "모션", "hair005": None},
+                               "filter": ["전체", "모션 있음", "모션 없음"]}, out["hairList"]
     # 헤어: a hair picked, its bar saying what it does, 수정 opening it on the avatar with a motion to preview it in
     assert out["hair"] == {"state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통", "button": "수정", "disabled": False,
                            "pressed": "hairitems", "motionBox": True, "motion": "tease", "alone": False,
@@ -390,6 +396,9 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert not pending["edit"]["disabled"] and not pending["trash"]["disabled"] and not pending["gen"]["disabled"], pending
     assert "pending" in got["pendingCardClass"] and "selected" in got["pendingCardClass"], got
     assert got["pendingFrame"]["empty"] is False and got["pendingFrame"]["svg"] >= 1, got["pendingFrame"]
+    assert got["pendingFrame"]["busy"] is False, got["pendingFrame"]  # (no job: the still alone, 「생성 필요」 says it)
+    assert got["making"] == {"all": {"ring": True, "svg": True}, "this": True, "other": False, "reset": False,
+                             "done": False}, got["making"]
     assert got["editMine"] == {"mode": "create", "base": "u_test", "panel": True}, got["editMine"]
     # a generated card: 다시 생성; the default motion cannot be deleted
     idle = got["idle"]

@@ -135,7 +135,7 @@ def motion_labels():
     return {**labels, **user_motions.labels()}
 
 
-def store_info(motions=None):
+def store_info(motions=None, catalog=None):
     """What the viewer needs to list and stack motions (also before anything is rigged)."""
     motions = motions or all_motions()
     labels = motion_labels()
@@ -156,6 +156,8 @@ def store_info(motions=None):
             # (its fragments are made from both: wanted_hash)
             "hairSettings": {item: hair_motion.settings_for(item) for item in hair_motion.load()},
             "hairVersion": hair_motion.VERSION,
+            # the hairs that move, with their parts that do (the lists' 「모션」 badge: too short to bend or turned off, none)
+            "hairMotion": hair_motion.moving_hairs(catalog or Catalog()),
             "effectBands": EFFECT_BANDS, "supportedFaces": list(SUPPORTED_FACE_PREFIXES), "eyeCoverFade": EYE_COVER_FADE,
             "faceItemFade": FACE_ITEM_FADE}
 
@@ -525,7 +527,7 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None,
     manifest = load_manifest()
     if manifest.pop("previousFormat", None) is not None:
         clear_store()
-    manifest.update({"catalogVersion": catalog.version, **store_info(motions)})
+    manifest.update({"catalogVersion": catalog.version, **store_info(motions, catalog)})
     write_tracks(motions)
     shared = shared_rigs(catalog)
     todo = []

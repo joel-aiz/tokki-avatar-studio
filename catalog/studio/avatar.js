@@ -268,11 +268,27 @@
     frame.innerHTML = "";
     if (frame.id === "frame") $("acting-now").hidden = true;  // (the acting shows it again as it plays)
   }
-  // draws a combination into a .frame; still = first frame only (thumbnails)
-  function drawAvatar(frame, sel, { animate = false, emoji = true } = {}) {
+  // the ring turning over the preview (#frame-busy, in .frame-holder) while what it is to play is being made: a generate
+  // job (the 아바타 tab), an item's preview asked of the server (헤어 · 악세사리 · 바디템). Off when a tab is opened
+  const frameBusy = (on) => { $("frame-busy").hidden = !on; };
+  // draws a combination into a .frame; still = first frame only (thumbnails). `only`: the parts drawn (p => bool, all
+  // by default); `box`: the area [x0, y0, x1, y1] (canvas px) the frame shows, fitted as a Lottie of that area is (an
+  // item alone, as the item previews cut it)
+  function drawAvatar(frame, sel, { animate = false, emoji = true, only = null, box = null } = {}) {
     destroyAvatar(frame);
     const r = resolveAvatar(sel);
     frame.style.background = r.background || "#ffffff";
+    let into = frame;
+    if (box) {  // (the whole canvas scaled and moved so the box fills the frame as xMidYMid meet: the frame is the canvas' shape)
+      const [w, h] = manifest?.canvas || [545, 763], [x0, y0, x1, y1] = box;
+      const k = Math.min(w / (x1 - x0), h / (y1 - y0));
+      into = document.createElement("div");
+      into.className = "still-crop";
+      Object.assign(into.style, { width: `${k * 100}%`, height: `${k * 100}%`,
+                                  left: `${(((w - (x1 - x0) * k) / 2 - x0 * k) / w) * 100}%`,
+                                  top: `${(((h - (y1 - y0) * k) / 2 - y0 * k) / h) * 100}%` });
+      frame.appendChild(into);
+    }
     const play = (container, anim, colorMap) => {
       const a = lottie.loadAnimation({ container, renderer: "svg", loop: true, autoplay: animate,
                                        animationData: recolorLottie(anim, colorMap) });
@@ -280,6 +296,7 @@
       frame._anims.push(a);
     };
     for (const p of r.parts) {
+      if (only && !only(p)) continue;
       const div = document.createElement("div");
       div.className = "layer";
       div.style.zIndex = p.z;
@@ -291,9 +308,9 @@
         img.src = typeof file === "string" ? svgUri(recolorSvg(file, r.colorMap)) : p.svg;
         div.appendChild(img);
       }
-      frame.appendChild(div);
+      into.appendChild(div);
     }
-    const emojiAnim = emoji && r.emoji && FILES[r.emoji];
+    const emojiAnim = emoji && !only && r.emoji && FILES[r.emoji];
     if (emojiAnim && typeof emojiAnim === "object") {
       const div = document.createElement("div");
       div.className = "emoji";
@@ -557,7 +574,7 @@
         const thumb = THUMBS[`${slot.key}/${item.id}`];
         visual = thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`;
       }
-      const moves = accessoryMotionText(item.id);  // parts that move on their own (pipeline/accessories.py)
+      const moves = itemMotionText(slot.key, item.id);  // parts that move on their own (accessories.py, hair_motion.py)
       const motionBadge = moves ? `<span class="badge motion" title="${esc(moves)}">모션</span>` : "";
       return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>${motionBadge}`,
                   isDisabled(locks, slot.key, item.id));

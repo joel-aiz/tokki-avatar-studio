@@ -641,16 +641,26 @@
       ...(mt !== "human" ? [["st-missing", manifest.motionTypes?.types?.[mt] || mt, "이 조합의 모션 타입"]] : [])];
     $("motion-perf").innerHTML = chips.map(([cls, text, title]) => `<span class="${cls}" title="${esc(title)}">${esc(text)}</span>`).join("");
   }
+  // whether the job going makes the picked motion of the set: a generate job (not a 초기화) of that motion (or of all)
+  // over an item of the set that does not have it yet (a job that names no items: taken to)
+  function rigMaking() {
+    if (!jobBusy() || rigJob.action !== "generate" || !rigCtx.faceOk) return false;
+    if (rigJob.motions && !rigJob.motions.includes(rigMotion)) return false;
+    const keys = new Set((rigJob.items || []).map(([s, i]) => rigKey(s, i)));
+    return !keys.size || rigCtx.items.some((x) => !itemReady(x.slot, x.item).has(rigMotion) && keys.has(rigKey(x.slot, x.item)));
+  }
   async function playRig(sel, playable) {
     renderMotionPerf(null);
+    frameBusy(false);
     const token = ++playerToken;
     const frame = $("frame");
     frame._active = 0;
     frame._sequence = false;
     const sequence = rigSeqMode ? rigSequence.filter((n) => rigCtx.ready?.(n)) : [];
     if (sequence.length) return playSequence(sel, sequence, token);
-    if (!playable) {  // not generated yet: the still combination
-      drawAvatar(frame, sel, { animate: false, emoji: false });
+    if (!playable) {  // not generated yet: the still combination, the ring over it while a job makes it (pollJob draws
+      drawAvatar(frame, sel, { animate: false, emoji: false });  // the tab again when it is done: then it plays)
+      frameBusy(rigMaking());
       $("scrub").max = 0; playerLength(0);
       return;
     }

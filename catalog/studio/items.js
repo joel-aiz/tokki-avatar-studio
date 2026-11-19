@@ -48,18 +48,26 @@
   const HAIR_PARTS = { front: "앞머리", back: "뒷머리" };
   const HAIR_STRENGTHS = { weak: "약하게", normal: "보통", strong: "세게" };
   const isHair = (slot) => slot === "hair";
+  // 「뒷머리 따라 출렁 세게, 바람 약하게」: a part of a hair as its settings move it
+  function hairPartText(part, s) {
+    const bits = [];
+    if (s.follow !== "off") bits.push(`따라 출렁 ${HAIR_STRENGTHS[s.follow]}`);
+    if (s.wind) bits.push(`바람 ${HAIR_STRENGTHS[s.wind]}`);
+    return `${HAIR_PARTS[part]} ${bits.length ? bits.join(", ") : "움직이지 않음"}`;
+  }
   // 「앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 세게, 바람 약하게」 (「고침 · 」 first when a designer changed it), or why it
   // does not move
   function hairMotionText(info) {
     const parts = Object.keys(info?.places || {});
     if (!parts.length) return "짧아서 움직이지 않음";
-    const said = parts.map((p) => {
-      const s = info.settings[p], bits = [];
-      if (s.follow !== "off") bits.push(`따라 출렁 ${HAIR_STRENGTHS[s.follow]}`);
-      if (s.wind) bits.push(`바람 ${HAIR_STRENGTHS[s.wind]}`);
-      return `${HAIR_PARTS[p]} ${bits.length ? bits.join(", ") : "움직이지 않음"}`;
-    });
-    return (info.saved ? "고침 · " : "") + said.join(" · ");
+    return (info.saved ? "고침 · " : "") + parts.map((p) => hairPartText(p, info.settings[p])).join(" · ");
+  }
+  // what moves of an item on its own, in words ("" for none): a hair's parts that bend and move (manifest "hairMotion",
+  // catalog_rig.store_info: none for a hair too short to bend or turned off), an accessory's kinds (accessoryMotionText).
+  // The lists' 「모션」 badge (헤어 · 악세사리 · 바디템, 편집)
+  function itemMotionText(slot, item) {
+    if (!isHair(slot)) return accessoryMotionText(item);
+    return Object.entries(manifest?.hairMotion?.[item] || {}).map(([p, s]) => hairPartText(p, s)).join(" · ");
   }
   let itemsFilter = "all";
   let itemsInfo = null;   // the item as the server told it (api/item-motion/item): its elements, its saved plan
@@ -75,6 +83,7 @@
   // the editor's preview: the item alone (the server cuts it to its area) or on 편집's avatar; the area its Lottie
   // shows ([x0, y0, x1, y1], canvas px: the boxes' viewBox), the Lottie and its player (「모션 재생」, the exports)
   let itemsAlone = true, itemsBox = [0, 0, 545, 763], itemsLottie = null, itemsAnim = null;
+  const itemsBoxOf = {};  // item -> the area its last preview alone had (its still alone is cut to it: drawItemStill)
 
   // whether the card would save what is saved: its plan with no comment (a comment goes to 다시 다듬기, never into the
   // settings) as last saved from it; and whether the designer changed anything since it came (comments too: what
@@ -123,22 +132,19 @@
       itemsSlotOf[tab] = k; renderItemsList();
     })));
     $("items-slots").hidden = slotsHere.length < 2;  // (헤어: one slot, nothing to pick)
-    const hair = isHair(slot);
-    $("items-filter").replaceChildren(...(hair ? [["all", "전체"], ["moving", "고친 헤어"], ["still", "기본 그대로"]]
-      : [["all", "전체"], ["moving", "모션 있음"], ["still", "모션 없음"]]).map(([f, text]) =>
+    $("items-filter").replaceChildren(...[["all", "전체"], ["moving", "모션 있음"], ["still", "모션 없음"]].map(([f, text]) =>
       button(text, f === itemsFilter, () => { itemsFilter = f; renderItemsList(); })));
     if (!slot) { $("items-grid").innerHTML = `<div class="note">이 묶음에 보일 아이템이 없습니다.</div>`; return; }
-    // (a hair: changed by a designer; every hair bends by default)
-    const moving = (id) => (hair ? !!manifest?.hairSettings?.[id] : !!manifest?.accessories?.[id]?.length);
+    // (a hair: one that bends and is not turned off, 「고침 · 」 in its title when a designer changed it)
+    const moving = (id) => (isHair(slot) ? !!manifest?.hairMotion?.[id] : !!manifest?.accessories?.[id]?.length);
     const items = slots[slot].items.filter((i) => itemsFilter === "all" || (itemsFilter === "moving") === moving(i.id));
     $("items-grid").replaceChildren(...items.map((item) => {
       const c = document.createElement("div");
       c.className = "cell" + (itemsPicked === item.id ? " selected" : "");
       const thumb = THUMBS[`${slot}/${item.id}`];
       c.innerHTML = (thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`) +
-        `<div class="name">${esc(item.id)}</div>` + (moving(item.id) ? `<span class="badge motion">${hair ? "고침" : "모션"}</span>` : "");
-      c.title = hair ? (moving(item.id) ? "디자이너가 고친 헤어입니다" : "기본: 모든 모션에서 머리 끝이 고개를 따라 출렁입니다")
-        : accessoryMotionText(item.id) || "모션 없음";
+        `<div class="name">${esc(item.id)}</div>` + (moving(item.id) ? `<span class="badge motion">모션</span>` : "");
+      c.title = (isHair(slot) && manifest?.hairSettings?.[item.id] ? "고침 · " : "") + (itemMotionText(slot, item.id) || "모션 없음");
       c.onclick = () => pickListItem(item.id);
       return c;
     }));
@@ -155,7 +161,7 @@
     renderListPreview();
     if (ask) askListInfo(id);
   }
-  // the item picked asked of the server once (its preview and a hair's bar say 「불러오는 중…」 meanwhile)
+  // the item picked asked of the server once (its preview a still with the ring, a hair's bar 「불러오는 중…」 meanwhile)
   async function askListInfo(id) {
     const asked = fetchJson("api/item-motion/item", { method: "POST", headers: { "Content-Type": "application/json" },
                                                       body: JSON.stringify({ item: id }) });
@@ -173,9 +179,11 @@
   }
   // the list's preview column: the item picked moving as it is saved, as the editor opens it (an accessory alone, cut
   // to its area; a hair on 편집's avatar in the motion the server picks), its player under it, a line under it when it
-  // does not move (no motion, a hair too short to bend); or a line alone when there is none to show (nothing picked,
-  // being asked, failed). The one playing is not asked again
+  // does not move (no motion, a hair too short to bend); while it is asked and made, its still picture with the ring
+  // over it (drawItemStill); or a line alone when there is none to show (nothing picked, failed). The one playing is not
+  // asked again
   function sayListPreview(text) {
+    frameBusy(false);
     destroyAvatar($("frame"));
     $("frame").style.background = "#fff";
     $("player").hidden = true;
@@ -190,19 +198,27 @@
     const info = slot && itemsListInfo[id];
     if (!SERVER) return sayListPreview("");
     if (!slot) return sayListPreview("아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다");
-    if (!info) return sayListPreview(itemsListFailed[id] !== undefined ? `불러오지 못했습니다: ${itemsListFailed[id]}` : "불러오는 중…");
-    if (itemsListShown === id) return;
+    if (!info && itemsListFailed[id] !== undefined) return sayListPreview(`불러오지 못했습니다: ${itemsListFailed[id]}`);
+    const alone = !isHair(slot) || !itemsFaceMoves();
+    if (info && itemsListShown === id) return;
+    // (while it is asked and its preview made: its still picture with the ring; alone, cut to its area once that is told)
+    $("items-list-hint").hidden = true;
+    $("player").hidden = true;
+    itemsListShown = null;
+    drawItemStill(slot, id, alone, info && (itemsBoxOf[id] || info.box));
+    if (!info) return;
     // (one that does not move is drawn all the same, a line under it saying why. Whether it moves is its saved
     // settings': an effect alone, bubbles or a tail's sway, is no part on its card but moves)
     const note = isHair(slot) ? (Object.keys(info.places || {}).length ? "" : "이 헤어는 짧아서 휘지 않습니다(고개와 함께만 움직입니다)")
       : Object.keys(info.rules || {}).length ? "" : "이 아이템은 모션이 없습니다. 「생성」으로 만듭니다";
-    const alone = !isHair(slot) || !itemsFaceMoves();
     try {
       const got = await fetchJson("api/item-motion/preview", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item: id, plan: info.plan, selection: itemsAvatar(), alone,
                                ...(isHair(slot) ? { motion: info.motion } : {}) }) });
       if (token !== itemsListToken || !itemsMode() || itemsPicked !== id) return;
       if (!got.lottie) return sayListPreview("조각이 없는 아이템이 있어 재생하지 못했습니다");
+      frameBusy(false);
+      if (alone && Array.isArray(got.box) && got.box.length === 4) itemsBoxOf[id] = got.box;
       $("items-list-hint").textContent = note;
       $("items-list-hint").hidden = !note;
       playItemsLottie(got.lottie, alone);
@@ -678,6 +694,14 @@
     const alone = itemsAlone || !itemsFaceMoves();
     // (a part with no place picked yet moves nothing: left out, not said)
     const plan = { ...itemsCard.plan, items: itemsCard.plan.items.filter((i) => i.elements.length) };
+    // (while it is made: the still picture with the ring, the one played before no longer the card's; the boxes over it
+    // as it is cut)
+    itemsAnim = null;
+    const [w, h] = manifest?.canvas || [545, 763];
+    itemsBox = alone ? itemsBoxOf[itemsInfo.item] || itemsInfo.box || [0, 0, w, h] : [0, 0, w, h];
+    drawItemStill(itemsInfo.slot, itemsInfo.item, alone, alone ? itemsBox : null);
+    renderItemsViews();
+    renderItemsOverlay();
     try {
       const hairMotion = isHair(itemsInfo.slot) ? { motion: itemsHairMotion || itemsInfo.motion } : {};
       const got = await fetchJson("api/item-motion/preview", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -685,7 +709,9 @@
       if (token !== itemsToken || mode !== "itemedit") return;
       itemsFixes = got.fixes || [];
       if (!got.lottie) { itemsPreviewLost("조각이 없는 아이템이 있어 재생하지 못했습니다"); return; }
+      frameBusy(false);
       itemsBox = Array.isArray(got.box) && got.box.length === 4 ? got.box : [0, 0, 545, 763];
+      if (alone) itemsBoxOf[itemsInfo.item] = itemsBox;
       itemsLottie = got.lottie;
       playItemsLottie(got.lottie, alone);
       renderItemsViews();
@@ -698,10 +724,21 @@
   // a preview the card asked for that did not come: said, and the one shown before is no longer the card's (not exported,
   // not replayed)
   function itemsPreviewLost(text) {
+    frameBusy(false);
     itemsLottie = null;
     itemsAnim = null;
     renderItemsViews();
     itemsStatus(text);
+  }
+  // the still picture under the ring while an item's preview is made, as the preview will show it: the item alone cut to
+  // `box` (white till its area is told), or on 편집's face, skin and hair (a hair in place of 편집's) on 편집's background
+  function drawItemStill(slot, id, alone, box) {
+    const frame = $("frame"), sel = { ...itemsAvatar(), [slot]: id };
+    if (!alone) drawAvatar(frame, sel, { emoji: false });
+    else if (box) drawAvatar(frame, sel, { emoji: false, only: (p) => p.slotKey === slot && p.itemId === id, box });
+    else destroyAvatar(frame);
+    frame.style.background = alone ? "#fff" : resolveAvatar(selection).background || "#fff";
+    frameBusy(true);
   }
   function playItemsLottie(data, alone = false) {
     const frame = $("frame");

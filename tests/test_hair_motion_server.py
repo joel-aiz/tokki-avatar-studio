@@ -151,6 +151,25 @@ def test_a_hair_save_is_seen_by_the_manifest_at_once(server, hairs, drafts):  # 
     assert server.get("/api/manifest")["hairSettings"]["hair017"]["back"]["follow"] == "strong"
 
 
+def test_a_hairs_area_is_told_for_its_still_picture(server, hairs):  # noqa: F811
+    """The list and the editor draw the hair still, cut to its area, while its preview is made (alone)."""
+    info = server.post("/api/item-motion/item", {"item": "hair017"})
+    assert info["box"] == studio_server.item_box(info["layers"]), info["box"]
+
+
+def test_the_manifest_tells_which_hairs_move(server, hairs, drafts):  # noqa: F811
+    """The lists' 「모션」 badge on a hair (헤어, 편집): /api/manifest's "hairMotion" has every hair that bends with the
+    parts that move, a save seen at once; a hair too short to bend, or turned off, is not in it."""
+    moving = server.get("/api/manifest")["hairMotion"]
+    assert moving["hair017"] == hair_motion.DEFAULT and "hair005" not in moving
+    info = server.post("/api/item-motion/item", {"item": "hair017"})
+    plan = copy.deepcopy(info["plan"])
+    for item in plan["items"]:
+        item["removed"] = True
+    server.post("/api/item-motion/save", {"item": "hair017", "plan": plan})
+    assert "hair017" not in server.get("/api/manifest")["hairMotion"]
+
+
 def test_a_part_turned_off_stays_on_the_card_to_turn_on_again(server, hairs, drafts):  # noqa: F811
     info = server.post("/api/item-motion/item", {"item": "hair017"})
     plan = copy.deepcopy(info["plan"])

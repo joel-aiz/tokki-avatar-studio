@@ -25,6 +25,7 @@
     $("panel-itemedit").hidden = mode !== "itemedit";
     itemEditPlaceStage(mode === "itemedit");  // the preview and its player in the item editor's left column, or back
     if (mode !== "itemedit") leaveItems();
+    frameBusy(false);  // (the tab opened puts the ring back while it makes what it plays)
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";

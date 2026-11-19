@@ -50,6 +50,8 @@ def test_an_items_drawing_and_settings_are_told(server):  # noqa: F811
     wand = server.post("/api/item-motion/item", {"item": "item023"})  # (its spin picks a group: told as one)
     group = next(e for layer in wand["layers"] for e in layer["elements"] if e["id"] == "Group 1410081993")
     assert group["group"] is True and not union["group"]
+    # (the area its still picture is cut to while its preview is made: its elements', before anything is drawn moving)
+    assert got["box"] == studio_server.item_box(got["layers"]), got["box"]
     # every item of the slots is told (svgpathtools measured some paths in numpy numbers: a numpy bool is no JSON)
     for slot in studio_server.ITEM_SLOTS:
         for item in studio_server.Catalog().slots[slot]["items"]:

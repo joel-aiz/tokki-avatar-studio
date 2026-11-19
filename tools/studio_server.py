@@ -2419,7 +2419,7 @@ def item_layers(catalog, slot, item):
 def item_motion_info(body):
     """POST /api/item-motion/item {"item"} -> {"item", "slot", "rules" (saved), "layers" (item_layers), "elements"
     (item_brief.elements_of: the drawn ones numbered), "plan" (the saved settings as a plan: item_plan.plan_of_rules,
-    cleaned),
+    cleaned), "box" (item_box of its layers: its still picture's area while its preview is made),
     "moves", "strengths", "pivots", "period", "once", "kinds", "mid"}: what the 악세사리 · 바디템 tabs edit an item with; "kinds"
     the drawn kinds of the code (accessories.KINDS but the generated ones) with their pivots."""
     if not isinstance(body, dict):
@@ -2435,6 +2435,7 @@ def item_motion_info(body):
     elements = item_brief.elements_of(layers)
     plan, _ = item_plan.clean_plan(item_plan.plan_of_rules(rules, layers), elements, rules)
     return {"item": item, "slot": slot, "rules": rules, "layers": layers, "elements": elements, "plan": plan,
+            "box": item_box(layers),  # (its still picture's area while its preview is made: the page's drawItemStill)
             "moves": {k: {f: v[f] for f in ("label", "max", "default", "unit", "pivot", "span")}
                       for k, v in accessories.MOVES.items()},
             "strengths": {k: {"label": item_brief.STRENGTH_LABELS[k], "times": v} for k, v in item_brief.STRENGTHS.items()},
@@ -2807,7 +2808,8 @@ def hair_places(catalog, item, layers=None):
 def hair_motion_info(catalog, item):
     """POST /api/item-motion/item for a hair -> {"item", "slot": "hair", "settings" (hair_motion.settings_for),
     "saved" (whether the file has it), "places" (hair_places: none for a hair too short to bend), "layers",
-    "elements", "plan" (its settings as a plan: hair_plan.plan_of_settings, cleaned), "motions" ([{"name", "label"}]
+    "elements", "plan" (its settings as a plan: hair_plan.plan_of_settings, cleaned), "box" (item_box of its layers: its
+    still picture's area while its preview is made), "motions" ([{"name", "label"}]
     the studio's: what it may be previewed in), "motion" (HAIR_PREVIEW_MOTION), "mid"}."""
     layers = item_layers(catalog, hair_motion.HAIR_SLOT, item)
     places = hair_places(catalog, item, layers)
@@ -2818,6 +2820,7 @@ def hair_motion_info(catalog, item):
                for name in catalog_rig.all_motions()]
     return {"item": item, "slot": hair_motion.HAIR_SLOT, "settings": settings, "saved": item in hair_motion.load(),
             "places": places, "layers": layers, "elements": item_brief.elements_of(layers), "plan": plan,
+            "box": item_box(layers),
             "motions": motions, "motion": HAIR_PREVIEW_MOTION, "mid": accessories.MID_X}
 
 

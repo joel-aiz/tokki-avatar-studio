@@ -54,7 +54,34 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.pending = await bar();
     out.pendingCardClass = await page.$eval(card(mine), (c) => c.className);
     out.pendingFrame = await page.evaluate(() => ({ empty: !!document.querySelector('#frame .empty'),
-      svg: document.querySelectorAll('#frame svg').length, label: document.getElementById('frame-label').textContent }));
+      svg: document.querySelectorAll('#frame svg').length, label: document.getElementById('frame-label').textContent,
+      busy: getComputedStyle(document.getElementById('frame-busy')).display !== 'none' }));
+    // a generate job going (stood in for, nothing asked of the server): the ring over the still while it makes this
+    // motion (every motion, or this one), none for a job of other motions, none once it is done
+    out.making = await page.evaluate(async () => {
+      const ring = () => getComputedStyle(document.getElementById('frame-busy')).display !== 'none';
+      const job = (fields) => ({ id: 'jg', label: '아바타', action: 'generate', state: 'running', done: 0, total: 2,
+                                 message: '시작', created: 0, items: [], motions: null, ...fields });
+      const seen = {};
+      try {
+        rigJob = job({});
+        await renderMotion();
+        seen.all = { ring: ring(), svg: document.querySelectorAll('#frame svg').length > 0 };
+        rigJob = job({ motions: [rigMotion] });
+        await renderMotion();
+        seen.this = ring();
+        rigJob = job({ motions: ['idle'] });
+        await renderMotion();
+        seen.other = ring();
+        rigJob = job({ action: 'delete' });
+        await renderMotion();
+        seen.reset = ring();
+        rigJob = job({ state: 'done' });
+        await renderMotion();
+        seen.done = ring();
+      } finally { rigJob = null; await renderMotion(); }
+      return seen;
+    });
     // its look: the notice bars' blue, off the window's bottom, narrower than the cards
     out.look = await page.evaluate(() => {
       const el = document.getElementById('motion-actions'), s = getComputedStyle(el);

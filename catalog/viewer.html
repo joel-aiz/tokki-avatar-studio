@@ -61,6 +61,9 @@
      .frame-holder, the maker's box overlay and the acting line, stays over every layer) */
   .frame { position: relative; isolation: isolate; width: 100%; aspect-ratio: 200 / 280; border-radius: 16px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
   .frame > .layer, .frame > .layer > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* an item's still alone (drawAvatar's box): the canvas scaled and moved in the frame, its layers in it as a frame's are */
+  .frame > .still-crop { position: absolute; }
+  .still-crop > .layer, .still-crop > .layer > img { position: absolute; inset: 0; width: 100%; height: 100%; }
   .frame .emoji { position: absolute; left: 70%; top: 12.5%; width: 20%; height: 14.2857%; z-index: 999; }
   .frame.mini { border-radius: 10px; }
 
@@ -208,6 +211,12 @@
   .acting-go { display: flex; gap: 8px; align-items: center; margin-left: auto; }  /* wraps as one, at the right end */
   .stream-opt { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; white-space: nowrap; }
   .frame-holder { position: relative; }  /* the preview and, over it, the line being acted (.chat-now, as in the 채팅) */
+  /* the ring over the preview's middle while what it is to play is being made (avatar.js frameBusy): over the still picture */
+  .frame-busy { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; box-sizing: border-box;
+                border-radius: 50%; border: 4px solid color-mix(in srgb, var(--accent) 22%, transparent); border-top-color: var(--accent);
+                animation: frame-busy 0.9s linear infinite; pointer-events: none; z-index: 5; }
+  .frame-busy[hidden] { display: none; }
+  @keyframes frame-busy { to { transform: rotate(360deg); } }
   /* 채팅: full width (its own two avatars stand in for the preview column) */
   .layout.wide { grid-template-columns: 1fr; }
   .layout.wide .preview-col { display: none; }
@@ -812,6 +821,7 @@
     <div class="current" id="current"></div>
     <div class="frame-holder">
       <div class="frame" id="frame"></div>
+      <div class="frame-busy" id="frame-busy" role="status" aria-label="모션을 만드는 중" hidden></div>
       <div class="brief-overlay" id="brief-overlay" hidden></div>
       <div class="brief-overlay item-overlay" id="item-overlay" hidden></div>
       <button type="button" class="create-boxes" id="btn-create-boxes" aria-pressed="true" hidden

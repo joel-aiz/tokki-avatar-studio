@@ -210,6 +210,19 @@ def parts_of(points_by_layer):
     return out
 
 
+def moving_hairs(catalog):
+    """{hair: {part: its settings}} of the catalog's hairs with a part that bends (parts_of) and moves by its settings
+    (settings_for): a hair too short to bend, or with what it bends turned off, is not in it (the studio's 「모션」
+    badge: catalog_rig.store_info)."""
+    out = {}
+    for item in catalog.slots.get(HAIR_SLOT, {}).get("items", []):
+        settings = settings_for(item["id"])
+        parts = {p: settings[p] for p in parts_of(catalog_points(catalog, item["id"])) if _part_moves(settings[p])}
+        if parts:
+            out[item["id"]] = parts
+    return out
+
+
 def _rig_points(part):
     paths = load_svg_paths(ROOT / part["svg"])
     return np.concatenate([bezier_points(s)[:, 0] for p in paths for s in p["subpaths"]]) + [part["x"], part["y"]]

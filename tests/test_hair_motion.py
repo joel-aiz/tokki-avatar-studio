@@ -116,6 +116,19 @@ def test_short_hair_has_nothing_to_bend(catalog):
     assert long["back"] == ["back_hair"] and "front_hair" in long["front"]
 
 
+def test_the_moving_hairs_are_those_that_bend_and_are_not_turned_off(catalog, hairs):
+    """The studio's 「모션」 badge on a hair (catalog_rig.store_info "hairMotion"): a hair too short to bend, or with
+    every part it bends turned off, does not move; the others with their parts that move and how."""
+    got = hair_motion.moving_hairs(catalog)
+    assert got["hair017"] == hair_motion.DEFAULT
+    assert "hair005" not in got and "hair012" not in got  # (too short to bend)
+    assert len(got) == 35, sorted(got)
+    hair_motion.save_settings("hair017", {"front": {"follow": "off"}, "back": {"follow": "strong", "wind": "weak"}})
+    assert hair_motion.moving_hairs(catalog)["hair017"] == {"back": {"follow": "strong", "wind": "weak"}}
+    hair_motion.save_settings("hair017", OFF)
+    assert "hair017" not in hair_motion.moving_hairs(catalog)
+
+
 # ---------------------------------------------------------------- how it moves
 def test_roots_stay_and_ends_rest_at_both_ends(item_rigs):
     _, rig, _, owned = item_rigs("hair", "hair017")
