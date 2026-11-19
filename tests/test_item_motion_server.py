@@ -394,3 +394,13 @@ def test_the_area_of_the_item_alone_holds_all_it_draws_while_it_moves():
     assert box[0] <= drawn[0] and box[1] <= drawn[1] and box[2] >= drawn[2] and box[3] >= drawn[3], (box, drawn)
     assert studio_server.item_box(rest) == [60, 60, 160, 160]  # (nothing drawn given: the elements' boxes alone)
     assert studio_server.drawn_box({"v": "5.7.0", "fr": 30, "ip": 0, "op": 30, "w": 545, "h": 763, "layers": []}) is None
+
+
+def test_an_items_motion_deleted_is_seen_by_the_manifest_at_once(server, parts):  # noqa: F811
+    """The list's 「삭제」 saves no settings for the item ({} takes it out of accessory_parts.json): /api/manifest, which
+    keeps the store's info from a subprocess, has it gone at once (else the list would still show it moving, 수정)."""
+    assert "backitem004" in server.get("/api/manifest")["accessories"]
+    got = server.post("/api/item-motion/save", {"item": "backitem004", "rules": {}})
+    assert got["rules"] == {} and got["job"]["state"] == "queued", got
+    assert "backitem004" not in accessories.load()
+    assert "backitem004" not in server.get("/api/manifest")["accessories"]

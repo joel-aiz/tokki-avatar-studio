@@ -34,6 +34,8 @@
 //   list-still    the list's preview while it is made: the still picture (an accessory alone cut to its area, a hair on
 //                 the avatar) with the ring over it, gone when it plays or fails
 //   editor-still  the editor's preview while it is made: the still with the ring each time it is asked
+//   item-delete   the bar's 「삭제」 for an item that moves: asked first, then no settings saved for it (an accessory's
+//                 rules {}, a hair's parts all off); none for one that does not move (생성)
 //   hair-retry    a hair's bar when the server did not answer: said, 수정 open, asked again on the next pick
 //   hair-editor   the editor on a hair: the avatar by default, a motion box to preview it in, the whole part as where it
 //                 moves, a strength picked saved; an accessory after it: alone, no motion box
@@ -977,6 +979,38 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     itemPreviewGate = null; open();
     await settle();
     out.avatarPlayed = busy();
+  } else if (scenario === "item-delete") {
+    // the bar's 「삭제」 (red, by 수정) for an item that moves: asked first (no: nothing sent), yes: no settings saved for
+    // it (an accessory: rules {}; a hair: every part off) and the item asked anew; none for one that does not move
+    const bar = () => ({ del: !element("btn-items-delete").hidden, button: element("btn-items-edit").textContent });
+    vm.runInContext('manifest.accessories = {backitem004: ["flap_L"]}; mode = "bodyitems"; openItems(); pickListItem("backitem004")', sandbox);
+    await settle();
+    out.moving = bar();
+    confirmAnswer = false;
+    let confirms = seen.confirms;
+    await element("btn-items-delete").onclick();
+    out.cancelled = { asked: seen.confirms - confirms, saves: (seen.itemSaves || []).length };
+    confirmAnswer = true;
+    const infos = (seen.itemInfos || []).length;
+    await element("btn-items-delete").onclick();
+    await settle();
+    out.deleted = { save: seen.itemSaves.at(-1), askedAgain: seen.itemInfos.length - infos, toast: seen.toasts.at(-1) };
+    vm.runInContext("manifest.accessories = {}; renderItemsActions()", sandbox);
+    out.none = bar();
+    vm.runInContext('mode = "hairitems"; openItems(); pickListItem("hair017")', sandbox);
+    await settle();
+    out.hair = bar();
+    confirms = seen.confirms;
+    await element("btn-items-delete").onclick();
+    await settle();
+    out.hairDeleted = { asked: seen.confirms - confirms, save: seen.itemSaves.at(-1) };
+    const off = { ...HAIR_INFO("hair017"), saved: true,
+                  settings: { front: { follow: "off", wind: null }, back: { follow: "off", wind: null } } };
+    vm.runInContext(`itemsListInfo.hair017 = ${JSON.stringify(off)}; renderItemsActions()`, sandbox);
+    out.hairOff = bar();
+    vm.runInContext('pickListItem("hair005")', sandbox);
+    await settle();
+    out.short = bar();
   } else if (scenario === "hair-retry") {
     // the server did not answer once: said on the bar, 수정 left open, and the hair asked again when picked again
     const bar = () => ({ state: element("items-actions-state").textContent, disabled: element("btn-items-edit").disabled });

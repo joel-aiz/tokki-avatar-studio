@@ -229,7 +229,7 @@
     }
   }
   // the bar of the item picked, as the 아바타 tab's (#motion-actions): 「백아이템 · backitem004」, whether it moves, and
-  // 생성 (no motion yet) or 수정; none when nothing is picked or it was closed
+  // 생성 (no motion yet) or 수정 and the red 「삭제」 (deleteItemMotion); none when nothing is picked or it was closed
   function renderItemsActions() {
     const bar = $("items-actions");
     const slot = itemsPicked && (ITEM_TABS[mode] || []).find((k) => slots[k]?.items.some((i) => i.id === itemsPicked));
@@ -237,23 +237,60 @@
     if (bar.hidden) return;
     const moves = !!manifest?.accessories?.[itemsPicked]?.length;
     $("items-actions-name").textContent = `${slotLabel(slot)} · ${itemsPicked}`;
-    const edit = $("btn-items-edit");
-    if (isHair(slot)) {  // (every hair bends: 수정, once the server told what it does; shut for one too short to bend)
+    const edit = $("btn-items-edit"), del = $("btn-items-delete");
+    del.disabled = itemsDeleting;
+    if (isHair(slot)) {  // (a hair bends by default: 수정, once the server told what it does; 생성 for one with both parts
+      // off, its motion deleted; shut for one too short to bend)
       const info = itemsListInfo[itemsPicked], failed = itemsListFailed[itemsPicked];
+      const places = Object.keys(info?.places || {});
+      const bends = places.some((p) => info.settings[p].follow !== "off" || !!info.settings[p].wind);
       $("items-actions-state").textContent = info ? hairMotionText(info)
         : failed !== undefined ? `불러오지 못했습니다: ${failed}` : "불러오는 중…";
-      edit.textContent = "수정";
+      edit.textContent = info && places.length && !bends ? "생성" : "수정";
       // (shut while it is asked and for a hair too short to bend; open when it was not told: the editor asks again)
-      edit.disabled = info ? !Object.keys(info.places || {}).length : failed === undefined;
-      edit.title = info && edit.disabled ? "이 헤어는 짧아서 휘는 곳이 없습니다" : "이 헤어의 움직임을 편집 화면에서 고칩니다";
+      edit.disabled = info ? !places.length : failed === undefined;
+      edit.title = info && edit.disabled ? "이 헤어는 짧아서 휘는 곳이 없습니다"
+        : info && !bends ? "이 헤어의 움직임을 편집 화면에서 다시 만듭니다" : "이 헤어의 움직임을 편집 화면에서 고칩니다";
+      del.hidden = !bends;
       return;
     }
     edit.disabled = false;
     $("items-actions-state").textContent = moves ? `모션 있음 · ${accessoryMotionText(itemsPicked)}` : "모션 없음";
     edit.textContent = moves ? "수정" : "생성";
     edit.title = moves ? "이 아이템의 모션을 편집 화면에서 고칩니다" : "이 아이템에 모션을 편집 화면에서 만듭니다";
+    del.hidden = !moves;
   }
   $("btn-items-actions-close").onclick = () => { itemsActionsClosed = true; renderItemsActions(); };
+  // 「삭제」: the item picked keeps no motion, once agreed to: no settings saved for it (api/item-motion/save: an
+  // accessory's rules {}, out of accessory_parts.json; a hair's parts both off), its pieces made again (the save's
+  // generate job), the item asked anew. 생성 makes it again
+  const HAIR_OFF = { front: { follow: "off", wind: null }, back: { follow: "off", wind: null } };
+  let itemsDeleting = false;
+  async function deleteItemMotion() {
+    const id = itemsPicked, slot = id && (ITEM_TABS[mode] || []).find((k) => slots[k]?.items.some((i) => i.id === id));
+    if (!slot || itemsDeleting) return;
+    const after = isHair(slot) ? "모든 모션에서 머리끝이 휘지 않고 고개와 함께만 움직입니다" : "모든 모션에서 이 아이템이 스스로 움직이지 않습니다";
+    if (!confirm(`${slotLabel(slot)} · ${id}의 모션을 삭제할까요?\n${after}. 목록의 「생성」으로 다시 만들 수 있습니다.`)) return;
+    itemsDeleting = true;
+    renderItemsActions();
+    try {
+      const got = await fetchJson("api/item-motion/save", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isHair(slot) ? { item: id, settings: HAIR_OFF } : { item: id, rules: {} }) });
+      delete itemsListInfo[id];  // (its bar and preview: asked anew)
+      itemsListShown = null;
+      toast(`${id}의 모션을 삭제했습니다 · 아이템 조각을 다시 만드는 중`);
+      try { await refreshManifest(); } catch { /* keep the old one */ }
+      if (itemsMode() && itemsPicked === id) pickListItem(id);
+      else if (itemsMode()) renderItemsList();
+      pollJob(got.job.id).then(() => { if (itemsMode()) renderItemsList(); });
+    } catch (e) {
+      toast(`삭제하지 못했습니다: ${e.message}`);
+    } finally {
+      itemsDeleting = false;
+      if (itemsMode()) renderItemsActions();
+    }
+  }
+  $("btn-items-delete").onclick = deleteItemMotion;
   $("btn-items-edit").onclick = () => { if (itemsPicked && typeof openItemEditor === "function") openItemEditor(itemsPicked); };
 
   // the item asked of the server (api/item-motion/item: its elements, its saved settings as a plan), its card that plan

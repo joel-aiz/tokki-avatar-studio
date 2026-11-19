@@ -1427,6 +1427,23 @@ def test_the_item_editors_preview_is_a_still_with_a_ring_while_it_is_made():
     assert out["avatarPlayed"] is False, out
 
 
+def test_the_item_bars_delete_takes_the_items_motion_out_once_agreed():
+    """An item that moves has a red 「삭제」 by 수정. It asks first (no: nothing sent); yes saves no settings for the item
+    (an accessory: rules {}, out of accessory_parts.json; a hair: both parts off) and asks the item anew. An item that
+    does not move (no settings, a hair with both parts off) has 생성 and no 「삭제」; a hair too short to bend neither."""
+    out = run("item-delete")
+    assert out["moving"] == {"del": True, "button": "수정"}, out["moving"]
+    assert out["cancelled"] == {"asked": 1, "saves": 0}, out["cancelled"]
+    assert out["deleted"]["save"] == {"item": "backitem004", "rules": {}}, out["deleted"]
+    assert out["deleted"]["askedAgain"] == 1 and "삭제" in out["deleted"]["toast"], out["deleted"]
+    assert out["none"] == {"del": False, "button": "생성"}, out["none"]
+    assert out["hair"] == {"del": True, "button": "수정"}, out["hair"]
+    off = {"follow": "off", "wind": None}
+    assert out["hairDeleted"] == {"asked": 1, "save": {"item": "hair017", "settings": {"front": off, "back": off}}}, out
+    assert out["hairOff"] == {"del": False, "button": "생성"}, out["hairOff"]
+    assert out["short"] == {"del": False, "button": "수정"}, out["short"]
+
+
 def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
     """악세사리 shows 헤드웨어 · 헤드템 · 페이스템, 바디템 아이템 · 백아이템; an item picked opens its saved motion as a plan
     card: each part in a sentence, 「지금 있는 움직임」, its one choice 「지금 그대로」 (the server's sentence not said twice).

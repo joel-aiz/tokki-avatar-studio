@@ -327,6 +327,8 @@
   .filter-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
   .filter-row .chips { flex: 1; padding-bottom: 0; }
   .filter-row .motion-type { flex: 0 1 auto; align-items: center; }
+  /* 헤어 · 악세사리 · 바디템's 전체 / 모션 있음 / 모션 없음: at the row's right end (the slots, when there are, on the left) */
+  .filter-row #items-filter { flex: 0 0 auto; margin-left: auto; }
   .motion-type .label { font-size: 13px; color: var(--muted); }
   .edit-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; padding: 8px 10px;
               background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
@@ -1207,7 +1209,7 @@
           <nav class="chips" id="items-filter"></nav>
         </div>
         <div class="grid items-grid" id="items-grid"></div>
-        <!-- the item picked: its bar, as the 아바타 tab's (#motion-actions), 생성 or 수정 opening the item editor -->
+        <!-- the item picked: its bar, as the 아바타 tab's (#motion-actions), 생성 or 수정 opening the item editor, 「삭제」 -->
         <div class="motion-actions" id="items-actions" hidden>
           <button type="button" class="motion-actions-close" id="btn-items-actions-close" aria-label="메뉴 닫기"
             title="이 메뉴를 닫습니다. 아이템을 다시 고르면 나타납니다">✕</button>
@@ -1215,6 +1217,8 @@
           <span class="items-actions-state" id="items-actions-state"></span>
           <span class="spacer"></span>
           <button type="button" class="primary" id="btn-items-edit">수정</button>
+          <button type="button" class="danger" id="btn-items-delete" hidden
+            title="이 아이템의 모션을 지웁니다(묻고 나서). 목록의 「생성」으로 다시 만들 수 있습니다">삭제</button>
         </div>
       </div>
     </div>

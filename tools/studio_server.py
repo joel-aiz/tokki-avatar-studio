@@ -3272,13 +3272,23 @@ def hair_settings_mtime():
         return 0
 
 
+def accessory_parts_mtime():
+    """The time catalog/accessory_parts.json was written (0 when there is none): the 악세사리 · 바디템 tabs' saves and
+    「삭제」 (the manifest's "accessories": the lists' badges, 생성 or 수정)."""
+    try:
+        return accessories.ACCESSORY_PARTS.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
 def get_store_info(run=subprocess.run, mtime_fn=pipeline_mtime):
     """catalog_rig.store_info(), from a fresh subprocess (pipeline/catalog_rig.py --store-info),
     so edits to the rig or the motions apply without restarting the server. Cached until a
     pipeline file's mtime changes, a motion made in the studio is saved, replaced or deleted (the user_motions
-    folder's time) or a hair's settings are saved (its fragments are made from them: catalog_rig.wanted_hash), so a
-    repeated /api/manifest does not re-run the pipeline."""
-    mtime = (mtime_fn(), user_motions.dir_mtime(), hair_settings_mtime())
+    folder's time), a hair's settings are saved (its fragments are made from them: catalog_rig.wanted_hash) or an
+    item's (accessory_parts.json: the manifest's "accessories"), so a repeated /api/manifest does not re-run the
+    pipeline."""
+    mtime = (mtime_fn(), user_motions.dir_mtime(), hair_settings_mtime(), accessory_parts_mtime())
     with store_info_lock:
         if _store_info_cache["data"] is not None and _store_info_cache["mtime"] == mtime:
             return _store_info_cache["data"]
