@@ -1,0 +1,170 @@
+# 카탈로그 버전: 맥마다 불러오고, 버전마다 폴더 하나
+
+작성일: 2026-11-19 (1단계). 설계: `docs/superpowers/specs/2026-11-19-catalog-versions-design.md`. 이 문서는 1단계 코드(`pipeline/catalog_store.py`,
+`tools/studio_server.py`의 `/api/catalogs*`, `catalog/studio/boot.js` · `catalogs.js`, `fetch_catalog.sh`)가 하는 일을 적는다. 2단계에 남긴 것은 마지막 절이다.
+
+디자이너가 각자 맥에서 스튜디오를 쓴다. 카탈로그(마스터 json과 에셋)는 git에 없고, 맥마다 마스터 json을 불러와 쓴다. 서비스에 새 카탈로그 버전이
+나오면 그 json을 불러와 새 버전 폴더를 만든다. 불러오기는 다른 버전 폴더의 파일을 하나도 바꾸지 않고, 예전 버전으로 언제든 돌아갈 수 있다.
+버전 사이에 작업을 합치는 기능은 없다(0.53.0에서 고친 것을 0.52.5로 옮기려면 손으로 한다).
+
+## 1. 폴더 구조
+
+```
+catalogs/                      (git 제외, .gitignore의 `catalogs/`)
+  current                      지금 버전의 폴더 이름 한 줄
+  0.52.5/                      버전 폴더 하나 = 불러온 마스터 json 하나
+    meta.json                  {"version", "name", "loadedAt", "sourceSha", "from", "items", "slots"}
+    master.json                불러온 json 원본
+    catalog.json, assets/      fetch_catalog.py가 내려받은 결과(에셋 주소가 로컬 경로로 바뀐 카탈로그)
+    viewer-data.js             build_catalog_viewer.py가 만든 뷰어용 묶음
+    accessory_parts.json       이 버전의 아이템 모션 설정
+    hair_motion.json           이 버전의 헤어 설정
+    rigged/                    모션 조각 저장소
+    check_runs/  check_cache/  check_store/  check_kept/     점검 기록 · 캐시 · 점검용 조각 · 보관한 기록
+  .incoming-<id>/              불러오는 중인 폴더(끝나면 이름이 바뀌어 들어가고, 실패하면 지워진다)
+```
+
+- `name`은 폴더 이름이고 `version`은 마스터 json의 `version`이다. `sourceSha`는 불러온 json 내용의 해시(키 순서와 공백이 달라도 같은 json이면 같다),
+  `from`은 불러올 때 지금 버전이던 폴더 이름(없으면 `null`)이다.
+- 폴더 이름은 `version`에서 영문 · 숫자 · `.` · `_` · `-`만 남기고 나머지는 `_`로 바꿔 32자까지 쓴다. 앞의 `.`는 뗀다. `current`(대소문자 무관)와 이미
+  있는 이름이면 `-2`, `-3`을 붙인다.
+- `catalogs/`의 위치는 환경 변수 `AVATAR_CATALOGS_DIR`로 바꿀 수 있다(시험이 쓴다).
+
+## 2. 버전마다 따로인 것과 하나인 것
+
+| 버전 폴더 안에 있어 **버전마다 따로** | 위치 |
+|---|---|
+| 카탈로그, 에셋, 뷰어 묶음 | `catalog.json`, `assets/`, `viewer-data.js`, `master.json` |
+| 아이템 모션 설정 | `accessory_parts.json`, `hair_motion.json` |
+| 모션 조각 저장소 | `rigged/` |
+| 점검 기록 · 캐시 · 점검용 조각 · 보관 | `check_runs/`, `check_cache/`, `check_store/`, `check_kept/` |
+
+| **버전과 상관없이 하나** (지금 자리 그대로) | 위치 |
+|---|---|
+| 디자이너가 만든 모션 | `user_motions/` |
+| 아바타 모션 시안 · 가져온 Lottie | `build/motion_drafts`, `build/motion_imports` |
+| 아이템 버전 히스토리 | `build/item_drafts` |
+| 저장한 세트 | `sets/` |
+| 카탈로그 설정 파일 | git의 `catalog/`: `fixes.json`, `check_combos.json`, `check_ignores.json`, `check_fixed.json`, `motion_types.json`, `special_limbs.json`, `body_rigs.json` 등 |
+
+- 하나로 두는 것은 버전을 바꿔도 그대로다. 그래서 지금 버전에 없는 아이템을 가리킬 수 있다(세트에 그런 아이템을 표시하는 일은 9절).
+- `catalog/accessory_parts.json` · `catalog/hair_motion.json`은 git에 남아 (1) 시험의 설정, (2) 지금 버전이 없을 때 새 버전이 복사하는 시작 설정이다.
+  스튜디오가 쓰는 곳이 아니다. `docs/item-motion.md`와 `docs/accessory-motion-guide.md`에 적힌 `catalog/accessory_parts.json` · `catalog/hair_motion.json`에
+  「스튜디오가 저장하는 곳」의 뜻으로 읽을 부분은 지금 버전 폴더의 같은 이름 파일이다.
+- 새 버전은 지금 버전의 `accessory_parts.json` · `hair_motion.json`을 복사해 시작한다(지금 버전이 없으면 `catalog/`의 것). 모션 조각(`rigged/`)과 점검 기록은
+  복사하지 않는다. 새 버전에서 모션 조각은 스튜디오에서 다시 생성해야 한다.
+
+## 3. 경로는 `catalog_store` 한 곳에서 읽는다
+
+다른 모듈은 `catalog/...` 같은 고정 경로를 쓰지 않고 `pipeline/catalog_store.py`에서 읽는다(`catalog_json()`, `assets()`, `viewer_data()`,
+`settings_path(name)`, `work_path(name, legacy)`). 지금 버전은 호출할 때마다 읽는다. 값을 들고 있지 않다.
+
+지금 버전 폴더(`active()`)를 정하는 순서:
+1. 환경 변수 `AVATAR_CATALOG_DIR`가 있으면 그 폴더(시험 · 엔진 기준 파일 · 한 카탈로그에만 돌리는 도구).
+2. 없으면 `catalogs/current`가 가리키는 폴더(폴더 하나의 이름만 받는다. 경로 문자가 있으면 없는 것으로 본다).
+3. 그것도 없으면 `None`: 카탈로그 없음. `catalog_json()` 등은 `NoCatalog`(「카탈로그를 먼저 불러오세요」)를 낸다.
+
+`meta.json`이 있는 폴더가 버전 폴더다. `AVATAR_CATALOG_DIR`가 `meta.json` 없는 폴더(시험 고정본)를 가리키면 설정은 git의 `catalog/`에서,
+작업(`rigged/` 등)은 예전 자리(`catalog/rigged`, `build/check_*`, `check_kept/`)에서 읽는다.
+기존 환경 변수(`AVATAR_RIGGED_DIR`, `AVATAR_ACCESSORY_PARTS`, `AVATAR_HAIR_MOTION`, `AVATAR_CHECK_CACHE` · `_RUNS` · `_KEPT` · `_STORE`)는 위 순서보다 먼저 쓴다.
+
+**전환은 서버를 다시 시작해서 한다.** 모듈들이 경로를 import 때 정해 두고, 서버는 리그 · 연기 상태를 메모리에 들고 있기 때문이다. 일부만 예전 버전을
+읽는 일이 없게 `catalogs/current`를 쓴 뒤 서버가 같은 인자로 자기 자신을 다시 실행한다(`os.execv`, `studio_server.restart`).
+
+## 4. 쓰는 법
+
+### 처음 열 때
+
+카탈로그가 없으면(`catalogs/current`가 없고 불러온 버전이 없음) 스튜디오 페이지 전체가 「카탈로그 없음 · 카탈로그 불러오기」 화면이다
+(`catalog/studio/boot.js`가 `catalogs.js`만 올리고 나머지 스튜디오 스크립트는 올리지 않는다). 서버 없이 `file://`로 연 페이지는 「스튜디오 서버로 열어야 합니다」를 보인다.
+서버는 이때 `/viewer-data.js`에 빈 값(`window.AVATAR_CATALOG = null` ...)을 주고, `/assets/...`는 404, 카탈로그가 필요한 API는 409
+`{"error": "카탈로그를 먼저 불러오세요", "noCatalog": true}`로 답한다.
+
+### 불러오기 (스튜디오)
+
+흐름은 파일 → 확인 → 작업 → 전환 → 서버 재시작 → 페이지 새로 읽기다.
+
+1. 「카탈로그 불러오기」(없을 때) 또는 헤더 「카탈로그 ▾」 → 「다른 카탈로그 불러오기」로 마스터 json 파일을 고른다. 페이지가 10MB 이하, JSON 객체,
+   `version`(글) · `slots`(객체) · `tabs`(배열)가 있는지 먼저 본다.
+2. 확인 창: 「0.53.0을 불러옵니다 · 슬롯 27개 · 아이템 534개」. 확인하면 `POST /api/catalogs/load`로 보낸다.
+3. 서버가 같은 검사를 다시 하고(`catalog_store.check_master`), 같은 내용의 버전이 이미 있으면 작업 없이 `{"same": 이름}`을 돌려준다. 페이지는
+   「이미 불러온 버전입니다. 그 버전으로 바꿀까요?」를 묻는다. 아니면 작업(`action: "catalog"`, 일반 작업 큐)을 올리고 에셋을 내려받는 동안 진행(`에셋 n/m`)을 보인다.
+4. 작업이 끝나면 페이지가 바로 그 버전으로 전환한다(5).
+
+불러오기는 지금 버전을 바꾸지 않는다. 전환이 따로 한 단계이고, 스튜디오의 흐름이 이어서 부를 뿐이다.
+
+### 전환 · 지우기 (스튜디오)
+
+- 헤더 「카탈로그 ▾」에 불러온 버전이 최근에 불러온 순으로 나온다(불러온 날짜, 지금 것은 「사용 중」). 다른 버전을 누르면 확인 후 전환한다.
+  `POST /api/catalogs/switch` → 서버가 `catalogs/current`를 쓰고 `{"restarting": true}`를 보낸 뒤 0.3초 있다가 다시 실행한다. 페이지는 0.5초마다
+  `/api/catalogs`를 물어(최대 60초) `current`가 그 이름이 되고 서버가 한 번 끊겼다 돌아온 것을 확인하면 새로 읽는다.
+- 「지우기」는 지금 쓰지 않는 버전에만 있다. 그 버전 폴더가 설정과 작업(모션 조각 · 점검 기록)째 지워진다.
+- 생성 · 점검 · 만들기 작업이 대기 중이거나 돌고 있으면(어느 큐든) 전환과 지우기는 409 「작업이 끝나면 바꿀 수 있습니다」로 거절한다. 지금 버전은 지울 수 없다(400).
+  불러오기는 이미 불러오는 작업이 있으면 409다.
+- 세 POST는 모션 만들기 엔드포인트처럼 이 서버의 페이지에서 온 JSON만 받는다(다른 `Origin`은 403, JSON이 아니면 415). 이름은 목록에 있는 것만 받는다.
+
+### 터미널
+
+```
+./fetch_catalog.sh <master.json> [--base-url URL]       새 버전으로 불러오고 지금 버전으로 둔다(스튜디오와 같은 함수)
+.venv/bin/python pipeline/catalog_store.py list           불러온 버전(* = 지금 버전)
+.venv/bin/python pipeline/catalog_store.py use <이름>      지금 버전을 바꾼다
+```
+
+이미 돌고 있는 스튜디오 서버는 `use` · `fetch_catalog.sh` 뒤에도 예전 버전으로 돈다(경로를 시작할 때 읽는다). 서버를 다시 실행해야(`./studio.sh --open`) 새 버전을 읽는다.
+같은 내용의 마스터는 다시 만들지 않고 「already loaded as <이름>」으로 그 버전을 쓴다.
+
+## 5. 불러오기가 만드는 것
+
+`catalog_store.load_master`가 한다.
+
+1. `check_master`: JSON 객체, `version` · `slots` · `tabs`, 10MB 이하, 에셋 주소는 https이고 경로가 올바르며 호스트가 S3(`.amazonaws.com`) 또는
+   `.env.local`의 `AVATAR_ASSET_BASE_URL` 호스트일 것. 걸리면 아무것도 만들기 전에 400(Korean)이다.
+2. `catalogs/.incoming-<임의>/`에 `master.json`, 내려받은 에셋(`assets/`), 뷰어 묶음(`viewer-data.js`, `catalog.json`), 설정 복사, `meta.json`을 차례로 만든다.
+3. 끝나면 폴더 이름 하나를 바꿔 `catalogs/<이름>/`으로 넣는다(`os.rename`, 한 번에).
+
+- 에셋이 하나라도 내려받아지지 않으면 불러오기 전체가 실패한다(「에셋 n개를 받지 못했습니다」). `.incoming-*` 폴더는 지워지고 목록에 아무것도 남지 않는다.
+  어떤 단계에서 실패해도 같다. 그래서 목록의 버전은 항상 온전하다.
+- 서버를 시작할 때 남은 `.incoming-*`(불러오다 서버가 멈춘 것)를 지운다.
+- 같은 이름의 폴더가 있고 내용(`sourceSha`)이 다르면 `0.53.0-2`로 새로 만든다. 같은 내용이면 새로 만들지 않고 그 버전으로 바꾸자고 한다.
+
+## 6. 예전 구조 옮기기 (이미 스튜디오를 쓰던 맥)
+
+예전에는 모션 조각이 `catalog/rigged`, 점검이 `build/check_runs` · `build/check_cache` · `build/check_store` · `check_kept`에 있었다. 이 코드로 서버를 처음
+켜면 한 번 `catalogs/0.52.5/`로 옮긴다(`catalog_store.migrate_legacy`). 그래서 이 맥은 「카탈로그 없음」을 거치지 않고 하던 작업을 이어 간다.
+
+- 조건: `catalogs/`에 불러온 버전이 없고 `catalog/rigged/`가 있을 때. `AVATAR_CATALOG_DIR` 또는 `AVATAR_CATALOGS_DIR`가 정해져 있으면(시험) 하지 않는다.
+- 순서: `catalogs/0.52.5/`를 시험 고정본(`tests/fixtures/catalog/`)을 복사해 만들고(`meta.json`에 `"legacy": true`), git의 설정 두 파일을 복사하고,
+  `catalogs/current`를 0.52.5로 **먼저** 쓴 뒤 위 다섯 폴더를 그 안으로 옮긴다(`shutil.move`). 옮기고 나면 서버가 한 번 다시 실행한다.
+- 옮기다 멈춰도 다음 시작에 이어서 옮긴다(`legacy: true`인 0.52.5가 있고 예전 자리가 남았을 때). 대상 자리에 이미 있는 것은 덮어쓰지 않는다. 예전 것을 그 자리에
+  두고 어느 것인지 stderr에 적는다.
+- 서버는 옮기기 전에 이미 같은 포트에서 돌고 있는 예전 스튜디오 서버를 먼저 멈춘다(`stop_earlier`: 그 서버가 작업을 쓰는 중이거나 카탈로그를 불러오는 중일 수 있다).
+  포트를 다른 프로그램이 쓰고 있으면 멈추지 않고 종료한다.
+- **이렇게 만든 0.52.5의 `sourceSha`**는 시험 고정본의 `catalog.json`(에셋 주소가 로컬 경로)에서 계산해서 서비스의 진짜 0.52.5 마스터와 다르다. 나중에 진짜 0.52.5
+  마스터를 불러오면 「이미 불러온 버전」이 아니라 `0.52.5-2`가 새로 만들어진다. 옮긴 버전에는 `master.json`도 없다.
+
+## 7. 시험과 도구
+
+- `tests/fixtures/catalog/`(`catalog.json`, `assets/`, `viewer-data.js`)가 시험용 고정본(0.52.5)이다. `tests/conftest.py`가 모듈을 불러오기 전에
+  `AVATAR_CATALOG_DIR`를 이 폴더로 정한다. 시험이 띄우는 서버 · 도구도 이 값을 물려받는다. 이 맥에 불러온 카탈로그가 무엇이든 시험은 같은 카탈로그로 돈다.
+- `engine/scripts/fixtures.sh`도 `AVATAR_CATALOG_DIR`가 없으면 고정본을 쓴다. 엔진 기준 파일은 고정본에서 만든다.
+- `AVATAR_CATALOGS_DIR`: `catalogs/` 대신 쓸 폴더. 불러오기 · 전환 · 옮기기를 시험할 때 시험마다 따로 만든 폴더를 준다.
+- `AVATAR_CATALOG_FETCH_FROM=<카탈로그 폴더>`(시험 전용): 에셋을 내려받지 않고 그 폴더의 같은 경로 파일을 복사한다(`catalog_store.default_fetch`).
+  브라우저 시험이 띄운 서버처럼 monkeypatch가 닿지 않는 곳에서 네트워크 없이 불러오기를 돌린다. 그 폴더에 없는 파일은 내려받기 실패와 같게 처리된다.
+- 도구(`tools/outfit_check.py` 등)는 지금 버전의 카탈로그를 읽는다. 다른 카탈로그로 돌리려면 `AVATAR_CATALOG_DIR=<폴더>`를 준다.
+
+## 8. 고칠 때 지킬 것
+
+- 카탈로그의 파일 경로를 새로 읽는 코드는 `catalog_store`에서 읽는다. `ROOT / "catalog" / ...`를 새로 쓰지 않는다.
+- 버전마다 따로 둘 새 작업 폴더를 만들면 `catalog_store.WORK`(또는 `SETTINGS`)에 더한다. 예전 자리가 있었다면 `legacy_work()`와 `migrate_legacy`도 고친다.
+- 불러오기 · 전환 · 지우기가 다른 버전 폴더의 파일을 바꾸면 안 된다. 불러오기는 `.incoming-*` 안에서만 쓰고 한 번에 넣는다.
+- 지금 버전을 모듈 안에 값으로 들고 있지 않는다(`active()`는 호출마다 읽는다). 전환은 서버 재시작으로만 한다.
+- 폴더 이름과 `name`은 화면 · 경로에 쓰기 전에 `check_version`으로 목록에 있는 것만 받는다. 화면은 버전 이름을 `textContent`로만 넣는다.
+
+## 9. 2단계에 남긴 것 (아직 없음)
+
+- 그림 해시(아이템의 카탈로그 항목과 에셋 내용의 해시)가 이전 버전과 같은 아이템의 모션 조각 · 매니페스트 항목을 새 버전에 복사하기. 지금은 새 버전의 조각을 모두 다시 생성한다.
+- 확인 창의 이전 버전과의 차이 요약(아이템 추가 · 삭제 · 그림 바뀜).
+- 「다시 맞춰야 함」(그림이 바뀌었는데 설정이 맞지 않거나 설정이 있는 아이템)과 「신규」 표시, 거르기의 「신규」.
+- 아이템 버전 히스토리(`build/item_drafts`)의 기록에 `catalogVersion`을 적고 다른 버전에서 만든 기록을 열 때 경고.
+- 세트(`sets/`)에서 지금 카탈로그에 없는 아이템 표시(「없는 아이템 n개」).

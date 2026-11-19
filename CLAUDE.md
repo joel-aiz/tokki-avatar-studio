@@ -22,13 +22,17 @@
 - 확인 방법:
   - 스튜디오: `./studio.sh --open`. 서버는 실행할 때의 코드로 리깅하므로, 파이프라인을 고쳤으면 다시
     실행한다. 모션을 바꾸면 그 모션의 아이템 조각이 낡은 것이 되므로 스튜디오에서 다시 생성한다.
+  - 카탈로그: 이 맥에 불러온 버전은 `catalogs/<버전>/`(git 제외)에 하나씩 있고 `catalogs/current`가 지금 버전을 가리킨다
+    (`pipeline/catalog_store.py`, `docs/catalog-versions.md`). 처음 열면 「카탈로그 없음」 화면이 뜨니 마스터 json을 불러온다
+    (터미널은 `./fetch_catalog.sh <json>`). 전환하면 서버가 다시 켜진다. 모션 조각(`rigged/`)·점검 기록·아이템 모션 설정은 버전마다 따로다.
+    시험·엔진 기준 파일은 `tests/fixtures/catalog/`(0.52.5)로만 돈다(`AVATAR_CATALOG_DIR`, `tests/conftest.py`).
   - 감정 모션 전체 보기: `./run.sh --open` → `output/index.html`
   - 스튜디오 **점검**: 모션 탭(이 아바타의 모든 모션)과 액팅 탭(지금 대본)의 `점검` 버튼. 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔·입 떨림을 찾는다(`pipeline/checks.py`). 모션·액팅을 고친 뒤 한 번 누른다.
   - 스튜디오 **점검 탭**: 파츠(의상 영역)·몸 앞 팔·모션(대표 조합 `catalog/check_combos.json`)·액팅(전체 감정 보기 × 인상 1~4)을
-    한 번에(`tools/check_all.py`, 전체 약 5분, 빠른 점검 약 1분; 지난번과 같은 모션은 다시 그리지 않는다: `build/check_cache`). 대상만 다른 같은 문제(인상마다 같은 입 떨림, 색만 다른 옷)는 하나로 묶어 보인다. 기록마다 새로 생긴 문제를 표시하고, 문제 아님으로 숨긴 것은
+    한 번에(`tools/check_all.py`, 전체 약 5분, 빠른 점검 약 1분; 지난번과 같은 모션은 다시 그리지 않는다: `catalogs/<버전>/check_cache`). 대상만 다른 같은 문제(인상마다 같은 입 떨림, 색만 다른 옷)는 하나로 묶어 보인다. 기록마다 새로 생긴 문제를 표시하고, 문제 아님으로 숨긴 것은
     `catalog/check_ignores.json`에 남는다. 규칙·모션을 크게 바꾸면 빠른 점검, 끝낼 때 전체 점검.
-    점검할 때마다 `build/check_runs/<날짜-시각>/`에 기록이 남고, 「기록」 메뉴에서 예전 것을 골라 불러온다. 남겨 둘 기록은
-    「보관」을 눌러 이름을 붙이면 `check_kept/<날짜-시각>/`에 복사된다(`build`를 지워도 남는다).
+    점검할 때마다 `catalogs/<버전>/check_runs/<날짜-시각>/`에 기록이 남고, 「기록」 메뉴에서 예전 것을 골라 불러온다. 남겨 둘 기록은
+    「보관」을 눌러 이름을 붙이면 `catalogs/<버전>/check_kept/<날짜-시각>/`에 복사된다(`build`를 지워도 남는다).
   - **점검 체크리스트** `docs/check-checklist.md`: 점검에서 나온 문제를 고치면 `catalog/check_fixed.json`에 경우(묶음·대상·모션·종류)·원인·
     고친 곳·다시 안 생기게 한 장치를 적고 `tools/check_all.py --checklist`로 문서를 다시 만든다. 같은 경우가 다시 나오면 점검 결과에
     「전에 고친 문제가 다시 생김」, 숨긴 것이 다시 나오면 「이전에 숨김」으로 나온다.
@@ -54,7 +58,8 @@
 종류를 새로 만들거나 바꾸거나 지우면 가이드의 종류 표와 사례도 함께 고친다.
 
 스튜디오 「헤어」 · 「악세사리」 · 「바디템」 탭(움직임 묶음, `catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이
-만들고 `catalog/accessory_parts.json`(헤어는 `catalog/hair_motion.json`)에 쓴다. 고치기 전에 `docs/item-motion.md`를 읽는다.
+만들고 지금 쓰는 카탈로그 버전 폴더의 `accessory_parts.json`(헤어는 `hair_motion.json`)에 쓴다(`catalogs/<버전>/`). `catalog/`의 같은 이름 파일은
+git에 남은 시험 설정이자 새 버전을 불러올 때 지금 버전이 없으면 복사하는 시작 설정이다. 고치기 전에 `docs/item-motion.md`를 읽는다.
 
 - 헤어(`pipeline/hair_motion.py`, `hair_plan.py`, 가이드 6절)는 모든 헤어가 기본으로 끝만 휘어 고개를 따라 출렁인다(정수리 · 이마 위는 고정, 0 · 마지막 프레임은
   쉬는 모양). 설정은 `hair_motion.load()`로만 읽는다. `with_hair`는 리그 · 모션의 사본에만 더하고 `item_rig`에 넣지 않는다(엔진 묶음이 바뀌지 않게).
