@@ -207,20 +207,64 @@ def _items_of(slots):
                if isinstance(slot, dict) and isinstance(slot.get("items"), list))
 
 
-def migrate_legacy():
-    """Once, on a Mac that worked before versions: with no AVATAR_CATALOG_DIR, no version loaded and a
-    ROOT/catalog/rigged, the catalog of that work (FIXTURE, 0.52.5) is copied into CATALOGS/0.52.5/ with a meta.json and SEED's settings, the
-    work moved into it (catalog/rigged, build/check_runs, build/check_cache, build/check_store, check_kept: the ones
-    there) and it is made the version in use. -> its name, or None when there was nothing to move.
-    The modules read their paths as they are imported: a process that moved must run itself again."""
-    rigged = ROOT / "catalog" / "rigged"
-    if os.environ.get("AVATAR_CATALOG_DIR") or versions() or not rigged.is_dir():
+def legacy_work():
+    """[(the work's name in a version folder, where it was before versions)]: what migrate_legacy moves."""
+    return [("rigged", ROOT / "catalog" / "rigged"), ("check_runs", ROOT / "build" / "check_runs"),
+            ("check_cache", ROOT / "build" / "check_cache"), ("check_store", ROOT / "build" / "check_store"),
+            ("check_kept", ROOT / "check_kept")]
+
+
+def _legacy_folder():
+    """The version folder migrate_legacy made (its meta.json says "legacy"), or None. Not a 0.52.5 loaded from a
+    master: that one is from null too when it was the first."""
+    folder = catalogs_dir() / LEGACY_VERSION
+    try:
+        meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return None
+    return folder if isinstance(meta, dict) and meta.get("legacy") is True and meta.get("from") is None else None
+
+
+def migrate_legacy():
+    """On a Mac that worked before versions: with no AVATAR_CATALOG_DIR, no version loaded and a ROOT/catalog/rigged,
+    the catalog of that work (FIXTURE, 0.52.5) is copied into CATALOGS/0.52.5/ with a meta.json ("legacy": true) and
+    SEED's settings and made the version in use; then the work (legacy_work: the ones there) is moved into it. A
+    move that failed is taken up again on the next call (the version made is there, the old place too), and a work
+    whose place in the version folder is taken already is left where it was (said on stderr), never written over.
+    -> the version's name when it was made or a work moved, else None. The modules read their paths as they are
+    imported: a process that moved must run itself again."""
+    if os.environ.get("AVATAR_CATALOG_DIR"):
+        return None
+    folder = _legacy_folder()
+    made = folder is None
+    if made:
+        if versions() or not (ROOT / "catalog" / "rigged").is_dir():
+            return None
+        folder = _make_legacy_version()
+        set_current(folder.name)  # (before the moves: a move that fails leaves a catalog to work on)
+    elif active() is None:
+        set_current(folder.name)
+    moved = False
+    for work, old in legacy_work():
+        if not old.exists():
+            continue
+        target = folder / work
+        if target.exists():
+            print(f"{old}을 옮기지 않고 둡니다: {target}이 이미 있습니다", file=sys.stderr)
+            continue
+        shutil.move(str(old), str(target))
+        moved = True
+    return folder.name if made or moved else None
+
+
+def _make_legacy_version():
+    """CATALOGS/0.52.5/ made of FIXTURE (aside, then one rename, as a load is), with its meta.json and SEED's
+    settings. -> the folder."""
     catalogs = catalogs_dir()
     catalogs.mkdir(parents=True, exist_ok=True)
     name = LEGACY_VERSION
     incoming = catalogs / f".incoming-{uuid.uuid4().hex}"
-    try:  # (the catalog made aside as a load is; the work is moved only into the folder once it is in the list)
+    try:  # (the work is moved only into the folder once it is in the list: clear_incoming never removes it)
         shutil.copytree(FIXTURE, incoming)
         for setting in SETTINGS:
             source = SEED / setting
@@ -231,19 +275,13 @@ def migrate_legacy():
         catalog = json.loads((incoming / "catalog.json").read_text(encoding="utf-8"))
         slots = catalog.get("slots") if isinstance(catalog.get("slots"), dict) else {}
         meta = {"version": name, "name": name, "loadedAt": time.time(), "sourceSha": source_sha(catalog), "from": None,
-                "items": _items_of(slots), "slots": len(slots)}
+                "items": _items_of(slots), "slots": len(slots), "legacy": True}
         (incoming / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         os.rename(incoming, catalogs / name)
     except BaseException:
         shutil.rmtree(incoming, ignore_errors=True)
         raise
-    for work, old in (("rigged", rigged), ("check_runs", ROOT / "build" / "check_runs"),
-                      ("check_cache", ROOT / "build" / "check_cache"), ("check_store", ROOT / "build" / "check_store"),
-                      ("check_kept", ROOT / "check_kept")):
-        if old.exists():
-            shutil.move(str(old), str(catalogs / name / work))
-    set_current(name)
-    return name
+    return catalogs / name
 
 
 def _strings(node):

@@ -4234,6 +4234,25 @@ class StudioHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
 
 
+def stop_earlier(port, wait=5.0):
+    """An earlier studio server on the port stopped, and the port let go, before this one touches the catalogs: it may
+    still be writing its work or loading a catalog (main clears what a load left and moves the old work next). Exits
+    when another program holds the port, or the port is still held after `wait` s."""
+    pids = listeners(port)
+    if not pids:
+        return
+    if not all(map(is_studio_server, pids)):
+        sys.exit(f"port {port} is in use by another program (see: lsof -iTCP:{port} -sTCP:LISTEN)")
+    for pid in pids:
+        os.kill(pid, signal.SIGTERM)
+    print(f"stopped the studio server already on port {port} (pid {', '.join(map(str, pids))})", flush=True)
+    deadline = time.time() + wait
+    while listeners(port):
+        if time.time() > deadline:
+            sys.exit(f"port {port} is still in use after stopping the earlier studio server")
+        time.sleep(0.1)
+
+
 def bind(port, wait=5.0):
     """The server on the port. An earlier studio server there is stopped first: it would keep
     rigging with the pipeline as it was when it started. Exits when another program holds the port."""
@@ -4262,6 +4281,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
+    stop_earlier(args.port)  # (first: an earlier server may still be writing its work or loading a catalog)
     catalog_store.clear_incoming()  # (what a load cut off by a stop left)
     moved = catalog_store.migrate_legacy()  # (this Mac's work of before versions, once)
     if moved:

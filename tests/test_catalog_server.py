@@ -185,16 +185,34 @@ def test_the_catalog_endpoints_refuse_other_sites(server, catalogs):  # noqa: F8
 
 
 def test_main_moves_the_old_work_then_runs_itself_again(monkeypatch):
-    """main(): what a cut-off load left is cleared and the old layout moved before the port is taken; after a move it
-    runs itself again (restart with no server) so every module's paths are read anew."""
+    """main(): an earlier studio server on the port stopped first (it may still be writing its work or loading), then
+    what a cut-off load left is cleared and the old layout moved before the port is taken; after a move it runs itself
+    again (restart with no server) so every module's paths are read anew."""
     calls = []
-    monkeypatch.setattr(studio_server.sys, "argv", ["studio_server.py", "--port", "0"])
+    monkeypatch.setattr(studio_server.sys, "argv", ["studio_server.py", "--port", "8799"])
+    monkeypatch.setattr(studio_server, "stop_earlier", lambda port: calls.append(("stop", port)))
     monkeypatch.setattr(catalog_store, "clear_incoming", lambda: calls.append("clear") or 0)
     monkeypatch.setattr(catalog_store, "migrate_legacy", lambda: calls.append("migrate") or "0.52.5")
     monkeypatch.setattr(studio_server, "restart", lambda *args: calls.append(("restart", args)))
     monkeypatch.setattr(studio_server, "bind", lambda *args, **kwargs: calls.append("bind"))
     studio_server.main()
-    assert calls == ["clear", "migrate", ("restart", ())]
+    assert calls == [("stop", 8799), "clear", "migrate", ("restart", ())]
+
+
+def test_an_earlier_studio_server_is_stopped_and_another_program_left_alone(monkeypatch):
+    killed, held = [], [[41]]
+    monkeypatch.setattr(studio_server, "listeners", lambda port: held[0])
+    monkeypatch.setattr(studio_server.os, "kill", lambda pid, sig: (killed.append(pid), held.__setitem__(0, [])))
+    monkeypatch.setattr(studio_server, "is_studio_server", lambda pid: True)
+    studio_server.stop_earlier(8799)
+    assert killed == [41]
+    studio_server.stop_earlier(8799)  # (none there: nothing to stop)
+    assert killed == [41]
+    held[0] = [42]
+    monkeypatch.setattr(studio_server, "is_studio_server", lambda pid: False)
+    with pytest.raises(SystemExit, match="port 8799 is in use by another program"):
+        studio_server.stop_earlier(8799)
+    assert killed == [41]
 
 
 def test_a_restart_stops_the_server_then_runs_itself_again(monkeypatch):
@@ -274,6 +292,7 @@ def test_legacy_work_moves_once(legacy):
     assert (version / "hair_motion.json").read_text() == '{"hair": 2}'
     meta = json.loads((version / "meta.json").read_text())
     assert (meta["version"], meta["name"], meta["from"], meta["items"], meta["slots"]) == ("0.52.5", "0.52.5", None, 2, 2)
+    assert meta["legacy"] is True
     assert meta["sourceSha"] == catalog_store.source_sha(master) and isinstance(meta["loadedAt"], float)
     assert (root / "catalogs" / "current").read_text().strip() == "0.52.5"
     assert catalog_store.active_name() == "0.52.5"
@@ -293,3 +312,69 @@ def test_nothing_moves_without_old_work_or_with_a_catalog_given(legacy, monkeypa
     (root / "catalogs" / "0.53.0" / "meta.json").write_text("{}")
     assert catalog_store.migrate_legacy() is None  # (a version loaded already)
     assert (root / "catalog" / "rigged").is_dir() and not (root / "catalogs" / "0.52.5").exists()
+
+
+def test_a_move_that_failed_is_taken_up_on_the_next_call(legacy, monkeypatch):
+    """The version is in use as soon as it is made: a move failing midway (a permission, a clash) leaves a catalog to
+    work on, and the next call moves what is left."""
+    root, _ = legacy
+    (root / "catalog" / "rigged").mkdir()
+    (root / "catalog" / "rigged" / "x").write_text("rigged")
+    (root / "build" / "check_runs").mkdir(parents=True)
+    (root / "build" / "check_runs" / "r").write_text("run")
+    (root / "check_kept" / "k").mkdir(parents=True)
+    real, seen = catalog_store.shutil.move, []
+
+    def failing_second(source, dest):
+        seen.append(source)
+        if len(seen) == 2:
+            raise PermissionError(f"cannot move {source}")
+        return real(source, dest)
+
+    monkeypatch.setattr(catalog_store.shutil, "move", failing_second)
+    with pytest.raises(PermissionError):
+        catalog_store.migrate_legacy()
+    version = root / "catalogs" / "0.52.5"
+    assert (root / "catalogs" / "current").read_text().strip() == "0.52.5"
+    assert catalog_store.active_name() == "0.52.5"
+    assert (version / "rigged" / "x").is_file()
+    assert (root / "build" / "check_runs" / "r").is_file() and (root / "check_kept" / "k").is_dir()
+
+    monkeypatch.setattr(catalog_store.shutil, "move", real)
+    assert catalog_store.migrate_legacy() == "0.52.5"
+    assert (version / "check_runs" / "r").read_text() == "run" and (version / "check_kept" / "k").is_dir()
+    assert not (root / "build" / "check_runs").exists() and not (root / "check_kept").exists()
+    assert catalog_store.migrate_legacy() is None
+
+
+def test_a_work_whose_place_is_taken_is_left_where_it_was(legacy, capsys):
+    root, _ = legacy
+    (root / "catalog" / "rigged").mkdir()
+    (root / "catalog" / "rigged" / "x").write_text("rigged")
+    assert catalog_store.migrate_legacy() == "0.52.5"
+    version = root / "catalogs" / "0.52.5"
+    (root / "catalog" / "rigged").mkdir()  # (the old place again, and another place filled)
+    (root / "catalog" / "rigged" / "y").write_text("new")
+    (root / "check_kept").mkdir()
+    (root / "check_kept" / "k").write_text("kept")
+    capsys.readouterr()
+    assert catalog_store.migrate_legacy() == "0.52.5"  # (check_kept moved; rigged left)
+    assert (version / "rigged" / "x").read_text() == "rigged" and not (version / "rigged" / "y").exists()
+    assert (root / "catalog" / "rigged" / "y").read_text() == "new"
+    assert (version / "check_kept" / "k").read_text() == "kept"
+    err = capsys.readouterr().err
+    assert str(root / "catalog" / "rigged") in err and str(version / "rigged") in err
+    assert catalog_store.migrate_legacy() is None  # (nothing more to move: no restart over and over)
+    assert (root / "catalog" / "rigged" / "y").is_file()
+
+
+def test_a_first_catalog_loaded_as_0_52_5_is_not_taken_for_the_moved_one(legacy):
+    """A master 0.52.5 loaded first is from null too, but has no "legacy": old work is not moved into it."""
+    root, _ = legacy
+    folder = root / "catalogs" / "0.52.5"
+    folder.mkdir(parents=True)
+    (folder / "meta.json").write_text(json.dumps({"version": "0.52.5", "from": None}))
+    (root / "build" / "check_runs").mkdir(parents=True)
+    (root / "catalog" / "rigged").mkdir()
+    assert catalog_store.migrate_legacy() is None
+    assert (root / "build" / "check_runs").is_dir() and not (folder / "check_runs").exists()
