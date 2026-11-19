@@ -112,6 +112,12 @@ def test_a_folder_name_is_never_a_dot_or_hidden():
     assert catalog_store.folder_name(".incoming-x", set()) == "incoming-x"
 
 
+def test_a_folder_name_is_never_the_pointer_files_name():
+    assert catalog_store.folder_name("current", set()) == "current-2"
+    assert catalog_store.folder_name("Current", set()) == "Current-2"
+    assert catalog_store.folder_name("current", {"current-2"}) == "current-3"
+
+
 def test_versions_newest_first(catalogs):
     _version(catalogs, "a", version="1", loadedAt=1)
     _version(catalogs, "b", version="2", loadedAt=2)

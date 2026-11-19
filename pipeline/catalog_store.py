@@ -20,6 +20,7 @@ SEED = ROOT / "catalog"  # what git keeps: the settings a version folder starts 
 SETTINGS = ("accessory_parts.json", "hair_motion.json")  # what a version folder keeps of the designers' settings
 WORK = ("rigged", "check_runs", "check_cache", "check_kept", "check_store")  # what a version folder keeps of the work
 NAME_LENGTH = 32
+RESERVED = ("current",)  # names in CATALOGS that are not version folders: the pointer file's
 NO_CATALOG = "카탈로그를 먼저 불러오세요"
 
 
@@ -104,10 +105,11 @@ def work_path(name, legacy):
 
 def folder_name(version, taken):
     """The folder a catalog version is loaded into: its letters, digits and . _ - (the rest become _) up to NAME_LENGTH,
-    no leading dot (not . or .. or a hidden folder), -2, -3 ... when taken."""
+    no leading dot (not . or .. or a hidden folder), -2, -3 ... when taken or reserved (current, in any case: the
+    pointer file's name, and a Mac's folders do not tell Current from current)."""
     base = re.sub(r"[^A-Za-z0-9._-]", "_", version)[:NAME_LENGTH].lstrip(".") or "catalog"
     name, number = base, 1
-    while name in taken:
+    while name in taken or name.lower() in RESERVED:
         number += 1
         name = f"{base}-{number}"
     return name
