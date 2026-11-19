@@ -242,6 +242,31 @@ def test_a_restart_stops_the_server_then_runs_itself_again(monkeypatch):
     assert calls == [run]
 
 
+def test_a_restart_asked_by_a_request_outlives_the_server(monkeypatch):
+    """The switch's request is answered on a daemon thread (the server's handlers): the restart's thread is not one
+    (it would take that from the thread starting it), or the process ends as serve_forever returns, before it runs
+    itself again: the switch then stopped the studio."""
+    import threading
+    real, started = threading.Thread, []
+    monkeypatch.setattr(studio_server.threading, "Thread",
+                        lambda *args, **kwargs: started.append(real(*args, **kwargs)) or started[-1])
+    monkeypatch.setattr(studio_server, "RESTART_DELAY", 0)
+    monkeypatch.setattr(studio_server.os, "execv", lambda path, args: None)
+
+    class Server:
+        def shutdown(self):
+            pass
+
+        def server_close(self):
+            pass
+
+    handler = real(target=studio_server.restart, args=(Server(),), daemon=True)
+    handler.start()
+    handler.join(10)
+    assert len(started) == 1 and started[0].daemon is False
+    started[0].join(10)
+
+
 # ---- this Mac's work of before versions, moved once ----
 
 @pytest.fixture
@@ -312,6 +337,17 @@ def test_nothing_moves_without_old_work_or_with_a_catalog_given(legacy, monkeypa
     (root / "catalogs" / "0.53.0" / "meta.json").write_text("{}")
     assert catalog_store.migrate_legacy() is None  # (a version loaded already)
     assert (root / "catalog" / "rigged").is_dir() and not (root / "catalogs" / "0.52.5").exists()
+
+
+def test_nothing_moves_with_a_catalogs_folder_given(legacy, monkeypatch):
+    """AVATAR_CATALOGS_DIR (the tests: a studio server started on a catalogs folder of their own) never takes this
+    checkout's work into that folder."""
+    root, _ = legacy
+    (root / "catalog" / "rigged").mkdir()
+    (root / "catalog" / "rigged" / "x").write_text("rigged")
+    monkeypatch.setenv("AVATAR_CATALOGS_DIR", str(root / "elsewhere"))
+    assert catalog_store.migrate_legacy() is None
+    assert (root / "catalog" / "rigged" / "x").is_file() and not (root / "elsewhere").exists()
 
 
 def test_a_move_that_failed_is_taken_up_on_the_next_call(legacy, monkeypatch):

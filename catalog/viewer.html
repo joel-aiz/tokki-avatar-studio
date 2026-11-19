@@ -23,7 +23,9 @@
   chat.js, package.js; jobs.js: the jobs the tabs start; settings.js: 설정, the AI connection; create.js: 모션 만들기,
   the 모션 tab's '+' card; plan.js: its 연출안 card; brief.js: the new graphics' areas, the mark and the boxes drawn on
   the preview; history.js: 히스토리, the maker's drafts by work, opened in the maker; main.js: the tabs
-  and the page put up). Loaded in order, they share one scope.
+  and the page put up). Loaded in order, they share one scope. studio/boot.js puts them in (STUDIO_SCRIPTS) when
+  viewer-data.js has a catalog, with catalogs.js (the header's catalog menu: the versions loaded, switched to, loaded,
+  deleted); with none, catalogs.js alone makes the whole page 「카탈로그 없음」 with its 카탈로그 불러오기.
 -->
 <style>
   :root {
@@ -440,6 +442,26 @@
   #ask-yes-title { font-size: 14.5px; }
   #ask-yes-text { margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-line; }
   header .header-end { margin-left: auto; align-self: center; }
+  /* the catalog menu beside the version (catalogs.js): its button, what it is doing, and the list it opens */
+  .catalog-menu { position: relative; align-self: center; display: flex; gap: 8px; align-items: center; }
+  .catalog-menu > button { padding: 3px 9px; font-size: 13px; }
+  .catalog-status { color: var(--muted); font-size: 13px; }
+  .catalog-status.bad { color: var(--danger); }
+  .catalog-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 3000; min-width: 280px; max-width: calc(100vw - 32px);
+                  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px;
+                  box-shadow: 0 6px 20px rgba(0, 0, 0, .14); display: grid; gap: 4px; }
+  .catalog-list[hidden] { display: none; }
+  .catalog-version { display: flex; gap: 6px; align-items: center; }
+  .catalog-pick { flex: 1; text-align: left; border-color: transparent; overflow-wrap: anywhere; }
+  .catalog-version[aria-current="true"] .catalog-pick { background: var(--accent-soft); border-color: var(--accent); cursor: default; }
+  .catalog-when, .catalog-in-use { color: var(--muted); font-size: 12.5px; }
+  .catalog-empty { color: var(--muted); font-size: 13px; margin: 4px 6px; }
+  .catalog-list hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
+  /* 카탈로그 없음 (catalogs.js showNoCatalog): the whole page, till a master catalog is loaded */
+  .no-catalog { max-width: 520px; margin: 12vh auto 0; padding: 0 16px; text-align: center; display: grid; gap: 14px; justify-items: center; }
+  .no-catalog h1 { font-size: 20px; margin: 0; }
+  .no-catalog p { margin: 0; color: var(--muted); line-height: 1.6; }
+  .no-catalog .catalog-status { min-height: 1.6em; }
   /* 설정 (settings.js): the AI connection of 모션 만들기 */
   .ask form.settings-form { width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
   .settings-form h2 { font-size: 15px; margin: 0; }
@@ -797,6 +819,7 @@
 </head>
 <body>
 <header><h1>Avatar Studio</h1><span id="meta"></span>
+  <div class="catalog-menu" id="catalog-menu"></div>
   <button type="button" class="header-end" id="btn-settings" title="모션 만들기가 AI를 부르는 방식(API 키 / 이 맥의 Claude Code), 모델, 최대 토큰">설정</button></header>
 <main class="layout">
   <!-- the tabs over both columns: each tab's preview and panel under them -->
@@ -1421,22 +1444,6 @@
 <script src="vendor/lottie.min.js"></script>
 <script>window.lottie || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"><\/script>');</script>
 <script src="viewer-data.js"></script>
-<script src="rig_engine.js"></script>
-<script src="studio/avatar.js"></script>
-<script src="studio/motion.js"></script>
-<script src="studio/checks.js"></script>
-<script src="studio/acting.js"></script>
-<script src="studio/rig.js"></script>
-<script src="studio/chat.js"></script>
-<script src="studio/jobs.js"></script>
-<script src="studio/settings.js"></script>
-<script src="studio/create.js"></script>
-<script src="studio/plan.js"></script>
-<script src="studio/brief.js"></script>
-<script src="studio/history.js"></script>
-<script src="studio/package.js"></script>
-<script src="studio/items.js"></script>
-<script src="studio/itemedit.js"></script>
-<script src="studio/main.js"></script>
+<script src="studio/boot.js"></script>
 </body>
 </html>

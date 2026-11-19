@@ -174,7 +174,8 @@ def test_the_history_tab_comes_after_the_joints_lab():
                      "chat", "check", "package"], modes
     assert '<button type="button" data-mode="history" aria-pressed="false">히스토리</button>' in html
     assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
-    assert html.index('src="studio/brief.js"') < html.index('src="studio/history.js"') < html.index('src="studio/main.js"')
+    boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()  # (the scripts' order: boot.js puts them in)
+    assert boot.index('"studio/brief.js"') < boot.index('"studio/history.js"') < boot.index('"studio/main.js"')
     assert "움직임 (아바타, 헤어, 악세사리, 바디템, 리깅, 모아보기, 히스토리)" in html
     # (the 움직임 group: 아바타 first, then the items' tabs as 편집 groups them)
     for mode, label in (("motion", "아바타"), ("hairitems", "헤어"), ("accitems", "악세사리"), ("bodyitems", "바디템")):
@@ -1098,8 +1099,9 @@ def test_the_page_has_the_plan_buttons_the_card_and_the_overlay():
     # the overlay is over the preview (in its holder, moved into the maker with it)
     holder = re.search(r'<div class="frame-holder">(.*?)</div>\s*<div class="player-wrap"', html, re.S).group(1)
     assert 'id="frame"' in holder and re.search(r'id="brief-overlay"[^>]*\bhidden\b', holder), holder
-    assert html.index('src="studio/create.js"') < html.index('src="studio/plan.js"') < html.index('src="studio/brief.js"') \
-        < html.index('src="studio/main.js"')
+    boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()  # (the scripts' order: boot.js puts them in)
+    assert boot.index('"studio/create.js"') < boot.index('"studio/plan.js"') < boot.index('"studio/brief.js"') \
+        < boot.index('"studio/main.js"')
     # the card's code is plan.js's; brief.js keeps the preview's overlay only
     brief = (ROOT / "catalog" / "studio" / "brief.js").read_text()
     for gone in ("briefCardHtml", "briefAct", "briefBlock", "openBrief", "createBrief", "step-edge", "ignoreImpossible"):

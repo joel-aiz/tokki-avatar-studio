@@ -981,7 +981,9 @@ def restart(server=None):
         os.execv(sys.executable, [sys.executable, *sys.argv])
     if server is None:
         return again()
-    threading.Thread(target=again).start()  # (not a daemon: the process waits for it as serve_forever returns)
+    # (not a daemon, said outright: the process waits for it as serve_forever returns. A thread takes it from the one
+    # starting it, and the switch's request is answered on a daemon thread: the process ended before running again)
+    threading.Thread(target=again, daemon=False).start()
 
 
 def jobs_going():

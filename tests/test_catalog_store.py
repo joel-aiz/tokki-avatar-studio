@@ -253,6 +253,30 @@ def test_the_default_download_is_looked_up_when_a_master_loads(loading, monkeypa
     assert sorted(calls) == asset_urls(master)
 
 
+def test_the_default_download_copies_from_a_folder_given_for_the_tests(tmp_path, monkeypatch):
+    """AVATAR_CATALOG_FETCH_FROM (a studio server a browser test starts, which no monkeypatch reaches): the file of the
+    same path in that folder is copied, no network; a file it does not have fails as a download would."""
+    monkeypatch.setenv("AVATAR_CATALOG_FETCH_FROM", str(FIXTURE))
+    monkeypatch.setattr(catalog_store.fetch_catalog, "fetch", lambda *args: pytest.fail("the network was used"))
+    url = "https://test.s3.amazonaws.com/base/body.7c1edc1c.svg"
+    dest = tmp_path / "assets" / "base" / "body.7c1edc1c.svg"
+    assert catalog_store.default_fetch(url, dest, None) == (url, "ok")
+    assert dest.read_bytes() == (FIXTURE / "assets" / "base" / "body.7c1edc1c.svg").read_bytes()
+    missing = "https://test.s3.amazonaws.com/base/none.svg"
+    found, status = catalog_store.default_fetch(missing, tmp_path / "assets" / "base" / "none.svg", None)
+    assert found == missing and status.startswith("failed") and not (tmp_path / "assets" / "base" / "none.svg").exists()
+
+
+def test_without_the_folder_the_default_download_is_the_scripts(tmp_path, monkeypatch):
+    monkeypatch.delenv("AVATAR_CATALOG_FETCH_FROM", raising=False)
+    calls = []
+    monkeypatch.setattr(catalog_store.fetch_catalog, "fetch", lambda *args: calls.append(args) or (args[0], "ok"))
+    dest = tmp_path / "a.svg"
+    assert catalog_store.default_fetch("https://test.s3.amazonaws.com/base/a.svg", dest, None) == (
+        "https://test.s3.amazonaws.com/base/a.svg", "ok")
+    assert calls == [("https://test.s3.amazonaws.com/base/a.svg", dest, None)]
+
+
 def test_the_same_master_is_found(loading):
     master = master_of_fixture()
     assert catalog_store.find_same(master) is None

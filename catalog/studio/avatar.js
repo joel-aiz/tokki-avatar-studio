@@ -5,7 +5,7 @@
 
   const RAW = window.AVATAR_CATALOG, FILES = window.AVATAR_FILES || {}, THUMBS = window.AVATAR_THUMBS || {};
   const $ = (id) => document.getElementById(id);
-  if (!RAW) {
+  if (!RAW) {  // (not met through boot.js: with no catalog it loads catalogs.js alone, whose 「카탈로그 없음」 says what to do)
     document.body.innerHTML = "<p style='padding:20px'>viewer-data.js 가 없습니다. <code>python3 tools/build_catalog_viewer.py</code> 를 먼저 실행하세요.</p>";
     throw new Error("viewer-data.js is missing");  // (the scripts after this one fail too: the page says why)
   }

@@ -287,9 +287,90 @@ def test_the_motion_tab_has_the_create_card_and_the_settings():
     settings menu in the header sets the AI connection (studio/settings.js)."""
     html = (ROOT / "catalog" / "viewer.html").read_text()
     js = (ROOT / "catalog" / "studio" / "motion.js").read_text()
-    assert 'id="panel-create"' in html and 'id="btn-settings"' in html and "studio/create.js" in html
-    assert "studio/settings.js" in html
+    boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()  # (the page's scripts: boot.js puts them in)
+    assert 'id="panel-create"' in html and 'id="btn-settings"' in html and '"studio/create.js"' in boot
+    assert '"studio/settings.js"' in boot
     assert "new-motion" in js  # the '+' card's class
+
+
+STUDIO_SCRIPTS = ["rig_engine.js", "studio/avatar.js", "studio/motion.js", "studio/checks.js", "studio/acting.js",
+                  "studio/rig.js", "studio/chat.js", "studio/jobs.js", "studio/settings.js", "studio/create.js",
+                  "studio/plan.js", "studio/brief.js", "studio/history.js", "studio/package.js", "studio/items.js",
+                  "studio/itemedit.js", "studio/main.js"]
+
+
+def test_the_page_puts_its_scripts_in_through_boot_js():
+    """viewer.html loads the catalog's data and boot.js; boot.js puts the studio's scripts in, in their order (they
+    share one scope: each uses what the ones before it declared), only when there is a catalog."""
+    html = (ROOT / "catalog" / "viewer.html").read_text()
+    tags = re.findall(r'<script src="([^"]+)"></script>', html)
+    assert tags == ["vendor/lottie.min.js", "viewer-data.js", "studio/boot.js"], tags
+    boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()
+    listed = re.search(r"const STUDIO_SCRIPTS = \[(.*?)\];", boot, re.S).group(1)
+    assert re.findall(r'"([^"]+)"', listed) == STUDIO_SCRIPTS
+    assert 'id="catalog-menu"' in html and html.index('id="meta"') < html.index('id="catalog-menu"') \
+        < html.index('id="btn-settings"')
+
+
+def test_a_studio_without_a_catalog_loads_one_from_a_file(tmp_path):
+    """No catalog loaded: the whole page is the 「카탈로그 없음」 screen (no studio script runs); a master catalog json put
+    in its file box is loaded as a job (the download: the fixture's files, AVATAR_CATALOG_FETCH_FROM), switched to (the
+    server runs itself again) and the page reads itself anew on it; the header's catalog menu lists it, in use. The
+    server is started here, not by run_server: it runs itself again on the switch (the same process)."""
+    from test_catalog_store import master_of_fixture
+    master, other = tmp_path / "master.json", tmp_path / "other.json"
+    master.write_text(json.dumps(master_of_fixture()))
+    other.write_text(json.dumps({**master_of_fixture(), "version": "0.53.0"}))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {k: v for k, v in os.environ.items() if k != "AVATAR_CATALOG_DIR"}
+    env.update({"AVATAR_CATALOGS_DIR": str(tmp_path / "catalogs"),
+                "AVATAR_CATALOG_FETCH_FROM": str(ROOT / "tests" / "fixtures" / "catalog"),
+                "AVATAR_ASSET_BASE_URL": "",  # (not this Mac's .env.local: the master's own addresses)
+                "AVATAR_REVEAL_LOG": os.devnull})
+    log = tmp_path / "server.log"
+    with open(log, "w") as out:
+        proc = subprocess.Popen([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
+                                cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.time() + 20
+        while True:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/catalogs", timeout=1) as r:
+                    assert json.loads(r.read()) == {"current": None, "versions": []}
+                break
+            except (urllib.error.URLError, ConnectionError, TimeoutError):
+                assert time.time() < deadline and proc.poll() is None, log.read_text()
+                time.sleep(0.1)
+        run = subprocess.run(["node", str(ROOT / "tests" / "viewer_catalogs.js"), f"http://127.0.0.1:{port}/viewer.html",
+                              str(master), str(other)], capture_output=True, text=True, cwd=ROOT, timeout=300)
+        assert run.returncode == 0, run.stderr + log.read_text()
+        got = json.loads(run.stdout)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    assert got["errors"] == [], got
+    assert got["noCatalog"] == "카탈로그 없음" and got["button"] == "카탈로그 불러오기", got
+    assert "studio/catalogs.js" in got["scripts"] and not set(STUDIO_SCRIPTS) & set(got["scripts"]), got["scripts"]
+    loads = "\n에셋을 내려받고, 지금 버전의 아이템 모션 설정을 복사해 시작합니다"
+    # (a catalog loaded is switched to without asking again; deleting one asks)
+    assert got["dialogs"] == [f"0.52.5을 불러옵니다 · 슬롯 27개 · 아이템 522개{loads}",
+                              f"0.53.0을 불러옵니다 · 슬롯 27개 · 아이템 522개{loads}",
+                              "0.52.5과 그 버전에서 한 모션 작업이 지워집니다. 지울까요?"], got["dialogs"]
+    first, second, deleted = got["first"], got["second"], got["deleted"]
+    assert first["meta"].startswith("카탈로그 0.52.5 · 슬롯 "), first
+    assert first["versions"] == ["0.52.5"] and first["current"] == ["0.52.5"] and first["deletes"] == 0, first
+    assert first["other"] == "다른 카탈로그 불러오기"
+    assert second["meta"].startswith("카탈로그 0.53.0 · 슬롯 "), second
+    assert second["versions"] == ["0.53.0", "0.52.5"] and second["current"] == ["0.53.0"] and second["deletes"] == 1, second
+    assert deleted["versions"] == ["0.53.0"] and deleted["current"] == ["0.53.0"] and deleted["deletes"] == 0, deleted
+    assert (tmp_path / "catalogs" / "current").read_text().strip() == "0.53.0"
+    assert sorted(p.name for p in (tmp_path / "catalogs").iterdir()) == ["0.53.0", "current"]
 
 
 def test_a_server_let_go_before_its_end_is_stopped(store):  # noqa: F811

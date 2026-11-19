@@ -44,8 +44,7 @@ NAME_LENGTH = 32
 RESERVED = ("current",)  # names in CATALOGS that are not version folders: the pointer file's
 MAX_MASTER_BYTES = 10_000_000  # the largest master catalog json
 NO_CATALOG = "카탈로그를 먼저 불러오세요"
-# how load_master downloads an asset when it is given no other: (url, dest, base_url) -> (url, status)
-default_fetch = fetch_catalog.fetch
+FETCH_FROM = "AVATAR_CATALOG_FETCH_FROM"  # (default_fetch: for the tests only)
 
 
 class NoCatalog(ValueError):
@@ -53,6 +52,22 @@ class NoCatalog(ValueError):
 
     def __init__(self, message=NO_CATALOG):
         super().__init__(message)
+
+
+def default_fetch(url, dest, base_url=None):
+    """How load_master downloads an asset when it is given no other: (url, dest, base_url) -> (url, status), the
+    script's (fetch_catalog.fetch). For the tests only: with AVATAR_CATALOG_FETCH_FROM=<a catalog folder> (a studio
+    server a browser test starts, which no monkeypatch reaches) the file of the same path in that folder
+    (assets/<folder>/<file>) is copied, no network; one it does not have fails as a download would."""
+    source = os.environ.get(FETCH_FROM)
+    if not source:
+        return fetch_catalog.fetch(url, dest, base_url)
+    found = Path(source) / fetch_catalog.local_path(url)
+    if not found.is_file():
+        return url, f"failed: {found} not found ({FETCH_FROM})"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(found, dest)
+    return url, "ok"
 
 
 def catalogs_dir():
@@ -226,14 +241,15 @@ def _legacy_folder():
 
 
 def migrate_legacy():
-    """On a Mac that worked before versions: with no AVATAR_CATALOG_DIR, no version loaded and a ROOT/catalog/rigged,
+    """On a Mac that worked before versions: with no AVATAR_CATALOG_DIR nor AVATAR_CATALOGS_DIR (the tests: a catalogs
+    folder of their own never takes this checkout's work), no version loaded and a ROOT/catalog/rigged,
     the catalog of that work (FIXTURE, 0.52.5) is copied into CATALOGS/0.52.5/ with a meta.json ("legacy": true) and
     SEED's settings and made the version in use; then the work (legacy_work: the ones there) is moved into it. A
     move that failed is taken up again on the next call (the version made is there, the old place too), and a work
     whose place in the version folder is taken already is left where it was (said on stderr), never written over.
     -> the version's name when it was made or a work moved, else None. The modules read their paths as they are
     imported: a process that moved must run itself again."""
-    if os.environ.get("AVATAR_CATALOG_DIR"):
+    if os.environ.get("AVATAR_CATALOG_DIR") or os.environ.get("AVATAR_CATALOGS_DIR"):
         return None
     folder = _legacy_folder()
     made = folder is None

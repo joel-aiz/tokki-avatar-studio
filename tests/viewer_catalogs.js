@@ -1,0 +1,54 @@
+// A studio with no catalog (catalog/studio/boot.js, catalogs.js): the page is the 「카탈로그 없음」 screen; a master
+// catalog json put in its file box is loaded (the confirms accepted), the server runs again on it and the page reads
+// itself anew; then the header's catalog menu lists the versions. A second master (another version) put in the menu's
+// file box (다른 카탈로그 불러오기) is loaded and switched to the same way, and the first one deleted from the menu.
+// Prints what it saw, the dialogs' words and the script errors met on the way.
+// usage: node tests/viewer_catalogs.js <viewer url> <master.json> <another master.json>
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+
+(async () => {
+  const [url, masterPath, otherPath] = process.argv.slice(2);
+  const browser = await puppeteer.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
+  try {
+    const page = await browser.newPage();
+    const errors = [], dialogs = [];
+    page.on('pageerror', (e) => errors.push(String(e.message || e)));
+    page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+    await page.goto(url, { waitUntil: 'networkidle0' });
+    const noCatalog = await page.$eval('.no-catalog h1', (e) => e.textContent);
+    const button = await page.$eval('#btn-catalog-load', (e) => e.textContent);
+    // (the scripts fetched: the screen takes the body's script tags away with the rest)
+    const scripts = await page.evaluate(() => performance.getEntriesByType('resource')
+      .map((r) => new URL(r.name).pathname.slice(1)).filter((p) => p.endsWith('.js')));
+    // a master put in the file box: loaded, switched to, the page read anew -> what the header and its menu show
+    const loadFrom = async (file) => {
+      const reloaded = page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 120000 });
+      await (await page.$('#catalog-file')).uploadFile(file);
+      await reloaded;
+      await page.waitForFunction(() => !!window.studioSetsReady, { timeout: 30000 });
+      await page.evaluate(() => window.studioSetsReady);
+      return { meta: await page.$eval('#meta', (e) => e.textContent), ...await menu() };
+    };
+    const menu = async () => {
+      if (await page.$eval('#catalog-list', (e) => e.hidden)) await page.click('#btn-catalog-menu');
+      await page.waitForSelector('#catalog-menu .catalog-version', { timeout: 10000 });
+      return page.evaluate(() => ({
+        versions: [...document.querySelectorAll('#catalog-menu .catalog-version .catalog-name')].map((e) => e.textContent),
+        current: [...document.querySelectorAll('#catalog-menu .catalog-version[aria-current="true"] .catalog-name')]
+          .map((e) => e.textContent),
+        deletes: document.querySelectorAll('#catalog-menu .catalog-delete').length,
+        other: document.getElementById('btn-catalog-other').textContent,
+      }));
+    };
+    const first = await loadFrom(masterPath);
+    const second = await loadFrom(otherPath);
+    await page.click('#catalog-menu .catalog-delete');
+    await page.waitForFunction(() => document.querySelectorAll('#catalog-menu .catalog-version').length === 1,
+      { timeout: 10000 });
+    const deleted = await menu();
+    process.stdout.write(JSON.stringify({ noCatalog, button, scripts, first, second, deleted, dialogs, errors }));
+  } finally {
+    await browser.close();
+  }
+})();
