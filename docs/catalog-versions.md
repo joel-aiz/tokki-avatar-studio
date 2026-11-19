@@ -57,7 +57,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 ## 3. 경로는 `catalog_store` 한 곳에서 읽는다
 
 다른 모듈은 `catalog/...` 같은 고정 경로를 쓰지 않고 `pipeline/catalog_store.py`에서 읽는다(`catalog_json()`, `assets()`, `viewer_data()`,
-`settings_path(name)`, `work_path(name, legacy)`). 지금 버전은 호출할 때마다 읽는다. 값을 들고 있지 않다.
+`settings_path(name)`, `work_path(name, legacy)`). 지금 버전(`active()`)은 호출할 때마다 읽는다.
 
 지금 버전 폴더(`active()`)를 정하는 순서:
 1. 환경 변수 `AVATAR_CATALOG_DIR`가 있으면 그 폴더(시험 · 엔진 기준 파일 · 한 카탈로그에만 돌리는 도구).
@@ -68,8 +68,10 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 작업(`rigged/` 등)은 예전 자리(`catalog/rigged`, `build/check_*`, `check_kept/`)에서 읽는다.
 기존 환경 변수(`AVATAR_RIGGED_DIR`, `AVATAR_ACCESSORY_PARTS`, `AVATAR_HAIR_MOTION`, `AVATAR_CHECK_CACHE` · `_RUNS` · `_KEPT` · `_STORE`)는 위 순서보다 먼저 쓴다.
 
-**전환은 서버를 다시 시작해서 한다.** 모듈들이 경로를 import 때 정해 두고, 서버는 리그 · 연기 상태를 메모리에 들고 있기 때문이다. 일부만 예전 버전을
-읽는 일이 없게 `catalogs/current`를 쓴 뒤 서버가 같은 인자로 자기 자신을 다시 실행한다(`os.execv`, `studio_server.restart`).
+**전환은 서버를 다시 시작해서 한다.** 카탈로그 파일(`catalog.json`, `viewer-data.js`, `assets/`)은 요청마다 지금 버전에서 읽지만, 작업 · 설정 경로
+(`catalog_rig.RIGGED`, `checks.CACHE`, `check_all.RUNS` · `KEPT` · `STORE`, `accessories.ACCESSORY_PARTS`, `hair_motion.HAIR_MOTION`)는 모듈을 import할 때
+정해지고, 서버는 리그 · 연기 상태를 메모리에 들고 있다. 서버를 다시 시작하지 않고 `catalogs/current`만 바뀌면 새 버전의 카탈로그에 예전 버전의 모션 조각 · 설정 ·
+점검 기록이 섞인다. 그래서 스튜디오의 전환은 `catalogs/current`를 쓴 뒤 서버가 같은 인자로 자기 자신을 다시 실행한다(`os.execv`, `studio_server.restart`).
 
 ## 4. 쓰는 법
 
@@ -89,7 +91,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 2. 확인 창: 「0.53.0을 불러옵니다 · 슬롯 27개 · 아이템 534개」. 확인하면 `POST /api/catalogs/load`로 보낸다.
 3. 서버가 같은 검사를 다시 하고(`catalog_store.check_master`), 같은 내용의 버전이 이미 있으면 작업 없이 `{"same": 이름}`을 돌려준다. 페이지는
    「이미 불러온 버전입니다. 그 버전으로 바꿀까요?」를 묻는다. 아니면 작업(`action: "catalog"`, 일반 작업 큐)을 올리고 에셋을 내려받는 동안 진행(`에셋 n/m`)을 보인다.
-4. 작업이 끝나면 페이지가 바로 그 버전으로 전환한다(5).
+4. 작업이 끝나면 페이지가 바로 그 버전으로 전환한다(아래 「전환 · 지우기」).
 
 불러오기는 지금 버전을 바꾸지 않는다. 전환이 따로 한 단계이고, 스튜디오의 흐름이 이어서 부를 뿐이다.
 
@@ -106,12 +108,15 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 ### 터미널
 
 ```
-./fetch_catalog.sh <master.json> [--base-url URL]       새 버전으로 불러오고 지금 버전으로 둔다(스튜디오와 같은 함수)
+./fetch_catalog.sh <master.json> [--base-url URL]         새 버전으로 불러오고 지금 버전으로 둔다(스튜디오와 같은 함수)
+.venv/bin/python pipeline/catalog_store.py load <master.json> [--use]   새 버전으로 불러온다(--use: 지금 버전으로도 둔다)
 .venv/bin/python pipeline/catalog_store.py list           불러온 버전(* = 지금 버전)
 .venv/bin/python pipeline/catalog_store.py use <이름>      지금 버전을 바꾼다
 ```
 
-이미 돌고 있는 스튜디오 서버는 `use` · `fetch_catalog.sh` 뒤에도 예전 버전으로 돈다(경로를 시작할 때 읽는다). 서버를 다시 실행해야(`./studio.sh --open`) 새 버전을 읽는다.
+터미널에서 `use` 또는 `fetch_catalog.sh`(`load --use`)로 지금 버전을 바꾼 뒤에는 스튜디오를 다시 실행한다(`./studio.sh --open`). 이미 돌고 있는 서버는 다시 실행하기
+전까지 새 버전의 카탈로그 파일을 읽으면서 모션 조각 · 설정 · 점검 기록은 예전 버전의 것을 쓴다(3절). 스튜디오의 「카탈로그 ▾」 메뉴로 바꾸면 서버가
+스스로 다시 실행하므로 섞이지 않는다.
 같은 내용의 마스터는 다시 만들지 않고 「already loaded as <이름>」으로 그 버전을 쓴다.
 
 ## 5. 불러오기가 만드는 것
@@ -119,7 +124,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 `catalog_store.load_master`가 한다.
 
 1. `check_master`: JSON 객체, `version` · `slots` · `tabs`, 10MB 이하, 에셋 주소는 https이고 경로가 올바르며 호스트가 S3(`.amazonaws.com`) 또는
-   `.env.local`의 `AVATAR_ASSET_BASE_URL` 호스트일 것. 걸리면 아무것도 만들기 전에 400(Korean)이다.
+   `.env.local`의 `AVATAR_ASSET_BASE_URL` 호스트일 것. 걸리면 아무것도 만들기 전에 한국어 오류 문구와 함께 400으로 거절한다.
 2. `catalogs/.incoming-<임의>/`에 `master.json`, 내려받은 에셋(`assets/`), 뷰어 묶음(`viewer-data.js`, `catalog.json`), 설정 복사, `meta.json`을 차례로 만든다.
 3. 끝나면 폴더 이름 하나를 바꿔 `catalogs/<이름>/`으로 넣는다(`os.rename`, 한 번에).
 
@@ -158,7 +163,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 - 카탈로그의 파일 경로를 새로 읽는 코드는 `catalog_store`에서 읽는다. `ROOT / "catalog" / ...`를 새로 쓰지 않는다.
 - 버전마다 따로 둘 새 작업 폴더를 만들면 `catalog_store.WORK`(또는 `SETTINGS`)에 더한다. 예전 자리가 있었다면 `legacy_work()`와 `migrate_legacy`도 고친다.
 - 불러오기 · 전환 · 지우기가 다른 버전 폴더의 파일을 바꾸면 안 된다. 불러오기는 `.incoming-*` 안에서만 쓰고 한 번에 넣는다.
-- 지금 버전을 모듈 안에 값으로 들고 있지 않는다(`active()`는 호출마다 읽는다). 전환은 서버 재시작으로만 한다.
+- 카탈로그 파일의 경로는 호출할 때마다 `catalog_store`에서 읽는다. 작업 · 설정 경로는 import 때 정해지므로(3절) 전환은 서버 재시작으로만 한다.
 - 폴더 이름과 `name`은 화면 · 경로에 쓰기 전에 `check_version`으로 목록에 있는 것만 받는다. 화면은 버전 이름을 `textContent`로만 넣는다.
 
 ## 9. 2단계에 남긴 것 (아직 없음)
