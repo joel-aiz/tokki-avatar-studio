@@ -9,19 +9,38 @@ on every call, never kept: a switch is seen by the next call.
 A folder with a meta.json is a version folder and holds its own settings and work. A plain folder (AVATAR_CATALOG_DIR on
 a folder without one) keeps them where they were before versions: SEED (the git catalog/) for the settings and the
 legacy path each caller gives for the work.
+
+A master catalog (tokki's json) is loaded into a folder of its own: made aside in CATALOGS/.incoming-<id>/, put in with one
+rename when it is whole, removed when anything fails, so a version in the list is always a complete one. Loading never
+changes the version in use (CATALOGS/current): switching is a separate step.
+
+usage: python pipeline/catalog_store.py load <master.json> [--use] | list | use <name>
 """
+import argparse
+import hashlib
 import json
 import os
 import re
+import shutil
+import sys
+import time
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.append(str(ROOT / "tools"))  # last: a module of tools/ never shadows one of the pipeline's
+import fetch_catalog  # noqa: E402  standard library only: the download and its rules, shared with the script
+
 SEED = ROOT / "catalog"  # what git keeps: the settings a version folder starts from, the viewer's scripts
 SETTINGS = ("accessory_parts.json", "hair_motion.json")  # what a version folder keeps of the designers' settings
 WORK = ("rigged", "check_runs", "check_cache", "check_kept", "check_store")  # what a version folder keeps of the work
 NAME_LENGTH = 32
 RESERVED = ("current",)  # names in CATALOGS that are not version folders: the pointer file's
+MAX_MASTER_BYTES = 10_000_000  # the largest master catalog json
 NO_CATALOG = "카탈로그를 먼저 불러오세요"
+# how load_master downloads an asset when it is given no other: (url, dest, base_url) -> (url, status)
+default_fetch = fetch_catalog.fetch
 
 
 class NoCatalog(ValueError):
@@ -148,3 +167,184 @@ def set_current(name):
     temp = folder / ".current.tmp"
     temp.write_text(f"{name}\n", encoding="utf-8")
     os.replace(temp, folder / "current")
+
+
+def check_version(name):
+    """ValueError unless `name` is a folder in the list (never a path, never current or .incoming-*)."""
+    if name not in [v["name"] for v in versions()]:
+        raise ValueError(f"불러온 카탈로그에 없는 이름입니다: {name}")
+
+
+def delete_version(name):
+    """Remove a loaded version with its settings and its work. Not the one in use."""
+    if name == active_name():
+        raise ValueError("지금 쓰는 카탈로그는 지울 수 없습니다")
+    check_version(name)
+    shutil.rmtree(catalogs_dir() / name)
+
+
+def clear_incoming():
+    """Remove what a load that was cut off left (.incoming-*): the studio calls it as it starts. -> how many."""
+    try:
+        left = sorted(catalogs_dir().glob(".incoming-*"))
+    except OSError:
+        return 0
+    for path in left:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    return len(left)
+
+
+def _strings(node):
+    if isinstance(node, dict):
+        for value in node.values():
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _strings(value)
+    elif isinstance(node, str):
+        yield node
+
+
+def _base_url():
+    """The download address the script would use (fetch_catalog.resolve_base_url), a refused load when it is wrong."""
+    try:
+        return fetch_catalog.resolve_base_url()
+    except SystemExit:  # the script exits for a base URL that is not https
+        raise ValueError(f"{fetch_catalog.BASE_URL_VAR}는 https 주소여야 합니다") from None
+
+
+def check_master(master):
+    """ValueError (Korean) unless `master` is a catalog json to load: an object with version (text), slots (object) and
+    tabs (list) up to MAX_MASTER_BYTES, every asset address https, a path of its own and a host the download takes
+    (S3, or the base URL's). Run before anything is made or downloaded."""
+    if not isinstance(master, dict):
+        raise ValueError("카탈로그 json이 아닙니다. 객체여야 합니다")
+    for key, kind, word in (("version", str, "문자열"), ("slots", dict, "객체"), ("tabs", list, "배열")):
+        if not isinstance(master.get(key), kind):
+            raise ValueError(f"카탈로그 json에 {key}({word}) 항목이 있어야 합니다")
+    if len(json.dumps(master, ensure_ascii=False).encode("utf-8")) > MAX_MASTER_BYTES:
+        raise ValueError("카탈로그 json이 10MB를 넘습니다")
+    for text in _strings(master):
+        if text[:7].lower() == "http://":  # collect_urls takes https only: an http address would be left unread
+            raise ValueError(f"에셋 주소는 https여야 합니다: {text[:200]}")
+    base_url = _base_url()
+    urls = set()
+    fetch_catalog.collect_urls(master, urls)
+    for url in sorted(urls):
+        try:
+            fetch_catalog.local_path(url)
+        except ValueError:
+            raise ValueError(f"에셋 주소의 경로가 올바르지 않습니다: {url}") from None
+        if not fetch_catalog.host_allowed(fetch_catalog.source_url(url, base_url), base_url):
+            raise ValueError(f"받을 수 없는 에셋 주소입니다. S3 주소나 {fetch_catalog.BASE_URL_VAR}의 "
+                             f"호스트만 받습니다: {url}")
+
+
+def source_sha(master):
+    """Which master a version was loaded from: the same json, whatever its key order or spacing, has the same sha."""
+    text = json.dumps(master, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def find_same(master):
+    """The name of a loaded version that came from this very master, else None."""
+    sha = source_sha(master)
+    return next((v["name"] for v in versions() if v.get("sourceSha") == sha), None)
+
+
+def load_master(master, progress=None, fetch_fn=None):
+    """Load a master catalog into a new version folder and return its name. Nothing is in the list until it is whole:
+    check_master, then CATALOGS/.incoming-<id>/ gets master.json, the downloaded assets (progress(done, total)), the
+    viewer bundle, the settings copied from the version in use (else from SEED), meta.json, and one rename puts it in.
+    Anything that fails removes the folder and is raised again. The version in use is not changed."""
+    check_master(master)
+    import build_catalog_viewer  # here, not above: it imports the modules that import this one
+    base_url = _base_url()
+    catalogs = catalogs_dir()
+    catalogs.mkdir(parents=True, exist_ok=True)
+    incoming = catalogs / f".incoming-{uuid.uuid4().hex}"
+    incoming.mkdir()
+    try:
+        (incoming / "master.json").write_text(json.dumps(master, ensure_ascii=False), encoding="utf-8")
+        failed = fetch_catalog.download_catalog(master, incoming, base_url, progress, fetch_fn or default_fetch)["failed"]
+        if failed:
+            first = ", ".join(f"{url} ({status})" for url, status in list(failed.items())[:5])
+            raise ValueError(f"에셋 {len(failed)}개를 받지 못했습니다: {first}")
+        build_catalog_viewer.build(incoming, SEED / "fixes.json", None)
+        for name in SETTINGS:
+            source = settings_path(name)
+            if source.is_file():
+                shutil.copyfile(source, incoming / name)
+            else:
+                (incoming / name).write_text("{}", encoding="utf-8")
+        in_use = active()
+        name = folder_name(master["version"], {path.name for path in catalogs.iterdir()})
+        meta = {
+            "version": master["version"], "name": name, "loadedAt": time.time(), "sourceSha": source_sha(master),
+            "from": in_use.name if in_use is not None and is_version(in_use) else None,
+            "items": sum(len(slot["items"]) for slot in master["slots"].values()
+                         if isinstance(slot, dict) and isinstance(slot.get("items"), list)),
+            "slots": len(master["slots"]),
+        }
+        (incoming / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.rename(incoming, catalogs / name)
+    except BaseException:
+        shutil.rmtree(incoming, ignore_errors=True)
+        raise
+    return name
+
+
+def _print_progress(done, total):
+    if done % 50 == 0 or done == total:
+        print(f"  {done}/{total}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Load a master catalog into catalogs/<version>/, list the versions, switch.")
+    commands = ap.add_subparsers(dest="command", required=True)
+    load = commands.add_parser("load", help="download a master catalog json into a folder of its own")
+    load.add_argument("master", type=Path, help="master catalog JSON")
+    load.add_argument("--use", action="store_true", help="make it the version in use")
+    commands.add_parser("list", help="the loaded versions, newest first (* is the one in use)")
+    use = commands.add_parser("use", help="make a loaded version the one in use")
+    use.add_argument("name")
+    args = ap.parse_args(argv)
+    try:
+        if args.command == "list":
+            for v in versions():
+                loaded = v.get("loadedAt")
+                when = time.strftime("%Y-%m-%d %H:%M", time.localtime(loaded)) if isinstance(loaded, (int, float)) else "-"
+                mark = "*" if v["name"] == active_name() else " "
+                print(f"{mark} {v['name']}  {when}  slots {v.get('slots', '-')}  items {v.get('items', '-')}")
+            return 0
+        if args.command == "use":
+            check_version(args.name)
+            set_current(args.name)
+            print(f"in use: {args.name} (restart a running studio to switch it)")
+            return 0
+        try:
+            master = json.loads(args.master.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise ValueError(f"{args.master}을 읽을 수 없습니다: {error}") from None
+        check_master(master)
+        name = find_same(master)
+        if name:
+            print(f"already loaded as {name}")
+        else:
+            print(f"catalog {master['version']}: {len(master['slots'])} slots, loading into {catalogs_dir()}")
+            name = load_master(master, _print_progress)
+            print(f"loaded {name}")
+        if args.use:
+            set_current(name)
+            print(f"in use: {name} (restart a running studio to switch it)")
+        return 0
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

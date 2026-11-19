@@ -1,10 +1,15 @@
-"""Which catalog version folder is in use and where its files are (pipeline/catalog_store.py)."""
+"""Which catalog version folder is in use and where its files are, and how a master catalog is loaded into one
+(pipeline/catalog_store.py)."""
+import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 
 import catalog_store
+
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "catalog"
 
 
 @pytest.fixture
@@ -153,3 +158,387 @@ def test_set_current_makes_the_catalogs_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("AVATAR_CATALOGS_DIR", str(tmp_path / "new"))
     catalog_store.set_current("a")
     assert (tmp_path / "new" / "current").read_text() == "a\n"
+
+
+# ---- loading a master catalog ----
+
+def master_of_fixture():
+    """The fixture catalog as a master: every asset's local path (assets/<folder>/<file>) becomes an https address."""
+    def to_url(node):
+        if isinstance(node, dict):
+            return {k: to_url(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [to_url(v) for v in node]
+        if isinstance(node, str) and node.startswith("assets/"):
+            _, folder, name = node.split("/")
+            return f"https://test.s3.amazonaws.com/{folder}/{name}"
+        return node
+    return to_url(json.loads((FIXTURE / "catalog.json").read_text()))
+
+
+def fake_fetch(url, dest, base_url=None):
+    """The download of the tests: the file of the same name in the fixture, no network."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(FIXTURE / catalog_store.fetch_catalog.local_path(url), dest)
+    return url, "ok"
+
+
+def asset_urls(master):
+    urls = set()
+    catalog_store.fetch_catalog.collect_urls(master, urls)
+    return sorted(urls)
+
+
+def digest(folder):
+    return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def left_in(catalogs):
+    return sorted(p.name for p in catalogs.iterdir())
+
+
+@pytest.fixture
+def loading(catalogs, monkeypatch):
+    """A catalogs folder to load into, and no asset address of this Mac's .env.local or environment."""
+    monkeypatch.setattr(catalog_store.fetch_catalog, "load_env", lambda *args, **kwargs: None)
+    monkeypatch.delenv("AVATAR_ASSET_BASE_URL", raising=False)
+    return catalogs
+
+
+def test_a_master_loads_into_a_new_folder(loading):
+    master = master_of_fixture()
+    assert catalog_store.load_master(master, fetch_fn=fake_fetch) == "0.52.5"
+    folder = loading / "0.52.5"
+    for name in ("catalog.json", "viewer-data.js", "master.json", "meta.json", "accessory_parts.json", "hair_motion.json"):
+        assert (folder / name).is_file(), name
+    assert json.loads((folder / "master.json").read_text()) == master
+    catalog = json.loads((folder / "catalog.json").read_text())
+    assert catalog["base"]["layers"][0]["assets"]["svg"] == "assets/base/body.7c1edc1c.svg"
+    assert (folder / "assets" / "base" / "body.7c1edc1c.svg").is_file()
+    meta = json.loads((folder / "meta.json").read_text())
+    assert meta["sourceSha"] == catalog_store.source_sha(master)
+    assert (meta["version"], meta["name"], meta["from"]) == ("0.52.5", "0.52.5", None)
+    assert meta["slots"] == len(master["slots"])
+    assert meta["items"] == sum(len(slot["items"]) for slot in master["slots"].values())
+    assert isinstance(meta["loadedAt"], float)
+    assert left_in(loading) == ["0.52.5"]  # no current, no .incoming-*
+    assert [v["name"] for v in catalog_store.versions()] == ["0.52.5"]
+
+
+def test_a_master_is_made_aside_until_it_is_done(loading):
+    seen = []
+
+    def watching(url, dest, base_url=None):
+        seen.append((left_in(loading), catalog_store.versions()))
+        return fake_fetch(url, dest, base_url)
+
+    catalog_store.load_master(master_of_fixture(), fetch_fn=watching)
+    assert seen
+    for names, found in seen:  # while it downloads: one .incoming-* folder, and no version in the list
+        assert len(names) == 1 and names[0].startswith(".incoming-")
+        assert found == []
+
+
+def test_the_default_download_is_looked_up_when_a_master_loads(loading, monkeypatch):
+    calls = []
+
+    def recording(url, dest, base_url=None):
+        calls.append(url)
+        return fake_fetch(url, dest, base_url)
+
+    monkeypatch.setattr(catalog_store, "default_fetch", recording)
+    master = master_of_fixture()
+    catalog_store.load_master(master)
+    assert sorted(calls) == asset_urls(master)
+
+
+def test_the_same_master_is_found(loading):
+    master = master_of_fixture()
+    assert catalog_store.find_same(master) is None
+    catalog_store.load_master(master, fetch_fn=fake_fetch)
+    assert catalog_store.find_same(master) == "0.52.5"
+    other = json.loads(json.dumps(master))
+    other["note"] = "a letter more"
+    assert catalog_store.find_same(other) is None
+    first = digest(loading / "0.52.5")
+    assert catalog_store.load_master(other, fetch_fn=fake_fetch) == "0.52.5-2"
+    assert digest(loading / "0.52.5") == first
+    assert catalog_store.find_same(other) == "0.52.5-2"
+
+
+def test_the_source_sha_does_not_depend_on_key_order():
+    assert catalog_store.source_sha({"a": 1, "b": [1, 2]}) == catalog_store.source_sha({"b": [1, 2], "a": 1})
+    assert catalog_store.source_sha({"a": 1}) != catalog_store.source_sha({"a": 2})
+    assert len(catalog_store.source_sha({"a": "한글"})) == 16
+
+
+def test_settings_come_from_the_version_in_use(loading):
+    master = master_of_fixture()
+    catalog_store.load_master(master, fetch_fn=fake_fetch)
+    for name in catalog_store.SETTINGS:  # no version in use: the git copy
+        assert (loading / "0.52.5" / name).read_text() == (catalog_store.SEED / name).read_text()
+    catalog_store.set_current("0.52.5")
+    mine = {"hair017": {"front": {"follow": "off", "wind": None}}}
+    (loading / "0.52.5" / "hair_motion.json").write_text(json.dumps(mine))
+    (loading / "0.52.5" / "accessory_parts.json").write_text('{"item001": {}}')
+    assert catalog_store.load_master(master, fetch_fn=fake_fetch) == "0.52.5-2"
+    second = loading / "0.52.5-2"
+    assert json.loads((second / "hair_motion.json").read_text()) == mine
+    assert json.loads((second / "accessory_parts.json").read_text()) == {"item001": {}}
+    assert json.loads((second / "meta.json").read_text())["from"] == "0.52.5"
+    assert (loading / "current").read_text() == "0.52.5\n"  # loading never switches
+
+
+def test_a_missing_settings_file_starts_empty(loading, monkeypatch, tmp_path):
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    (seed / "hair_motion.json").write_text('{"hair001": {}}')  # accessory_parts.json is not there
+    monkeypatch.setattr(catalog_store, "SEED", seed)
+    catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
+    folder = loading / "0.52.5"
+    assert json.loads((folder / "hair_motion.json").read_text()) == {"hair001": {}}
+    assert json.loads((folder / "accessory_parts.json").read_text()) == {}
+
+
+def test_a_failed_download_leaves_nothing(loading):
+    master = master_of_fixture()
+    gone = asset_urls(master)[3]
+
+    def failing(url, dest, base_url=None):
+        return (url, "failed: 404") if url == gone else fake_fetch(url, dest, base_url)
+
+    with pytest.raises(ValueError, match="에셋 1개를 받지 못했습니다") as error:
+        catalog_store.load_master(master, fetch_fn=failing)
+    assert gone in str(error.value) and "failed: 404" in str(error.value)
+    assert catalog_store.versions() == []
+    assert left_in(loading) == []
+
+
+def test_the_failed_assets_are_listed_five_at_most(loading):
+    master = master_of_fixture()
+    urls = asset_urls(master)
+
+    def failing(url, dest, base_url=None):
+        return url, "failed: 500"
+
+    with pytest.raises(ValueError, match=f"에셋 {len(urls)}개를 받지 못했습니다") as error:
+        catalog_store.load_master(master, fetch_fn=failing)
+    assert str(error.value).count("https://") == 5
+    assert left_in(loading) == []
+
+
+def test_a_failure_after_the_download_leaves_nothing(loading, monkeypatch):
+    def broken(base, fixes, vendor):
+        raise RuntimeError("bundling failed")
+
+    monkeypatch.setattr("build_catalog_viewer.build", broken)
+    with pytest.raises(RuntimeError, match="bundling failed"):
+        catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
+    assert left_in(loading) == []
+
+
+def test_a_name_taken_by_a_plain_folder_is_not_overwritten(loading):
+    (loading / "0.52.5").mkdir()
+    (loading / "0.52.5" / "mine.txt").write_text("keep")
+    assert catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch) == "0.52.5-2"
+    assert (loading / "0.52.5" / "mine.txt").read_text() == "keep"
+
+
+def bad_url_master(url):
+    master = master_of_fixture()
+    master["base"]["layers"][0]["assets"]["svg"] = url
+    return master
+
+
+@pytest.mark.parametrize("url", [
+    "http://test.s3.amazonaws.com/base/y.svg",
+    "HTTP://test.s3.amazonaws.com/base/y.svg",
+    "https://evil.example/x/y.svg",
+    "https://test.s3.amazonaws.com.evil.example/x/y.svg",
+    "https://test.s3.amazonaws.com/../y.svg",
+    "https://test.s3.amazonaws.com/x/..",
+])
+def test_a_master_with_a_bad_asset_url_is_refused(loading, url):
+    calls = []
+
+    def recording(url, dest, base_url=None):
+        calls.append(url)
+        return fake_fetch(url, dest, base_url)
+
+    master = bad_url_master(url)
+    with pytest.raises(ValueError):
+        catalog_store.check_master(master)
+    with pytest.raises(ValueError):
+        catalog_store.load_master(master, fetch_fn=recording)
+    assert calls == []
+    assert left_in(loading) == []
+
+
+def test_a_good_master_passes_the_check(loading):
+    assert catalog_store.check_master(master_of_fixture()) is None
+
+
+def test_with_a_base_url_the_catalogs_hosts_do_not_matter(loading, monkeypatch):
+    monkeypatch.setenv("AVATAR_ASSET_BASE_URL", "https://cdn.example/assets/")
+    seen = []
+
+    def recording(url, dest, base_url=None):
+        seen.append(base_url)
+        return fake_fetch(url, dest, base_url)
+
+    master = bad_url_master("https://evil.example/base/body.7c1edc1c.svg")  # fetched from the base URL, not from there
+    assert catalog_store.load_master(master, fetch_fn=recording) == "0.52.5"
+    assert set(seen) == {"https://cdn.example/assets"}
+
+
+def test_a_base_url_that_is_not_https_is_refused(loading, monkeypatch):
+    monkeypatch.setenv("AVATAR_ASSET_BASE_URL", "http://cdn.example/assets")
+    with pytest.raises(ValueError, match="AVATAR_ASSET_BASE_URL"):
+        catalog_store.check_master(master_of_fixture())
+    with pytest.raises(ValueError, match="AVATAR_ASSET_BASE_URL"):
+        catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
+    assert left_in(loading) == []
+
+
+def ok_master(**more):
+    return {"version": "1", "slots": {}, "tabs": [], **more}
+
+
+@pytest.mark.parametrize("master", [
+    [],
+    "text",
+    {"slots": {}},
+    {"version": "1", "slots": {}},
+    {"version": "1", "slots": [], "tabs": []},
+    {"version": "1", "slots": {}, "tabs": {}},
+    {"version": 1, "slots": {}, "tabs": []},
+    ok_master(pad="x" * 10_000_000),
+])
+def test_wrong_masters_are_refused(loading, master):
+    with pytest.raises(ValueError):
+        catalog_store.check_master(master)
+    with pytest.raises(ValueError):
+        catalog_store.load_master(master, fetch_fn=fake_fetch)
+    assert left_in(loading) == []
+
+
+def test_a_master_of_the_size_limit_is_accepted():
+    size = len(json.dumps(ok_master(pad="")).encode("utf-8"))
+    assert catalog_store.check_master(ok_master(pad="x" * (10_000_000 - size))) is None
+
+
+def test_an_empty_master_loads_into_a_folder_named_by_its_version(loading):
+    assert catalog_store.load_master(ok_master(version="a/b"), fetch_fn=fake_fetch) == "a_b"
+    meta = json.loads((loading / "a_b" / "meta.json").read_text())
+    assert (meta["version"], meta["slots"], meta["items"]) == ("a/b", 0, 0)
+
+
+def test_the_download_keeps_the_urls_it_could_not_fetch(tmp_path):
+    master = {"version": "t", "slots": {}, "tabs": [], "files": [
+        "https://test.s3.amazonaws.com/base/a.svg",
+        "https://test.s3.amazonaws.com/hair/b.png",
+        "https://test.s3.amazonaws.com/hair/c.png",
+    ], "note": "not an address"}
+    progress = []
+
+    def fetch(url, dest, base_url=None):
+        if url.endswith("c.png"):
+            return url, "failed: 404"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"x")
+        return url, "ok"
+
+    out = tmp_path / "out"
+    result = catalog_store.fetch_catalog.download_catalog(
+        master, out, None, lambda done, total: progress.append((done, total)), fetch)
+    assert result["failed"] == {"https://test.s3.amazonaws.com/hair/c.png": "failed: 404"}
+    assert result["catalog"]["files"] == ["assets/base/a.svg", "assets/hair/b.png", "https://test.s3.amazonaws.com/hair/c.png"]
+    assert result["catalog"]["note"] == "not an address"
+    assert json.loads((out / "catalog.json").read_text()) == result["catalog"]
+    assert (out / "assets" / "base" / "a.svg").read_bytes() == b"x"
+    assert master["files"][0].startswith("https://")  # the master itself is not changed
+    assert progress == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_the_host_rule_is_one_function_for_the_download_and_the_check(tmp_path):
+    fetch_catalog = catalog_store.fetch_catalog
+    assert fetch_catalog.host_allowed("https://b.s3.us-east-1.amazonaws.com/x/y.svg", None)
+    assert not fetch_catalog.host_allowed("https://evil.example/x/y.svg", None)
+    assert not fetch_catalog.host_allowed("https://amazonaws.com.evil.example/x/y.svg", None)
+    assert fetch_catalog.host_allowed("https://cdn.example/x/y.svg", "https://cdn.example/assets")
+    assert not fetch_catalog.host_allowed("https://b.s3.amazonaws.com/x/y.svg", "https://cdn.example/assets")
+    dest = tmp_path / "y.svg"  # fetch asks the same rule, before any request
+    assert fetch_catalog.fetch("https://evil.example/x/y.svg", dest) == ("https://evil.example/x/y.svg", "skipped host evil.example")
+    assert not dest.exists()
+
+
+def test_leftover_incoming_is_cleared(loading):
+    (loading / ".incoming-x").mkdir()
+    (loading / ".incoming-x" / "catalog.json").write_text("{}")
+    (loading / ".incoming-y").mkdir()
+    _version(loading, "a", loadedAt=1)
+    (loading / "current").write_text("a\n")
+    assert catalog_store.clear_incoming() == 2
+    assert left_in(loading) == ["a", "current"]
+    assert catalog_store.clear_incoming() == 0
+
+
+def test_clearing_leftovers_of_a_missing_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("AVATAR_CATALOG_DIR", raising=False)
+    monkeypatch.setenv("AVATAR_CATALOGS_DIR", str(tmp_path / "none"))
+    assert catalog_store.clear_incoming() == 0
+    assert not (tmp_path / "none").exists()
+
+
+def test_the_version_in_use_cannot_be_deleted(catalogs):
+    _version(catalogs, "a", loadedAt=1)
+    _version(catalogs, "b", loadedAt=2)
+    (catalogs / "a" / "work.txt").write_text("x")
+    catalog_store.set_current("a")
+    with pytest.raises(ValueError, match="지금 쓰는 카탈로그는 지울 수 없습니다"):
+        catalog_store.delete_version("a")
+    assert (catalogs / "a" / "work.txt").is_file()
+    catalog_store.delete_version("b")
+    assert not (catalogs / "b").exists()
+    assert [v["name"] for v in catalog_store.versions()] == ["a"]
+
+
+def test_only_listed_versions_are_deleted(catalogs):
+    _version(catalogs, "a", loadedAt=1)
+    (catalogs / "plain").mkdir()
+    (catalogs / "outside").mkdir()
+    for name in ("nope", "plain", "../outside", "current", ".incoming-x", ""):
+        with pytest.raises(ValueError):
+            catalog_store.delete_version(name)
+    assert left_in(catalogs) == ["a", "outside", "plain"]
+
+
+def test_the_cli_lists_loads_and_switches(loading, monkeypatch, tmp_path_factory, capsys):
+    monkeypatch.setattr(catalog_store, "default_fetch", fake_fetch)
+    path = tmp_path_factory.mktemp("master") / "master.json"  # not in the catalogs folder
+    path.write_text(json.dumps(master_of_fixture()))
+    assert catalog_store.main(["list"]) == 0
+    assert capsys.readouterr().out.strip() == ""
+    assert catalog_store.main(["load", str(path)]) == 0
+    assert not (loading / "current").exists()
+    assert catalog_store.main(["load", str(path), "--use"]) == 0  # the same master: found, not loaded again
+    assert [v["name"] for v in catalog_store.versions()] == ["0.52.5"]
+    assert (loading / "current").read_text() == "0.52.5\n"
+    capsys.readouterr()
+    assert catalog_store.main(["list"]) == 0
+    assert "0.52.5" in capsys.readouterr().out
+    assert catalog_store.main(["use", "nope"]) == 1
+    assert "nope" in capsys.readouterr().err
+    assert catalog_store.main(["use", "0.52.5"]) == 0
+
+
+def test_the_cli_refuses_a_wrong_file(loading, tmp_path_factory, capsys):
+    path = tmp_path_factory.mktemp("master") / "master.json"  # not in the catalogs folder
+    path.write_text("[]")
+    assert catalog_store.main(["load", str(path)]) == 1
+    assert "카탈로그" in capsys.readouterr().err
+    path.write_text("{not json")
+    assert catalog_store.main(["load", str(path)]) == 1
+    assert catalog_store.main(["load", str(path.parent / "missing.json")]) == 1
+    assert left_in(loading) == []

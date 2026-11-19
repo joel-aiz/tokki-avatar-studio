@@ -16,6 +16,9 @@ Download address: AVATAR_ASSET_BASE_URL from .env.local (template:
 so switching buckets (dev / prod) needs no catalog change. Without a base URL
 the catalog's own URLs are used.
 
+The studio and fetch_catalog.sh load a master catalog into catalogs/<version>/ through pipeline/catalog_store.py,
+which calls download_catalog and host_allowed below; this script writes a plain folder.
+
 Standard library only.
 """
 import argparse
@@ -80,14 +83,26 @@ def source_url(url, base_url):
     return f"{base_url}/{local_path(url).relative_to('assets').as_posix()}" if base_url else url
 
 
+def host_allowed(src, base_url=None):
+    """May this download address be fetched: from the base URL's host when one is set, else from an S3 bucket."""
+    host = urllib.parse.urlparse(src).hostname or ""
+    allowed = urllib.parse.urlparse(base_url).hostname if base_url else None
+    return host == allowed if allowed else host.endswith(DEFAULT_HOST_SUFFIX)
+
+
+def resolve_base_url(given=None):
+    """The download address: `given`, else AVATAR_ASSET_BASE_URL (.env.local read first); None: the catalog's own URLs."""
+    load_env()
+    base = given or os.environ.get(BASE_URL_VAR, "").strip()
+    return check_base_url(base) if base else None
+
+
 def fetch(url, dest, base_url=None):
     if dest.exists() and dest.stat().st_size > 0:
         return url, "cached"
     src = source_url(url, base_url)
-    host = urllib.parse.urlparse(src).hostname or ""
-    allowed = urllib.parse.urlparse(base_url).hostname if base_url else None
-    if (host != allowed) if allowed else not host.endswith(DEFAULT_HOST_SUFFIX):
-        return url, f"skipped host {host}"
+    if not host_allowed(src, base_url):
+        return url, f"skipped host {urllib.parse.urlparse(src).hostname or ''}"
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
         with urllib.request.urlopen(src, timeout=TIMEOUT_S) as res:
@@ -110,6 +125,28 @@ def rewrite(node, mapping):
     return node
 
 
+def download_catalog(master, out, base_url, progress=None, fetch_fn=fetch):
+    """Download every asset of `master` into <out>/assets/ and write <out>/catalog.json: the master with each address
+    that was fetched replaced by its local path. progress(done, total) after each file.
+    -> {"catalog": that catalog, "failed": {address: status} of the files that were not fetched}"""
+    urls = set()
+    collect_urls(master, urls)
+    jobs = {url: out / local_path(url) for url in sorted(urls)}
+    results = {}
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for i, (url, status) in enumerate(pool.map(lambda kv: fetch_fn(*kv, base_url), jobs.items()), 1):
+            results[url] = status
+            if progress:
+                progress(i, len(jobs))
+
+    mapping = {url: jobs[url].relative_to(out).as_posix()
+               for url, status in results.items() if status in ("ok", "cached")}
+    catalog = rewrite(master, mapping)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=1))
+    return {"catalog": catalog, "failed": {u: s for u, s in results.items() if s not in ("ok", "cached")}}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("catalog", type=Path, help="master catalog JSON")
@@ -117,9 +154,7 @@ def main():
     ap.add_argument("--base-url", help=f"download address (default: {BASE_URL_VAR} in .env.local)")
     args = ap.parse_args()
 
-    load_env()
-    base = args.base_url or os.environ.get(BASE_URL_VAR, "").strip()
-    base_url = check_base_url(base) if base else None
+    base_url = resolve_base_url(args.base_url)
 
     catalog = json.loads(args.catalog.read_text())
     urls = set()
@@ -128,20 +163,17 @@ def main():
     print(f"downloading from {base_url or 'the URLs in the catalog'}"
           + ("" if base_url else f" (set {BASE_URL_VAR} in .env.local to choose)"))
 
-    jobs = {url: args.out / local_path(url) for url in sorted(urls)}
     results = {}
-    with ThreadPoolExecutor(WORKERS) as pool:
-        for i, (url, status) in enumerate(pool.map(lambda kv: fetch(*kv, base_url), jobs.items()), 1):
-            results[url] = status
-            if i % 50 == 0 or i == len(jobs):
-                print(f"  {i}/{len(jobs)}")
 
-    mapping = {url: jobs[url].relative_to(args.out).as_posix()
-               for url, status in results.items() if status in ("ok", "cached")}
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "catalog.json").write_text(json.dumps(rewrite(catalog, mapping), ensure_ascii=False, indent=1))
+    def recording_fetch(url, dest, base_url=None):  # the statuses, for the counts below
+        results[url] = fetch(url, dest, base_url)[1]
+        return url, results[url]
 
-    failed = {u: s for u, s in results.items() if s not in ("ok", "cached")}
+    def print_progress(done, total):
+        if done % 50 == 0 or done == total:
+            print(f"  {done}/{total}")
+
+    failed = download_catalog(catalog, args.out, base_url, print_progress, recording_fetch)["failed"]
     counts = {}
     for s in results.values():
         key = s if s in ("ok", "cached") else "failed/skipped"
