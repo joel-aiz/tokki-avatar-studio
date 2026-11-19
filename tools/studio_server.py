@@ -3645,6 +3645,19 @@ def run_generate(job, progress):
     return failures
 
 
+def served_inside(base, rel):
+    """The file a request's path (rel, still %-quoted) names under base, when it stays there: a .., an absolute path
+    (%2F..., a leading //) or a link out of base names base/__invalid__ instead (not found)."""
+    base = Path(base)
+    try:
+        target = (base / unquote(rel)).resolve()
+        if target.is_relative_to(base.resolve()):
+            return str(target)
+    except (OSError, ValueError):  # (a %00: no file has it)
+        pass
+    return str(base / "__invalid__")
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(CATALOG_DIR), **kwargs)
@@ -3656,25 +3669,18 @@ class Handler(SimpleHTTPRequestHandler):
         # /rigged/... comes from the store catalog_rig writes (AVATAR_RIGGED_DIR can move it)
         clean = path.split("?", 1)[0].split("#", 1)[0]
         if clean.startswith("/check-runs/"):  # the 점검 tab's pictures (tools/check_all.py)
-            rel = Path(clean[len("/check-runs/"):])
-            if ".." in rel.parts:
-                return str(check_all.RUNS / "__invalid__")
-            if not (check_all.RUNS / rel).exists():  # (a kept run's, once build/ was cleared)
-                return str(check_all.KEPT / rel)
-            return str(check_all.RUNS / rel)
+            rel = clean[len("/check-runs/"):]
+            found = served_inside(check_all.RUNS, rel)
+            if not os.path.exists(found):  # (a kept run's, once build/ was cleared)
+                return served_inside(check_all.KEPT, rel)
+            return found
         if clean.startswith("/rigged/"):
-            rel = Path(clean[len("/rigged/"):])
-            if ".." in rel.parts:
-                return str(catalog_rig.RIGGED / "__invalid__")
-            return str(catalog_rig.RIGGED / rel)
+            return served_inside(catalog_rig.RIGGED, clean[len("/rigged/"):])
         # the catalog's data and pictures come from the version in use (catalog_store), the page beside them from catalog/
         if clean == "/viewer-data.js":
             return str(catalog_store.viewer_data())
         if clean.startswith("/assets/"):
-            rel = Path(unquote(clean[len("/assets/"):]))
-            if ".." in rel.parts:
-                return str(catalog_store.assets() / "__invalid__")
-            return str(catalog_store.assets() / rel)
+            return served_inside(catalog_store.assets(), clean[len("/assets/"):])
         return super().translate_path(path)
 
     def end_headers(self):
