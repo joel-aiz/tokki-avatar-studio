@@ -217,7 +217,7 @@ API (JSON)
                               moving by those settings on the face, skin and hair of the selection, or with "alone":
                               true by itself, cut to its area ("box", canvas px: item_box) (item_motion_preview)
   POST /api/item-motion/save  {"item", "plan" or "rules", "request"?, "from"?} -> the settings written to
-                              catalog/accessory_parts.json (a plan kept as a version of kind "save": "draftId")
+                              the version folder's accessory_parts.json (a plan kept as a version of kind "save": "draftId")
                               and the item rigged again (item_motion_save); a plan with an ask whose way is not picked,
                               or a picked way that adds a part, is refused (item_plan.plan_block's sentence)
   POST /api/item-motion/plan  {"item", "request", "plan"?, "planRequest"?, "from"?} -> a job (one at a time with 모션
@@ -2865,7 +2865,8 @@ def item_motion_preview(body):
 
 
 def write_accessory_parts(config):
-    """catalog/accessory_parts.json written as it is kept: an item a line, in the order given."""
+    """The version folder's accessory_parts.json (accessories.ACCESSORY_PARTS) written as it is kept: an item a line,
+    in the order given."""
     lines = [f" {json.dumps(item)}: {json.dumps(rules, ensure_ascii=False)}" for item, rules in config.items()]
     path = accessories.ACCESSORY_PARTS
     tmp = path.with_suffix(".json.tmp")
@@ -2876,7 +2877,7 @@ def write_accessory_parts(config):
 def item_motion_save(body):
     """POST /api/item-motion/save {"item", "plan" or "rules", "request"?, "from"?} -> {"item", "rules", "fixes", "job",
     "draftId", "plan" (the card as saved: item_rules_of_body's; None for "rules")}: the item's settings (item_rules_of_body) written
-    to catalog/accessory_parts.json as cleaned (clean_item_rules; {} takes the item out of it), and the item rigged
+    to the version folder's accessory_parts.json as cleaned (clean_item_rules; {} takes the item out of it), and the item rigged
     again for every motion (a generate job, forced: its bones are not what its fragments were made with; the
     manifest's accessories and their tracks are written again by it). A plan saved is kept as a version of kind "save"
     (keep_item_draft: the request it was asked with, the version it came from; "draftId" None when it was not written,
@@ -2989,7 +2990,7 @@ def hair_motion_preview(catalog, item, body, alone):
 
 def hair_motion_save(catalog, item, body, request, from_id):
     """POST /api/item-motion/save for a hair -> {"item", "settings", "fixes", "job", "draftId", "plan"}: its settings
-    (hair_settings_of_body) written to catalog/hair_motion.json (hair_motion.save_settings: the defaults take it out),
+    (hair_settings_of_body) written to the version folder's hair_motion.json (hair_motion.save_settings: the defaults take it out),
     the hair rigged again for every motion (a generate job, forced), a plan saved kept as a version of kind "save"."""
     settings, fixes, plan = hair_settings_of_body(catalog, item, body, saving=True)
     with item_motion_lock:
@@ -3378,7 +3379,7 @@ def pipeline_mtime():
 
 
 def hair_settings_mtime():
-    """The time catalog/hair_motion.json was written (0 when there is none): the 헤어 tab's saves."""
+    """The time the version folder's hair_motion.json was written (0 when there is none): the 헤어 tab's saves."""
     try:
         return hair_motion.HAIR_MOTION.stat().st_mtime_ns
     except OSError:
@@ -3386,7 +3387,7 @@ def hair_settings_mtime():
 
 
 def accessory_parts_mtime():
-    """The time catalog/accessory_parts.json was written (0 when there is none): the 악세사리 · 바디템 tabs' saves and
+    """The time the version folder's accessory_parts.json was written (0 when there is none): the 악세사리 · 바디템 tabs' saves and
     「삭제」 (the manifest's "accessories": the lists' badges, 생성 or 수정)."""
     try:
         return accessories.ACCESSORY_PARTS.stat().st_mtime_ns

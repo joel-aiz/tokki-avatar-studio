@@ -5,8 +5,11 @@
 
 스튜디오의 「움직임 → 악세사리」(헤드웨어 · 헤드템 · 페이스템)와 「움직임 → 바디템」(아이템 · 백아이템) 탭에서 아이템 하나의 보조 모션을
 아바타·감정 모션과 상관없이 만들거나 고친다. 두 탭은 편집 탭이 아이템을 묶는 방식을 따르고, 같은 화면(`#panel-items`)에 탭마다 자기 슬롯만
-보인다(`items.js`의 `ITEM_TABS`). 다른 탭의 아이템을 열어 둔 채 탭을 바꾸면 그 아이템은 닫힌다. 결과는 `catalog/accessory_parts.json`에 쓰이고,
-패키지 탭으로 앱까지 간다. 보조 모션의 원칙(느리고 잔잔하게, 했다가 쉼, 회전은 살짝)은 `docs/accessory-motion-guide.md`를 따른다. 이 문서는
+보인다(`items.js`의 `ITEM_TABS`). 다른 탭의 아이템을 열어 둔 채 탭을 바꾸면 그 아이템은 닫힌다. 결과는 지금 쓰는 카탈로그 버전 폴더의
+`accessory_parts.json`(`catalogs/<버전>/`)에 쓰이고, 패키지 탭으로 앱까지 간다. git의 `catalog/accessory_parts.json` · `catalog/hair_motion.json`은
+시험의 설정, 맥에서 처음 카탈로그를 불러올 때 복사하는 시작 설정이다(`accessory_parts.json`은 엔진 기준 파일 `engine/scripts/fixtures.sh`의 설정이기도
+하다). git 파일을 고치면
+시험과 앞으로의 첫 불러오기가 바뀌고, 스튜디오가 지금 쓰는 버전은 바뀌지 않는다(스튜디오가 쓰는 설정은 버전 폴더의 파일을 고치거나 탭에서 저장한다). 보조 모션의 원칙(느리고 잔잔하게, 했다가 쉼, 회전은 살짝)은 `docs/accessory-motion-guide.md`를 따른다. 이 문서는
 탭의 사용법과 구조, 고칠 때 지킬 것이다. 「헤어」 탭은 6절(2026-11-18). 의상은 아직 부분을 따로 움직이는 장치가 없어 탭이 없다(5절).
 
 ## 1. 사용법
@@ -65,7 +68,7 @@
    붙는다. 요청이 바뀌었으면 연출안을 통째로 새로 받는다. 잃을 것이 있으면 먼저 묻는다.
 7. 그대로 만들 수 없는 요청(그림에 따로 그려지지 않은 부분, 그림에 없는 꼬리)은 「그대로는 만들 수 없는 요청」으로 보이고 대신할 방법을 하나 골라야
    저장된다(마지막은 늘 「빼고 만들기」). 새 부분이 더해지는 방법을 고르면 「다시 다듬기」를 거쳐야 한다.
-8. 「저장」은 `catalog/accessory_parts.json`에 쓰고 그 아이템을 모든 모션에 대해 다시 생성한다(생성 작업, 진행은 모션 탭과 같은 줄). 카드는
+8. 「저장」은 지금 버전 폴더의 `accessory_parts.json`에 쓰고 그 아이템을 모든 모션에 대해 다시 생성한다(생성 작업, 진행은 모션 탭과 같은 줄). 카드는
    그대로 남는다(서버가 돌려준 「저장한 카드」: 부분마다 기록된 종류(`u_<아이템>_<번호>` 등)가 출처가 되어, 다시 저장해도 손 · 조각 · 자르기 규칙이 이어진다):
    뺀 부분은 없어지고 남은 부분은 「지금 있는 움직임」이 되며, 바꾼 표시와 「저장할 것이 있는지」는 저장한 연출안을 기준으로 한다
    (카드가 기억하는 `saved`: 저장된 움직임의 카드로 열면 그것, 저장하면 저장한 것, 받은 연출안은 저장 전까지 없음). 저장된 움직임(오른쪽 아이템 칸,
@@ -145,7 +148,7 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
 
 | 무엇 | 어디 |
 |---|---|
-| 설정 | `catalog/accessory_parts.json` (서버가 아이템 한 줄씩 다시 쓴다: `studio_server.write_accessory_parts`) |
+| 설정 | 지금 버전 폴더의 `catalogs/<버전>/accessory_parts.json` (서버가 아이템 한 줄씩 다시 쓴다: `studio_server.write_accessory_parts`). git의 `catalog/accessory_parts.json`은 시험 · 엔진 기준 파일의 설정이자 첫 불러오기의 시작 설정 |
 | 움직임 | `pipeline/accessories.py`: `MOVES`, `clean_move`, `move_value`, `custom_tracks`, `once_kinds`, `pivot_rule` |
 | 저장 전 설정으로 보기 | `accessories.overridden({item: rules})`: 그 스레드에서만 `load()`가 이 설정을 준다 |
 | 프리뷰 | `catalog_rig.item_preview`: 그 설정으로 아이템을 새로 리깅(`build/item_motion_preview/`, 생성 작업의 장면과 따로), 나머지는 저장된 정지 조각 |
@@ -214,7 +217,7 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
 
 ### 6.2 설정과 파이프라인
 
-- `catalog/hair_motion.json`에 디자이너가 고친 헤어만 있다(`{"hair017": {"front": {"follow": "normal", "wind": null}, "back": {...}}}`, `follow`는
+- 지금 버전 폴더의 `hair_motion.json`(`catalogs/<버전>/`, git의 `catalog/hair_motion.json`은 시험의 설정이자 첫 불러오기의 시작 설정)에 디자이너가 고친 헤어만 있다(`{"hair017": {"front": {"follow": "normal", "wind": null}, "back": {...}}}`, `follow`는
   `weak` · `normal` · `strong` · `off`, `wind`는 `null` · `weak` · `normal` · `strong`). 기본값과 같아지면 파일에서 빠진다. 읽기는
   `hair_motion.load()`(저장 전 프리뷰는 `overridden`)로만 한다. `accessory_parts.json`과 따로 둔 것은 그 파일을 엔진이 읽기 때문이다.
 - `hair_motion.with_hair(rig, owned, motion, settings)`가 리그와 모션의 **사본**에 뼈 · 가중치 · 트랙을 더한다. 부르는 곳은 꼬리 살랑과 같다:

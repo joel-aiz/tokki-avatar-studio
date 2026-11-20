@@ -48,9 +48,9 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 | 카탈로그 설정 파일 | git의 `catalog/`: `fixes.json`, `check_combos.json`, `check_ignores.json`, `check_fixed.json`, `motion_types.json`, `special_limbs.json`, `body_rigs.json` 등 |
 
 - 하나로 두는 것은 버전을 바꿔도 그대로다. 그래서 지금 버전에 없는 아이템을 가리킬 수 있다(세트에 그런 아이템을 표시하는 일은 9절).
-- `catalog/accessory_parts.json` · `catalog/hair_motion.json`은 git에 남아 (1) 시험의 설정, (2) 지금 버전이 없을 때 새 버전이 복사하는 시작 설정이다.
-  스튜디오가 쓰는 곳이 아니다. `docs/item-motion.md`와 `docs/accessory-motion-guide.md`에 적힌 `catalog/accessory_parts.json` · `catalog/hair_motion.json`에
-  「스튜디오가 저장하는 곳」의 뜻으로 읽을 부분은 지금 버전 폴더의 같은 이름 파일이다.
+- `catalog/accessory_parts.json` · `catalog/hair_motion.json`은 git에 남아 (1) 시험의 설정, (2) 지금 버전이 없을 때(맥에서 처음 불러올 때) 새 버전이
+  복사하는 시작 설정이다. `accessory_parts.json`은 (3) 엔진 기준 파일(`engine/scripts/fixtures.sh`)의 설정이기도 하다. 스튜디오가 읽고 쓰는 곳이 아니다. git 파일을 고치면 시험과 앞으로의
+  첫 불러오기가 바뀌고, 스튜디오가 지금 쓰는 버전은 바뀌지 않는다. 스튜디오가 쓰는 설정을 바꾸려면 버전 폴더의 파일을 고치거나 스튜디오에서 저장한다.
 - 새 버전은 지금 버전의 `accessory_parts.json` · `hair_motion.json`을 복사해 시작한다(지금 버전이 없으면 `catalog/`의 것). 모션 조각(`rigged/`)과 점검 기록은
   복사하지 않는다. 새 버전에서 모션 조각은 스튜디오에서 다시 생성해야 한다.
 
@@ -70,8 +70,15 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 
 **전환은 서버를 다시 시작해서 한다.** 카탈로그 파일(`catalog.json`, `viewer-data.js`, `assets/`)은 요청마다 지금 버전에서 읽지만, 작업 · 설정 경로
 (`catalog_rig.RIGGED`, `checks.CACHE`, `check_all.RUNS` · `KEPT` · `STORE`, `accessories.ACCESSORY_PARTS`, `hair_motion.HAIR_MOTION`)는 모듈을 import할 때
-정해지고, 서버는 리그 · 연기 상태를 메모리에 들고 있다. 서버를 다시 시작하지 않고 `catalogs/current`만 바뀌면 새 버전의 카탈로그에 예전 버전의 모션 조각 · 설정 ·
-점검 기록이 섞인다. 그래서 스튜디오의 전환은 `catalogs/current`를 쓴 뒤 서버가 같은 인자로 자기 자신을 다시 실행한다(`os.execv`, `studio_server.restart`).
+정해지고, 서버는 리그 · 연기 상태를 메모리에 들고 있다. 그래서 스튜디오의 전환은 `catalogs/current`를 쓴 뒤 서버가 같은 인자로 자기 자신을 다시 실행한다
+(`os.execv`, `studio_server.restart`).
+
+**서버는 켤 때의 버전을 끝까지 쓴다.** 서버는 시작할 때(예전 구조 옮기기 뒤) 지금 버전을 고정한다(`catalog_store.pin`): 환경 변수
+`AVATAR_CATALOG_DIR`를 그 버전 폴더로, `AVATAR_CATALOG_PINNED=1`(서버가 스스로 정한 값이라는 표시)을 정하고 한 번 다시 실행한다. 그래서 import 때 정해지는
+경로, 요청마다 읽는 카탈로그 파일, 작업이 띄우는 프로세스가 모두 같은 버전을 본다. 카탈로그가 없을 때는 `AVATAR_CATALOG_PINNED=1`만 정해 「카탈로그 없음」을
+고정한다. 터미널에서 `catalogs/current`를 바꿔도 이 서버는 다시 시작할 때까지 그대로다. 스튜디오의 전환은 다시 실행하기 직전에 이 고정을 풀고
+(`catalog_store.unpin`), 다시 실행된 서버가 새 `catalogs/current`를 고정한다. 밖에서 준 `AVATAR_CATALOG_DIR`(`AVATAR_CATALOG_PINNED` 없음: 시험,
+한 폴더로 띄운 스튜디오)는 고정하지도 풀지도 않고 그대로 쓴다.
 
 ## 4. 쓰는 법
 
@@ -99,9 +106,11 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 
 - 헤더 「카탈로그 ▾」에 불러온 버전이 최근에 불러온 순으로 나온다(불러온 날짜, 지금 것은 「사용 중」). 다른 버전을 누르면 확인 후 전환한다.
   `POST /api/catalogs/switch` → 서버가 `catalogs/current`를 쓰고 `{"restarting": true}`를 보낸 뒤 0.3초 있다가 다시 실행한다. 페이지는 0.5초마다
-  `/api/catalogs`를 물어(최대 60초) `current`가 그 이름이 되고 서버가 한 번 끊겼다 돌아온 것을 확인하면 새로 읽는다.
+  `/api/catalogs`를 물어(최대 60초) `current`가 그 이름이 되고 서버가 한 번 끊겼다 돌아온 것(또는 2초가 지난 것)을 확인하면 새로 읽는다. 예전 서버는
+  0.3초 동안 자기가 쓰던 버전을 답하므로, 기다림이 필요한 것은 지금 버전으로 다시 바꿀 때(같은 마스터를 다시 불러와 「그 버전으로 바꿀까요?」)뿐이다.
 - 「지우기」는 지금 쓰지 않는 버전에만 있다. 그 버전 폴더가 설정과 작업(모션 조각 · 점검 기록)째 지워진다.
-- 생성 · 점검 · 만들기 작업이 대기 중이거나 돌고 있으면(어느 큐든) 전환과 지우기는 409 「작업이 끝나면 바꿀 수 있습니다」로 거절한다. 지금 버전은 지울 수 없다(400).
+- 생성 · 점검 · 만들기 작업이 대기 중이거나 돌고 있으면(어느 큐든) 전환과 지우기는 409 「작업이 끝나면 바꿀 수 있습니다」로 거절한다. 서버가 쓰는 버전과
+  `catalogs/current`가 가리키는 버전(다음에 켤 때 쓸 버전)은 지울 수 없다(400). 이름은 대소문자를 가리지 않고 비교한다(맥의 폴더는 `V1`과 `v1`을 같게 본다).
   불러오기는 이미 불러오는 작업이 있으면 409다.
 - 세 POST는 모션 만들기 엔드포인트처럼 이 서버의 페이지에서 온 JSON만 받는다(다른 `Origin`은 403, JSON이 아니면 415). 이름은 목록에 있는 것만 받는다.
 
@@ -115,8 +124,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 ```
 
 터미널에서 `use` 또는 `fetch_catalog.sh`(`load --use`)로 지금 버전을 바꾼 뒤에는 스튜디오를 다시 실행한다(`./studio.sh --open`). 이미 돌고 있는 서버는 다시 실행하기
-전까지 새 버전의 카탈로그 파일을 읽으면서 모션 조각 · 설정 · 점검 기록은 예전 버전의 것을 쓴다(3절). 스튜디오의 「카탈로그 ▾」 메뉴로 바꾸면 서버가
-스스로 다시 실행하므로 섞이지 않는다.
+전까지 켤 때의 버전을 그대로 쓴다(3절의 고정). 「카탈로그 ▾」의 「사용 중」도 그 버전이다. 스튜디오의 「카탈로그 ▾」 메뉴로 바꾸면 서버가 스스로 다시 실행한다.
 같은 내용의 마스터는 다시 만들지 않고 「already loaded as <이름>」으로 그 버전을 쓴다.
 
 ## 5. 불러오기가 만드는 것
@@ -126,11 +134,14 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 1. `check_master`: JSON 객체, `version` · `slots` · `tabs`, 10MB 이하, 에셋 주소는 https이고 경로가 올바르며 호스트가 S3(`.amazonaws.com`) 또는
    `.env.local`의 `AVATAR_ASSET_BASE_URL` 호스트일 것. 걸리면 아무것도 만들기 전에 한국어 오류 문구와 함께 400으로 거절한다.
 2. `catalogs/.incoming-<임의>/`에 `master.json`, 내려받은 에셋(`assets/`), 뷰어 묶음(`viewer-data.js`, `catalog.json`), 설정 복사, `meta.json`을 차례로 만든다.
-3. 끝나면 폴더 이름 하나를 바꿔 `catalogs/<이름>/`으로 넣는다(`os.rename`, 한 번에).
+3. 넣기 전에 온전한지 본다(`check_whole`): `master.json`이 있고, `catalog.json`이 가리키는 에셋(`assets/...`)이 모두 디스크에 있고, 뷰어 묶음이 뺀 아이템이
+   없어야 한다(`build_catalog_viewer.build`가 돌려주는 `dropped`). 아니면 「카탈로그를 다 받지 못했습니다(...). 다시 불러와 주세요」로 실패한다.
+4. 끝나면 폴더 이름 하나를 바꿔 `catalogs/<이름>/`으로 넣는다(`os.rename`, 한 번에).
 
 - 에셋이 하나라도 내려받아지지 않으면 불러오기 전체가 실패한다(「에셋 n개를 받지 못했습니다」). `.incoming-*` 폴더는 지워지고 목록에 아무것도 남지 않는다.
   어떤 단계에서 실패해도 같다. 그래서 목록의 버전은 항상 온전하다.
-- 서버를 시작할 때 남은 `.incoming-*`(불러오다 서버가 멈춘 것)를 지운다.
+- 서버를 시작할 때 남은 `.incoming-*`(불러오다 서버가 멈춘 것)를 지운다. 터미널에서 불러오는 중에 서버를 켜면 그 불러오기의 폴더도 지워진다. 내려받기가
+  폴더를 다시 만들어도 먼저 받은 파일과 `master.json`이 없으므로 3단계 검사에서 실패하고, 목록에는 아무것도 들어가지 않는다. 다시 불러오면 된다.
 - 같은 이름의 폴더가 있고 내용(`sourceSha`)이 다르면 `0.53.0-2`로 새로 만든다. 같은 내용이면 새로 만들지 않고 그 버전으로 바꾸자고 한다.
 
 ## 6. 예전 구조 옮기기 (이미 스튜디오를 쓰던 맥)
@@ -156,7 +167,10 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 - `AVATAR_CATALOGS_DIR`: `catalogs/` 대신 쓸 폴더. 불러오기 · 전환 · 옮기기를 시험할 때 시험마다 따로 만든 폴더를 준다.
 - `AVATAR_CATALOG_FETCH_FROM=<카탈로그 폴더>`(시험 전용): 에셋을 내려받지 않고 그 폴더의 같은 경로 파일을 복사한다(`catalog_store.default_fetch`).
   브라우저 시험이 띄운 서버처럼 monkeypatch가 닿지 않는 곳에서 네트워크 없이 불러오기를 돌린다. 그 폴더에 없는 파일은 내려받기 실패와 같게 처리된다.
-- 도구(`tools/outfit_check.py` 등)는 지금 버전의 카탈로그를 읽는다. 다른 카탈로그로 돌리려면 `AVATAR_CATALOG_DIR=<폴더>`를 준다.
+- 도구(`tools/outfit_check.py` 등)는 지금 버전의 카탈로그를 읽는다. 다른 카탈로그로 돌리려면 `AVATAR_CATALOG_DIR=<폴더>`를 준다. git worktree에는
+  `catalogs/`가 없으므로 `AVATAR_CATALOG_DIR=tests/fixtures/catalog`를 준다.
+- git에 들어가는 기준 파일을 만드는 도구는 `AVATAR_CATALOG_DIR`가 없으면 고정본을 쓴다(`tools/motion_graphics_reference.py`, `engine/scripts/fixtures.sh`).
+  시험이 고정본으로 비교하기 때문이다. `tools/motion_layers.py`는 카탈로그를 읽지 않는다.
 
 ## 8. 고칠 때 지킬 것
 

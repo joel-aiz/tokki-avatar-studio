@@ -13,12 +13,13 @@
 // for the plan; 「다시 다듬기」 sends the card with its comments (the server keeps what has no comment). Choices change
 // the preview at once with no AI: the server turns the plan into settings (item_plan.brief_of_plan ->
 // item_brief.rules_of) and plays the item on the face, skin and hair of 편집's avatar (POST api/item-motion/preview).
-// 저장 writes the settings (POST api/item-motion/save: catalog/accessory_parts.json) and the server rigs the item again
+// 저장 writes the settings (POST api/item-motion/save: the version folder's accessory_parts.json, catalogs/<version>/;
+// git's catalog/accessory_parts.json is the tests' and the engine fixtures' and a first load's seed) and the server rigs the item again
 // (a generate job). The AI's and the designer's words only ever go through esc.
 // 헤어 (pipeline/hair_motion.py, hair_plan.py): every hair bends by default (its ends follow the head); its card's parts
 // are its front and back hair whole (no boxes to pick), each moving by 따라 출렁 and 바람 살랑 at a strength; the bar says
 // what it does once the server told it (asked once a hair); the editor shows it on the avatar by default, in a motion
-// picked in a box (#itemedit-motion); the settings go to catalog/hair_motion.json.
+// picked in a box (#itemedit-motion); the settings go to the version folder's hair_motion.json.
 "use strict";
 
   // the tabs (their modes) and the slots each shows, in 편집's order

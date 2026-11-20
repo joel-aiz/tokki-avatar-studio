@@ -39,12 +39,14 @@
   - 걸린 시간: 스튜디오 서버가 요청·작업·화면 단계마다 걸린 시간을 `build/studio_timing.jsonl`에 남긴다.
     `.venv/bin/python tools/timing_report.py`로 어디서 시간이 드는지 본다(`--since HH:MM`, `--last N`).
   - 테스트: `.venv/bin/python -m pytest tests/`
+  - git worktree(`catalogs/`가 없음)에서는 점검 도구(`tools/outfit_check.py`, `arm_front_check.py`, `face_sheet.py`, `outfit_frames.py` 등)에
+    `AVATAR_CATALOG_DIR=tests/fixtures/catalog`를 준다. 안 주면 「카탈로그를 먼저 불러오세요」로 멈춘다.
 - 커밋은 아이템 하나 또는 감정 하나(같은 원인이면 묶음)에 하나. 제목은 바뀐 움직임을 영어 문장으로
   쓴다(`Accessories: the octopus hat's nose sniffs`, `Sulky: stare at the middle of the screen, ...`).
 
 ## 액세서리 모션
 
-액세서리 보조 모션(`pipeline/accessories.py`, `catalog/accessory_parts.json`)을 추가하거나 고치기 전에
+액세서리 보조 모션(`pipeline/accessories.py`, 설정 `accessory_parts.json`: 버전 폴더와 git 두 곳, 아래 탭 문단)을 추가하거나 고치기 전에
 `docs/accessory-motion-guide.md`를 읽는다. 자주 틀린 규칙:
 
 - 느리고 잔잔하게 만든다. "느리게"는 주기를 늘리지 않고 30프레임 안에서 움직이는 구간을 길게 해서 만든다.
@@ -58,8 +60,11 @@
 종류를 새로 만들거나 바꾸거나 지우면 가이드의 종류 표와 사례도 함께 고친다.
 
 스튜디오 「헤어」 · 「악세사리」 · 「바디템」 탭(움직임 묶음, `catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이
-만들고 지금 쓰는 카탈로그 버전 폴더의 `accessory_parts.json`(헤어는 `hair_motion.json`)에 쓴다(`catalogs/<버전>/`). `catalog/`의 같은 이름 파일은
-git에 남은 시험 설정이자 새 버전을 불러올 때 지금 버전이 없으면 복사하는 시작 설정이다. 고치기 전에 `docs/item-motion.md`를 읽는다.
+만들고, 지금 쓰는 카탈로그 버전 폴더의 `accessory_parts.json`(헤어는 `hair_motion.json`)을 읽고 쓴다(`catalogs/<버전>/`). git의 `catalog/accessory_parts.json` ·
+`catalog/hair_motion.json`은 시험의 설정, 맥에서 처음 카탈로그를 불러올 때 복사하는 시작 설정이다(`accessory_parts.json`은 엔진 기준 파일
+`engine/scripts/fixtures.sh`의 설정이기도 하다).
+git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, 스튜디오가 지금 쓰는 버전은 바뀌지 않는다. 스튜디오가 쓰는 설정을 바꾸려면 버전 폴더의 파일을
+고치거나 스튜디오에서 저장한다. 고치기 전에 `docs/item-motion.md`를 읽는다.
 
 - 헤어(`pipeline/hair_motion.py`, `hair_plan.py`, 가이드 6절)는 모든 헤어가 기본으로 끝만 휘어 고개를 따라 출렁인다(정수리 · 이마 위는 고정, 0 · 마지막 프레임은
   쉬는 모양). 설정은 `hair_motion.load()`로만 읽는다. `with_hair`는 리그 · 모션의 사본에만 더하고 `item_rig`에 넣지 않는다(엔진 묶음이 바뀌지 않게).
@@ -249,7 +254,7 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 
 `engine/README.md`를 읽는다. 자주 틀릴 규칙:
 
 - `pipeline/face_channels.py`, `acting.py`, `chat_classify.py`, `expressions.py`, 몸짓·기호·효과 모션(`motions.py`),
-  `motion_types.py`, `joint_rules.py`, 아이템 보조 모션(`accessories.py`, `catalog/accessory_parts.json`), `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
+  `motion_types.py`, `joint_rules.py`, 아이템 보조 모션(`accessories.py`, git의 `catalog/accessory_parts.json`: 기준 파일은 이 파일로 만든다), `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
   `engine/scripts/fixtures.sh` → `cd engine && cargo test`를 돌린다. `pytest`만으로는 엔진과 어긋난 것이 드러나지 않는다.
   기준 파일을 다시 만들지 않고 `cargo test`만 돌리면 「기준이 소스보다 낡았다」는 시험이 바뀐 파일을 알려 주며 실패한다.
 - 값만 바꾼 것(표정 세기, 클립, 상수, 단어 목록, 레시피)은 다시 내보내면 끝난다. 로직을 바꾼 것은 시험이 알려 주는

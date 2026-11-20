@@ -4,7 +4,10 @@ tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a 
 a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved, a sword shaken, a cape billowing, magic rings pulsing, water sloshing in a flask, a rocket firing, a nose sniffing,
 flies buzzing, steam rising), over whatever motion plays.
 
-catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
+accessory_parts.json names, per item, the SVG elements of each moving part. The studio reads and writes the one of the
+catalog version in use (catalogs/<version>/, catalog_store.settings_path); the git catalog/accessory_parts.json is the
+tests' settings, the engine fixtures' (engine/scripts/fixtures.sh) and the seed a Mac's first load copies: editing it
+changes those, not the version the studio uses.
   {"backitem009": {"flap_L": {"ids": ["Union_2"]}, "flap_R": {"ids": ["Union"]}}, ...}
   ids    a path belongs to the part when any id on its id chain (its own or a group's) is listed
   side   "L" / "R": only the path's subpaths left / right of the middle (one element holding both)
@@ -165,7 +168,7 @@ _OVERRIDE = contextvars.ContextVar("accessory_override", default=None)
 
 
 def load(path=None):
-    """The settings: catalog/accessory_parts.json, with the items an `overridden` block sets in their place (the
+    """The settings: ACCESSORY_PARTS (the version folder's, else git's), with the items an `overridden` block sets in their place (the
     studio's preview of settings not saved). An item whose rules are empty has none."""
     path = Path(path or ACCESSORY_PARTS)
     config = json.loads(path.read_text()) if path.exists() else {}

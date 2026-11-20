@@ -8,7 +8,9 @@ the tip bone at its lowest point. The bones only move (no turn: a side lock is n
 out from the motion: the lag of the hanging middle and end behind where the head takes them (a damped spring driven
 by the head's own motion, in the head's frame), plus the gust. Frame 0 and the last frame are always the rest.
 
-catalog/hair_motion.json keeps the hairs a designer changed (the others are DEFAULT):
+hair_motion.json keeps the hairs a designer changed (the others are DEFAULT): the one of the catalog version in use
+(catalogs/<version>/, catalog_store.settings_path), which the studio reads and writes; the git catalog/hair_motion.json
+is the tests' settings and the seed a Mac's first load copies (editing it does not change the version the studio uses).
   {"hair017": {"front": {"follow": "normal", "wind": null}, "back": {"follow": "strong", "wind": "weak"}}}
 read only through load() (overridden(): a preview's settings not saved). with_hair() makes a copy of the rig and the
 motion it is given; catalog_rig calls it where it bakes, composes live and previews a hair, never in item_rig (what
@@ -67,7 +69,7 @@ _OVERRIDE = contextvars.ContextVar("hair_override", default=None)
 
 # ---------------------------------------------------------------- settings
 def load(path=None):
-    """The settings: catalog/hair_motion.json, with the hairs an `overridden` block sets in their place."""
+    """The settings: HAIR_MOTION (the version folder's, else git's), with the hairs an `overridden` block sets in their place."""
     path = Path(path or HAIR_MOTION)
     config = json.loads(path.read_text()) if path.exists() else {}
     override = _OVERRIDE.get()
