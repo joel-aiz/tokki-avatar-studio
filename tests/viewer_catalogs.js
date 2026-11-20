@@ -1,7 +1,8 @@
 // A studio with no catalog (catalog/studio/boot.js, catalogs.js): the page is the 「카탈로그 없음」 screen; a master
 // catalog json put in its file box is loaded (the confirms accepted), the server runs again on it and the page reads
 // itself anew; then the header's catalog menu lists the versions. A second master (another version) put in the menu's
-// file box (다른 카탈로그 불러오기) is loaded and switched to the same way, and the first one deleted from the menu.
+// file box (다른 카탈로그 불러오기) is loaded and switched to the same way (an item of it not downloaded: the header's
+// 「⚠ 빠진 아이템」 pressed shows it), and the first one deleted from the menu.
 // Prints what it saw, the dialogs' words and the script errors met on the way.
 // usage: node tests/viewer_catalogs.js <viewer url> <master.json> <another master.json>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
@@ -28,7 +29,19 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await reloaded;
       await page.waitForFunction(() => !!window.studioSetsReady, { timeout: 30000 });
       await page.evaluate(() => window.studioSetsReady);
-      return { meta: await page.$eval('#meta', (e) => e.textContent), ...await menu() };
+      await page.waitForNetworkIdle({ idleTime: 300, timeout: 10000 });  // (the warning asks api/catalogs on its own)
+      const warn = await page.$eval('#catalog-menu', (m) => m.querySelector('#btn-catalog-problems')?.textContent ?? null);
+      return { meta: await page.$eval('#meta', (e) => e.textContent), warn, ...await menu() };
+    };
+    // the warning pressed (the version list open): the list shuts, the panel shows the items and their reasons
+    const problems = async () => {
+      await page.click('#btn-catalog-problems');
+      return page.evaluate(() => ({
+        listHidden: document.getElementById('catalog-list').hidden,
+        panelHidden: document.getElementById('catalog-problems').hidden,
+        items: [...document.querySelectorAll('#catalog-problems .catalog-problem b')].map((e) => e.textContent),
+        text: document.getElementById('catalog-problems').textContent,
+      }));
     };
     const menu = async () => {
       if (await page.$eval('#catalog-list', (e) => e.hidden)) await page.click('#btn-catalog-menu');
@@ -43,6 +56,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     };
     const first = await loadFrom(masterPath);
     const second = await loadFrom(otherPath);
+    second.problems = await problems();
+    await menu();  // (the warning shut the list: open again, which shuts the panel)
+    second.panelAfter = await page.$eval('#catalog-problems', (e) => e.hidden);
     await page.click('#catalog-menu .catalog-delete');
     await page.waitForFunction(() => document.querySelectorAll('#catalog-menu .catalog-version').length === 1,
       { timeout: 10000 });

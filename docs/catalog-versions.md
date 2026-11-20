@@ -13,7 +13,7 @@
 catalogs/                      (git 제외, .gitignore의 `catalogs/`)
   current                      지금 버전의 폴더 이름 한 줄
   0.52.5/                      버전 폴더 하나 = 불러온 마스터 json 하나
-    meta.json                  {"version", "name", "loadedAt", "sourceSha", "from", "items", "slots"}
+    meta.json                  {"version", "name", "loadedAt", "sourceSha", "from", "items", "slots", "problems"}
     master.json                불러온 json 원본
     catalog.json, assets/      fetch_catalog.py가 내려받은 결과(에셋 주소가 로컬 경로로 바뀐 카탈로그)
     viewer-data.js             build_catalog_viewer.py가 만든 뷰어용 묶음
@@ -134,12 +134,22 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 1. `check_master`: JSON 객체, `version` · `slots` · `tabs`, 10MB 이하, 에셋 주소는 https이고 경로가 올바르며 호스트가 S3(`.amazonaws.com`) 또는
    `.env.local`의 `AVATAR_ASSET_BASE_URL` 호스트일 것. 걸리면 아무것도 만들기 전에 한국어 오류 문구와 함께 400으로 거절한다.
 2. `catalogs/.incoming-<임의>/`에 `master.json`, 내려받은 에셋(`assets/`), 뷰어 묶음(`viewer-data.js`, `catalog.json`), 설정 복사, `meta.json`을 차례로 만든다.
+   에셋을 받은 뒤 쓸 수 없는 에셋을 찾는다(`asset_problems`): 받지 못한 파일, 그리고 내용이 자리와 맞지 않는 파일(`build_catalog_viewer.unreadable`:
+   `.svg`·`.lottie`는 애니메이션이 든 dotLottie zip 또는 UTF-8 글이고 `.svg`는 `<svg` 태그가 있어야 하며, `.png`는 PNG여야 한다).
+   - 아이템 레이어의 에셋이면 그 아이템을 `catalog.json`에서 빼고(그 아이템이 슬롯·아이템 그룹의 기본이면 기본도 뺀다), `meta.json`의 `problems`에
+     `{"item": "슬롯/아이디", "layer", "asset", "url", "reason"}`로 남긴다. `master.json`은 받은 그대로 둔다. `items`는 뺀 뒤의 아이템 수다.
+   - 아이템 밖의 에셋(기본 몸·얼굴, 아이템 그룹 썸네일 등)이면 불러오기 전체가 실패한다(「아이템이 아닌 에셋(...) n개를 쓸 수 없습니다」).
+     네트워크가 끊겨 아무것도 받지 못하면 기본 몸도 받지 못하므로 여기서 실패한다.
 3. 넣기 전에 온전한지 본다(`check_whole`): `master.json`이 있고, `catalog.json`이 가리키는 에셋(`assets/...`)이 모두 디스크에 있고, 뷰어 묶음이 뺀 아이템이
    없어야 한다(`build_catalog_viewer.build`가 돌려주는 `dropped`). 아니면 「카탈로그를 다 받지 못했습니다(...). 다시 불러와 주세요」로 실패한다.
 4. 끝나면 폴더 이름 하나를 바꿔 `catalogs/<이름>/`으로 넣는다(`os.rename`, 한 번에).
 
-- 에셋이 하나라도 내려받아지지 않으면 불러오기 전체가 실패한다(「에셋 n개를 받지 못했습니다」). `.incoming-*` 폴더는 지워지고 목록에 아무것도 남지 않는다.
-  어떤 단계에서 실패해도 같다. 그래서 목록의 버전은 항상 온전하다.
+- 실패하면 `.incoming-*` 폴더는 지워지고 목록에 아무것도 남지 않는다. 어떤 단계에서 실패해도 같다. 그래서 목록의 버전은 항상 온전하다
+  (뺀 아이템은 `catalog.json`에 없으므로 스튜디오·파이프라인·점검 어디에도 나오지 않는다).
+- 뺀 아이템이 있으면 스튜디오 상단의 카탈로그 정보 뒤, 「카탈로그 ▾」 앞에 「⚠ 빠진 아이템 n개」가 뜨고, 누르면 아이템마다 레이어 · 에셋 · 이유 · 주소를
+  보인다(`catalogs.js`의 `renderCatalogProblems`, 지금 쓰는 버전의 `problems`). 터미널(`./fetch_catalog.sh`)은 불러온 뒤 같은 목록을 찍는다.
+  받지 못한 파일은 네트워크 문제일 수 있으나, 같은 마스터는 「이미 불러온 버전」이 되므로 다시 받으려면 그 버전을 지우고 다시 불러온다.
+  내용이 잘못된 파일(예: 0.54.5의 `bddeco/item041` 뒤 레이어 `.svg`가 PNG)은 카탈로그 쪽에서 고친 json을 받아 새 버전으로 불러온다.
 - 서버를 시작할 때 남은 `.incoming-*`(불러오다 서버가 멈춘 것)를 지운다. 터미널에서 불러오는 중에 서버를 켜면 그 불러오기의 폴더도 지워진다. 내려받기가
   폴더를 다시 만들어도 먼저 받은 파일과 `master.json`이 없으므로 3단계 검사에서 실패하고, 목록에는 아무것도 들어가지 않는다. 다시 불러오면 된다.
 - 같은 이름의 폴더가 있고 내용(`sourceSha`)이 다르면 `0.53.0-2`로 새로 만든다. 같은 내용이면 새로 만들지 않고 그 버전으로 바꾸자고 한다.

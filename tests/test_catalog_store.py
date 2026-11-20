@@ -3,6 +3,7 @@
 import hashlib
 import json
 import shutil
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -402,31 +403,106 @@ def test_a_missing_settings_file_starts_empty(loading, monkeypatch, tmp_path):
     assert json.loads((folder / "accessory_parts.json").read_text()) == {}
 
 
-def test_a_failed_download_leaves_nothing(loading):
+HAIR_SVG = "https://test.s3.amazonaws.com/hair/hair001.e8e4c011.svg"  # hair001's core_hair layer (the slot's default)
+BODY_SVG = "https://test.s3.amazonaws.com/base/body.7c1edc1c.svg"  # the base, outside the items
+
+
+def test_an_item_whose_asset_was_not_downloaded_is_left_out_and_said(loading):
     master = master_of_fixture()
-    gone = asset_urls(master)[3]
 
     def failing(url, dest, base_url=None):
-        return (url, "failed: 404") if url == gone else fake_fetch(url, dest, base_url)
+        return (url, "failed: 404") if url == HAIR_SVG else fake_fetch(url, dest, base_url)
 
-    with pytest.raises(ValueError, match="에셋 1개를 받지 못했습니다") as error:
+    name = catalog_store.load_master(master, fetch_fn=failing)
+    folder = loading / name
+    meta = json.loads((folder / "meta.json").read_text())
+    assert meta["problems"] == [{"item": "hair/hair001", "layer": "core_hair", "asset": "svg", "url": HAIR_SVG,
+                                 "reason": "받지 못함: failed: 404"}]
+    assert meta["items"] == sum(len(slot["items"]) for slot in master["slots"].values()) - 1
+    hair = json.loads((folder / "catalog.json").read_text())["slots"]["hair"]
+    assert "hair001" not in [item["id"] for item in hair["items"]]
+    assert "defaultItemId" not in hair  # (hair001 was the slot's default)
+    assert '"hair001"' not in (folder / "viewer-data.js").read_text()
+    assert json.loads((folder / "master.json").read_text()) == master  # (the master is kept as it came)
+    assert [v["name"] for v in catalog_store.versions()] == [name]
+
+
+def test_an_item_whose_file_is_not_what_its_place_takes_is_left_out_and_said(loading):
+    """An .svg that is a PNG (bddeco/item041 of 0.54.5): the bundle could not read it as text."""
+    master = master_of_fixture()
+    png = FIXTURE / "assets" / "hair" / "hair001.2b1c1c42.png"
+
+    def mixed_up(url, dest, base_url=None):
+        if url != HAIR_SVG:
+            return fake_fetch(url, dest, base_url)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(png, dest)
+        return url, "ok"
+
+    name = catalog_store.load_master(master, fetch_fn=mixed_up)
+    problems = json.loads((loading / name / "meta.json").read_text())["problems"]
+    assert problems == [{"item": "hair/hair001", "layer": "core_hair", "asset": "svg", "url": HAIR_SVG,
+                         "reason": "SVG 자리에 PNG 파일"}]
+
+
+def test_a_load_without_problems_says_none(loading):
+    name = catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
+    assert json.loads((loading / name / "meta.json").read_text())["problems"] == []
+
+
+def test_an_asset_outside_the_items_not_downloaded_leaves_nothing(loading):
+    master = master_of_fixture()
+
+    def failing(url, dest, base_url=None):
+        return (url, "failed: 404") if url == BODY_SVG else fake_fetch(url, dest, base_url)
+
+    with pytest.raises(ValueError, match="아이템이 아닌 에셋.* 1개를 쓸 수 없습니다") as error:
         catalog_store.load_master(master, fetch_fn=failing)
-    assert gone in str(error.value) and "failed: 404" in str(error.value)
+    assert BODY_SVG in str(error.value) and "failed: 404" in str(error.value)
     assert catalog_store.versions() == []
     assert left_in(loading) == []
 
 
-def test_the_failed_assets_are_listed_five_at_most(loading):
+def test_nothing_downloaded_leaves_nothing_and_lists_five_at_most(loading):
     master = master_of_fixture()
-    urls = asset_urls(master)
 
     def failing(url, dest, base_url=None):
         return url, "failed: 500"
 
-    with pytest.raises(ValueError, match=f"에셋 {len(urls)}개를 받지 못했습니다") as error:
+    with pytest.raises(ValueError, match="아이템이 아닌 에셋") as error:
         catalog_store.load_master(master, fetch_fn=failing)
     assert str(error.value).count("https://") == 5
     assert left_in(loading) == []
+
+
+def test_dropping_items_takes_their_defaults_off():
+    catalog = {"slots": {"face": {"defaultItemId": "a", "items": [{"id": "a"}, {"id": "b"}],
+                                  "itemGroups": {"g1": {"defaultItemId": "a"}, "g2": {"defaultItemId": "b"}}},
+                         "hair": {"defaultItemId": "a", "items": [{"id": "a"}]}, "bad": "x"}}
+    catalog_store.drop_items(catalog, {"face/a"})
+    face = catalog["slots"]["face"]
+    assert face["items"] == [{"id": "b"}] and "defaultItemId" not in face
+    assert face["itemGroups"] == {"g1": {}, "g2": {"defaultItemId": "b"}}
+    assert catalog["slots"]["hair"] == {"defaultItemId": "a", "items": [{"id": "a"}]}  # (another slot's a is kept)
+
+
+def test_the_bundle_says_why_a_file_cannot_be_read(tmp_path):
+    import build_catalog_viewer
+    png = (FIXTURE / "assets" / "hair" / "hair001.2b1c1c42.png").read_bytes()
+    cases = {"a.svg": png, "b.lottie": png, "c.png": b"<svg></svg>", "d.svg": b"hello",
+             "ok.svg": b'<?xml version="1.0"?><svg/>', "ok.png": png, "ok.json": b"\x89"}
+    for name, data in cases.items():
+        (tmp_path / name).write_bytes(data)
+    with zipfile.ZipFile(tmp_path / "e.lottie", "w") as z:  # a dotLottie with no animation in it
+        z.writestr("manifest.json", "{}")
+    said = {name: build_catalog_viewer.unreadable(tmp_path / name) for name in [*cases, "e.lottie"]}
+    assert said == {"a.svg": "SVG 자리에 PNG 파일", "b.lottie": "LOTTIE 자리에 PNG 파일", "c.png": "PNG 자리에 알 수 없는 파일",
+                    "d.svg": "SVG 태그가 없는 글 파일", "e.lottie": "애니메이션을 읽을 수 없는 zip 파일",
+                    "ok.svg": None, "ok.png": None, "ok.json": None}
+    zipped = next((FIXTURE / "assets").rglob("*.lottie"))
+    assert build_catalog_viewer.unreadable(zipped) is None
+    for path in sorted((FIXTURE / "assets").rglob("*")):  # every file of the tests' catalog is readable
+        assert build_catalog_viewer.unreadable(path) is None, path
 
 
 def test_a_failure_after_the_download_leaves_nothing(loading, monkeypatch):

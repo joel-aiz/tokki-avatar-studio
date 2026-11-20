@@ -320,7 +320,10 @@ def test_a_studio_without_a_catalog_loads_one_from_a_file(tmp_path):
     from test_catalog_store import master_of_fixture
     master, other = tmp_path / "master.json", tmp_path / "other.json"
     master.write_text(json.dumps(master_of_fixture()))
-    other.write_text(json.dumps({**master_of_fixture(), "version": "0.53.0"}))
+    other_master = {**master_of_fixture(), "version": "0.53.0"}
+    gone = "https://test.s3.amazonaws.com/hair/hair001.missing.svg"  # (not in the fixture: its download fails)
+    other_master["slots"]["hair"]["items"][0]["layers"][1]["assets"]["svg"] = gone
+    other.write_text(json.dumps(other_master))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -368,6 +371,13 @@ def test_a_studio_without_a_catalog_loads_one_from_a_file(tmp_path):
     assert first["other"] == "다른 카탈로그 불러오기"
     assert second["meta"].startswith("카탈로그 0.53.0 · 슬롯 "), second
     assert second["versions"] == ["0.53.0", "0.52.5"] and second["current"] == ["0.53.0"] and second["deletes"] == 1, second
+    assert first["warn"] is None and second["warn"] == "⚠ 빠진 아이템 1개", (first, second)
+    assert second["meta"].endswith(" · 아이템 521개"), second  # (hair001 left out)
+    shown = second["problems"]
+    assert shown["listHidden"] and not shown["panelHidden"] and shown["items"] == ["hair/hair001"], shown
+    assert "core_hair · svg: 받지 못함: failed: " in shown["text"] and gone in shown["text"], shown
+    assert "이 버전을 지우고 같은 json을 다시 불러오세요" in shown["text"], shown
+    assert second["panelAfter"], second  # (the version list opened shuts the warning's panel)
     assert deleted["versions"] == ["0.53.0"] and deleted["current"] == ["0.53.0"] and deleted["deletes"] == 0, deleted
     assert (tmp_path / "catalogs" / "current").read_text().strip() == "0.53.0"
     assert sorted(p.name for p in (tmp_path / "catalogs").iterdir()) == ["0.53.0", "current"]

@@ -11,6 +11,8 @@
 //   renderCatalogMenu  the header's 카탈로그 ▾ (#catalog-menu): the versions with the day each was loaded (the one in use
 //                      marked; another, pressed, switched to after a confirm), 지우기 for one not in use, 다른 카탈로그
 //                      불러오기 (the file box)
+//   renderCatalogProblems  before it, ⚠ 빠진 아이템 N개 when the load of the version in use took items out (an asset
+//                      not downloaded or not readable): pressed, the items with each asset's reason and address
 // What came from the designer's file (the version names) only ever goes in by textContent.
 "use strict";
 
@@ -176,6 +178,55 @@
     };
     document.addEventListener("click", (e) => { if (!menu.contains(e.target)) shut(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
+    renderCatalogProblems(menu, shut);
+  }
+
+  // the warning before 카탈로그 ▾ (⚠ 빠진 아이템 N개): the items the load took out of the version in use (its meta.json's
+  // problems, catalog_store.asset_problems: an asset not downloaded, or a file its place cannot take), listed by item
+  // when pressed. Nothing when there are none, or the list cannot be read.
+  async function renderCatalogProblems(menu, shutList) {
+    let info;
+    try { info = await catalogApi("api/catalogs"); } catch { return; }
+    const version = info.versions.find((v) => v.name === info.current);
+    const problems = Array.isArray(version?.problems) ? version.problems : [];
+    if (!problems.length) return;
+    const byItem = new Map();
+    for (const p of problems) byItem.set(p.item, [...(byItem.get(p.item) || []), p]);
+    const button = catalogEl("button", "catalog-warn", `⚠ 빠진 아이템 ${byItem.size}개`, { type: "button",
+      id: "btn-catalog-problems", "aria-expanded": "false", "aria-controls": "catalog-problems",
+      title: "불러올 때 파일에 문제가 있어 뺀 아이템: 눌러서 봅니다" });
+    const panel = catalogEl("div", "catalog-list catalog-problems", null, { id: "catalog-problems", hidden: "" });
+    panel.append(catalogEl("p", "catalog-problems-note",
+      `${version.name}을 불러올 때 아래 아이템은 파일에 문제가 있어 뺐습니다. 스튜디오에 나오지 않습니다`));
+    for (const [item, list] of byItem) {
+      const box = catalogEl("div", "catalog-problem");
+      box.append(catalogEl("b", "", item));
+      for (const p of list) {
+        box.append(catalogEl("div", "", `${p.layer} · ${p.asset}: ${p.reason}`),
+                   catalogEl("div", "catalog-problem-url", p.url));
+      }
+      panel.append(box);
+    }
+    const reasons = problems.map((p) => String(p.reason));
+    if (reasons.some((r) => r.startsWith("받지 못함"))) {
+      panel.append(catalogEl("p", "catalog-problems-note", "받지 못한 파일은 네트워크 문제일 수 있습니다. 다시 받으려면 " +
+        "다른 버전으로 바꾼 뒤 이 버전을 지우고 같은 json을 다시 불러오세요"));
+    }
+    if (reasons.some((r) => !r.startsWith("받지 못함"))) {
+      panel.append(catalogEl("p", "catalog-problems-note", "파일 내용이 잘못된 것은 카탈로그 담당자에게 고쳐 달라고 " +
+        "요청하세요. 고친 json을 불러오면 새 버전으로 들어옵니다"));
+    }
+    const shut = () => { panel.hidden = true; button.setAttribute("aria-expanded", "false"); };
+    button.onclick = () => {
+      if (!panel.hidden) return shut();
+      shutList();
+      panel.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+    };
+    document.addEventListener("click", (e) => { if (!button.contains(e.target) && !panel.contains(e.target)) shut(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
+    menu.prepend(button);
+    menu.append(panel);
   }
 
   // the menu's list: a row a version ({current, versions} of api/catalogs), then 다른 카탈로그 불러오기

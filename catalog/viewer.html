@@ -457,6 +457,12 @@
   .catalog-when, .catalog-in-use { color: var(--muted); font-size: 12.5px; }
   .catalog-empty { color: var(--muted); font-size: 13px; margin: 4px 6px; }
   .catalog-list hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
+  /* ⚠ 빠진 아이템 N개 (catalogs.js renderCatalogProblems): the items the load took out, listed when pressed */
+  .catalog-menu > button.catalog-warn { color: var(--event); border-color: var(--event); }
+  .catalog-problems { width: min(440px, calc(100vw - 32px)); max-height: 60vh; overflow-y: auto; gap: 8px; padding: 10px; }
+  .catalog-problems-note { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .catalog-problem { display: grid; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
+  .catalog-problem-url { color: var(--muted); font-size: 11.5px; user-select: all; }
   /* 카탈로그 없음 (catalogs.js showNoCatalog): the whole page, till a master catalog is loaded */
   .no-catalog { max-width: 520px; margin: 12vh auto 0; padding: 0 16px; text-align: center; display: grid; gap: 14px; justify-items: center; }
   .no-catalog h1 { font-size: 20px; margin: 0; }

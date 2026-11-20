@@ -65,6 +65,46 @@ def lottie_json(path):
         return json.loads(z.read(names[0]))
 
 
+PNG_HEAD = b"\x89PNG\r\n\x1a\n"
+
+
+def _kind_of(head):
+    """What a file is by its first bytes (Korean), for a file in the wrong place."""
+    for magic, kind in ((PNG_HEAD, "PNG"), (b"\xff\xd8\xff", "JPEG"), (b"GIF8", "GIF"), (b"%PDF", "PDF"),
+                        (b"PK\x03\x04", "zip")):
+        if head.startswith(magic):
+            return f"{kind} 파일"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "WebP 파일"
+    return "알 수 없는 파일"
+
+
+def unreadable(path):
+    """Why build cannot take a downloaded asset (Korean), else None. Judged by content, as build does: an .svg or a
+    .lottie is a dotLottie zip with an animation or UTF-8 text (an .svg with an <svg tag in it), a .png a PNG. Other
+    files are not read by the bundle."""
+    path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix not in (".svg", ".lottie", ".png"):
+        return None
+    data = path.read_bytes()
+    if suffix == ".png":
+        return None if data.startswith(PNG_HEAD) else f"PNG 자리에 {_kind_of(data[:12])}"
+    if zipfile.is_zipfile(path):
+        try:
+            lottie_json(path)
+        except (ValueError, KeyError, zipfile.BadZipFile):
+            return "애니메이션을 읽을 수 없는 zip 파일"
+        return None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return f"{suffix[1:].upper()} 자리에 {_kind_of(data[:12])}"
+    if suffix == ".svg" and "<svg" not in text:
+        return "SVG 태그가 없는 글 파일"
+    return None
+
+
 def visible_area(path):
     """Opaque pixel count of a PNG (some item layers carry an empty placeholder PNG)."""
     from PIL import Image  # installed with the pipeline (.venv)

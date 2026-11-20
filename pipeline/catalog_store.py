@@ -425,12 +425,76 @@ def check_whole(folder, bundle):
                          "다시 불러와 주세요")
 
 
+def _items(catalog):
+    """(slot key, item) of every item of a catalog's slots (a slot or an item that is not an object is skipped)."""
+    for slot_key, slot in (catalog.get("slots") or {}).items():
+        if isinstance(slot, dict) and isinstance(slot.get("items"), list):
+            for item in slot["items"]:
+                if isinstance(item, dict):
+                    yield slot_key, item
+
+
+def asset_problems(master, catalog, folder, failed, unreadable):
+    """What a downloaded catalog cannot use, split in two: ([problem] of the items' layers, [Korean] of the rest). A
+    problem is {"item": "slot/id", "layer": its layerKey (else its number), "asset": the key (svg, png, lottie), "url":
+    the master's address, "reason": Korean}: a download that failed (`failed`: {address: status}) or a file whose content
+    is not what its place takes (`unreadable(path)`: Korean or None). An address used outside the items too (the base,
+    a group's thumbnail) is the rest's. A file said fetched but not on disk is neither: check_whole fails the load."""
+    urls = set()
+    fetch_catalog.collect_urls(master, urls)
+    url_of = {fetch_catalog.local_path(url).as_posix(): url for url in urls}  # a downloaded file -> its address
+    bare = {**master, "slots": {k: {**s, "items": []} if isinstance(s, dict) else s
+                                for k, s in (master.get("slots") or {}).items()}}
+    outside = set()
+    fetch_catalog.collect_urls(bare, outside)  # (addresses of the base, the groups' thumbnails, ...)
+    reasons = {}  # catalog.json's value (a local path, or the address of one not fetched) -> (address, Korean)
+    for text in set(_strings(catalog)):
+        if text in failed:
+            reasons[text] = (text, f"받지 못함: {failed[text]}")
+        elif text.startswith("assets/") and (folder / text).is_file():
+            reason = unreadable(folder / text)
+            if reason:
+                reasons[text] = (url_of.get(text, text), reason)
+    problems, taken = [], set()
+    for slot_key, item in _items(catalog):
+        for number, layer in enumerate(item.get("layers") or []):
+            assets = layer.get("assets") if isinstance(layer, dict) else None
+            for key, value in assets.items() if isinstance(assets, dict) else ():
+                if value not in reasons or reasons[value][0] in outside:
+                    continue
+                url, reason = reasons[value]
+                taken.add(value)
+                problems.append({"item": f"{slot_key}/{item.get('id')}", "layer": layer.get("layerKey", number),
+                                 "asset": key, "url": url, "reason": reason})
+    rest = [f"{url} ({reason})" for value, (url, reason) in sorted(reasons.items()) if value not in taken]
+    return problems, rest
+
+
+def drop_items(catalog, ids):
+    """Take the items `ids` ("slot/id") out of a catalog, in place: a slot or an item group whose default is one of them
+    loses its default."""
+    for slot_key, slot in (catalog.get("slots") or {}).items():
+        if not isinstance(slot, dict) or not isinstance(slot.get("items"), list):
+            continue
+        gone = {item.get("id") for item in slot["items"] if isinstance(item, dict) and f"{slot_key}/{item.get('id')}" in ids}
+        if not gone:
+            continue
+        slot["items"] = [item for item in slot["items"] if not (isinstance(item, dict) and item.get("id") in gone)]
+        if slot.get("defaultItemId") in gone:
+            slot.pop("defaultItemId")
+        for group in (slot.get("itemGroups") or {}).values() if isinstance(slot.get("itemGroups"), dict) else ():
+            if isinstance(group, dict) and group.get("defaultItemId") in gone:
+                group.pop("defaultItemId")
+
+
 def load_master(master, progress=None, fetch_fn=None):
     """Load a master catalog into a new version folder and return its name. Nothing is in the list until it is whole:
     check_master, then CATALOGS/.incoming-<id>/ gets master.json, the downloaded assets (progress(done, total)), the
     viewer bundle (then check_whole: nothing missing), the settings copied from the version in use (else from SEED),
     meta.json, and one rename puts it in. Anything that fails removes the folder and is raised again. The version in
-    use is not changed."""
+    use is not changed. An item with an asset that was not downloaded or cannot be read (asset_problems) is taken out
+    of its catalog.json and said in meta.json's "problems" (the studio's warning beside the version); such an asset
+    outside the items (the base, a group's thumbnail) fails the load."""
     check_master(master)
     import build_catalog_viewer  # here, not above: it imports the modules that import this one
     base_url = _base_url()
@@ -440,10 +504,15 @@ def load_master(master, progress=None, fetch_fn=None):
     incoming.mkdir()
     try:
         (incoming / "master.json").write_text(json.dumps(master, ensure_ascii=False), encoding="utf-8")
-        failed = fetch_catalog.download_catalog(master, incoming, base_url, progress, fetch_fn or default_fetch)["failed"]
-        if failed:
-            first = ", ".join(f"{url} ({status})" for url, status in list(failed.items())[:5])
-            raise ValueError(f"에셋 {len(failed)}개를 받지 못했습니다: {first}")
+        downloaded = fetch_catalog.download_catalog(master, incoming, base_url, progress, fetch_fn or default_fetch)
+        catalog = downloaded["catalog"]
+        problems, rest = asset_problems(master, catalog, incoming, downloaded["failed"], build_catalog_viewer.unreadable)
+        if rest:
+            raise ValueError(f"아이템이 아닌 에셋(기본 몸·얼굴, 그룹 썸네일 등) {len(rest)}개를 쓸 수 없습니다: "
+                             f"{', '.join(rest[:5])}")
+        if problems:
+            drop_items(catalog, {problem["item"] for problem in problems})
+            (incoming / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=1), encoding="utf-8")
         bundle = build_catalog_viewer.build(incoming, SEED / "fixes.json", None)
         check_whole(incoming, bundle)
         for name in SETTINGS:
@@ -457,8 +526,9 @@ def load_master(master, progress=None, fetch_fn=None):
         meta = {
             "version": master["version"], "name": name, "loadedAt": time.time(), "sourceSha": source_sha(master),
             "from": in_use.name if in_use is not None and is_version(in_use) else None,
-            "items": _items_of(master["slots"]),
+            "items": _items_of(catalog["slots"]),
             "slots": len(master["slots"]),
+            "problems": problems,
         }
         (incoming / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         os.rename(incoming, catalogs / name)
@@ -508,6 +578,11 @@ def main(argv=None):
             print(f"catalog {master['version']}: {len(master['slots'])} slots, loading into {catalogs_dir()}")
             name = load_master(master, _print_progress)
             print(f"loaded {name}")
+            problems = json.loads((catalogs_dir() / name / "meta.json").read_text(encoding="utf-8"))["problems"]
+            if problems:
+                print(f"아이템 {len({p['item'] for p in problems})}개를 뺐습니다:")
+                for p in problems:
+                    print(f"  {p['item']} {p['layer']} {p['asset']}: {p['reason']} ({p['url']})")
         if args.use:
             set_current(name)
             print(f"in use: {name} (restart a running studio to switch it)")
