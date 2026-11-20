@@ -438,23 +438,12 @@ def test_viewer_plays_another_coloring_of_a_rigged_face(server, catalog):
     assert catalog_rig.compose(catalog, selection, "smile")[1] == []
 
 
-def test_picked_motions_play_one_after_another(server):
-    """이어 보기: the motions picked in order play in turn in the preview, then from the first again."""
-    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_sequence.js"), server,
-                          json.dumps(SELECTIONS["face2"]), "wave", "smile"],
-                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
-    shown = json.loads(out)
-    assert shown["played"][-3:] == ["wave", "smile", "wave"], shown["played"]
-    assert sorted(shown["badges"]) == [["smile", "2"], ["wave", "1"]]
-    assert "(2개)" in shown["text"]
-    assert shown["speed"] == "2" and shown["settingsClosed"]  # 2x picked in the gear's settings, closed again
-
-
 def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, monkeypatch):  # noqa: F811
     """The 모션 tab's bar under the cards: any card is picked (also one not generated yet, the preview its still avatar),
     with 편집 / 삭제 / 생성 (다시 생성 for one that plays) of that motion; the default motion cannot be deleted; 편집 opens
-    the maker on that motion; a designer motion goes to the 휴지통 (count, list, 복구, 영구 삭제) and the pick bar of 관리
-    says 초기화; the old 가져오기 of a motion file and the cards' own 내보내기 / 삭제 are gone."""
+    the maker on that motion; a designer motion goes to the 휴지통 (count, list, 복구, 영구 삭제) and the bar of
+    선택 has 생성, Lottie 내보내기 and 초기화 together; the old 가져오기 of a motion file, the cards' own 내보내기 / 삭제,
+    이어 보기, 관리 and the row's own Lottie 내보내기 are gone."""
     import dataclasses
 
     import user_motions
@@ -468,7 +457,9 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert done.returncode == 0, done.stderr[-2000:]
     got = json.loads(done.stdout)
     assert got["errors"] == [], got
-    assert got["gone"] == {"importButton": False, "importFile": False, "userActs": 0}, got["gone"]
+    assert got["gone"] == {"importButton": False, "importFile": False, "userActs": 0, "sequence": False, "manage": False,
+                           "export": False}, got["gone"]
+    assert got["row"] == ["선택", "점검", "휴지통 (0)"], got["row"]  # (the row after the filters)
     assert got["trashButtonFirst"] == "휴지통 (0)", got
     # the picked motion from the start is idle; the bar sticks to the panel's bottom
     start = got["noneYet"]
@@ -510,17 +501,18 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert got["plusMaker"] == {"mode": "create", "base": ""}, got["plusMaker"]
     assert got["plusBack"]["rigMotion"] == "idle" and got["plusBack"]["shown"] is False, got["plusBack"]
     assert got["plusBack"]["selected"] == [], got["plusBack"]
-    # 관리, 내보내기 and 이어 보기 hide the bar and give it back; 관리's delete button is 초기화
+    # 선택 hides the bar and gives it back; its bar: the count, 생성 · Lottie 내보내기 · 초기화 together
     assert got["manage"]["bar"]["shown"] is False and got["manage"]["bar"]["hidden"] is True, got["manage"]
     assert got["manage"]["del"] == {"text": "초기화", "title": "선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)"}, got["manage"]
-    assert got["manage"]["picked"] == "초기화 (1)", got["manage"]
-    assert got["manageClosed"] is True and got["exporting"] is False, got
-    assert got["sequence"] is False and got["sequenceClosed"] is True, got
-    assert got["sequencePending"] == {"rigMotion": "idle", "sequence": 0}, got  # (a card not generated is not added to 이어 보기)
-    # the designer motion deleted while picked, in the sequence list and the checks: to the trash
+    assert got["manage"]["buttons"] == [["생성", False], ["Lottie 내보내기", False], ["초기화", False]], got["manage"]
+    assert got["manage"]["label"] == "선택 끝내기" and got["manage"]["count"] == "카드를 눌러 고릅니다", got["manage"]
+    assert got["manage"]["picked"] == {"count": "1개 선택", "gen": "생성 (1)", "export": "Lottie 내보내기 (1)",
+                                       "del": "초기화 (1)"}, got["manage"]
+    assert got["manageClosed"] == {"shown": True, "label": "선택", "checked": 0}, got  # (the picks let go)
+    # the designer motion deleted while picked and in the checks: to the trash
     assert got["dialogs"][0] == "'시험 모션'(u_test)\n휴지통으로 옮깁니다. 휴지통에서 복구할 수 있고, 아이템마다 만든 조각은 지워집니다", got["dialogs"]
     deleted = got["deleted"]
-    assert deleted["state"] == {"rigMotion": "idle", "sequence": ["idle"], "checked": False}, deleted
+    assert deleted["state"] == {"rigMotion": "idle", "checked": False}, deleted
     assert deleted["trash"]["button"] == "휴지통 (1)" and deleted["trash"]["open"] is False, deleted
     assert got["trashOpen"]["open"] is True and got["trashOpen"]["pressed"] == "true", got["trashOpen"]
     assert len(got["trashOpen"]["rows"]) == 1 and got["trashOpen"]["rows"][0]["buttons"] == ["복구", "영구 삭제"], got["trashOpen"]
@@ -569,7 +561,7 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
 
 def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):  # noqa: F811
     """Lottie 내보내기: the motions picked under it are written together to a new output/<YYYY-MM-DD_NN>/<motion>.json,
-    each the Lottie the page composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
+    each the Lottie the page composes for the preview; a button of 선택's bar with 생성 and 초기화."""
     folder = f"{datetime.date.today().isoformat()}_01"
     log = tmp_path / "reveal.jsonl"
     for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(tmp_path / "output"), "AVATAR_REVEAL_LOG": str(log)}):
@@ -577,9 +569,9 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
                               json.dumps(SELECTIONS["face2"]), "wave", "smile"],
                              check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
-    assert shown["opened"] == {"open": True, "gen": False, "export": True, "text": "내보내기", "disabled": True,
-                               "label": "닫기"}
-    assert shown["picked"]["text"] == "내보내기 (2)" and not shown["picked"]["disabled"]
+    assert shown["opened"] == {"open": True, "gen": True, "export": True, "text": "Lottie 내보내기", "disabled": True,
+                               "label": "선택 끝내기"}
+    assert shown["picked"]["text"] == "Lottie 내보내기 (2)" and not shown["picked"]["disabled"]
     # where they went in a notice at the bottom right; pressed, the server opens that folder in the Finder and the bar goes
     assert shown["note"] == {"text": f"Lottie 2개를 저장했습니다output/{folder}클릭하면 Finder에서 엽니다✕", "bars": 1}, shown["note"]
     assert shown["revealed"] == {"status": 200, "bars": 0}, shown["revealed"]
@@ -592,7 +584,7 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
         assert written == {**shown["composed"][name], "nm": name, "meta": {"g": "avatar-studio", "avatarStudio": marker}}
         assert (marker["format"], marker["name"], marker["motion"]["name"]) == (1, name, name)
         assert (marker["kind"], marker["label"]) == catalog_rig.motion_labels()[name]
-    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "Lottie 내보내기"
+    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "선택"
 
 
 def test_the_acting_tab_acts_a_sample_script(server, tmp_path):

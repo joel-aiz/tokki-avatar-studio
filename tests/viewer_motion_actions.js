@@ -1,6 +1,6 @@
 // The 모션 tab's bar under the cards (편집 / 삭제 / 생성 of the picked motion) and its 휴지통, in a real page: a card
 // not generated yet is picked too (the preview its still avatar), the default motion cannot be deleted, 편집 opens the maker on
-// that motion, a designer motion goes to the trash and comes back (or is purged), the bar hides while 관리 / 이어 보기 are on.
+// that motion, a designer motion goes to the trash and comes back (or is purged), the bar hides while 선택 is on.
 // usage: node tests/viewer_motion_actions.js <viewer url> <selection json> <designer motion (u_...)>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
@@ -42,7 +42,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
 
     // the top row: no 가져오기 of a motion file, no 내보내기 / 삭제 on the cards; the pick bar's button is 초기화
     out.gone = await page.evaluate(() => ({ importButton: !!document.getElementById('btn-import-motion'),
-      importFile: !!document.getElementById('import-motion-file'), userActs: document.querySelectorAll('.user-acts').length }));
+      importFile: !!document.getElementById('import-motion-file'), userActs: document.querySelectorAll('.user-acts').length,
+      sequence: !!document.getElementById('btn-sequence'), manage: !!document.getElementById('btn-edit-motions'),
+      export: !!document.getElementById('btn-export-motions') }));
+    // the row's buttons after the filters: 선택, 점검, 휴지통
+    out.row = await page.$$eval('#motion-main .filter-row > button',
+      (bs) => bs.filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.textContent));
     out.trashButtonFirst = await page.$eval('#btn-trash', (e) => e.textContent);
     out.noneYet = await bar();  // nothing picked by hand: idle is the picked motion, the bar shows it
 
@@ -141,34 +146,31 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click(card('idle'));  // (a card picked again: the bar back for what follows)
     await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
 
-    // 관리 and 이어 보기 hide the bar (and give it back); 관리's delete button is 초기화
-    await page.click('#btn-edit-motions');
+    // 선택 hides the bar (and gives it back); its bar: the count, 생성 · Lottie 내보내기 · 초기화 together
+    await page.click('#btn-pick-motions');
     out.manage = { bar: await bar(), del: await page.$eval('#btn-del-picked', (e) => ({ text: e.textContent, title: e.title })),
-                   hiddenButtons: await page.evaluate(() => document.getElementById('btn-del-picked').hidden) };
+                   buttons: await page.evaluate(() => ['btn-gen-picked', 'btn-export-picked', 'btn-del-picked']
+                     .map((id) => { const b = document.getElementById(id); return [b.textContent, b.hidden]; })),
+                   label: await page.$eval('#btn-pick-motions', (e) => e.textContent), count: await page.$eval('#pick-count', (e) => e.textContent) };
     await page.click(card('idle'));  // (a pick, not a choice)
-    out.manage.picked = await page.$eval('#btn-del-picked', (e) => e.textContent);
-    await page.click('#btn-edit-motions');
-    out.manageClosed = (await bar()).shown;
-    await page.click('#btn-export-motions');
-    out.exporting = (await bar()).shown;
-    await page.click('#btn-export-motions');
-    await page.click('#btn-sequence');
-    out.sequence = (await bar()).shown;
-    await page.click(card(mine));  // (not generated: not added to the sequence, not picked)
-    out.sequencePending = await page.evaluate(() => ({ rigMotion, sequence: rigSequence.length }));
-    await page.click('#btn-sequence');
-    out.sequenceClosed = (await bar()).shown;
+    out.manage.picked = await page.evaluate(() => {
+      const text = (id) => document.getElementById(id).textContent;
+      return { count: text('pick-count'), gen: text('btn-gen-picked'), export: text('btn-export-picked'), del: text('btn-del-picked') };
+    });
+    await page.click('#btn-pick-motions');
+    out.manageClosed = { shown: (await bar()).shown, label: await page.$eval('#btn-pick-motions', (e) => e.textContent),
+                         checked: await page.evaluate(() => rigChecked.size) };
 
-    // delete the designer motion that is the picked one (and in the sequence list and the checks): to the trash
+    // delete the designer motion that is the picked one (and in the checks): to the trash
     await page.click(card(mine));
     await page.waitForFunction((m) => rigMotion === m && document.getElementById('frame-label').textContent === '0.0초',
       { timeout: 60000 }, mine);
-    await page.evaluate((m) => { rigSequence = [m, 'idle']; rigChecked.add(m); }, mine);
+    await page.evaluate((m) => { rigChecked.add(m); }, mine);
     await page.click('#btn-motion-trash');
     await page.waitForFunction((m) => !document.querySelector(`#motion-cards .card[data-motion="${m}"]`) && rigMotion === 'idle',
       { timeout: 60000 }, mine);
     await page.waitForFunction(() => document.getElementById('btn-trash').textContent === '휴지통 (1)', { timeout: 20000 });
-    out.deleted = { state: await page.evaluate((m) => ({ rigMotion, sequence: rigSequence, checked: rigChecked.has(m) }), mine),
+    out.deleted = { state: await page.evaluate((m) => ({ rigMotion, checked: rigChecked.has(m) }), mine),
                     bar: await bar(), toast: await toastText(), trash: await trash() };
     await page.click('#btn-trash');
     out.trashOpen = await trash();

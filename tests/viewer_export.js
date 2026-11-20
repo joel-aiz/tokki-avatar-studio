@@ -1,4 +1,4 @@
-// Open the studio's 모션 tab, pick motions under 내보내기 and export them; prints the bar as it was, the notice that
+// Open the studio's 모션 tab, pick motions under 선택 and export them (Lottie 내보내기); prints the bar as it was, the notice that
 // says where they went (and what pressing it asked of the server), and what the page composes for each motion (to
 // compare with the files the server wrote).
 // usage: node tests/viewer_export.js <viewer url> <selection json> <motion> <motion> ...
@@ -20,9 +20,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       export: !document.querySelector('#btn-export-picked').hidden,
       text: document.querySelector('#btn-export-picked').textContent,
       disabled: document.querySelector('#btn-export-picked').disabled,
-      label: document.querySelector('#btn-export-motions').textContent,
+      label: document.querySelector('#btn-pick-motions').textContent,
     }));
-    await page.click('#btn-export-motions');
+    await page.click('#btn-pick-motions');
     const opened = await bar();
     for (const m of motions) await page.click(`#motion-cards .card[data-motion="${m}"]`);
     const picked = await bar();
@@ -39,7 +39,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       for (const n of names) out[n] = (await window.studioCompose(JSON.parse(sel), n)).data;
       return out;
     }, selection, motions);
-    await page.click('#btn-export-motions');
+    await page.click('#btn-pick-motions');
     const closed = await bar();
     process.stdout.write(JSON.stringify({ opened, picked, note, revealed, composed, closed }));
   } finally {

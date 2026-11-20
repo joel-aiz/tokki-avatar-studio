@@ -1331,7 +1331,7 @@
   function playCreateLottie(data, { autoplay = true } = {}) {
     const frame = $("frame");
     destroyAvatar(frame);
-    frame._active = 0; frame._sequence = false;
+    frame._active = 0;
     frame.style.background = resolveAvatar(selection).background || "#fff";
     const holder = document.createElement("div");
     holder.className = "layer";

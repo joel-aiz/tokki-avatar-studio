@@ -9,9 +9,8 @@
   // composeMotion mirrors fragments.compose_layers + catalog_rig.compose.
   const FACE_PREFIXES = ["faceexpression001-", "faceexpression002-", "faceexpression003-", "faceexpression004-"];  // faces the rig's effects are fitted to (인상 1-4)
   const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
-  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false, rigPickFor = "manage";
+  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;  // rigEditing: 선택 (cards picked with checkboxes)
   let rigJob = null, rigToken = 0, rigPaused = false;
-  let rigSeqMode = false, rigSequence = [];  // 이어 보기: motions picked in order, played one after another
   const jsonCache = new Map();
 
   // How long things take, told to the server (POST api/timing -> build/studio_timing.jsonl, next to the server's own
@@ -426,7 +425,7 @@
     $("btn-reset-inline").hidden = !!busy;
     $("btn-reset-inline").disabled = items.every((x) => x.status === "missing");  // nothing made yet
     renderMotionFilter();
-    updateSequence();
+    markPicked();
     renderMotionActions();
     await renderMotionCards(sel, ready);
     await playRig(sel, ready(rigMotion));
@@ -470,7 +469,6 @@
       wrap.appendChild(pick);
       if (rigChecked.has(name)) card.classList.add("checked");
       card.appendChild(wrap);
-      markSequence(card);
       const mt = motionTypeOf(sel).type;
       // (legfix: only the motions that turn a leg differ from the person's)
       const differs = mt === "legfix" ? info.variants?.[mt] !== info.motionHash : DEDICATED_VERSIONS.has(name);
@@ -480,14 +478,6 @@
         `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초${version}</div>`);
       card.onclick = () => {
         if (rigEditing) { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); return; }
-        if (rigSeqMode) {  // add in order, or take it out again (only a motion that plays)
-          if (!playable) return;
-          const at = rigSequence.indexOf(name);
-          at < 0 ? rigSequence.push(name) : rigSequence.splice(at, 1);
-          updateSequence();
-          playRig(sel, true);
-          return;
-        }
         if (isPicked(name)) { rigActionsClosed = true; renderMotionActions(); markPicked(); return; }  // (picked again: let go, the preview as it is)
         rigMotion = name; rigActionsClosed = false;  // (a card picked brings the bar back after its ✕)
         renderMotion();  // (one not generated yet too: the bar under the cards makes it, the preview rests)
@@ -519,94 +509,11 @@
     }
   }
 
-  function markSequence(card) {
-    const at = rigSeqMode ? rigSequence.indexOf(card.dataset.motion) : -1;
-    card.classList.toggle("in-seq", at >= 0);
-    card.querySelector(".seq-no")?.remove();
-    if (at >= 0) card.querySelector(".thumbwrap").insertAdjacentHTML("beforeend", `<span class="seq-no">${at + 1}</span>`);
-  }
-  function updateSequence() {
-    $("btn-sequence").setAttribute("aria-pressed", String(rigSeqMode));
-    $("sequence-bar").hidden = !rigSeqMode;
-    $("sequence-text").textContent = rigSequence.length
-      ? `${rigSequence.map(motionLabel).join(" → ")} (${rigSequence.length}개)`
-      : "카드를 누른 순서대로 이어서 재생합니다. 다시 누르면 빠집니다.";
-    $("btn-sequence-clear").disabled = !rigSequence.length;
-    $("motion-cards").classList.toggle("sequencing", rigSeqMode);
-    $("motion-cards").querySelectorAll(".card").forEach(markSequence);
-    markPicked();
-  }
   // the picked card's mark goes with its bar: no mark while the bar is closed (✕, the card picked again, the '+' card)
-  const isPicked = (name) => !rigSeqMode && !rigActionsClosed && name === rigMotion;
+  const isPicked = (name) => !rigActionsClosed && name === rigMotion;
   function markPicked() {
     $("motion-cards").querySelectorAll(".card").forEach((card) => card.classList.toggle("selected", isPicked(card.dataset.motion)));
   }
-  $("btn-sequence").onclick = () => {
-    rigSeqMode = !rigSeqMode;
-    if (!rigSeqMode) rigSequence = [];
-    updateSequence();
-    renderMotionActions();
-    playRig(rigCtx.sel, rigCtx.ready?.(rigMotion));
-  };
-  $("btn-sequence-clear").onclick = () => { rigSequence = []; updateSequence(); playRig(rigCtx.sel, rigCtx.ready?.(rigMotion)); };
-
-  // the picked motions one after another in the preview: each is its own player, shown in turn (a
-  // motion starts and ends on the rest pose, so they join up); 반복 loops the whole sequence
-  async function playSequence(sel, names, token) {
-    const frame = $("frame");
-    const composed = [];
-    for (const name of names) {
-      const { data, missing, background } = await composeMotion(sel, name);
-      if (token !== playerToken) return;
-      if (data) composed.push({ name, data, missing, background });
-    }
-    destroyAvatar(frame);
-    if (!composed.length) { frame.innerHTML = `<p class="empty" style="padding:16px">생성된 모션이 없습니다</p>`; return; }
-    frame.style.background = composed[0].background || "#fff";
-    const missing = Math.max(...composed.map((c) => c.missing.length));
-    if (missing) toast(`조각이 없는 아이템 ${missing}개는 빠졌습니다`);
-    const speed = Number($("speed").value);
-    const anims = composed.map((c) => {
-      const holder = document.createElement("div");
-      holder.className = "layer";
-      holder.style.visibility = "hidden";
-      frame.appendChild(holder);
-      const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: false, autoplay: false,
-                                          animationData: c.data });
-      anim.setSpeed(speed);
-      anim._holder = holder;
-      return anim;
-    });
-    frame._anims = anims;
-    frame._sequence = true;
-    const show = () => {
-      const i = frame._active, a = anims[i], f = Math.floor(a.currentFrame);
-      $("scrub").value = String(f);
-      playerLength(composed[i].data.op, composed[i].data.fr);
-    };
-    const activate = (i, play) => {
-      anims.forEach((a, k) => { a._holder.style.visibility = k === i ? "visible" : "hidden"; if (k !== i) a.goToAndStop(0, true); });
-      frame._active = i;
-      frame._done = false;
-      $("scrub").max = String(composed[i].data.op - 1);
-      play ? anims[i].goToAndPlay(0, true) : anims[i].goToAndStop(0, true);
-      show();
-      (window.studioSequencePlayed = window.studioSequencePlayed || []).push(composed[i].name);  // tests/viewer_sequence.js
-    };
-    frame._restart = () => activate(0, true);
-    anims.forEach((a, i) => {
-      a.addEventListener("enterFrame", () => { if (frame._active === i) show(); });
-      a.addEventListener("complete", () => {
-        if (frame._active !== i) return;
-        if (i + 1 < anims.length) activate(i + 1, true);
-        else if ($("loop").checked) activate(0, true);
-        else { frame._done = true; rigPaused = true; $("btn-play").textContent = "▶"; }
-      });
-    });
-    activate(0, !rigPaused);
-    $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
-  }
-
   let playerToken = 0;
   // what the motion costs a player (a phone): the Lottie's layers, its size, its frames, the points drawn and the paths
   // whose shape is keyed. A dot turns orange, then red, past PERF_LIMITS (to tune: the middle motion is 0.2 MB, 33
@@ -655,9 +562,6 @@
     const token = ++playerToken;
     const frame = $("frame");
     frame._active = 0;
-    frame._sequence = false;
-    const sequence = rigSeqMode ? rigSequence.filter((n) => rigCtx.ready?.(n)) : [];
-    if (sequence.length) return playSequence(sel, sequence, token);
     if (!playable) {  // not generated yet: the still combination, the ring over it while a job makes it (pollJob draws
       drawAvatar(frame, sel, { animate: false, emoji: false });  // the tab again when it is done: then it plays)
       frameBusy(rigMaking());
@@ -695,11 +599,6 @@
     const a = currentPlayer();
     if (!a) return;
     rigPaused = !rigPaused;
-    if (!rigPaused && $("frame")._sequence && $("frame")._done) {  // played through: from the first again
-      $("frame")._restart();
-      $("btn-play").textContent = "❚❚";
-      return;
-    }
     if (rigPaused) a.pause();
     else { if (a.currentFrame >= a.totalFrames - 1) a.goToAndPlay(0, true); else a.play(); }
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
@@ -727,17 +626,12 @@
     $("speed").value = b.dataset.speed;
     $("speed").onchange();
   });
-  $("loop").onchange = () => { const a = currentPlayer(); if (a && !$("frame")._sequence) a.loop = $("loop").checked; };
-  // 관리 (생성·삭제) and 내보내기 pick motions with the same checkboxes, each with its own buttons in the bar
-  function setPicking(kind) {  // "manage", "export" or null (closed)
-    rigEditing = !!kind;
-    if (kind) rigPickFor = kind;
-    for (const [id, k, text] of [["btn-edit-motions", "manage", "관리"], ["btn-export-motions", "export", "Lottie 내보내기"]]) {
-      $(id).textContent = kind === k ? "닫기" : text;
-      $(id).setAttribute("aria-pressed", String(kind === k));
-    }
-    $("btn-gen-picked").hidden = $("btn-del-picked").hidden = kind !== "manage";
-    $("btn-export-picked").hidden = kind !== "export";
+  $("loop").onchange = () => { const a = currentPlayer(); if (a) a.loop = $("loop").checked; };
+  // 선택: the cards picked with checkboxes, the bar over them doing it to the picked ones (생성, Lottie 내보내기, 초기화)
+  function setPicking(on) {
+    rigEditing = on;
+    $("btn-pick-motions").textContent = on ? "선택 끝내기" : "선택";
+    $("btn-pick-motions").setAttribute("aria-pressed", String(on));
     $("motion-edit-bar").hidden = !rigEditing;
     $("motion-cards").classList.toggle("editing", rigEditing);
     renderMotionActions();  // (the bar gives way while motions are picked)
@@ -751,17 +645,16 @@
     }
     updatePickButtons();
   }
-  $("btn-edit-motions").onclick = () => setPicking(rigEditing && rigPickFor === "manage" ? null : "manage");
-  $("btn-export-motions").onclick = () => setPicking(rigEditing && rigPickFor === "export" ? null : "export");
+  $("btn-pick-motions").onclick = () => setPicking(!rigEditing);
 
   // ---------------------------------------------------------------- the picked motion's bar, and the 휴지통
   // The bar under the cards (편집 / 삭제 / 생성 of the picked motion, any card, also one not generated yet). Hidden while
-  // 관리, Lottie 내보내기 or 이어 보기 pick motions (the cards mean something else then), or for a name the manifest lacks.
+  // 선택 picks motions (the cards mean something else then), or for a name the manifest lacks.
   // Its ✕ closes it till a card is picked again
   let rigActionsClosed = false;
   function renderMotionActions() {
     const bar = $("motion-actions"), name = rigMotion;
-    bar.hidden = !manifest?.motions?.[name] || rigEditing || rigSeqMode || rigActionsClosed;
+    bar.hidden = !manifest?.motions?.[name] || rigEditing || rigActionsClosed;
     if (bar.hidden) return;
     const made = !!rigCtx.ready?.(name), mine = isUserMotion(name);
     $("motion-actions-name").textContent = `${motionLabel(name)} (${name})`;
@@ -785,7 +678,7 @@
   const userMotionsPost = (body) => fetchJson("api/user-motions", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   // 삭제: a designer motion's file to the trash and its rigged fragments removed (a delete job, followed as the jobs are when
-  // none is going). The motion leaves the picks: the picked one goes back to idle, the 이어 보기 list and the checks lose it.
+  // none is going). The motion leaves the picks: the picked one goes back to idle, the checks lose it.
   async function trashMotion(name) {
     if (!isUserMotion(name)) return;
     const what = `'${motionLabel(name)}'(${name})`;
@@ -794,7 +687,6 @@
     try { got = await userMotionsPost({ action: "delete", name }); }
     catch (e) { toast("지우지 못했습니다: " + e.message); return; }
     rigChecked.delete(name);
-    rigSequence = rigSequence.filter((n) => n !== name);
     if (rigMotion === name) rigMotion = "idle";
     try { await refreshManifest(); } catch { /* keep the old one */ }
     toast(`${what}을 휴지통으로 옮겼습니다` + (got.job ? " · 아이템 조각을 지우는 중" : ""));

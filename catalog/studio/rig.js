@@ -186,7 +186,7 @@
     const frame = $("frame");
     rigStopEngine();
     if (rigCanvas) rigCanvas.hidden = true;
-    frame._active = 0; frame._sequence = false;
+    frame._active = 0;
     frame.style.background = resolveAvatar(selection).background || "#fff";
     const old = [...frame.querySelectorAll(".layer")], oldAnims = frame._anims || [];
     const holder = document.createElement("div");

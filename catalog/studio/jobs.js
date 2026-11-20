@@ -51,12 +51,13 @@
     all.disabled = !names.length;
     all.checked = names.length > 0 && names.every((n) => rigChecked.has(n));
     all.indeterminate = !all.checked && names.some((n) => rigChecked.has(n));
+    $("pick-count").textContent = picked.length ? `${picked.length}개 선택` : "카드를 눌러 고릅니다";
     $("btn-gen-picked").textContent = picked.length ? `생성 (${picked.length})` : "생성";
     $("btn-del-picked").textContent = picked.length ? `초기화 (${picked.length})` : "초기화";
     $("btn-gen-picked").disabled = !picked.length || !rigCtx.faceOk || rigCtx.busy;
     $("btn-del-picked").disabled = !picked.length || rigCtx.busy || !picked.some((n) => motionHave(n));
     const exportable = picked.filter((n) => rigCtx.ready?.(n)).length;
-    if (!rigExporting) $("btn-export-picked").textContent = exportable ? `내보내기 (${exportable})` : "내보내기";
+    if (!rigExporting) $("btn-export-picked").textContent = exportable ? `Lottie 내보내기 (${exportable})` : "Lottie 내보내기";
     $("btn-export-picked").disabled = !exportable || rigExporting;
   }
   $("pick-all").onchange = (e) => {

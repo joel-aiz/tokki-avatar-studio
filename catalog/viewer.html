@@ -188,16 +188,11 @@
   .warn { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
   .warn[hidden] { display: none; }
   .card .dur { font-size: 11.5px; color: var(--muted); }
-  #motion-cards.sequencing .card.pending { cursor: default; }  /* (a card not generated yet is picked, but not added to 이어 보기) */
   .card .pick { position: absolute; top: 6px; left: 6px; z-index: 1001; display: grid; place-items: center;
                 width: 26px; height: 26px; background: transparent; cursor: pointer; }
   #motion-cards:not(.editing) .pick { display: none; }
   .card .pick input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
   .card.checked { border-color: var(--accent); }
-  .card.in-seq { border-color: var(--accent); }
-  .card .seq-no { position: absolute; top: 6px; right: 6px; z-index: 1001; min-width: 22px; height: 22px; padding: 0 6px;
-                  border-radius: 99px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
-                  display: grid; place-items: center; box-sizing: border-box; }
   .acting-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .acting-row .spacer { flex: 1; }
   .acting-row .acting-label { font-size: 13px; color: var(--muted); }
@@ -322,9 +317,7 @@
   .beats .at { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .beats .detail { flex-basis: 100%; font-size: 11px; color: var(--muted); padding-left: 44px; }  /* the model's word, the recipe */
   .beats .detail:empty { display: none; }
-  .sequence-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
-  .sequence-bar[hidden] { display: none; }
-  .sequence-bar .spacer { flex: 1; }
+  .pick-count { font-size: 13px; color: var(--muted); }
   .select-all { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
   .filter-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
   .filter-row .chips { flex: 1; padding-bottom: 0; }
@@ -927,25 +920,19 @@
         <div class="filter-row">
           <nav class="chips" id="motion-filter"></nav>
           <nav class="chips motion-type" id="motion-type" hidden></nav>
-          <button type="button" id="btn-sequence" aria-pressed="false" title="여러 모션을 골라 이어서 봅니다">이어 보기</button>
-          <button type="button" id="btn-edit-motions" aria-pressed="false">관리</button>
-          <button type="button" id="btn-export-motions" aria-pressed="false" title="모션을 골라 Lottie(JSON)로 output/ 폴더에 저장합니다">Lottie 내보내기</button>
+          <button type="button" id="btn-pick-motions" aria-pressed="false" title="모션을 여러 개 골라 한 번에 생성 · Lottie 내보내기 · 초기화합니다">선택</button>
           <button type="button" id="btn-check-motions" title="이 아바타의 모든 모션을 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔을 봅니다">점검</button>
           <button type="button" id="btn-trash" aria-pressed="false" title="지운 디자이너 모션을 복구하거나 영구 삭제합니다">휴지통 (0)</button>
         </div>
         <div class="checks" id="motion-check" hidden></div>
         <div class="checks trash" id="motion-trash" hidden></div>
-        <div class="sequence-bar" id="sequence-bar" hidden>
-          <span id="sequence-text"></span>
-          <span class="spacer"></span>
-          <button type="button" id="btn-sequence-clear">비우기</button>
-        </div>
         <div class="edit-bar" id="motion-edit-bar" hidden>
           <label class="select-all"><input type="checkbox" id="pick-all"> 전체 선택</label>
+          <span class="pick-count" id="pick-count"></span>
           <span class="spacer"></span>
           <button type="button" class="primary" id="btn-gen-picked" title="선택한 모션을 생성합니다. 이미 있으면 덮어씁니다">생성</button>
+          <button type="button" class="primary" id="btn-export-picked" title="선택한 모션을 미리보기에서 재생되는 그대로 output/&lt;날짜_번호&gt;/&lt;모션&gt;.json 에 저장합니다. 생성되지 않은 모션은 뺍니다">Lottie 내보내기</button>
           <button type="button" class="danger" id="btn-del-picked" title="선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)">초기화</button>
-          <button type="button" class="primary" id="btn-export-picked" hidden title="선택한 모션을 미리보기에서 재생되는 그대로 output/&lt;아바타 이름&gt;/&lt;모션&gt;.json 에 저장합니다. 생성되지 않은 모션은 뺍니다">내보내기</button>
         </div>
         <div class="cards" id="motion-cards"></div>
         <!-- the picked motion's actions (motion.js renderMotionActions): stuck to the panel's bottom while the cards scroll -->

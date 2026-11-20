@@ -812,7 +812,7 @@
   function playItemsLottie(data, alone = false) {
     const frame = $("frame");
     destroyAvatar(frame);
-    frame._active = 0; frame._sequence = false;
+    frame._active = 0;
     frame.style.background = alone ? "#fff" : resolveAvatar(selection).background || "#fff";
     const holder = document.createElement("div");
     holder.className = "layer";
