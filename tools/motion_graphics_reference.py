@@ -1,6 +1,9 @@
 """Write the reference face's record for a made motion's drawn graphics (모션 만들기, stage 2).
 
-usage: .venv/bin/python tools/motion_graphics_reference.py   -> catalog/motion_graphics_reference.json
+usage: .venv/bin/python tools/motion_graphics_reference.py [--out PATH]   -> catalog/motion_graphics_reference.json
+
+Measured on the tests' catalog (tests/fixtures/catalog, catalog_store.FIXTURE: the one tests/test_motion_graphics.py
+compares the file against), whichever one this Mac has loaded; AVATAR_CATALOG_DIR given picks another.
 
 The reference face (faceexpression001-01 on the base body, the catalog's head box) rigged as every item is, measured:
 the canvas, the eye radius r and the anchors (auto_rig: geometry["marks"]), the eyes and the mouth in px, and the
@@ -9,7 +12,9 @@ existing comic marks drawn in r from their anchor (the AI's examples), with the 
 mark moves; and the head's width in r (head: the size "head" of a brief). Run it again when the marks or the anchors
 change (tests/test_motion_graphics.py fails until then).
 """
+import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -18,6 +23,11 @@ from svgpathtools import parse_path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
+
+if __name__ == "__main__":
+    # (before the pipeline is imported: it reads the catalog's paths then) the tests' catalog, as the file is checked
+    import catalog_store  # noqa: E402
+    os.environ.setdefault("AVATAR_CATALOG_DIR", str(catalog_store.FIXTURE))
 
 import motion_graphics  # noqa: E402
 import motions as motion_defs  # noqa: E402
@@ -174,13 +184,16 @@ def measure(get_rig):
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", type=Path, default=motion_graphics.REFERENCE, help="default: %(default)s")
+    out = ap.parse_args().out
     import catalog_rig
     from catalog_model import Catalog
     catalog = Catalog()
     head_box = catalog_rig.reference_head_box(catalog)
     record = measure(lambda slot, item: catalog_rig.item_rig(catalog, slot, item, head_box))
-    motion_graphics.REFERENCE.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
-    print(f"wrote {motion_graphics.REFERENCE.relative_to(ROOT)}: r {record['r']}, markMax {record['markMax']}, "
+    out.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
+    print(f"wrote {out}: r {record['r']}, markMax {record['markMax']}, "
           f"markMid {record['markMid']}, head {record['head']}, strokes {record['strokes']}, "
           f"speed {record['speed']}")
 

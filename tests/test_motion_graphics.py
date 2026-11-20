@@ -41,6 +41,20 @@ def test_the_reference_file_is_what_the_tool_measures_now(item_rigs):
     assert measure(item_rigs) == motion_graphics.reference()
 
 
+def test_the_tool_measures_the_tests_catalog_whichever_one_is_loaded(tmp_path):
+    """Run with no AVATAR_CATALOG_DIR (and here, no catalog loaded at all), the tool measures the tests' catalog
+    (catalog_store.FIXTURE), which this test file compares the committed reference against."""
+    import os
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k not in ("AVATAR_CATALOG_DIR", "AVATAR_CATALOG_PINNED")}
+    env["AVATAR_CATALOGS_DIR"] = str(tmp_path / "catalogs")  # (none loaded)
+    out = tmp_path / "reference.json"
+    run = subprocess.run([sys.executable, str(ROOT / "tools" / "motion_graphics_reference.py"), "--out", str(out)],
+                         cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
+    assert run.returncode == 0, run.stderr
+    assert json.loads(out.read_text()) == motion_graphics.reference()
+
+
 def test_the_reference_marks_are_in_the_shape_format():
     ref = motion_graphics.reference()
     assert set(ref["marks"]) == set(motion_graphics.REFERENCE_MARKS)
