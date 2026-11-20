@@ -87,7 +87,8 @@ def item_thumbnails(catalog, base):
 
 def build(base, fixes, vendor):
     """<base>/viewer-data.js from <base>/catalog.json and its assets, the corrections in `fixes` applied, lottie-web
-    copied into `vendor` (None: not copied). -> {"version", "files": SVGs and animations bundled, "bytes": its size}"""
+    copied into `vendor` (None: not copied). -> {"version", "files": SVGs and animations bundled, "bytes": its size,
+    "dropped": the items left out ("slot/item": an asset not on disk), "missing": the asset paths not on disk}"""
     base = Path(base)
     catalog = json.loads((base / "catalog.json").read_text())
     applied = apply_fixes(catalog, fixes)  # same corrections the pipeline applies
@@ -133,7 +134,8 @@ def build(base, fixes, vendor):
         print(f"  missing: {rel}")
     for rel in mislabeled:
         print(f"  not an SVG (dotLottie zip), bundled as an animation: {rel}")
-    return {"version": catalog.get("version"), "files": len(files), "bytes": len(data)}
+    return {"version": catalog.get("version"), "files": len(files), "bytes": len(data), "dropped": dropped,
+            "missing": missing}
 
 
 def main():

@@ -362,6 +362,60 @@ def test_a_failure_after_the_download_leaves_nothing(loading, monkeypatch):
     assert left_in(loading) == []
 
 
+def test_a_load_whose_folder_was_cleared_midway_leaves_nothing(loading):
+    """A studio server starting while a terminal loads (clear_incoming removes .incoming-*): the download makes the
+    folders again, but master.json and the files fetched before are gone. The load fails, nothing goes in the list."""
+    fetched = []
+
+    def clearing(url, dest, base_url=None):
+        fetched.append(url)
+        if len(fetched) == 20:
+            catalog_store.clear_incoming()
+        return fake_fetch(url, dest, base_url)
+
+    with pytest.raises(ValueError, match="카탈로그를 다 받지 못했습니다"):
+        catalog_store.load_master(master_of_fixture(), fetch_fn=clearing)
+    assert catalog_store.versions() == []
+    assert left_in(loading) == []
+
+
+def test_a_load_with_an_asset_missing_from_disk_leaves_nothing(loading):
+    """A fetch that said "ok" but left no file: the bundle would drop its items quietly; the load fails instead."""
+    master = master_of_fixture()
+    gone = asset_urls(master)[3]
+
+    def lying(url, dest, base_url=None):
+        return (url, "ok") if url == gone else fake_fetch(url, dest, base_url)
+
+    with pytest.raises(ValueError, match="카탈로그를 다 받지 못했습니다") as error:
+        catalog_store.load_master(master, fetch_fn=lying)
+    assert catalog_store.fetch_catalog.local_path(gone).as_posix() in str(error.value)
+    assert left_in(loading) == []
+
+
+def test_a_load_whose_bundle_left_items_out_leaves_nothing(loading, monkeypatch):
+    import build_catalog_viewer
+    real = build_catalog_viewer.build
+
+    def dropping(base, fixes, vendor):
+        return {**real(base, fixes, vendor), "dropped": ["hair/hair001"]}
+
+    monkeypatch.setattr(build_catalog_viewer, "build", dropping)
+    with pytest.raises(ValueError, match="hair/hair001"):
+        catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
+    assert left_in(loading) == []
+
+
+def test_the_bundle_says_what_it_left_out(tmp_path):
+    import build_catalog_viewer
+    shutil.copytree(FIXTURE, tmp_path / "c", ignore=shutil.ignore_patterns("viewer-data.js"))
+    report = build_catalog_viewer.build(tmp_path / "c", catalog_store.SEED / "fixes.json", None)
+    assert report["dropped"] == [] and report["missing"] == []
+    (tmp_path / "c" / "assets" / "hair" / "hair001.e8e4c011.svg").unlink()
+    report = build_catalog_viewer.build(tmp_path / "c", catalog_store.SEED / "fixes.json", None)
+    assert "hair/hair001" in report["dropped"]
+
+
 def test_a_name_taken_by_a_plain_folder_is_not_overwritten(loading):
     (loading / "0.52.5").mkdir()
     (loading / "0.52.5" / "mine.txt").write_text("keep")

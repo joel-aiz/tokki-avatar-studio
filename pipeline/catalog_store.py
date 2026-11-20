@@ -358,11 +358,30 @@ def find_same(master):
     return next((v["name"] for v in versions() if v.get("sourceSha") == sha), None)
 
 
+def check_whole(folder, bundle):
+    """ValueError (Korean) unless a version being loaded is whole before it goes in the list: its master.json there,
+    every asset its catalog.json names (assets/...) a file on disk, and the viewer bundle (build_catalog_viewer.build's
+    report) leaving no item out. A load whose folder was removed midway (clear_incoming, a studio server starting while
+    a terminal loads) has its folders made again by the download, without what was written before."""
+    lacking = [] if (folder / "master.json").is_file() else ["master.json"]
+    try:
+        catalog = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        catalog, lacking = {}, [*lacking, "catalog.json"]
+    lacking += sorted({text for text in _strings(catalog) if text.startswith("assets/") and not (folder / text).is_file()})
+    dropped = list((bundle or {}).get("dropped") or [])
+    if lacking or dropped:
+        said = ", ".join([*lacking[:5], *(f"아이템 {item}" for item in dropped[:5])])
+        raise ValueError(f"카탈로그를 다 받지 못했습니다(파일 {len(lacking)}개 없음, 아이템 {len(dropped)}개 빠짐: {said}). "
+                         "다시 불러와 주세요")
+
+
 def load_master(master, progress=None, fetch_fn=None):
     """Load a master catalog into a new version folder and return its name. Nothing is in the list until it is whole:
     check_master, then CATALOGS/.incoming-<id>/ gets master.json, the downloaded assets (progress(done, total)), the
-    viewer bundle, the settings copied from the version in use (else from SEED), meta.json, and one rename puts it in.
-    Anything that fails removes the folder and is raised again. The version in use is not changed."""
+    viewer bundle (then check_whole: nothing missing), the settings copied from the version in use (else from SEED),
+    meta.json, and one rename puts it in. Anything that fails removes the folder and is raised again. The version in
+    use is not changed."""
     check_master(master)
     import build_catalog_viewer  # here, not above: it imports the modules that import this one
     base_url = _base_url()
@@ -376,7 +395,8 @@ def load_master(master, progress=None, fetch_fn=None):
         if failed:
             first = ", ".join(f"{url} ({status})" for url, status in list(failed.items())[:5])
             raise ValueError(f"에셋 {len(failed)}개를 받지 못했습니다: {first}")
-        build_catalog_viewer.build(incoming, SEED / "fixes.json", None)
+        bundle = build_catalog_viewer.build(incoming, SEED / "fixes.json", None)
+        check_whole(incoming, bundle)
         for name in SETTINGS:
             source = settings_path(name)
             if source.is_file():
