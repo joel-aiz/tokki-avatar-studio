@@ -799,6 +799,9 @@
   .brief-acts button { font-size: 12px; padding: 2px 10px; }
   .items-grid { padding: 2px; }  /* (every item shown: the page scrolls, the bar at the bottom stays) */
   .items-list-hint { text-align: center; }
+  /* an item tab with nothing picked (items.js sayListPreview): 편집's avatar as one flat light-grey silhouette where the
+     item will go (every layer the same grey, contrast 0 = 50% grey times the brightness, so overlaps do not show) */
+  .frame.ghost > .layer { filter: contrast(0) brightness(1.84); }
   .items-head, .items-ask { display: flex; gap: 8px; align-items: center; }
   #items-request { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 8px; border: 1.5px solid var(--line); }
   .item-part { cursor: pointer; }

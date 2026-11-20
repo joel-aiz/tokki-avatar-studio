@@ -853,6 +853,9 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.first = bar();
     out.previewed = vm.runInContext("typeof renderItemsPreview", sandbox) === "function" &&
       (vm.runInContext("renderItemsPreview()", sandbox), seen.stills);
+    const ghost = (seen.stillDraws || []).at(-1);  // (nothing picked: 편집's avatar whole, no item, as the grey silhouette)
+    out.ghost = ghost ? { item: Object.hasOwn(ghost.sel, "bddeco") || Object.hasOwn(ghost.sel, "bditem"),
+                          box: ghost.box, only: ghost.only } : null;
     vm.runInContext('pickListItem("backitem004")', sandbox);
     out.still = { ...bar(), picked: vm.runInContext("itemsPicked", sandbox), infos: (seen.itemInfos || []).length };
     vm.runInContext('manifest.accessories = {backitem004: ["flap_L"]}; renderItemsActions()', sandbox);

@@ -48,6 +48,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#modes button[data-mode="bodyitems"]');
     await page.waitForSelector('#items-slots button');
     out.slots = await page.$$eval('#items-slots button', (bs) => bs.map((b) => b.textContent));
+    // nothing picked yet: 편집's avatar as a grey silhouette in the preview (not a white box), the line under it
+    const emptyPreview = () => page.evaluate(() => {
+      const frame = document.getElementById('frame'), hint = document.getElementById('items-list-hint');
+      const layer = frame.querySelector(':scope > .layer');
+      return { ghost: frame.classList.contains('ghost'), layers: frame.querySelectorAll(':scope > .layer').length > 0,
+               flat: layer ? getComputedStyle(layer).filter.includes('contrast(0)') : false,
+               hint: hint.hidden ? null : hint.textContent };
+    });
+    out.empty = await emptyPreview();
     out.filterRight = { slots: await filterAtRight() };
     await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '백아이템').click());
     await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'backitem004'));
@@ -67,6 +76,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // grid all shown (no height of its own to scroll in)
     await page.waitForFunction(() => !document.getElementById('items-actions').hidden);
     await page.waitForFunction(() => window.__previews.length > 0 && !document.getElementById('player').hidden);
+    out.ghostAfterPick = await page.evaluate(() => document.getElementById('frame').classList.contains('ghost'));
     out.list = await page.evaluate(() => ({
       preview: getComputedStyle(document.querySelector('.preview-col')).display, player: !document.getElementById('player').hidden,
       name: document.getElementById('items-actions-name').textContent, button: document.getElementById('btn-items-edit').textContent,

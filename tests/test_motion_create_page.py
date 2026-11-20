@@ -1367,11 +1367,12 @@ def test_the_hair_editor_previews_a_motion_and_picks_no_place():
 # ---------------------------------------------------------------- 악세사리 · 바디템 (items.js)
 def test_the_item_tabs_list_their_items_and_a_bar_opens_on_the_one_picked():
     """An item picked opens the bar at the bottom, as the 아바타 tab's: the slot and the item, whether it moves, 생성 or
-    수정; ✕ closes it; another tab lets the pick go. No avatar is drawn on the list (its left column shows the item
-    picked: test_the_item_lists_preview_the_item_picked); the item picked is asked of the server once, for its preview."""
+    수정; ✕ closes it; another tab lets the pick go. With nothing picked the list's preview is 편집's avatar whole as a grey
+    silhouette, no item on it (its left column shows the item picked: test_the_item_lists_preview_the_item_picked); the
+    item picked is asked of the server once, for its preview."""
     out = run("item-list")
     assert out["first"]["hidden"] is True, out["first"]  # (nothing picked: no bar, not an empty one)
-    assert out["previewed"] == 0, out  # (no avatar drawn on the list)
+    assert out["previewed"] == 1 and out["ghost"] == {"item": False, "box": None, "only": None}, out  # (the silhouette)
     assert out["still"] == {"hidden": False, "name": "백아이템 · backitem004", "state": "모션 없음", "button": "생성",
                             "picked": "backitem004", "infos": 1}, out["still"]
     assert out["moving"] == {"hidden": False, "name": "백아이템 · backitem004", "state": "모션 있음 · 날개 파닥임",

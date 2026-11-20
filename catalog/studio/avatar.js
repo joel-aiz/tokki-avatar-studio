@@ -266,6 +266,7 @@
     (frame._anims || []).forEach((a) => a.destroy());
     frame._anims = [];
     frame.innerHTML = "";
+    frame.classList.remove("ghost");  // (an item tab's nothing-picked place: items.js sayListPreview)
     if (frame.id === "frame") $("acting-now").hidden = true;  // (the acting shows it again as it plays)
   }
   // the ring turning over the preview (#frame-busy, in .frame-holder) while what it is to play is being made: a generate

@@ -214,6 +214,10 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
         out = json.loads(done.stdout)
     assert out["errors"] == [], out["errors"]
     assert out["slots"] == ["아이템", "백아이템"], out["slots"]
+    # (nothing picked: a grey silhouette of 편집's avatar, not a white box; gone once an item is picked)
+    assert out["empty"] == {"ghost": True, "layers": True, "flat": True,
+                            "hint": "아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다"}, out["empty"]
+    assert out["ghostAfterPick"] is False, out
     assert out["filterRight"] == {"slots": True, "hair": True}, out["filterRight"]  # (the filter at the row's right end)
     # (the list: the item picked playing alone in the preview column, the bar of the item picked, the grid all shown)
     assert out["list"] == {"preview": "flex", "player": True, "name": "백아이템 · backitem004", "button": "수정",
