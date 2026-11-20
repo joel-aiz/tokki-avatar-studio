@@ -864,6 +864,32 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.closed = bar().hidden;
     vm.runInContext('pickListItem("backitem004"); mode = "accitems"; openItems()', sandbox);
     out.otherTab = { picked: vm.runInContext("itemsPicked", sandbox), hidden: bar().hidden };
+  } else if (scenario === "item-recommend") {
+    // 「자동 추천」: on the bar of an accessory with no motion only; pressed, the editor opens on it and a plan is asked
+    // with the recommend request put in the request box
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
+    const rec = () => ({ hidden: element("btn-items-recommend").hidden, disabled: element("btn-items-recommend").disabled });
+    // (the connection shut: 자동 추천 shut, saying why; set again in 연결 설정: drawn again, open)
+    vm.runInContext('aiSettings = {mode: "api", keySet: false}; mode = "bodyitems"; openItems(); pickListItem("backitem004")', sandbox);
+    out.shut = { ...rec(), title: element("btn-items-recommend").title };
+    vm.runInContext('aiSettings = {mode: "claude-code", claudeFound: true}; renderItemsAi()', sandbox);
+    out.still = rec();
+    vm.runInContext('manifest.accessories = {backitem004: ["flap_L"]}; renderItemsActions()', sandbox);
+    out.moving = rec();
+    vm.runInContext('manifest.accessories = {}; renderItemsActions()', sandbox);
+    await element("btn-items-recommend").onclick();
+    out.mode = vm.runInContext("mode", sandbox);
+    out.request = element("items-request").value;
+    out.body = (seen.itemPlans || [])[0];
+    out.recommend = vm.runInContext("ITEM_RECOMMEND", sandbox);
+    while (vm.runInContext("itemsJob", sandbox)) await new Promise((r) => setImmediate(r));
+    await settle();
+    out.came = { fromAi: vm.runInContext("itemsCard.fromAi", sandbox), request: vm.runInContext("itemsCard.request", sandbox),
+                 saves: (seen.itemSaves || []).length };
+    vm.runInContext('mode = "hairitems"; openItems(); pickListItem("hair017")', sandbox);
+    await settle();
+    out.hair = rec().hidden;
   } else if (scenario === "hair-list") {
     // 헤어: one slot (no chips); a hair picked asks what it does once, then the bar says it; one too short to bend shuts 수정
     const bar = () => ({ hidden: element("items-actions").hidden, name: element("items-actions-name").textContent,

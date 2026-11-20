@@ -23,7 +23,11 @@
    「생성」 · 「수정」으로 연 편집 화면은 그 답을 다시 쓴다(묻는 중이면 기다린다. 저장 뒤에는 새로 묻는다).
    슬롯과 「모션 있음 / 없음」으로 목록을 거르고 아이템을 누르면 아래에 메뉴바가 뜬다
    (아바타 탭의 바와 같은 모양: 「백아이템 · backitem004」, 「모션 있음 · 날개 파닥임」 또는 「모션 없음」, ✕). 모션이 없으면 「생성」, 있으면
-   「수정」을 누르면 **아이템 편집 화면**(모드 `itemedit`, `itemedit.js`)이 열린다. 모션이 있으면 「수정」 옆에 빨간 「삭제」가 있다
+   「수정」을 누르면 **아이템 편집 화면**(모드 `itemedit`, `itemedit.js`)이 열린다. 모션이 없는 악세사리 · 바디템은 「생성」 앞에 「자동 추천」이 있다
+   (헤어는 없다: 기본으로 휜다). 누르면 「생성」처럼 편집 화면을 열고, 요청 칸에 추천 요청(`items.js`의 `ITEM_RECOMMEND`: 그림을 보고 움직일 만한
+   부분 1~2곳만, 느리고 잔잔하게 했다가 쉬고, 회전은 살짝, 단단한 물건은 까딱 · 둥실, 짝인 부분은 거울처럼)을 넣어 「연출안 받기」를 누른다(3단계와 같다:
+   AI를 한 번 부르고, 연출안 카드와 프리뷰가 나온다). 저장하지 않는다: 디자이너가 보고 고른 뒤 「저장」한다. 요청 칸에 그 문장이 남으므로 고쳐서
+   다시 받을 수 있다. AI 연결이 막혔거나 다른 연출안 · 모션을 만드는 중이면 단추가 막힌다. 모션이 있으면 「수정」 옆에 빨간 「삭제」가 있다
    (`items.js`의 `deleteItemMotion`): 경고를 한 번 묻고, 예를 누르면 그 아이템의 설정을 비워 저장한다(`api/item-motion/save`에 악세사리는
    `rules: {}`로 `accessory_parts.json`에서 빼고, 헤어는 앞머리 · 뒷머리를 모두 끈 설정). 저장과 같이 조각을 다시 만드는 생성 작업이 오르고,
    목록은 그 아이템을 다시 묻는다. 그 뒤에는 「모션 없음」 · 「생성」이다(헤어도: 휘는 곳이 있어도 모두 꺼져 있으면 「생성」). 서버의 매니페스트
@@ -177,7 +181,7 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
 - 시험: `tests/test_accessories.py`(움직임), `tests/test_item_plan.py`(연출안: 저장된 58개의 되돌림, 맞추기와 거절, 다듬기, AI에게 보내는 것),
   `tests/test_item_brief.py`(지시서), `tests/test_item_motion_server.py`(엔드포인트: 설정 파일은 시험의 사본에 쓰고 생성 작업은 기록만 한다; 아이템만
   프리뷰의 영역 · 자르기와 휴대폰 재생 검사, 버전의 기록 · 작업 묶기 · 다른 아이템과 섞이지 않음 · 50개 · Origin 403),
-  `tests/test_motion_create_page.py`(node `item-list` · `item-card` · `item-acts` · `item-ask` · `itemedit-open` · `itemedit-leave` · `itemedit-save` ·
+  `tests/test_motion_create_page.py`(node `item-list` · `item-recommend` · `item-card` · `item-acts` · `item-ask` · `itemedit-open` · `itemedit-leave` · `itemedit-save` ·
   `itemedit-versions` · `itemedit-export` · `history-items`: 목록과 하단 바, 카드, 고르기 · 빼기 · 박스 고르기의 프리뷰, 저장 막기, 연출안 받기 · 다시 연출안
   생성하기 · 다시 다듬기, 편집 화면 열기 · 나가기 · 저장 뒤 카드, 이력, 내보내기, 히스토리), `tests/test_viewer.py`(실제 Chrome `tests/viewer_items.js`:
   목록 → 바 → 편집 화면, 카드 조작, 나가기 확인).

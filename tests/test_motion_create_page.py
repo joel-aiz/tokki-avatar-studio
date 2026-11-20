@@ -1365,6 +1365,20 @@ def test_the_hair_editor_previews_a_motion_and_picks_no_place():
 
 
 # ---------------------------------------------------------------- 악세사리 · 바디템 (items.js)
+def test_an_accessory_with_no_motion_is_recommended_one():
+    """「자동 추천」 is on the bar of an accessory with no motion (not one that moves, not a hair): pressed, the item editor
+    opens on it, the request box gets the recommend request and a plan is asked with it; the card comes as Claude's and
+    nothing is saved."""
+    out = run("item-recommend")
+    assert out["shut"] == {"hidden": False, "disabled": True, "title": "API 키가 없습니다. 「연결 설정」에서 넣어 주세요"}, out
+    assert out["still"] == {"hidden": False, "disabled": False} and out["moving"]["hidden"] is True, out  # (drawn again)
+    assert out["mode"] == "itemedit" and out["request"] == out["recommend"], out
+    assert out["body"] == {"item": "backitem004", "request": out["recommend"]}, out["body"]
+    assert "느리고 잔잔하게" in out["recommend"] and "1~2곳" in out["recommend"], out["recommend"]
+    assert out["came"] == {"fromAi": True, "request": out["recommend"], "saves": 0}, out["came"]
+    assert out["hair"] is True, out
+
+
 def test_the_item_tabs_list_their_items_and_a_bar_opens_on_the_one_picked():
     """An item picked opens the bar at the bottom, as the 아바타 tab's: the slot and the item, whether it moves, 생성 or
     수정; ✕ closes it; another tab lets the pick go. With nothing picked the list's preview is 편집's avatar whole as a grey

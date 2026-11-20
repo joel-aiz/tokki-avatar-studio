@@ -32,6 +32,12 @@
   const ITEM_REFINE = "새 부분이 더해지는 방법을 골랐습니다. 「다시 다듬기」를 눌러 주세요";
   const ITEM_MAX_COMMENT = 300;  // (item_plan.MAX_COMMENT)
   const ITEM_BY_COMMENTS = "코멘트대로 고쳐 주세요";  // (the request of a refine of the saved settings' card, by its comments)
+  // 「자동 추천」's request (an accessory with no motion): put in the request box, so the designer sees what was asked and
+  // can change it; the rules are docs/accessory-motion-guide.md's (slow and calm, move then rest, a slight turn, a rigid
+  // thing never bends)
+  const ITEM_RECOMMEND = "이 아이템의 그림을 보고 어울리는 보조 모션을 하나 추천해 주세요. 실제로 움직일 만한 부분(날개, 귀, 리본, " +
+    "매달린 장식, 손에 든 것 등) 1~2곳만 고르고, 느리고 잔잔하게 움직였다가 쉬게 합니다. 회전은 아주 살짝만 하고, 단단한 물건은 " +
+    "까딱이거나 둥실 뜨게 하며, 양쪽이 짝인 부분은 서로 거울처럼 움직이게 합니다.";
   // 「다시 연출안 생성하기」: 연출안 받기 with the AI's card open throws it away; asked first, every time
   const ITEM_ANEW = "다시 연출안 생성하기";
   const ITEM_ANEW_TEXT = "지금 연출안이 초기화됩니다. 연출안에서 고른 선택지, 뺀 부분, 움직이는 곳, 코멘트가 모두 사라지고, " +
@@ -107,7 +113,13 @@
     renderItemsList();
     renderItemsActions();
     renderItemsEditor();
-    if (!aiSettings) loadAiSettings().then(renderItemsAsk).catch(() => renderItemsAsk());
+    if (!aiSettings) loadAiSettings().then(renderItemsAi).catch(renderItemsAi);
+    renderItemsAsk();
+  }
+  // what the AI connection shuts (createBlocked), drawn again once it is known or changed (settings.js's save): the
+  // editor's 연출안 받기 and the bar's 자동 추천
+  function renderItemsAi() {
+    if (itemsMode()) renderItemsActions();
     renderItemsAsk();
   }
   function leaveItems() {
@@ -243,8 +255,13 @@
     if (bar.hidden) return;
     const moves = !!manifest?.accessories?.[itemsPicked]?.length;
     $("items-actions-name").textContent = `${slotLabel(slot)} · ${itemsPicked}`;
-    const edit = $("btn-items-edit"), del = $("btn-items-delete");
+    const edit = $("btn-items-edit"), del = $("btn-items-delete"), rec = $("btn-items-recommend");
     del.disabled = itemsDeleting;
+    rec.hidden = isHair(slot) || moves;  // (a hair bends by default: nothing to recommend)
+    const blocked = typeof createBlocked === "function" ? createBlocked() : "";
+    rec.disabled = !!blocked || !!itemsJob || !!createJob;
+    rec.title = blocked || (rec.disabled ? "다른 연출안이나 모션을 만드는 중입니다. 끝나면 다시 할 수 있습니다"
+      : "Claude가 아이템 그림을 보고 어울리는 움직임을 연출안으로 하나 만듭니다. 편집 화면에서 보고 고른 뒤 저장합니다");
     if (isHair(slot)) {  // (a hair bends by default: 수정, once the server told what it does; 생성 for one with both parts
       // off, its motion deleted; shut for one too short to bend)
       const info = itemsListInfo[itemsPicked], failed = itemsListFailed[itemsPicked];
@@ -298,6 +315,15 @@
   }
   $("btn-items-delete").onclick = deleteItemMotion;
   $("btn-items-edit").onclick = () => { if (itemsPicked && typeof openItemEditor === "function") openItemEditor(itemsPicked); };
+  // 「자동 추천」: the editor opened on the item picked (as 생성), the request box given ITEM_RECOMMEND and 연출안 받기
+  // pressed for it: the card and the preview come as for any request; nothing is saved till the designer saves
+  $("btn-items-recommend").onclick = async () => {
+    const id = itemsPicked;
+    if (!id || typeof openItemEditor !== "function" || !(await openItemEditor(id))) return;
+    if (itemsInfo?.item !== id) return;  // (it could not be read: the editor says why)
+    $("items-request").value = ITEM_RECOMMEND;
+    askItemPlan();
+  };
 
   // the item asked of the server (api/item-motion/item: its elements, its saved settings as a plan), its card that plan
   // (the editor's: openItemEditor), unless `keepCard` (after a save: the card stays, only what is saved is read again)
