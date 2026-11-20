@@ -1233,10 +1233,6 @@
     <div class="panel" id="panel-items" hidden>
       <div class="warn" id="items-offline" hidden>아이템 모션은 스튜디오 서버로 열어야 합니다(<code>./studio.sh --open</code>).</div>
       <div id="items-main">
-        <div class="note info">아이템 하나의 보조 모션을 만들거나 고칩니다. 요청을 쓰고 「연출안 받기」를 누르면 Claude가 움직이는 부분마다
-          연출안을 씁니다. 프리뷰는 편집 탭 아바타의 얼굴·스킨 컬러·헤어에 이 아이템만 장착한 모습입니다. 저장하면
-          지금 쓰는 카탈로그 버전의 폴더(<code>catalogs/&lt;버전&gt;/accessory_parts.json</code>, 헤어는 <code>hair_motion.json</code>)에
-          쓰고 그 아이템을 다시 생성합니다.</div>
         <div class="filter-row">
           <nav class="chips" id="items-slots"></nav>
           <nav class="chips" id="items-filter"></nav>
@@ -1290,7 +1286,7 @@
         <div class="create-col">
           <div class="itemedit-item" id="itemedit-item"></div>
           <p class="plan-block" id="itemedit-block" role="status" hidden></p>
-          <button type="button" class="primary" id="btn-itemedit-save" title="이 연출안대로 아이템의 움직임을 저장하고 아이템을 다시 생성합니다">저장</button>
+          <button type="button" class="primary" id="btn-itemedit-save" title="이 연출안대로 아이템의 움직임을 지금 쓰는 카탈로그 버전의 폴더(catalogs/<버전>/accessory_parts.json, 헤어는 hair_motion.json)에 저장하고 아이템을 다시 생성합니다">저장</button>
           <button type="button" id="btn-itemedit-revert" title="저장된 움직임으로 되돌립니다">되돌리기</button>
           <button type="button" id="btn-itemedit-export" disabled title="프리뷰를 보이는 그대로(아이템만이면 아이템 영역, 입혀 보기면 아바타와 함께) Lottie로 내보냅니다(output/ 아래 새 폴더)">Lottie 내보내기</button>
           <button type="button" id="btn-itemedit-gif" disabled title="프리뷰를 보이는 그대로 GIF로 내보냅니다(output/ 아래 새 폴더). 공유해서 확인하는 용도입니다">GIF로 내보내기</button>

@@ -400,16 +400,17 @@
     renderMotionType(sel);
     const items = selectedItems(sel).map(([s, i]) => ({ slot: s, item: i, status: itemStatus(s, i) }));
     const count = (st) => items.filter((x) => x.status === st).length;
-    $("motion-items").innerHTML = items.map((x) => statusChip(x.slot, x.item)).join("");
+    // the items not made (none, some motions only, failed) as chips; nothing when all are made (a line of all ok said
+    // nothing). How many is #motion-need's
+    const unmade = items.filter((x) => x.status !== "ok");
+    $("motion-items").innerHTML = unmade.map((x) => statusChip(x.slot, x.item)).join("");
+    $("motion-items").hidden = !unmade.length;
     // a motion plays when every item of the set has its fragment
     const ready = (name) => faceOk && items.every((x) => {
       return itemReady(x.slot, x.item).has(name);
     });
     const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
-    $("motion-summary").textContent = `아이템 ${items.length}개 · 생성됨 ${count("ok")}` +
-      (count("partial") ? ` · 일부 모션만 ${count("partial")}` : "") +
-      ` · 없음 ${count("missing")}` +
-      (count("error") ? ` · 오류 ${count("error")}` : "");
+    $("motion-summary").hidden = true;  // (only for a manifest the server could not give)
     rigCtx = { sel, items, faceOk, busy, ready };
     updatePickButtons();
     const notReady = Object.keys(manifest.motions || {}).filter((n) => !ready(n)).length;
@@ -421,7 +422,6 @@
         ? `저장소 형식이 바뀌어 아이템 ${todo}개를 다시 생성해야 합니다${errors}. 그 전에는 모션 ${notReady}개를 재생할 수 없습니다.`
         : `생성이 필요한 아이템이 ${todo}개${errors} 있어 모션 ${notReady}개를 재생할 수 없습니다. 생성하면 모두 재생됩니다.`;
     needBusy("motion-need", "끝나면 모션이 나타납니다.");  // a job going: its progress there (shown for it, if it was not)
-    $("motion-summary").hidden = !$("motion-need").hidden;
     $("btn-gen-inline").hidden = !!busy;
     $("btn-reset-inline").hidden = !!busy;
     $("btn-reset-inline").disabled = items.every((x) => x.status === "missing");  // nothing made yet
