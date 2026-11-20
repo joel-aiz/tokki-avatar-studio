@@ -4,7 +4,8 @@ a fixed catalog/ path of its own.
 Each version a designer loaded lives in CATALOGS/<name>/ (catalog.json, viewer-data.js, assets/, meta.json, its own
 settings and its own work: rigged/, check_runs/ ...). CATALOGS/current names the one in use (a line of text; set_current
 writes it); AVATAR_CATALOG_DIR over it points at any folder (the tests, a tool run on one catalog). What is in use is read
-on every call, never kept: a switch is seen by the next call.
+on every call, never kept: a switch is seen by the next call. The studio server pins the one in use as it starts (pin:
+AVATAR_CATALOG_DIR with AVATAR_CATALOG_PINNED), so a switch from the terminal waits for its restart.
 
 A folder with a meta.json is a version folder and holds its own settings and work. A plain folder (AVATAR_CATALOG_DIR on
 a folder without one) keeps them where they were before versions: SEED (the git catalog/) for the settings and the
@@ -45,6 +46,7 @@ RESERVED = ("current",)  # names in CATALOGS that are not version folders: the p
 MAX_MASTER_BYTES = 10_000_000  # the largest master catalog json
 NO_CATALOG = "카탈로그를 먼저 불러오세요"
 FETCH_FROM = "AVATAR_CATALOG_FETCH_FROM"  # (default_fetch: for the tests only)
+PINNED = "AVATAR_CATALOG_PINNED"  # "1": AVATAR_CATALOG_DIR is this process's own pin (pin), not one given from outside
 
 
 class NoCatalog(ValueError):
@@ -81,18 +83,58 @@ def __getattr__(name):  # CATALOGS is read like a constant but follows AVATAR_CA
 
 
 def active():
-    """The folder in use: AVATAR_CATALOG_DIR, else the folder CATALOGS/current names (when it is there), else None."""
+    """The folder in use: AVATAR_CATALOG_DIR, else none when this process pinned "no catalog" (pin), else the folder
+    CATALOGS/current names (named_by_current), else None."""
     env = os.environ.get("AVATAR_CATALOG_DIR")
     if env:
         return Path(env)
+    if os.environ.get(PINNED):
+        return None
+    return named_by_current()
+
+
+def named_by_current():
+    """The folder CATALOGS/current names (when it is there: its name as the folder has it, whatever case current wrote),
+    else None. What a start would use, whatever this process uses (active: AVATAR_CATALOG_DIR, the pin)."""
     try:
         name = (catalogs_dir() / "current").read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, ValueError):  # (ValueError: not UTF-8, a file written by hand or broken)
         return None
     if not name or name in (".", "..") or Path(name).name != name:  # one folder's name, never a path out of CATALOGS
         return None
     folder = catalogs_dir() / name
-    return folder if folder.is_dir() else None
+    if not folder.is_dir():
+        return None
+    try:  # (a Mac's folders do not tell V1 from v1: the name as the folder has it, for the delete's protection)
+        names = os.listdir(catalogs_dir())
+    except OSError:
+        return folder
+    if name in names:
+        return folder
+    return catalogs_dir() / next((n for n in names if n.lower() == name.lower()), name)
+
+
+def pin():
+    """Fix the version in use for this process's whole life and the processes it starts (the studio server, as it
+    starts): AVATAR_CATALOG_DIR set to it, PINNED saying the pin is this process's own (unpin takes it off); with none
+    in use, PINNED alone (no catalog till a restart, whatever current comes to say). A switch from the terminal
+    (current written) is then seen by the next start only, never half: the catalog's files read on each call and the
+    work's paths read as the modules are imported stay one version. -> True when it pinned (the process runs itself
+    again, for the modules imported already); False when pinned already or an AVATAR_CATALOG_DIR is given (kept)."""
+    if os.environ.get("AVATAR_CATALOG_DIR") or os.environ.get(PINNED):
+        return False
+    folder = active()
+    os.environ[PINNED] = "1"
+    if folder is not None:
+        os.environ["AVATAR_CATALOG_DIR"] = str(folder)
+    return True
+
+
+def unpin():
+    """Take off this process's own pin (a switch, before it runs itself again on the version current names). An
+    AVATAR_CATALOG_DIR given from outside (no PINNED) is kept."""
+    if os.environ.pop(PINNED, None) is not None:
+        os.environ.pop("AVATAR_CATALOG_DIR", None)
 
 
 def active_name():
@@ -145,10 +187,11 @@ def work_path(name, legacy):
 def folder_name(version, taken):
     """The folder a catalog version is loaded into: its letters, digits and . _ - (the rest become _) up to NAME_LENGTH,
     no leading dot (not . or .. or a hidden folder), -2, -3 ... when taken or reserved (current, in any case: the
-    pointer file's name, and a Mac's folders do not tell Current from current)."""
+    pointer file's name, and a Mac's folders do not tell Current from current; a name taken in any case is taken too)."""
     base = re.sub(r"[^A-Za-z0-9._-]", "_", version)[:NAME_LENGTH].lstrip(".") or "catalog"
+    taken = {t.lower() for t in taken}  # (V1 is taken by v1 on a Mac)
     name, number = base, 1
-    while name in taken or name.lower() in RESERVED:
+    while name.lower() in taken or name.lower() in RESERVED:
         number += 1
         name = f"{base}-{number}"
     return name
@@ -196,9 +239,15 @@ def check_version(name):
 
 
 def delete_version(name):
-    """Remove a loaded version with its settings and its work. Not the one in use."""
-    if name == active_name():
+    """Remove a loaded version with its settings and its work. Not the one in use, nor the one current names (the next
+    start's: a switch from the terminal while a studio runs on its pinned one), in any case (a Mac's folders do not
+    tell V1 from v1)."""
+    def same(folder):
+        return isinstance(name, str) and folder is not None and name.lower() == folder.name.lower()
+    if same(active()):
         raise ValueError("지금 쓰는 카탈로그는 지울 수 없습니다")
+    if same(named_by_current()):
+        raise ValueError("다음에 켤 때 쓸 카탈로그(catalogs/current)는 지울 수 없습니다")
     check_version(name)
     shutil.rmtree(catalogs_dir() / name)
 

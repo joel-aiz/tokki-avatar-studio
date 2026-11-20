@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 # the catalog the tests are written against (0.52.5, tests/fixtures/catalog), whichever one this Mac has loaded: set
 # before any pipeline module is imported (they keep its paths), and the servers and tools the tests start inherit it
 os.environ["AVATAR_CATALOG_DIR"] = str(ROOT / "tests" / "fixtures" / "catalog")
+os.environ.pop("AVATAR_CATALOG_PINNED", None)  # (a studio server's own pin, if the tests run under one: catalog_store.pin)
 # nor the rigged fragments this Mac keeps (catalog/rigged or a version's rigged/): an empty store of the tests' own
 _NO_RIGGED = tempfile.TemporaryDirectory(prefix="avatar_rigged_")
 os.environ.setdefault("AVATAR_RIGGED_DIR", _NO_RIGGED.name)

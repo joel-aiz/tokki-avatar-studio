@@ -16,8 +16,9 @@
 
   const CATALOG_MAX_BYTES = 10_000_000;  // catalog_store.MAX_MASTER_BYTES
   const CATALOG_POLL_MS = 500, CATALOG_BACK_MS = 60_000;  // the server asked every 0.5 s till it is back, 60 s at most
-  // the old server answers for 0.3 s after the switch (RESTART_DELAY) and already names the new version: its answer is
-  // taken only once a request has failed (it went) or after this long
+  // the old server answers for 0.3 s after the switch (RESTART_DELAY) with the version it runs on (catalog_store.pin):
+  // another than the one asked, except for a switch to that very version (a master loaded again: 「그 버전으로
+  // 바꿀까요?」). Its answer is taken only once a request has failed (it went) or after this long
   const CATALOG_OLD_SERVER_MS = 2000;
   const CATALOG_SERVER = location.protocol === "http:" || location.protocol === "https:";
   let catalogBusy = false;  // a load or a switch going: the other buttons wait

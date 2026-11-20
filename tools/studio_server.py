@@ -8,8 +8,9 @@ The viewer's 모션 tab needs it: a page opened from file:// can neither run
 the rigging pipeline nor load the rigged fragments. Listens on 127.0.0.1 only.
 
 API (JSON)
-  GET  /api/catalogs          {"current": the version in use or null, "versions": [meta.json + "name", ...] newest
-                              first} (pipeline/catalog_store.py: catalogs/<name>/, one folder a loaded catalog)
+  GET  /api/catalogs          {"current": the version this server runs on or null, "versions": [meta.json + "name",
+                              ...] newest first} (pipeline/catalog_store.py: catalogs/<name>/, one folder a loaded
+                              catalog)
   POST /api/catalogs/load     {"master": a master catalog json (an object with version, slots and tabs, up to 10 MB)}
                               -> {"same": name} when that very master is loaded already, else checked (400 in Korean:
                               catalog_store.check_master) and {"job": id} (202): a job (action "catalog", the general
@@ -17,16 +18,19 @@ API (JSON)
                               its "result" {"name"}; a load that fails leaves nothing in the list. Loading does not
                               switch. 409 while a load is going
   POST /api/catalogs/switch   {"name"} -> {"restarting": true}: catalogs/current written, the answer sent and the server
-                              run again (every module reads the catalog's paths as it is imported); 409 "작업이 끝나면
-                              바꿀 수 있습니다" while a job is queued or running (either queue), 400 for a name not in
-                              the list
+                              run again, its pin taken off (every module reads the catalog's paths as it is
+                              imported); 409 "작업이 끝나면 바꿀 수 있습니다" while a job is queued or running (either
+                              queue), 400 for a name not in the list
   POST /api/catalogs/delete   {"name"} -> {"versions"}: that version's folder removed with its settings and work; 409 as
-                              the switch, 400 for a name not in the list or the version in use
+                              the switch, 400 for a name not in the list, the version in use or the one current names
                               (the three POSTs as 모션 만들기's: JSON only, from this server's page only)
   With no catalog loaded an API that needs one answers 409 {"error": "카탈로그를 먼저 불러오세요", "noCatalog": true},
   /viewer-data.js a stub with no catalog in it (the page shows its load screen) and /assets/... 404. As it starts the
-  server clears a load cut off (catalogs/.incoming-*) and moves this Mac's work of before versions into catalogs/0.52.5/
-  once (catalog_store.migrate_legacy), then runs itself again.
+  server clears a load cut off (catalogs/.incoming-*), moves this Mac's work of before versions into catalogs/0.52.5/
+  once (catalog_store.migrate_legacy) and pins the version in use, or none, for its whole life (catalog_store.pin:
+  AVATAR_CATALOG_DIR with AVATAR_CATALOG_PINNED, which its jobs inherit), then runs itself again. "current" is the
+  version it runs on: a switch from the terminal (catalog_store.py use, fetch_catalog.sh) waits for a restart; the
+  switch above takes the pin off before it runs itself again. An AVATAR_CATALOG_DIR given from outside is used as it is.
   GET  /api/manifest          the rigged store (format 4): motions (hash, face span), items
                               (+ "ready": the motions each item has up to date) (+ "motionsNow")
   POST /api/jobs              {"selection": {...}} or {"items": [["slot","item"], ...]},
@@ -959,8 +963,9 @@ CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/de
 # ---------------------------------------------------------------- catalogs: the versions loaded, one in use
 # (pipeline/catalog_store.py). A master catalog is loaded by a job (action "catalog", the general queue: its master
 # through create_inputs, never in the job); a switch writes CATALOGS/current and runs the server again (restart:
-# every module reads its catalog's paths as it is imported); a version not in use can be deleted. Switching and
-# deleting wait for the jobs going (a job runs on the version in use, and a restart would cut it).
+# every module reads its catalog's paths as it is imported; the server's pin taken off first, main pins the new one);
+# a version not in use can be deleted. Switching and deleting wait for the jobs going (a job runs on the version in
+# use, and a restart would cut it).
 CATALOG_BODY_MAX = catalog_store.MAX_MASTER_BYTES + 1000  # a master catalog json and its {"master": ...}
 RESTART_DELAY = 0.3  # s: the switch's answer sent before the server stops
 catalog_lock = threading.Lock()  # a load asked for: checked against the one going and queued as one step
@@ -968,15 +973,18 @@ NO_VIEWER_DATA = b"window.AVATAR_CATALOG = null; window.AVATAR_FILES = {}; windo
 JOBS_GOING = "작업이 끝나면 바꿀 수 있습니다"
 
 
-def restart(server=None):
+def restart(server=None, unpin=False):
     """Run this server again as it was started (the same python, the same arguments), so every module reads the
     catalog in use anew. With the server running: from a thread, after RESTART_DELAY (the answer that asked for it is
-    sent), the server stopped and its port let go first; before there is one (main), at once."""
+    sent), the server stopped and its port let go first; before there is one (main), at once. unpin (a switch): the
+    server's own pin taken off first (catalog_store.unpin), so the run again pins the version current names now."""
     def again():
         if server is not None:
             time.sleep(RESTART_DELAY)
             server.shutdown()
             server.server_close()
+        if unpin:
+            catalog_store.unpin()
         print("Avatar Studio: 다시 시작합니다", flush=True)
         os.execv(sys.executable, [sys.executable, *sys.argv])
     if server is None:
@@ -4054,7 +4062,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"versions": catalog_store.versions()})
         catalog_store.set_current(name)
         self.send_json({"restarting": True})
-        restart(self.server)
+        restart(self.server, unpin=True)
 
     def post(self):
         if self.path == "/api/timing":
@@ -4289,7 +4297,11 @@ def main():
     if moved:
         print(f"카탈로그 {moved}와 그 작업(rigged, 점검 기록)을 {catalog_store.catalogs_dir() / moved}로 옮겼습니다",
               flush=True)
-        return restart()  # (every module read its paths as it was imported: run again to read the new folder's)
+    # the version in use (or none) fixed for this server's life and its jobs': a switch from the terminal waits for a
+    # restart instead of mixing the new catalog's files with the old one's work (catalog_store.pin)
+    pinned = catalog_store.pin()
+    if moved or pinned:
+        return restart()  # (every module read its paths as it was imported: run again to read the pinned folder's)
     server = bind(args.port)
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=create_worker, daemon=True).start()

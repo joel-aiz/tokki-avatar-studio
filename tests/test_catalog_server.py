@@ -124,6 +124,44 @@ def test_a_switch_writes_current_and_restarts(server, catalogs):  # noqa: F811
     assert server.get("/api/catalogs")["current"] == "0.52.5"
 
 
+def _unset_after(monkeypatch, *names):
+    """Each variable put back as it was after the test, whatever the code under test sets."""
+    for name in names:
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+
+
+def test_the_switch_takes_the_servers_pin_off_before_it_runs_again(server, catalogs, monkeypatch):  # noqa: F811
+    folder, _ = catalogs
+    asked = []
+    monkeypatch.setattr(studio_server, "restart", lambda *args, **kwargs: asked.append(kwargs))
+    catalog_store.load_master(master_of_fixture())
+    assert _post(server, "/api/catalogs/switch", {"name": "0.52.5"}) == (200, {"restarting": True})
+    assert asked == [{"unpin": True}]
+
+
+def test_a_switch_from_the_terminal_waits_for_the_servers_restart(server, catalogs, monkeypatch):  # noqa: F811
+    """A server pinned to its version as it started (main: catalog_store.pin) goes on with it when a terminal switches
+    (catalog_store.py use, fetch_catalog.sh): /api/catalogs names it, its catalog's files are served, it cannot be
+    deleted, nor the one current names now (the next start's)."""
+    folder, _ = catalogs
+    catalog_store.load_master(master_of_fixture())
+    catalog_store.load_master({**master_of_fixture(), "version": "0.53.0"})
+    for name in ("0.52.5", "0.53.0"):
+        (folder / name / "viewer-data.js").write_text(f"window.AVATAR_CATALOG = {{}}; // {name}\n")
+    catalog_store.set_current("0.52.5")
+    _unset_after(monkeypatch, catalog_store.PINNED)
+    assert catalog_store.pin() is True
+    catalog_store.set_current("0.53.0")  # (from a terminal, the server running)
+    assert server.get("/api/catalogs")["current"] == "0.52.5"
+    assert _get_text(server, "/viewer-data.js")[3].strip().endswith("// 0.52.5")
+    status, out = _post(server, "/api/catalogs/delete", {"name": "0.52.5"})
+    assert status == 400 and "지금 쓰는 카탈로그" in out["error"], (status, out)
+    status, out = _post(server, "/api/catalogs/delete", {"name": "0.53.0"})
+    assert status == 400 and "다음에 켤 때 쓸 카탈로그" in out["error"], (status, out)
+    assert (folder / "0.52.5" / "meta.json").is_file() and (folder / "0.53.0" / "meta.json").is_file()
+
+
 def test_switch_and_delete_wait_for_jobs(server, catalogs, monkeypatch):  # noqa: F811
     folder, restarts = catalogs
     catalog_store.load_master(master_of_fixture())
@@ -199,6 +237,61 @@ def test_main_moves_the_old_work_then_runs_itself_again(monkeypatch):
     assert calls == [("stop", 8799), "clear", "migrate", ("restart", ())]
 
 
+class _Bound(Exception):
+    """main got to taking the port (bind stubbed: no server, no workers started)."""
+
+
+def _main_recorded(monkeypatch, calls):
+    monkeypatch.setattr(studio_server.sys, "argv", ["studio_server.py", "--port", "8799"])
+    monkeypatch.setattr(studio_server, "stop_earlier", lambda port: calls.append("stop"))
+    monkeypatch.setattr(catalog_store, "clear_incoming", lambda: calls.append("clear") or 0)
+    monkeypatch.setattr(catalog_store, "migrate_legacy", lambda: calls.append("migrate") or None)
+    monkeypatch.setattr(studio_server, "restart", lambda *args, **kwargs: calls.append(("restart", args, kwargs)))
+
+    def bind(*args, **kwargs):
+        calls.append("bind")
+        raise _Bound()
+
+    monkeypatch.setattr(studio_server, "bind", bind)
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+def test_main_pins_the_version_in_use_then_runs_itself_again(monkeypatch, tmp_path, loaded):
+    """main(): after the move, the version in use (or none) pinned for the server's life (catalog_store.pin) and the
+    server run again (restart, the pin kept) so every module's paths and every job read that one; run again, pinned
+    already, it takes the port."""
+    folder = tmp_path / "catalogs"
+    monkeypatch.delenv("AVATAR_CATALOG_DIR", raising=False)
+    monkeypatch.setenv("AVATAR_CATALOGS_DIR", str(folder))
+    _unset_after(monkeypatch, catalog_store.PINNED)
+    if loaded:
+        (folder / "0.53.0").mkdir(parents=True)
+        (folder / "0.53.0" / "meta.json").write_text("{}")
+        catalog_store.set_current("0.53.0")
+    calls = []
+    _main_recorded(monkeypatch, calls)
+    studio_server.main()
+    assert calls == ["stop", "clear", "migrate", ("restart", (), {})]
+    assert studio_server.os.environ[catalog_store.PINNED] == "1"
+    assert studio_server.os.environ.get("AVATAR_CATALOG_DIR") == (str(folder / "0.53.0") if loaded else None)
+    calls.clear()
+    with pytest.raises(_Bound):
+        studio_server.main()
+    assert calls == ["stop", "clear", "migrate", "bind"]
+
+
+def test_main_keeps_a_catalog_folder_given(monkeypatch, tmp_path):
+    """An AVATAR_CATALOG_DIR given (the tests, a studio on one folder) is used as it is: no pin, no run again."""
+    _unset_after(monkeypatch, catalog_store.PINNED)
+    monkeypatch.setenv("AVATAR_CATALOG_DIR", str(tmp_path))
+    calls = []
+    _main_recorded(monkeypatch, calls)
+    with pytest.raises(_Bound):
+        studio_server.main()
+    assert calls == ["stop", "clear", "migrate", "bind"]
+    assert catalog_store.PINNED not in studio_server.os.environ
+
+
 def test_an_earlier_studio_server_is_stopped_and_another_program_left_alone(monkeypatch):
     killed, held = [], [[41]]
     monkeypatch.setattr(studio_server, "listeners", lambda port: held[0])
@@ -240,6 +333,23 @@ def test_a_restart_stops_the_server_then_runs_itself_again(monkeypatch):
     calls.clear()
     studio_server.restart()
     assert calls == [run]
+
+
+def test_a_restart_for_a_switch_takes_the_pin_off_first(monkeypatch, tmp_path):
+    """restart(unpin=True) (the switch): the server's own pin (AVATAR_CATALOG_DIR with AVATAR_CATALOG_PINNED) is off as
+    it runs itself again, which then pins the version current names; restart() (main, after pinning) keeps it; an
+    AVATAR_CATALOG_DIR given from outside (no PINNED) is kept either way."""
+    seen = []
+    monkeypatch.setattr(studio_server.os, "execv", lambda path, args: seen.append(
+        (studio_server.os.environ.get("AVATAR_CATALOG_DIR"), studio_server.os.environ.get(catalog_store.PINNED))))
+    pinned = str(tmp_path / "0.52.5")
+    monkeypatch.setenv("AVATAR_CATALOG_DIR", pinned)
+    monkeypatch.setenv(catalog_store.PINNED, "1")
+    studio_server.restart()
+    studio_server.restart(unpin=True)
+    monkeypatch.setenv("AVATAR_CATALOG_DIR", str(tmp_path / "given"))
+    studio_server.restart(unpin=True)
+    assert seen == [(pinned, "1"), (None, None), (str(tmp_path / "given"), None)]
 
 
 def test_a_restart_asked_by_a_request_outlives_the_server(monkeypatch):

@@ -71,6 +71,78 @@ def test_a_current_naming_a_path_is_no_catalog(catalogs):
     assert catalog_store.active() is None
 
 
+def test_a_current_that_is_not_text_is_no_catalog(catalogs):
+    _version(catalogs, "a")
+    (catalogs / "current").write_bytes(b"\xff\xfea\n")  # (not UTF-8: a file written by hand or broken)
+    assert catalog_store.active() is None
+    assert catalog_store.active_name() is None
+
+
+def test_a_current_in_another_case_names_the_real_folder(catalogs):
+    _version(catalogs, "v1", loadedAt=1)
+    _version(catalogs, "b", loadedAt=2)
+    (catalogs / "current").write_text("V1\n")  # (written by hand)
+    if not (catalogs / "V1").is_dir():
+        pytest.skip("a file system that tells V1 from v1: current names no folder")
+    assert catalog_store.active_name() == "v1"
+    with pytest.raises(ValueError, match="지금 쓰는 카탈로그는 지울 수 없습니다"):
+        catalog_store.delete_version("v1")
+    assert (catalogs / "v1" / "meta.json").is_file()
+
+
+def _unset_after(monkeypatch, *names):
+    """Each variable put back as it was after the test, whatever the code under test sets (monkeypatch.delenv of one
+    that is not there records nothing to undo)."""
+    for name in names:
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+
+
+def test_a_pinned_process_keeps_its_version(catalogs, monkeypatch):
+    """pin(): the version in use fixed for this process (and the ones it starts) through AVATAR_CATALOG_DIR, marked as
+    its own pin; a switch from the terminal (current written) is not seen till unpin, the version pinned is the one
+    in use and cannot be deleted."""
+    _unset_after(monkeypatch, catalog_store.PINNED)
+    _version(catalogs, "a", loadedAt=1)
+    _version(catalogs, "b", loadedAt=2)
+    catalog_store.set_current("a")
+    assert catalog_store.pin() is True
+    assert catalog_store.os.environ["AVATAR_CATALOG_DIR"] == str(catalogs / "a")
+    assert catalog_store.os.environ[catalog_store.PINNED] == "1"
+    catalog_store.set_current("b")  # (catalog_store.py use b, from a terminal)
+    assert catalog_store.active() == catalogs / "a" and catalog_store.active_name() == "a"
+    with pytest.raises(ValueError, match="지금 쓰는 카탈로그는 지울 수 없습니다"):
+        catalog_store.delete_version("a")
+    with pytest.raises(ValueError, match="다음에 켤 때 쓸 카탈로그"):  # (current names it: the next start's)
+        catalog_store.delete_version("b")
+    assert catalog_store.pin() is False  # (pinned already: the process run again does not pin over)
+    catalog_store.unpin()
+    assert "AVATAR_CATALOG_DIR" not in catalog_store.os.environ
+    assert catalog_store.PINNED not in catalog_store.os.environ
+    assert catalog_store.active_name() == "b"
+
+
+def test_a_process_pinned_with_no_catalog_stays_without_one(catalogs, monkeypatch):
+    _unset_after(monkeypatch, catalog_store.PINNED)
+    assert catalog_store.pin() is True
+    assert "AVATAR_CATALOG_DIR" not in catalog_store.os.environ
+    _version(catalogs, "a", loadedAt=1)
+    catalog_store.set_current("a")  # (fetch_catalog.sh, from a terminal)
+    assert catalog_store.active() is None
+    assert catalog_store.pin() is False
+    catalog_store.unpin()
+    assert catalog_store.active_name() == "a"
+
+
+def test_a_catalog_folder_given_is_never_pinned_over_nor_unpinned(catalogs, monkeypatch, tmp_path):
+    _unset_after(monkeypatch, catalog_store.PINNED)
+    monkeypatch.setenv("AVATAR_CATALOG_DIR", str(tmp_path / "given"))
+    assert catalog_store.pin() is False
+    assert catalog_store.PINNED not in catalog_store.os.environ
+    catalog_store.unpin()
+    assert catalog_store.os.environ["AVATAR_CATALOG_DIR"] == str(tmp_path / "given")
+
+
 def test_the_folder_is_read_on_every_call(catalogs):
     _version(catalogs, "a")
     _version(catalogs, "b")
@@ -121,6 +193,11 @@ def test_a_folder_name_is_never_the_pointer_files_name():
     assert catalog_store.folder_name("current", set()) == "current-2"
     assert catalog_store.folder_name("Current", set()) == "Current-2"
     assert catalog_store.folder_name("current", {"current-2"}) == "current-3"
+
+
+def test_a_folder_name_taken_in_another_case_is_taken():  # (a Mac's folders do not tell V1 from v1)
+    assert catalog_store.folder_name("V1", {"v1"}) == "V1-2"
+    assert catalog_store.folder_name("v1", {"V1", "v1-2"}) == "v1-3"
 
 
 def test_versions_newest_first(catalogs):
