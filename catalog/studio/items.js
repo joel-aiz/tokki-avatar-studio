@@ -4,7 +4,9 @@
 // after it, is the item editor's screen: its tab, its preview's switch, leaving it).
 // Two tabs of the 움직임 group, after 아바타, as 편집 groups the items: 악세사리 (헤드웨어 · 헤드템 · 페이스템) and 바디템
 // (아이템 · 백아이템), one panel (#panel-items) with the slots of the tab open (ITEM_TABS). The list: the items of those
-// slots, those with a motion badged, all shown; the preview column shows the item picked moving as it is saved (as the
+// slots, those with a motion badged (모션), those the catalog version in use added badged 신규 (and filtered by 신규, shown
+// when something is new) and those to realign badged 다시 맞춰야 함 (manifest.catalog, api/manifest: its settings may not fit
+// the new drawing: the reason in the badge's title and leading its bar's state), all shown; the preview column shows the item picked moving as it is saved (as the
 // editor opens it: an accessory alone, a hair on 편집's avatar); an item picked opens a bar at the bottom whose 생성 / 수정 opens the item
 // editor (mode "itemedit", #panel-itemedit) on it: its saved settings as a plan (연출안, POST api/item-motion/item:
 // pipeline/item_plan.py's plan_of_rules), shown as a card like 모션 만들기's: a moving part an item, in sentences, with
@@ -77,6 +79,10 @@
     return Object.entries(manifest?.hairMotion?.[item] || {}).map(([p, s]) => hairPartText(p, s)).join(" · ");
   }
   let itemsFilter = "all";
+  // what the catalog version in use says by "slot/id" (manifest.catalog: items it added, items whose settings may not fit
+  // their new drawing and why); read with care: an older server, or a version with no previous one, says nothing
+  const catalogAdded = () => new Set(manifest?.catalog?.added || []);
+  const catalogRealign = () => manifest?.catalog?.realign || {};
   let itemsInfo = null;   // the item as the server told it (api/item-motion/item): its elements, its saved plan
   // the card, or null (no item): {plan (as the designer leaves it), ai (as the AI or the save gave it: what changes are
   // marked against), saved (the plan as last saved from this card: the saved settings' card as opened, the card as
@@ -145,18 +151,25 @@
       itemsSlotOf[tab] = k; renderItemsList();
     })));
     $("items-slots").hidden = slotsHere.length < 2;  // (헤어: one slot, nothing to pick)
-    $("items-filter").replaceChildren(...[["all", "전체"], ["moving", "모션 있음"], ["still", "모션 없음"]].map(([f, text]) =>
+    const added = catalogAdded(), realign = catalogRealign();
+    if (itemsFilter === "new" && !added.size) itemsFilter = "all";  // (nothing new left to filter by)
+    const filters = [["all", "전체"], ["moving", "모션 있음"], ["still", "모션 없음"], ...(added.size ? [["new", "신규"]] : [])];
+    $("items-filter").replaceChildren(...filters.map(([f, text]) =>
       button(text, f === itemsFilter, () => { itemsFilter = f; renderItemsList(); })));
     if (!slot) { $("items-grid").innerHTML = `<div class="note">이 묶음에 보일 아이템이 없습니다.</div>`; return; }
     // (a hair: one that bends and is not turned off, 「고침 · 」 in its title when a designer changed it)
     const moving = (id) => (isHair(slot) ? !!manifest?.hairMotion?.[id] : !!manifest?.accessories?.[id]?.length);
-    const items = slots[slot].items.filter((i) => itemsFilter === "all" || (itemsFilter === "moving") === moving(i.id));
+    const items = slots[slot].items.filter((i) => itemsFilter === "all" ||
+      (itemsFilter === "new" ? added.has(`${slot}/${i.id}`) : (itemsFilter === "moving") === moving(i.id)));
     $("items-grid").replaceChildren(...items.map((item) => {
+      const key = `${slot}/${item.id}`;
       const c = document.createElement("div");
       c.className = "cell" + (itemsPicked === item.id ? " selected" : "");
       const thumb = THUMBS[`${slot}/${item.id}`];
       c.innerHTML = (thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`) +
-        `<div class="name">${esc(item.id)}</div>` + (moving(item.id) ? `<span class="badge motion">모션</span>` : "");
+        `<div class="name">${esc(item.id)}</div>` + (moving(item.id) ? `<span class="badge motion">모션</span>` : "") +
+        (added.has(key) ? `<span class="badge new">신규</span>` : "") +
+        (realign[key] ? `<span class="badge realign" title="${esc(realign[key])}">다시 맞춰야 함</span>` : "");
       c.title = (isHair(slot) && manifest?.hairSettings?.[item.id] ? "고침 · " : "") + (itemMotionText(slot, item.id) || "모션 없음");
       c.onclick = () => pickListItem(item.id);
       return c;
@@ -255,6 +268,8 @@
     if (bar.hidden) return;
     const moves = !!manifest?.accessories?.[itemsPicked]?.length;
     $("items-actions-name").textContent = `${slotLabel(slot)} · ${itemsPicked}`;
+    // (an item to realign says so first, with why: a hair's state and an accessory's alike)
+    const reason = catalogRealign()[`${slot}/${itemsPicked}`], lead = reason ? `다시 맞춰야 함 · ${reason} · ` : "";
     const edit = $("btn-items-edit"), del = $("btn-items-delete"), rec = $("btn-items-recommend");
     del.disabled = itemsDeleting;
     rec.hidden = isHair(slot) || moves;  // (a hair bends by default: nothing to recommend)
@@ -267,8 +282,8 @@
       const info = itemsListInfo[itemsPicked], failed = itemsListFailed[itemsPicked];
       const places = Object.keys(info?.places || {});
       const bends = places.some((p) => info.settings[p].follow !== "off" || !!info.settings[p].wind);
-      $("items-actions-state").textContent = info ? hairMotionText(info)
-        : failed !== undefined ? `불러오지 못했습니다: ${failed}` : "불러오는 중…";
+      $("items-actions-state").textContent = lead + (info ? hairMotionText(info)
+        : failed !== undefined ? `불러오지 못했습니다: ${failed}` : "불러오는 중…");
       edit.textContent = info && places.length && !bends ? "생성" : "수정";
       // (shut while it is asked and for a hair too short to bend; open when it was not told: the editor asks again)
       edit.disabled = info ? !places.length : failed === undefined;
@@ -278,7 +293,7 @@
       return;
     }
     edit.disabled = false;
-    $("items-actions-state").textContent = moves ? `모션 있음 · ${accessoryMotionText(itemsPicked)}` : "모션 없음";
+    $("items-actions-state").textContent = lead + (moves ? `모션 있음 · ${accessoryMotionText(itemsPicked)}` : "모션 없음");
     edit.textContent = moves ? "수정" : "생성";
     edit.title = moves ? "이 아이템의 모션을 편집 화면에서 고칩니다" : "이 아이템에 모션을 편집 화면에서 만듭니다";
     del.hidden = !moves;

@@ -246,6 +246,22 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["asked"] == {"shown": True, "title": "연출안을 다시 생성할까요?"} and out["cancelled"] is True, out
     assert out["stayed"] is True and out["left"] == {"list": True, "stage": False, "bar": True}, out
     assert out["dialogs"] == ["backitem004의 저장하지 않은 연출안을 버릴까요?"] * 2, out["dialogs"]
+    # the catalog version (manifest.catalog): with no previous version nothing shows; an item it added is badged 신규 and
+    # filtered by the 신규 button (shown only when something is new, 전체 when nothing is left), an item to realign
+    # 다시 맞춰야 함 (the reason in the badge's title, led in its bar: a hair's too)
+    reason = "그림이 바뀌었습니다. 움직임을 확인해 주세요"
+    assert out["catalogNone"] == {"cells": 0, "filter": ["전체*", "모션 있음", "모션 없음"],
+                                  "state": "모션 있음 · 날개 파닥임"}, out["catalogNone"]
+    listed = out["catalogList"]
+    assert listed["news"] == [f"{listed['first']}:신규"], listed
+    assert listed["realigns"] == [f"backitem004:다시 맞춰야 함:{reason}"], listed
+    assert listed["filter"] == ["전체*", "모션 있음", "모션 없음", "신규"], listed
+    assert listed["state"].startswith(f"다시 맞춰야 함 · {reason} · 모션 있음"), listed
+    assert out["catalogFilter"] == {"cells": [listed["first"]], "filter": ["전체", "모션 있음", "모션 없음", "신규*"]}, out["catalogFilter"]
+    assert out["catalogGone"] == {"cells": listed["all"], "filter": ["전체*", "모션 있음", "모션 없음"]}, out["catalogGone"]
+    assert out["catalogBack"] == out["catalogNone"], out["catalogBack"]
+    assert out["hairRealign"] == {"state": f"다시 맞춰야 함 · {reason} · 앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통",
+                                  "badge": "다시 맞춰야 함"}, out["hairRealign"]
     # while the list's preview is made: the item's still alone (its layers, the canvas scaled up to its area), the ring
     assert out["making"] == {"ring": True, "layers": 1, "bigger": True}, out["making"]  # (its one layer, not the avatar's)
     # a hair that bends has the 「모션」 badge an accessory that moves has, in 편집 and in 헤어; one too short to bend none

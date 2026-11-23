@@ -3,7 +3,8 @@
 // and a box pressed on the preview, what stops 저장, 연출안 받기 (the server's fake connection) and 「다시 연출안
 // 생성하기」 asking first, then leaving the editor with the card changed: 「← 목록」 dismissed stays, a tab button agreed
 // to goes back to the list. The preview's POST is stood in for in the page (recorded, a Lottie of no layer back, the
-// item's area for the item alone): the item is not rigged here.
+// item's area for the item alone): the item is not rigged here. The page's manifest.catalog is set (an item new in this
+// catalog version, one to realign) to see the list's 신규 badge and filter, its 다시 맞춰야 함 badge and the bar's prefix.
 // usage: node tests/viewer_items.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
@@ -157,6 +158,41 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.left = await page.evaluate(() => ({ list: !document.getElementById('panel-items').hidden,
       stage: document.getElementById('frame').closest('#itemedit-stage') !== null, bar: !document.getElementById('items-actions').hidden }));
     out.dialogs = dialogs;
+    // the catalog version: what it added is badged 신규 and filtered by 신규, an item to realign (its settings may not fit its
+    // new drawing) badged 다시 맞춰야 함 with the reason, and its bar's state led by it. The version had no previous one
+    // (manifest.catalog empty): none of it shows. Put back as it was after each
+    const REASON = '그림이 바뀌었습니다. 움직임을 확인해 주세요';
+    const catalogCells = () => page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')].map((c) => ({
+      name: c.querySelector('.name').textContent,
+      isNew: c.querySelector('.badge.new')?.textContent ?? null,
+      realign: c.querySelector('.badge.realign')?.textContent ?? null,
+      reason: c.querySelector('.badge.realign')?.title ?? null })));
+    const filterState = () => page.evaluate(() => [...document.querySelectorAll('#items-filter button')].map((b) =>
+      b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')));
+    out.catalogNone = { cells: (await catalogCells()).filter((c) => c.isNew || c.realign).length,
+                        filter: await filterState(), state: await page.$eval('#items-actions-state', (e) => e.textContent) };
+    const firstNew = await page.evaluate((reason) => {
+      window.__catalog = manifest.catalog;
+      const id = slots.bditem.items[0].id;
+      manifest.catalog = { name: '0.53.0', from: '0.52.5', added: [`bditem/${id}`], changed: ['bditem/backitem004'],
+                           realign: { 'bditem/backitem004': reason } };
+      renderItemsList(); renderItemsActions();
+      return id;
+    }, REASON);
+    const cells = await catalogCells();
+    out.catalogList = {
+      first: firstNew, news: cells.filter((c) => c.isNew).map((c) => `${c.name}:${c.isNew}`),
+      realigns: cells.filter((c) => c.realign).map((c) => `${c.name}:${c.realign}:${c.reason}`),
+      filter: await filterState(),
+      state: await page.$eval('#items-actions-state', (e) => e.textContent), all: cells.length };
+    // 신규 pressed: its item alone; 신규 pressed with nothing new left (the filter is 전체 then)
+    await page.evaluate(() => [...document.querySelectorAll('#items-filter button')].find((b) => b.textContent === '신규').click());
+    out.catalogFilter = { cells: (await catalogCells()).map((c) => c.name), filter: await filterState() };
+    await page.evaluate(() => { manifest.catalog = { ...manifest.catalog, added: [] }; renderItemsList(); });
+    out.catalogGone = { cells: (await catalogCells()).length, filter: await filterState() };
+    await page.evaluate(() => { manifest.catalog = window.__catalog; renderItemsList(); renderItemsActions(); });
+    out.catalogBack = { cells: (await catalogCells()).filter((c) => c.isNew || c.realign).length, filter: await filterState(),
+                        state: await page.$eval('#items-actions-state', (e) => e.textContent) };
     // 헤어: hair017 picked (the server tells what it does), 수정: the editor on the avatar, a motion box to preview it in
     await page.click('#modes button[data-mode="hairitems"]');
     await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'hair017'));
@@ -168,6 +204,18 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => document.getElementById('items-actions-state').textContent !== '불러오는 중…');
     const hairBar = await page.evaluate(() => ({ state: document.getElementById('items-actions-state').textContent,
       button: document.getElementById('btn-items-edit').textContent, disabled: document.getElementById('btn-items-edit').disabled }));
+    // (a hair to realign: its bar says so as an accessory's does, the badge on its cell)
+    out.hairRealign = await page.evaluate((reason) => {
+      window.__catalog = manifest.catalog;
+      manifest.catalog = { name: '0.53.0', from: '0.52.5', added: [], changed: ['hair/hair017'], realign: { 'hair/hair017': reason } };
+      renderItemsList(); renderItemsActions();
+      const cell = [...document.querySelectorAll('#items-grid .cell')].find((c) => c.querySelector('.name')?.textContent === 'hair017');
+      const got = { state: document.getElementById('items-actions-state').textContent,
+                    badge: cell.querySelector('.badge.realign')?.textContent ?? null };
+      manifest.catalog = window.__catalog;
+      renderItemsList(); renderItemsActions();
+      return got;
+    }, REASON);
     const seenPreviews = await page.evaluate(() => window.__previews.length);
     await page.click('#btn-items-edit');
     await page.waitForFunction(() => [...document.querySelectorAll('#items-card .plan-item-head > b')].some((b) => b.textContent.startsWith('앞머리')));
