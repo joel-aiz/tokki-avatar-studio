@@ -76,7 +76,7 @@ def test_catalogs_are_listed_and_loaded(server, catalogs):  # noqa: F811
     assert status == 202 and set(out) == {"job"}, (status, out)
     job = server.wait(out["job"])
     assert job["state"] == "done", job
-    assert job["result"] == {"name": "0.52.5"}
+    assert job["result"] == {"name": "0.52.5", "diff": None}  # (the first version has none to compare with)
     assert job["action"] == "catalog" and job["label"] == "카탈로그 불러오기: 0.52.5"
     assert job["message"] == "카탈로그 불러오기 완료"
     assert any(line.startswith("에셋 ") for line in job["log"])
@@ -86,6 +86,20 @@ def test_catalogs_are_listed_and_loaded(server, catalogs):  # noqa: F811
     assert [v["name"] for v in listed["versions"]] == ["0.52.5"]
     assert not (folder / "current").exists()
     assert _post(server, "/api/catalogs/load", {"master": master}) == (200, {"same": "0.52.5"})
+
+
+def test_a_load_after_another_reports_the_counts_of_its_diff(server, catalogs):  # noqa: F811
+    catalog_store.load_master(master_of_fixture())
+    catalog_store.set_current("0.52.5")
+    master = master_of_fixture()
+    master["version"] = "0.53.0"
+    del master["slots"]["bditem"]["items"][0]
+    status, out = _post(server, "/api/catalogs/load", {"master": master})
+    assert status == 202, (status, out)
+    job = server.wait(out["job"])
+    assert job["state"] == "done", job
+    assert job["result"] == {"name": "0.53.0", "diff": {"from": "0.52.5", "added": 0, "removed": 1, "changed": 0,
+                                                        "carried": 0, "sameBase": True}}
 
 
 def test_a_wrong_master_is_refused_before_a_job(server, catalogs):  # noqa: F811

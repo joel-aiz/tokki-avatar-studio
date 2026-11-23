@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import catalog_art
 import catalog_store
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "catalog"
@@ -448,6 +449,122 @@ def test_an_item_whose_file_is_not_what_its_place_takes_is_left_out_and_said(loa
 def test_a_load_without_problems_says_none(loading):
     name = catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
     assert json.loads((loading / name / "meta.json").read_text())["problems"] == []
+
+
+def _rigged_for(folder, keys):
+    """A rigged store of the tests' own in a version folder: a manifest of these keys, each with a static fragment."""
+    rigged = folder / "rigged"
+    for key in keys:
+        (rigged / key).mkdir(parents=True)
+        (rigged / key / "static.json").write_text(json.dumps({"key": key}))
+    (rigged / "manifest.json").write_text(json.dumps({"format": 51, "items": {k: {"static": True} for k in keys}}))
+
+
+def _drawing_changed(master, item, fetch):
+    """A download that writes different bytes for the first svg of the master's item."""
+    url = item["layers"][0]["assets"]["svg"]
+
+    def changing(got, dest, base_url=None):
+        out = fetch(got, dest, base_url)
+        if got == url:
+            with open(dest, "a", encoding="utf-8") as f:
+                f.write("<!-- drawn again -->")
+        return out
+
+    return changing
+
+
+def test_a_load_writes_its_art(loading):
+    name = catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
+    folder = loading / name
+    assert catalog_art.ART_FILE == "art.json"
+    assert json.loads((folder / "art.json").read_text()) == catalog_art.art_of(folder)
+    assert "diff" not in json.loads((folder / "meta.json").read_text())  # (no version in use to compare with)
+
+
+def test_a_load_after_another_says_the_diff_and_carries_the_same_items(loading):
+    first_master = master_of_fixture()
+    first_name = catalog_store.load_master(first_master, fetch_fn=fake_fetch)
+    first = loading / first_name
+    catalog_store.set_current(first_name)
+    keep, changed, gone, copied = (f"bditem/{item['id']}" for item in first_master["slots"]["bditem"]["items"][:4])
+    _rigged_for(first, [keep, changed])
+    before = digest(first)
+
+    master = master_of_fixture()
+    master["version"] = "0.53.0"
+    items = master["slots"]["bditem"]["items"]
+    changing = _drawing_changed(master, items[1], fake_fetch)
+    del items[2]
+    items.append({**items[2], "id": "backitem_new"})  # (items[2] is now the fourth: its copy is a new id, a new key)
+    name = catalog_store.load_master(master, fetch_fn=changing)
+    assert name == "0.53.0"
+    folder = loading / name
+    meta = json.loads((folder / "meta.json").read_text())
+    d = meta["diff"]
+    assert d["from"] == first_name == "0.52.5" and d["sameBase"] is True
+    assert d["added"] == ["bditem/backitem_new"] and d["removed"] == [gone] and d["changed"] == [changed]
+    assert d["carried"] == [keep]
+    assert copied not in d["carried"] and meta["from"] == first_name
+    assert (folder / "rigged" / keep / "static.json").is_file()
+    assert not (folder / "rigged" / changed).exists()
+    assert set(json.loads((folder / "rigged" / "manifest.json").read_text())["items"]) == {keep}
+    assert json.loads((folder / "art.json").read_text()) == catalog_art.art_of(folder)
+    assert digest(first) == before  # (the version in use is only read)
+    assert (loading / "current").read_text() == "0.52.5\n"
+    assert left_in(loading) == ["0.52.5", "0.53.0", "current"]
+
+
+def test_a_load_with_the_scene_changed_says_so_and_carries_nothing(loading):
+    first_master = master_of_fixture()
+    first_name = catalog_store.load_master(first_master, fetch_fn=fake_fetch)
+    catalog_store.set_current(first_name)
+    keep = f"bditem/{first_master['slots']['bditem']['items'][0]['id']}"
+    _rigged_for(loading / first_name, [keep])
+    master = master_of_fixture()
+    master["version"] = "0.53.0"
+    base_svg = master["base"]["layers"][0]["assets"]["svg"]
+
+    def another_body(url, dest, base_url=None):
+        out = fake_fetch(url, dest, base_url)
+        if url == base_svg:
+            with open(dest, "a", encoding="utf-8") as f:
+                f.write("<!-- another body -->")
+        return out
+
+    folder = loading / catalog_store.load_master(master, fetch_fn=another_body)
+    d = json.loads((folder / "meta.json").read_text())["diff"]
+    assert d["sameBase"] is False and d["carried"] == []
+    assert d["added"] == d["removed"] == d["changed"] == []  # (no item's own drawing changed)
+    assert not (folder / "rigged").exists()
+
+
+def test_a_version_without_art_is_compared_without_writing_to_it(loading):
+    master = master_of_fixture()
+    first_name = catalog_store.load_master(master, fetch_fn=fake_fetch)
+    first = loading / first_name
+    catalog_store.set_current(first_name)
+    keep = f"bditem/{master['slots']['bditem']['items'][0]['id']}"
+    _rigged_for(first, [keep])
+    (first / "art.json").unlink()  # (a version loaded before art.json)
+    before = digest(first)
+    second = master_of_fixture()
+    second["version"] = "0.53.0"
+    folder = loading / catalog_store.load_master(second, fetch_fn=fake_fetch)
+    d = json.loads((folder / "meta.json").read_text())["diff"]
+    assert d["from"] == first_name and d["added"] == d["removed"] == d["changed"] == []
+    assert d["carried"] == [keep] and d["sameBase"] is True
+    assert not (first / "art.json").exists()
+    assert digest(first) == before
+
+
+def test_a_version_in_use_whose_art_cannot_be_computed_loads_without_a_diff(loading):
+    _version(loading, "odd", version="0.1")  # (a version folder with no catalog.json)
+    catalog_store.set_current("odd")
+    folder = loading / catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
+    meta = json.loads((folder / "meta.json").read_text())
+    assert meta["from"] == "odd" and "diff" not in meta
+    assert (folder / "art.json").is_file() and not (folder / "rigged").exists()
 
 
 def test_an_asset_outside_the_items_not_downloaded_leaves_nothing(loading):

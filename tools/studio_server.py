@@ -1036,7 +1036,8 @@ def load_catalog(body):
 
 def run_catalog(job, progress):
     """A load job: the master loaded into a version folder of its own (catalog_store.load_master: nothing is left in
-    the list when it fails) -> {"name"}. It is not switched to."""
+    the list when it fails) -> {"name", "diff"}. It is not switched to. "diff" is None for a load with no version in use
+    to compare with, else the counts of meta.json's diff: {"from", "added", "removed", "changed", "carried", "sameBase"}."""
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("불러올 카탈로그를 찾지 못했습니다. 다시 불러와 주세요")
@@ -1045,7 +1046,20 @@ def run_catalog(job, progress):
                                          lambda done, total: progress(done, total, f"에셋 {done}/{total}"))
     except Exception as e:  # noqa: BLE001 - a master the bundler cannot read fails in its own words: said in Korean
         raise JobFailed(f"카탈로그를 불러오지 못했습니다: {e}") from None
-    return {"name": name}
+    return {"name": name, "diff": loaded_diff(name)}
+
+
+def loaded_diff(name):
+    """The counts of the diff in the meta.json of the version folder `name` (None without one); the lists stay in the
+    file."""
+    try:
+        diff = json.loads((catalog_store.catalogs_dir() / name / "meta.json").read_text(encoding="utf-8")).get("diff")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(diff, dict):
+        return None
+    counts = {key: len(diff.get(key) or []) for key in ("added", "removed", "changed", "carried")}
+    return {"from": diff.get("from"), **counts, "sameBase": bool(diff.get("sameBase"))}
 
 
 class JobFailed(Exception):

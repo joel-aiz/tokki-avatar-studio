@@ -13,7 +13,9 @@ legacy path each caller gives for the work.
 
 A master catalog (tokki's json) is loaded into a folder of its own: made aside in CATALOGS/.incoming-<id>/, put in with one
 rename when it is whole, removed when anything fails, so a version in the list is always a complete one. Loading never
-changes the version in use (CATALOGS/current): switching is a separate step.
+changes the version in use (CATALOGS/current): switching is a separate step. The new folder gets art.json (what each
+item looks like, pipeline/catalog_art.py), the rigged fragments of the items drawn as in the version in use, and in
+meta.json a "diff" from that version (items added, removed, drawn differently, fragments carried).
 
 A Mac that worked before versions (catalog/rigged, build/check_runs ...) has its work moved once into CATALOGS/0.52.5/,
 made of the tests' copy of that catalog (migrate_legacy, run by the studio as it starts).
@@ -491,12 +493,15 @@ def load_master(master, progress=None, fetch_fn=None):
     """Load a master catalog into a new version folder and return its name. Nothing is in the list until it is whole:
     check_master, then CATALOGS/.incoming-<id>/ gets master.json, the downloaded assets (progress(done, total)), the
     viewer bundle (then check_whole: nothing missing), the settings copied from the version in use (else from SEED),
-    meta.json, and one rename puts it in. Anything that fails removes the folder and is raised again. The version in
-    use is not changed. An item with an asset that was not downloaded or cannot be read (asset_problems) is taken out
-    of its catalog.json and said in meta.json's "problems" (the studio's warning beside the version); such an asset
-    outside the items (the base, a group's thumbnail) fails the load."""
+    art.json (what each item looks like: catalog_art), the rigged fragments of the items drawn as in the version in use
+    (carry_rigged), meta.json (with "diff" when there is a version in use to compare with), and one rename puts it in.
+    Anything that fails removes the folder and is raised again. The version in use is only read, never changed (its
+    art is computed, not written, when it has no art.json). An item with an asset that was not downloaded or cannot
+    be read (asset_problems) is taken out of its catalog.json and said in meta.json's "problems" (the studio's warning
+    beside the version); such an asset outside the items (the base, a group's thumbnail) fails the load."""
     check_master(master)
     import build_catalog_viewer  # here, not above: it imports the modules that import this one
+    import catalog_art  # (likewise: it imports catalog_scene, which imports catalog_model, which imports this)
     base_url = _base_url()
     catalogs = catalogs_dir()
     catalogs.mkdir(parents=True, exist_ok=True)
@@ -522,14 +527,25 @@ def load_master(master, progress=None, fetch_fn=None):
             else:
                 (incoming / name).write_text("{}", encoding="utf-8")
         in_use = active()
+        used = in_use if in_use is not None and is_version(in_use) else None
+        art = catalog_art.art_of(incoming)
+        (incoming / catalog_art.ART_FILE).write_text(json.dumps(art, ensure_ascii=False, indent=1), encoding="utf-8")
         name = folder_name(master["version"], {path.name for path in catalogs.iterdir()})
         meta = {
             "version": master["version"], "name": name, "loadedAt": time.time(), "sourceSha": source_sha(master),
-            "from": in_use.name if in_use is not None and is_version(in_use) else None,
+            "from": used.name if used is not None else None,
             "items": _items_of(catalog["slots"]),
             "slots": len(master["slots"]),
             "problems": problems,
         }
+        try:
+            old = catalog_art.cached_art(used) if used is not None else None
+        except (OSError, ValueError, KeyError):  # a version folder whose drawings cannot be read: no comparison
+            old = None
+        if old is not None:
+            carried = catalog_art.carry_rigged(used, incoming, old, art)
+            meta["diff"] = {"from": used.name, **catalog_art.diff(old, art), "carried": carried,
+                            "sameBase": old["context"] == art["context"]}
         (incoming / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         os.rename(incoming, catalogs / name)
     except BaseException:
