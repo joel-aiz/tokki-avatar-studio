@@ -494,15 +494,15 @@ def _rigged_for(folder, keys, format_=None):
                                                       "items": {k: {"static": True} for k in keys}}))
 
 
-def _drawing_changed(master, item, fetch):
-    """A download that writes different bytes for the first svg of the master's item."""
+def _drawing_changed(master, item, fetch, note="drawn again"):
+    """A download that writes different bytes for the first svg of the master's item (the same bytes for the same note)."""
     url = item["layers"][0]["assets"]["svg"]
 
     def changing(got, dest, base_url=None):
         out = fetch(got, dest, base_url)
         if got == url:
             with open(dest, "a", encoding="utf-8") as f:
-                f.write("<!-- drawn again -->")
+                f.write(f"<!-- {note} -->")
         return out
 
     return changing
@@ -547,6 +547,77 @@ def test_a_load_after_another_says_the_diff_and_carries_the_same_items(loading):
     assert digest(first) == before  # (the version in use is only read)
     assert (loading / "current").read_text() == "0.52.5\n"
     assert left_in(loading) == ["0.52.5", "0.53.0", "current"]
+
+
+def _diff_of(folder):
+    return json.loads((folder / "meta.json").read_text())["diff"]
+
+
+def _redrawn_in_b(loading, count=1):
+    """The fixture as version 0.52.5 (A), then 0.53.0 (B) with its first `count` bditems drawn again, B switched to:
+    -> (A's folder, B's folder, the redrawn items' keys, a download of B's drawings)."""
+    master_a = master_of_fixture()
+    a = loading / catalog_store.load_master(master_a, fetch_fn=fake_fetch)
+    catalog_store.set_current(a.name)
+    master_b = master_of_fixture()
+    master_b["version"] = "0.53.0"
+    fetch = fake_fetch
+    for item in master_b["slots"]["bditem"]["items"][:count]:
+        fetch = _drawing_changed(master_b, item, fetch)
+    b = loading / catalog_store.load_master(master_b, fetch_fn=fetch)
+    catalog_store.set_current(b.name)
+    keys = [f"bditem/{item['id']}" for item in master_b["slots"]["bditem"]["items"][:count]]
+    assert _diff_of(b)["changed"] == sorted(keys) and _diff_of(b)["pending"] == []
+    return a, b, keys, fetch
+
+
+def _load_c(loading, fetch, version="0.54.0", edit=None):
+    master = master_of_fixture()
+    master["version"] = version
+    if edit:
+        edit(master)
+    return loading / catalog_store.load_master(master, fetch_fn=fetch)
+
+
+def test_an_item_redrawn_and_not_looked_at_stays_to_look_at_in_the_next_version(loading):
+    """A -> B: x redrawn. B -> C without saving x in B, x drawn in C as in B: C's own diff has no x in "changed", yet
+    x's settings still fit A's drawing (the drawing of B they were never looked at on): "pending"."""
+    a, b, (x, y), fetch = _redrawn_in_b(loading, count=2)
+    before = digest(b)
+    c = _load_c(loading, fetch)  # (the same drawings as in B)
+    d = _diff_of(c)
+    assert d["changed"] == [] and d["pending"] == sorted([x, y]) and d["from"] == "0.53.0"
+    assert digest(b) == before  # (B is only read)
+    # and on: C in use, still unlooked at, D after it
+    catalog_store.set_current(c.name)
+    assert _diff_of(_load_c(loading, fetch, "0.55.0"))["pending"] == sorted([x, y])
+
+
+def test_a_pending_item_looked_at_in_the_version_before_is_not_carried_on(loading):
+    a, b, (x, y), fetch = _redrawn_in_b(loading, count=2)
+    catalog_store.mark_reviewed(x)  # (B in use: x's settings saved there)
+    assert _diff_of(_load_c(loading, fetch))["pending"] == [y]
+    (b / "reviewed.json").write_text("not json")  # (a file broken by hand: nothing looked at)
+    assert _diff_of(_load_c(loading, fetch, "0.55.0"))["pending"] == sorted([x, y])
+
+
+def test_a_pending_item_the_new_catalog_lacks_or_draws_again_is_not_pending(loading):
+    a, b, (x, y), fetch = _redrawn_in_b(loading, count=2)
+    gone = _diff_of(_load_c(loading, fetch, edit=lambda m: m["slots"]["bditem"]["items"].remove(
+        next(i for i in m["slots"]["bditem"]["items"] if f"bditem/{i['id']}" == x))))
+    assert gone["removed"] == [x] and gone["pending"] == [y]
+    master = master_of_fixture()
+    again = _drawing_changed(master, master["slots"]["bditem"]["items"][0], fetch, note="drawn another way")
+    d = _diff_of(_load_c(loading, again, "0.56.0"))  # (x drawn in C neither as in A nor as in B)
+    assert d["changed"] == [x] and d["pending"] == [y]
+
+
+def test_the_first_load_and_a_load_after_a_version_without_a_diff_have_no_pending(loading):
+    master = master_of_fixture()
+    a = loading / catalog_store.load_master(master, fetch_fn=fake_fetch)
+    assert "diff" not in json.loads((a / "meta.json").read_text())
+    catalog_store.set_current(a.name)  # (A has no diff: nothing it left to look at)
+    assert _diff_of(_load_c(loading, fake_fetch))["pending"] == []
 
 
 def test_a_load_with_the_scene_changed_says_so_and_carries_nothing(loading):

@@ -36,11 +36,13 @@ API (JSON)
                               (+ "catalog": the version in use and what it changed, from its meta.json's "diff":
                               {"name" (None: none), "from" (the version it was loaded after, None: no diff),
                               "added": ["slot/id", ...], "changed" (drawn differently), "realign": {"slot/id": why}}:
-                              the changed items that have settings (accessory_parts.json, a hair's hair_motion.json)
-                              not saved in this version yet (catalog_store.reviewed: a save, a 「삭제」 too, marks the
-                              item), why being "설정이 그림과 맞지 않습니다" when the settings do not fit the new drawing
-                              (accessories.errors), else "그림이 바뀌었습니다. 움직임을 확인해 주세요". All empty for a
-                              folder that is no version folder (the tests' catalog))
+                              the changed items and the ones the version before left to look at (the diff's "pending")
+                              that have settings (accessory_parts.json, a hair's hair_motion.json) not saved in this
+                              version yet (catalog_store.reviewed: a save, a 「삭제」 too, marks the item), why being
+                              "설정이 그림과 맞지 않습니다" when the settings do not fit the new drawing
+                              (accessories.errors), else "그림이 바뀌었습니다. 움직임을 확인해 주세요". Everything but
+                              "name" (the folder's name, None with none in use) is empty for a folder that is no
+                              version folder (the tests' catalog))
   POST /api/jobs              {"selection": {...}} or {"items": [["slot","item"], ...]},
                               optional "action": "generate" (default) | "delete",
                               "motions": [...] (default all; required for delete),
@@ -1030,11 +1032,13 @@ REALIGN_REDRAWN = "그림이 바뀌었습니다. 움직임을 확인해 주세�
 def catalog_diff_info():
     """/api/manifest's "catalog": {"name": the version in use (None: none), "from": the version it was loaded after (its
     meta.json's "diff"; None when it has none: the first version, a plain folder), "added": ["slot/id", ...],
-    "changed": [...] (drawn differently), "realign": {"slot/id": why}}. The realign is the "changed" items that have
-    settings in this version (an accessory or body item in accessory_parts.json, a hair in hair_motion.json) and are not
-    in catalog_store.reviewed() (a save in this version marks the item): the why is REALIGN_NOT_FITTING when the item's
-    settings are wrong for the drawing it has now (accessories.errors, run for these items alone), else REALIGN_REDRAWN
-    (a hair's always: its settings name no element)."""
+    "changed": [...] (drawn differently), "realign": {"slot/id": why}}. The realign is the "changed" items and the
+    diff's "pending" ones (redrawn in the version before this and never looked at there: drawn as in it here, so not
+    "changed", yet the settings still fit the drawing of the version before that) that have settings in this version (an
+    accessory or body item in accessory_parts.json, a hair in hair_motion.json) and are not in catalog_store.reviewed()
+    (a save in this version marks the item): the why is REALIGN_NOT_FITTING when the item's settings are wrong for the
+    drawing it has now (accessories.errors, run for these items alone), else REALIGN_REDRAWN (a hair's always: its
+    settings name no element)."""
     folder = catalog_store.active()
     diff = {}
     if folder is not None and catalog_store.is_version(folder):
@@ -1049,11 +1053,11 @@ def catalog_diff_info():
         return [key for key in listed if isinstance(key, str)] if isinstance(listed, list) else []
     changed = keys("changed")
     return {"name": catalog_store.active_name(), "from": diff.get("from"), "added": keys("added"), "changed": changed,
-            "realign": realign_reasons(changed)}
+            "realign": realign_reasons(changed + [key for key in keys("pending") if key not in changed])}
 
 
 def realign_reasons(changed):
-    """{"slot/id": why} of the changed items to look at again (catalog_diff_info), in the order given."""
+    """{"slot/id": why} of the changed or pending items to look at again (catalog_diff_info), in the order given."""
     if not changed:
         return {}
     done = catalog_store.reviewed()

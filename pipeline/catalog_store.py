@@ -15,8 +15,9 @@ A master catalog (tokki's json) is loaded into a folder of its own: made aside i
 rename when it is whole, removed when anything fails, so a version in the list is always a complete one. Loading never
 changes the version in use (CATALOGS/current): switching is a separate step. The new folder gets art.json (what each
 item looks like, pipeline/catalog_art.py), the rigged fragments of the items drawn as in the version in use, and in
-meta.json a "diff" from that version (items added, removed, drawn differently, fragments carried). A version folder
-also keeps reviewed.json (the drawn-differently items whose settings the designer saved in it: reviewed, mark_reviewed).
+meta.json a "diff" from that version (items added, removed, drawn differently, fragments carried, and "pending": the
+items that version had to look at and the designer did not, which this one draws as it does). A version folder also
+keeps reviewed.json (the items whose settings the designer saved in it: reviewed, mark_reviewed).
 
 A Mac that worked before versions (catalog/rigged, build/check_runs ...) has its work moved once into CATALOGS/0.52.5/,
 made of the tests' copy of that catalog (migrate_legacy, run by the studio as it starts).
@@ -219,6 +220,24 @@ def mark_reviewed(key):
     temp = folder / f".{REVIEWED}.tmp"
     temp.write_text(json.dumps({"items": [*items, key]}, ensure_ascii=False), encoding="utf-8")
     os.replace(temp, folder / REVIEWED)
+
+
+def _pending(used, items, changed):
+    """The items ("slot/id") a version loaded after `used` carries on to look at: the ones `used` itself had to (its diff's
+    "changed" and "pending") that its own reviewed.json does not hold (no save in it), kept for the ones still in `items`
+    (the new catalog's art) and not in `changed` (the new diff's: those are flagged by it). Sorted. `used` is only read."""
+    try:
+        diff = json.loads((used / "meta.json").read_text(encoding="utf-8")).get("diff")
+    except (OSError, ValueError, AttributeError):
+        return []
+    if not isinstance(diff, dict):
+        return []
+    left = set()
+    for name in ("changed", "pending"):
+        listed = diff.get(name)
+        if isinstance(listed, list):
+            left.update(key for key in listed if isinstance(key, str))
+    return sorted((left - set(_reviewed_list(used)) - set(changed)) & set(items))
 
 
 def folder_name(version, taken):
@@ -529,7 +548,8 @@ def load_master(master, progress=None, fetch_fn=None):
     check_master, then CATALOGS/.incoming-<id>/ gets master.json, the downloaded assets (progress(done, total)), the
     viewer bundle (then check_whole: nothing missing), the settings copied from the version in use (else from SEED),
     art.json (what each item looks like: catalog_art), the rigged fragments of the items drawn as in the version in use
-    (carry_rigged), meta.json (with "diff" when there is a version in use to compare with), and one rename puts it in.
+    (carry_rigged), meta.json (with "diff" when there is a version in use to compare with: see _pending for its
+    "pending"), and one rename puts it in.
     Anything that fails removes the folder and is raised again. The version in use is only read, never changed (its
     art is computed, not written, when it has no art.json). An item with an asset that was not downloaded or cannot
     be read (asset_problems) is taken out of its catalog.json and said in meta.json's "problems" (the studio's warning
@@ -580,8 +600,9 @@ def load_master(master, progress=None, fetch_fn=None):
         if old is not None:
             import catalog_rig  # (the store's format: a manifest of an older one is read as empty, nothing to carry)
             carried = catalog_art.carry_rigged(used, incoming, old, art, min_format=catalog_rig.FORMAT)
-            meta["diff"] = {"from": used.name, **catalog_art.diff(old, art), "carried": carried,
-                            "sameBase": old["context"] == art["context"]}
+            changes = catalog_art.diff(old, art)
+            meta["diff"] = {"from": used.name, **changes, "carried": carried, "sameBase": old["context"] == art["context"],
+                            "pending": _pending(used, art["items"], changes["changed"])}
         (incoming / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         os.rename(incoming, catalogs / name)
     except BaseException:

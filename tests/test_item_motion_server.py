@@ -506,3 +506,33 @@ def test_a_save_clears_realign(server, parts, version):  # noqa: F811
     server.post("/api/item-motion/save", {"item": "backitem005", "rules": {
         "u_backitem005_1": {"ids": ["Nope"], "move": {"type": "float"}}}}, expect=400)
     assert "bditem/backitem005" not in catalog_store.reviewed()
+
+
+def test_an_item_pending_from_the_version_before_is_to_realign_until_saved(server, parts, version):  # noqa: F811
+    """backitem004 was redrawn in the version before this one and its settings never looked at there: this version's
+    diff does not list it as changed (drawn as in the version before) but as pending. It is still to realign."""
+    settings_to_realign(parts)
+    meta = json.loads((version / "meta.json").read_text())
+    meta["diff"]["changed"] = [k for k in meta["diff"]["changed"] if k not in ("bditem/backitem004", "hair/hair032")]
+    meta["diff"]["pending"] = ["bditem/backitem004", "hair/hair032", "bditem/backitem005", "bditem/backitem010"]
+    (version / "meta.json").write_text(json.dumps(meta))
+    got = server.get("/api/manifest")["catalog"]
+    # (005: no settings; 010: looked at already; 009: changed, its settings not fitting; the hair's: always the same words)
+    assert got["realign"] == {"bditem/backitem009": NOT_FITTING, "bditem/backitem004": SAME_AS_DRAWN,
+                              "hair/hair032": SAME_AS_DRAWN}
+    assert got["changed"] == meta["diff"]["changed"] and "bditem/backitem004" not in got["changed"]
+    server.post("/api/item-motion/save", {"item": "backitem004", "rules": WING})
+    server.post("/api/item-motion/save", {"item": "hair032", "settings": {"front": {"follow": "off"}}})
+    assert server.get("/api/manifest")["catalog"]["realign"] == {"bditem/backitem009": NOT_FITTING}
+
+
+def test_a_pending_list_that_is_not_one_is_ignored(server, parts, version):  # noqa: F811
+    settings_to_realign(parts)
+    meta = json.loads((version / "meta.json").read_text())
+    for pending in ("bditem/backitem004", {"bditem/backitem004": 1}, [4, None, ["bditem/backitem004"]]):
+        meta["diff"]["pending"] = pending
+        (version / "meta.json").write_text(json.dumps(meta))
+        assert "bditem/backitem004" in server.get("/api/manifest")["catalog"]["realign"]  # (it is in "changed" too)
+    meta["diff"]["changed"] = []
+    (version / "meta.json").write_text(json.dumps(meta))
+    assert server.get("/api/manifest")["catalog"]["realign"] == {}
