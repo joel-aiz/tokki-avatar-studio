@@ -681,13 +681,14 @@
       return;
     }
     cards.replaceChildren(...[...sets].reverse().map((set) => {
-      const { sel } = sanitizeSelection(set.selection);
+      const { sel, dropped } = sanitizeSelection(set.selection);
       const card = document.createElement("div");
       card.className = "card" + (set.id === loadedSetId ? " selected" : "");
       card.title = "이 조합 불러오기";
       card.appendChild(miniFrame(sel));
       card.insertAdjacentHTML("beforeend",
-        `<div class="name">${esc(set.name)}</div><div class="sub">${esc(fmtDate(set.createdAt))}</div>`);
+        `<div class="name">${esc(set.name)}</div><div class="sub">${esc(fmtDate(set.createdAt))}</div>` +
+        (dropped.length ? `<div class="sub missing" title="${esc(dropped.join(", "))}">없는 아이템 ${dropped.length}개</div>` : ""));
       const actions = document.createElement("div");
       actions.className = "actions";
       actions.append(

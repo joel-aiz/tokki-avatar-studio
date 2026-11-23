@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 pytestmark = pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
 
 
-def a_set(set_id, name, created):
+def a_set(set_id, name, created, **lacking):
     return {"id": set_id, "name": name, "createdAt": created, "catalogVersion": "0.52.5",
-            "selection": {"faceexpression": "faceexpression001-01", "hair": "hair001"}}
+            "selection": {"faceexpression": "faceexpression001-01", "hair": "hair001", **lacking}}
 
 
 @pytest.fixture
@@ -27,13 +27,19 @@ def sets_server(tmp_path):
 
 def test_viewer_loads_the_sets_dir_and_moves_browser_sets_into_it(sets_server):
     url, sets_dir = sets_server
-    local = [a_set("inbrowser", "브라우저 세트", 2), a_set("onserver", "같은 id: 서버 쪽이 남음", 3)]
+    local = [a_set("inbrowser", "브라우저 세트", 2, top="top999", nosuchslot="x"),
+             a_set("onserver", "같은 id: 서버 쪽이 남음", 3)]
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_sets.js"), url, json.dumps(local)],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["count"] == "(2)"
     assert set(shown["names"]) == {"서버 세트", "브라우저 세트"}
     assert "sets/" in shown["note"]
+    # a set wearing items this catalog lacks (an item and a slot it has none of) says how many on its card
+    cards = {c["name"]: c for c in shown["cards"]}
+    assert cards["브라우저 세트"]["missing"] == "없는 아이템 2개"
+    assert "top/top999" in cards["브라우저 세트"]["missingTitle"] and "nosuchslot" in cards["브라우저 세트"]["missingTitle"]
+    assert cards["서버 세트"]["missing"] is None  # a normal set's card has none
     assert json.loads((sets_dir / "inbrowser.json").read_text())["name"] == "브라우저 세트"  # moved to the server
     assert json.loads((sets_dir / "onserver.json").read_text())["name"] == "서버 세트"  # the server's kept
     assert shown["local"] is None and json.loads(shown["backup"]) == local  # moved once, kept as a backup

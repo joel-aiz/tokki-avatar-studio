@@ -17,6 +17,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const out = await page.evaluate(() => ({
       count: document.getElementById('saved-count').textContent,
       names: [...document.querySelectorAll('#saved-cards .card .name')].map((e) => e.textContent),
+      cards: [...document.querySelectorAll('#saved-cards .card')].map((c) => ({  // 없는 아이템 on each card, if any
+        name: c.querySelector('.name').textContent,
+        missing: c.querySelector('.missing') ? c.querySelector('.missing').textContent : null,
+        missingTitle: c.querySelector('.missing') ? c.querySelector('.missing').title : null })),
       note: document.getElementById('saved-note').textContent,
       local: localStorage.getItem('avatar-studio:sets'),
       backup: localStorage.getItem('avatar-studio:sets:moved'),
