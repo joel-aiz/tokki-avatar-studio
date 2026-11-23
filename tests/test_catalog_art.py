@@ -147,6 +147,30 @@ def test_the_scene_tables_are_part_of_the_context(old, new):
     assert catalog_art.art_of(old)["context"] != catalog_art.art_of(new)["context"]
 
 
+def test_the_rules_are_part_of_the_context(old, new):
+    catalog = read(new)
+    assert catalog["rules"]
+    catalog["rules"] = catalog["rules"][1:]
+    write(new, catalog)
+    assert catalog_art.art_of(old)["context"] != catalog_art.art_of(new)["context"]
+
+
+def test_the_default_item_of_a_slot_outside_the_reference_is_part_of_the_context(old, new, tmp_path):
+    """The reference scene also wears every other slot's default item (Catalog.selected): top_inner, bottom_inner."""
+    catalog = read(old)
+    assert "top" not in catalog_scene.REFERENCE_SELECTION and catalog["slots"]["top"]["defaultItemId"]
+    other = next(i["id"] for i in catalog["slots"]["top"]["items"] if i["id"] != catalog["slots"]["top"]["defaultItemId"])
+    changed = read(new)
+    changed["slots"]["top"]["defaultItemId"] = other
+    write(new, changed)
+    assert catalog_art.art_of(old)["context"] != catalog_art.art_of(new)["context"]
+
+    drawn = copy_of(old, tmp_path / "drawn")
+    default = item_of(read(drawn), "top", catalog["slots"]["top"]["defaultItemId"])
+    touch_drawing(svg_of(drawn, default))
+    assert catalog_art.art_of(old)["context"] != catalog_art.art_of(drawn)["context"]
+
+
 def test_an_item_outside_the_reference_leaves_the_context(old, new):
     catalog = read(new)
     item_of(catalog, "bditem")["monetization"] = {"acquisition": "PAID"}
@@ -239,6 +263,46 @@ def test_carry_copies_nothing_when_the_context_changed(tmp_path):
     assert not (new / "rigged").exists()
 
 
+def test_carry_carries_the_base_body_when_the_context_is_the_same(tmp_path):
+    old = copy_of(FIXTURE, tmp_path / "old")
+    new = copy_of(FIXTURE, tmp_path / "new")
+    same, _, _ = _two_bditems(read(new))
+    _rigged(old, ["base/-", same])
+    art = catalog_art.art_of(old)
+    assert "base/-" not in art["items"]  # the base body is part of the context, not an item
+    assert catalog_art.carry_rigged(old, new, art, catalog_art.art_of(new)) == ["base/-", same]
+    assert (new / "rigged" / "base" / "-" / "static.json").is_file()
+    assert set(json.loads((new / "rigged" / "manifest.json").read_text())["items"]) == {"base/-", same}
+
+
+def test_carry_does_not_carry_the_base_body_when_the_context_changed(tmp_path):
+    old = copy_of(FIXTURE, tmp_path / "old")
+    new = copy_of(FIXTURE, tmp_path / "new")
+    _rigged(old, ["base/-"])
+    touch_drawing(new / read(new)["base"]["layers"][0]["assets"]["svg"])
+    assert catalog_art.carry_rigged(old, new, catalog_art.art_of(old), catalog_art.art_of(new)) == []
+    assert not (new / "rigged").exists()
+
+
+def test_carry_skips_a_base_body_with_an_error_or_without_a_folder(tmp_path):
+    old = copy_of(FIXTURE, tmp_path / "old")
+    new = copy_of(FIXTURE, tmp_path / "new")
+    same, _, _ = _two_bditems(read(new))
+    manifest = _rigged(old, ["base/-", same])
+    manifest["items"]["base/-"] = {"error": "boom"}
+    (old / "rigged" / "manifest.json").write_text(json.dumps(manifest))
+    art = catalog_art.art_of(old)
+    assert catalog_art.carry_rigged(old, new, art, art) == [same]
+    assert not (new / "rigged" / "base").exists()
+
+    nofolder = copy_of(FIXTURE, tmp_path / "nofolder")
+    _rigged(nofolder, ["base/-"])
+    shutil.rmtree(nofolder / "rigged" / "base")
+    other = copy_of(FIXTURE, tmp_path / "other")
+    assert catalog_art.carry_rigged(nofolder, other, art, art) == []
+    assert not (other / "rigged").exists()
+
+
 def test_carry_copies_nothing_without_a_manifest(tmp_path):
     old = copy_of(FIXTURE, tmp_path / "old")
     new = copy_of(FIXTURE, tmp_path / "new")
@@ -253,11 +317,11 @@ def test_carry_skips_errors_and_missing_folders(tmp_path):
     catalog = read(new)
     items = catalog["slots"]["bditem"]["items"]
     good, broken, absent, gone = (f"bditem/{items[i]['id']}" for i in range(4))
-    manifest = _rigged(old, [good, broken, absent])
+    manifest = _rigged(old, [good, broken, absent, gone])  # gone: in the manifest, with its folder, not in the new art
     manifest["items"][broken] = {"error": "boom"}
-    manifest["items"][gone] = {"static": True}  # in the manifest, no longer in the new catalog
     (old / "rigged" / "manifest.json").write_text(json.dumps(manifest))
     shutil.rmtree(old / "rigged" / absent)
+    assert (old / "rigged" / gone / "static.json").is_file()  # so only its absence from the new art skips it
     art_old = catalog_art.art_of(old)
     art_new = {**art_old, "items": {k: v for k, v in art_old["items"].items() if k != gone}}
     assert catalog_art.carry_rigged(old, new, art_old, art_new) == [good]

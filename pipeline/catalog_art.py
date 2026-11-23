@@ -8,8 +8,9 @@ item (it has no layer), its colors.
 
 An item is rigged in the scene of the base body and face, the sample face and the item (catalog_rig), and the comic marks
 are placed from the head box of the reference avatar (catalog_scene.REFERENCE_SELECTION). So the `context` is the hash
-of that scene: the base, the layer tables and the reference avatar's items. A version whose context differs from the
-previous one's carries no fragment at all, whichever items did not change.
+of that scene: the base, the layer tables and rules, the reference avatar's items and the default items of the other
+slots (the reference scene wears them too). A version whose context differs from the previous one's carries no
+fragment at all, whichever items did not change.
 
 A version folder may keep its hashes in art.json (cached_art); nothing here writes it.
 """
@@ -22,6 +23,7 @@ from catalog_scene import REFERENCE_SELECTION
 
 ART_FILE = "art.json"
 MANIFEST = "rigged/manifest.json"
+BASE_KEY = "base/-"  # the manifest key of the base body's fragments (catalog_rig): its drawing is part of the context
 
 
 def _sha(text):
@@ -65,11 +67,17 @@ def art_of(folder):
     items = {f"{slot}/{item['id']}": _item_sha(folder, item)
              for slot, spec in slots.items() for item in spec.get("items") or []}
     reference = {slot: items.get(f"{slot}/{item_id}") for slot, item_id in REFERENCE_SELECTION.items()}
+    # the reference scene (catalog_rig.reference_head_box) also wears the default item of every other slot
+    # (Catalog.selected), and the rules decide which of them it hides
+    defaults = {slot: {"default": spec.get("defaultItemId"), "art": items.get(f"{slot}/{spec.get('defaultItemId')}")}
+                for slot, spec in slots.items() if slot not in REFERENCE_SELECTION}
     context = _json_sha({"base": _layers(folder, (catalog.get("base") or {}).get("layers")),
                          "layerBands": catalog.get("layerBands"),
                          "layerVisibilityDefaults": catalog.get("layerVisibilityDefaults"),
                          "colorBindings": catalog.get("colorBindings"),
-                         "reference": reference})
+                         "rules": catalog.get("rules"),
+                         "reference": reference,
+                         "defaults": defaults})
     return {"context": context, "items": items}
 
 
@@ -106,7 +114,8 @@ def carry_rigged(old_folder, new_folder, old, new):
     nothing copied, neither it nor the shared tracks are written. The old folder is only read.
 
     The manifest's own keys are compared, not the catalog's items: the colorings of a face share the rig stored under
-    their source item (catalog_rig.shared_rigs), and that key is the one whose drawing decides."""
+    their source item (catalog_rig.shared_rigs), and that key is the one whose drawing decides. The base body's
+    ("base/-") is carried like an item whose drawing did not change: the context is the same."""
     old_folder, new_folder = Path(old_folder), Path(new_folder)
     if old["context"] != new["context"]:
         return []
@@ -118,7 +127,9 @@ def carry_rigged(old_folder, new_folder, old, new):
         return []
     carried = []
     for key, entry in manifest["items"].items():
-        same = key in old["items"] and key in new["items"] and old["items"][key] == new["items"][key]
+        # the base body is not an item of the catalog: its drawing is in the context, which is the same here
+        same = key == BASE_KEY or (key in old["items"] and key in new["items"]
+                                   and old["items"][key] == new["items"][key])
         if (same and _safe_key(key) and not (isinstance(entry, dict) and "error" in entry)
                 and (old_folder / "rigged" / key).is_dir()):
             shutil.copytree(old_folder / "rigged" / key, new_folder / "rigged" / key, dirs_exist_ok=True)
