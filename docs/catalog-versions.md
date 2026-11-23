@@ -1,11 +1,13 @@
 # 카탈로그 버전: 맥마다 불러오고, 버전마다 폴더 하나
 
-작성일: 2026-11-19 (1단계). 설계: `docs/superpowers/specs/2026-11-19-catalog-versions-design.md`. 이 문서는 1단계 코드(`pipeline/catalog_store.py`,
-`tools/studio_server.py`의 `/api/catalogs*`, `catalog/studio/boot.js` · `catalogs.js`, `fetch_catalog.sh`)가 하는 일을 적는다. 2단계에 남긴 것은 마지막 절이다.
+작성일: 2026-11-19 (1단계), 2026-11-23 (2단계). 설계: `docs/superpowers/specs/2026-11-19-catalog-versions-design.md`. 이 문서는 1단계 코드(`pipeline/catalog_store.py`,
+`tools/studio_server.py`의 `/api/catalogs*`, `catalog/studio/boot.js` · `catalogs.js`, `fetch_catalog.sh`)와 2단계 코드(`pipeline/catalog_art.py`,
+`catalog_store.load_master`의 이어받기, `/api/manifest`의 `catalog`, 스튜디오의 `items.js` · `itemedit.js` · `avatar.js` 표시)가 하는 일을 적는다. 2단계는 9절, 남은 것은 10절이다.
 
 디자이너가 각자 맥에서 스튜디오를 쓴다. 카탈로그(마스터 json과 에셋)는 git에 없고, 맥마다 마스터 json을 불러와 쓴다. 서비스에 새 카탈로그 버전이
 나오면 그 json을 불러와 새 버전 폴더를 만든다. 불러오기는 다른 버전 폴더의 파일을 하나도 바꾸지 않고, 예전 버전으로 언제든 돌아갈 수 있다.
-버전 사이에 작업을 합치는 기능은 없다(0.53.0에서 고친 것을 0.52.5로 옮기려면 손으로 한다).
+버전 사이에 작업을 합치는 기능은 없다(0.53.0에서 고친 것을 0.52.5로 옮기려면 손으로 한다). 새 버전을 불러올 때 이전 버전에서 가져오는 것만 있다:
+설정 파일(1단계)과 그림이 같은 아이템의 모션 조각(2단계, 9절).
 
 ## 1. 폴더 구조
 
@@ -13,12 +15,15 @@
 catalogs/                      (git 제외, .gitignore의 `catalogs/`)
   current                      지금 버전의 폴더 이름 한 줄
   0.52.5/                      버전 폴더 하나 = 불러온 마스터 json 하나
-    meta.json                  {"version", "name", "loadedAt", "sourceSha", "from", "items", "slots", "problems"}
+    meta.json                  {"version", "name", "loadedAt", "sourceSha", "from", "items", "slots", "problems", "diff"}
+                               ("diff": 불러올 때 지금 버전이 있었을 때만, 9절)
     master.json                불러온 json 원본
     catalog.json, assets/      fetch_catalog.py가 내려받은 결과(에셋 주소가 로컬 경로로 바뀐 카탈로그)
     viewer-data.js             build_catalog_viewer.py가 만든 뷰어용 묶음
     accessory_parts.json       이 버전의 아이템 모션 설정
     hair_motion.json           이 버전의 헤어 설정
+    art.json                   그림 해시: 아이템마다의 해시와 장면 해시(9절). 불러올 때 만든다(2단계 전에 불러온 버전에는 없다)
+    reviewed.json              그림이 바뀐 아이템 중 이 버전에서 설정을 저장한 것(처음 저장할 때 만든다, 9절)
     rigged/                    모션 조각 저장소
     check_runs/  check_cache/  check_store/  check_kept/     점검 기록 · 캐시 · 점검용 조각 · 보관한 기록
   .incoming-<id>/              불러오는 중인 폴더(끝나면 이름이 바뀌어 들어가고, 실패하면 지워진다)
@@ -37,6 +42,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 | 카탈로그, 에셋, 뷰어 묶음 | `catalog.json`, `assets/`, `viewer-data.js`, `master.json` |
 | 아이템 모션 설정 | `accessory_parts.json`, `hair_motion.json` |
 | 모션 조각 저장소 | `rigged/` |
+| 그림 해시 · 설정을 확인한 아이템 | `art.json`, `reviewed.json` |
 | 점검 기록 · 캐시 · 점검용 조각 · 보관 | `check_runs/`, `check_cache/`, `check_store/`, `check_kept/` |
 
 | **버전과 상관없이 하나** (지금 자리 그대로) | 위치 |
@@ -47,12 +53,12 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 | 저장한 세트 | `sets/` |
 | 카탈로그 설정 파일 | git의 `catalog/`: `fixes.json`, `check_combos.json`, `check_ignores.json`, `check_fixed.json`, `motion_types.json`, `special_limbs.json`, `body_rigs.json` 등 |
 
-- 하나로 두는 것은 버전을 바꿔도 그대로다. 그래서 지금 버전에 없는 아이템을 가리킬 수 있다(세트에 그런 아이템을 표시하는 일은 9절).
+- 하나로 두는 것은 버전을 바꿔도 그대로다. 그래서 지금 버전에 없는 아이템을 가리킬 수 있다(세트 카드는 그런 아이템을 「없는 아이템 n개」로 보인다, 9절).
 - `catalog/accessory_parts.json` · `catalog/hair_motion.json`은 git에 남아 (1) 시험의 설정, (2) 지금 버전이 없을 때(맥에서 처음 불러올 때) 새 버전이
   복사하는 시작 설정이다. `accessory_parts.json`은 (3) 엔진 기준 파일(`engine/scripts/fixtures.sh`)의 설정이기도 하다. 스튜디오가 읽고 쓰는 곳이 아니다. git 파일을 고치면 시험과 앞으로의
   첫 불러오기가 바뀌고, 스튜디오가 지금 쓰는 버전은 바뀌지 않는다. 스튜디오가 쓰는 설정을 바꾸려면 버전 폴더의 파일을 고치거나 스튜디오에서 저장한다.
-- 새 버전은 지금 버전의 `accessory_parts.json` · `hair_motion.json`을 복사해 시작한다(지금 버전이 없으면 `catalog/`의 것). 모션 조각(`rigged/`)과 점검 기록은
-  복사하지 않는다. 새 버전에서 모션 조각은 스튜디오에서 다시 생성해야 한다.
+- 새 버전은 지금 버전의 `accessory_parts.json` · `hair_motion.json`을 복사해 시작한다(지금 버전이 없으면 `catalog/`의 것). 모션 조각(`rigged/`)은 그림이
+  이전 버전과 같은 아이템의 것만 복사한다(그림 해시, 9절). 나머지 아이템의 조각은 스튜디오에서 다시 생성해야 한다. 점검 기록은 복사하지 않는다.
 
 ## 3. 경로는 `catalog_store` 한 곳에서 읽는다
 
@@ -98,7 +104,20 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 2. 확인 창: 「0.53.0을 불러옵니다 · 슬롯 27개 · 아이템 534개」. 확인하면 `POST /api/catalogs/load`로 보낸다.
 3. 서버가 같은 검사를 다시 하고(`catalog_store.check_master`), 같은 내용의 버전이 이미 있으면 작업 없이 `{"same": 이름}`을 돌려준다. 페이지는
    「이미 불러온 버전입니다. 그 버전으로 바꿀까요?」를 묻는다. 아니면 작업(`action: "catalog"`, 일반 작업 큐)을 올리고 에셋을 내려받는 동안 진행(`에셋 n/m`)을 보인다.
-4. 작업이 끝나면 페이지가 바로 그 버전으로 전환한다(아래 「전환 · 지우기」).
+4. 작업이 끝나면(에셋을 모두 받은 뒤) 페이지가 이전 버전(불러올 때 지금 버전이던 것)과 비교한 요약을 보이고 전환할지 묻는다(2026-11-23 사용자 결정: 차이는 받은 뒤,
+   전환 전에 보인다. 받기 전 확인 창은 그대로다). 확인하면 그 버전으로 전환한다(아래 「전환 · 지우기」).
+
+   ```
+   「0.53.0」을 불러왔습니다.
+   0.52.5와 비교: 아이템 추가 12개 · 삭제 2개 · 그림 바뀜 30개
+   모션 조각을 그대로 가져온 아이템 480개, 나머지는 스튜디오에서 다시 생성합니다.
+   이 버전으로 바꿀까요?
+   ```
+   - 「가져온 아이템」 개수는 기본 몸(`base/-`)을 세지 않는다.
+   - 기본 몸·얼굴 그림 등 장면이 바뀌었으면(`sameBase`가 false) 셋째 줄이 「기본 몸·얼굴 그림이 바뀌어 모션 조각을 모두 다시 생성해야 합니다.」다.
+   - 이전 버전이 없었으면(요약할 것이 없음) 「「0.53.0」을 불러왔습니다. 이 버전으로 바꿀까요?」만 묻는다.
+   - 취소하면 그 버전은 불러온 채로 남고 상태 줄에 「불러왔습니다. 「카탈로그 ▾」에서 바꿀 수 있습니다」가 뜬다.
+   - **예외: 「카탈로그 없음」 화면의 첫 불러오기**는 묻지 않고 바로 전환한다. 비교할 이전 버전이 없고, 취소해도 바꿀 「카탈로그 ▾」가 그 화면에 없기 때문이다.
 
 불러오기는 지금 버전을 바꾸지 않는다. 전환이 따로 한 단계이고, 스튜디오의 흐름이 이어서 부를 뿐이다.
 
@@ -133,13 +152,16 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 
 1. `check_master`: JSON 객체, `version` · `slots` · `tabs`, 10MB 이하, 에셋 주소는 https이고 경로가 올바르며 호스트가 S3(`.amazonaws.com`) 또는
    `.env.local`의 `AVATAR_ASSET_BASE_URL` 호스트일 것. 걸리면 아무것도 만들기 전에 한국어 오류 문구와 함께 400으로 거절한다.
-2. `catalogs/.incoming-<임의>/`에 `master.json`, 내려받은 에셋(`assets/`), 뷰어 묶음(`viewer-data.js`, `catalog.json`), 설정 복사, `meta.json`을 차례로 만든다.
+2. `catalogs/.incoming-<임의>/`에 `master.json`, 내려받은 에셋(`assets/`), 뷰어 묶음(`viewer-data.js`, `catalog.json`), 설정 복사, 그림 해시(`art.json`),
+   이전 버전에서 가져온 모션 조각(`rigged/`), `meta.json`(지금 버전이 있었으면 `diff`도)을 차례로 만든다.
    에셋을 받은 뒤 쓸 수 없는 에셋을 찾는다(`asset_problems`): 받지 못한 파일, 그리고 내용이 자리와 맞지 않는 파일(`build_catalog_viewer.unreadable`:
    `.svg`·`.lottie`는 애니메이션이 든 dotLottie zip 또는 UTF-8 글이고 `.svg`는 `<svg` 태그가 있어야 하며, `.png`는 PNG여야 한다).
    - 아이템 레이어의 에셋이면 그 아이템을 `catalog.json`에서 빼고(그 아이템이 슬롯·아이템 그룹의 기본이면 기본도 뺀다), `meta.json`의 `problems`에
      `{"item": "슬롯/아이디", "layer", "asset", "url", "reason"}`로 남긴다. `master.json`은 받은 그대로 둔다. `items`는 뺀 뒤의 아이템 수다.
    - 아이템 밖의 에셋(기본 몸·얼굴, 아이템 그룹 썸네일 등)이면 불러오기 전체가 실패한다(「아이템이 아닌 에셋(...) n개를 쓸 수 없습니다」).
      네트워크가 끊겨 아무것도 받지 못하면 기본 몸도 받지 못하므로 여기서 실패한다.
+   - `art.json`, 가져온 조각, `diff`의 내용은 9절. 이전 버전 폴더는 읽기만 하고 아무것도 쓰지 않는다. 그 폴더의 그림을 읽을 수 없으면 비교와 가져오기 없이
+     (`diff` 없이) 불러온다. 새 폴더의 그림을 읽을 수 없으면 불러오기가 실패한다.
 3. 넣기 전에 온전한지 본다(`check_whole`): `master.json`이 있고, `catalog.json`이 가리키는 에셋(`assets/...`)이 모두 디스크에 있고, 뷰어 묶음이 뺀 아이템이
    없어야 한다(`build_catalog_viewer.build`가 돌려주는 `dropped`). 아니면 「카탈로그를 다 받지 못했습니다(...). 다시 불러와 주세요」로 실패한다.
 4. 끝나면 폴더 이름 하나를 바꿔 `catalogs/<이름>/`으로 넣는다(`os.rename`, 한 번에).
@@ -167,7 +189,8 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 - 서버는 옮기기 전에 이미 같은 포트에서 돌고 있는 예전 스튜디오 서버를 먼저 멈춘다(`stop_earlier`: 그 서버가 작업을 쓰는 중이거나 카탈로그를 불러오는 중일 수 있다).
   포트를 다른 프로그램이 쓰고 있으면 멈추지 않고 종료한다.
 - **이렇게 만든 0.52.5의 `sourceSha`**는 시험 고정본의 `catalog.json`(에셋 주소가 로컬 경로)에서 계산해서 서비스의 진짜 0.52.5 마스터와 다르다. 나중에 진짜 0.52.5
-  마스터를 불러오면 「이미 불러온 버전」이 아니라 `0.52.5-2`가 새로 만들어진다. 옮긴 버전에는 `master.json`도 없다.
+  마스터를 불러오면 「이미 불러온 버전」이 아니라 `0.52.5-2`가 새로 만들어진다. 옮긴 버전에는 `master.json`도 `art.json`도 없다(`art.json`이 없는 폴더는 이전 버전으로
+  쓰일 때 그림 해시를 계산만 하고 그 폴더에 쓰지 않는다, 9절).
 
 ## 7. 시험과 도구
 
@@ -179,6 +202,9 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
   브라우저 시험이 띄운 서버처럼 monkeypatch가 닿지 않는 곳에서 네트워크 없이 불러오기를 돌린다. 그 폴더에 없는 파일은 내려받기 실패와 같게 처리된다.
 - 도구(`tools/outfit_check.py` 등)는 지금 버전의 카탈로그를 읽는다. 다른 카탈로그로 돌리려면 `AVATAR_CATALOG_DIR=<폴더>`를 준다. git worktree에는
   `catalogs/`가 없으므로 `AVATAR_CATALOG_DIR=tests/fixtures/catalog`를 준다.
+- 2단계 시험: `tests/test_catalog_art.py`(해시 · 비교 · 조각 가져오기), `test_catalog_store.py`(불러오기의 `art.json` · `diff` · 가져오기, `reviewed.json`),
+  `test_catalog_server.py` · `test_item_motion_server.py`(요약 개수, manifest의 `catalog`, 저장이 `reviewed.json`에 적힘, 이력의 `catalogVersion`),
+  `test_viewer.py`(전환 확인 · 배지 · 거르기 · 하단 바), `test_sets_viewer.py`(세트 카드). 모두 시험 고정본의 복사본으로 돈다.
 - git에 들어가는 기준 파일을 만드는 도구는 `AVATAR_CATALOG_DIR`가 없으면 고정본을 쓴다(`tools/motion_graphics_reference.py`, `engine/scripts/fixtures.sh`).
   시험이 고정본으로 비교하기 때문이다. `tools/motion_layers.py`는 카탈로그를 읽지 않는다.
 
@@ -188,12 +214,73 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 - 버전마다 따로 둘 새 작업 폴더를 만들면 `catalog_store.WORK`(또는 `SETTINGS`)에 더한다. 예전 자리가 있었다면 `legacy_work()`와 `migrate_legacy`도 고친다.
 - 불러오기 · 전환 · 지우기가 다른 버전 폴더의 파일을 바꾸면 안 된다. 불러오기는 `.incoming-*` 안에서만 쓰고 한 번에 넣는다.
 - 카탈로그 파일의 경로는 호출할 때마다 `catalog_store`에서 읽는다. 작업 · 설정 경로는 import 때 정해지므로(3절) 전환은 서버 재시작으로만 한다.
+- 불러오기가 쓰는 `art.json` · `meta.json`의 `diff` · 가져온 조각은 모두 `.incoming-*` 안에 쓴다. 이전 버전 폴더에서는 읽기만 한다(`art.json`이 없는 폴더도 쓰지 않는다).
+- `reviewed.json`은 `catalog_store.reviewed` · `mark_reviewed`로만 읽고 쓴다(버전 폴더 안, 한 번에 바꿔 쓴다). 아이템 설정을 저장하는 길을 새로 만들면
+  `mark_reviewed`를 부르게 한다. 안 부르면 그림이 바뀐 아이템의 「다시 맞춰야 함」이 저장한 뒤에도 남는다.
+- 그림 해시에 들어가는 것(`catalog_art.art_of`)을 바꾸면 전에 쓴 `art.json`이 낡은 것이 된다. 새 해시와 비교하면 그림 바뀜이 많이 나오고 장면 해시도 달라 보여 조각을
+  가져오지 않는다(안전한 쪽이다). 낡은 `art.json`을 지우면 다음 불러오기 때 지금 코드로 계산한다.
 - 폴더 이름과 `name`은 화면 · 경로에 쓰기 전에 `check_version`으로 목록에 있는 것만 받는다. 화면은 버전 이름을 `textContent`로만 넣는다.
 
-## 9. 2단계에 남긴 것 (아직 없음)
+## 9. 2단계: 이전 버전의 작업을 이어받고 바뀐 것을 보인다
 
-- 그림 해시(아이템의 카탈로그 항목과 에셋 내용의 해시)가 이전 버전과 같은 아이템의 모션 조각 · 매니페스트 항목을 새 버전에 복사하기. 지금은 새 버전의 조각을 모두 다시 생성한다.
-- 확인 창의 이전 버전과의 차이 요약(아이템 추가 · 삭제 · 그림 바뀜).
-- 「다시 맞춰야 함」(그림이 바뀌었는데 설정이 맞지 않거나 설정이 있는 아이템)과 「신규」 표시, 거르기의 「신규」.
-- 아이템 버전 히스토리(`build/item_drafts`)의 기록에 `catalogVersion`을 적고 다른 버전에서 만든 기록을 열 때 경고.
-- 세트(`sets/`)에서 지금 카탈로그에 없는 아이템 표시(「없는 아이템 n개」).
+새 버전을 불러올 때 그림이 이전 버전과 같은 아이템의 모션 조각을 가져오고, 무엇이 바뀌었는지 스튜디오 곳곳에 보인다. 해시 · 비교 · 복사는
+`pipeline/catalog_art.py`, 부르는 곳은 `catalog_store.load_master`, 서버는 `tools/studio_server.py`의 `loaded_diff` · `catalog_diff_info`, 화면은 `catalogs.js` ·
+`items.js` · `itemedit.js` · `avatar.js`다.
+
+### 그림 해시 (`catalog_art.art_of`, `art.json`)
+
+`art.json`은 `{"context": 장면 해시, "items": {"슬롯/아이디": 그림 해시}}`다.
+
+- **아이템의 그림 해시**는 레이어(`layerKey`, `visibleWhen`, 레이어가 가리키는 에셋 파일의 **내용** sha256)와 `tags`, `group`, `palette`로 만든다. 에셋 경로(파일 이름)와
+  가격 · 획득 방법(`monetization`)은 넣지 않는다. 파일 이름만 바뀐 아이템은 같은 그림이고, 내용이 바뀐 아이템은 다른 그림이다. 디스크에 없는 파일은 `missing`으로 해시한다.
+- **장면 해시**(`context`)는 모든 아이템에 공통이다. 아이템의 조각은 「기본 몸 + 견본 얼굴 + 아이템」 장면에서 만들어지고, 만화 기호의 자리는 기준 조합
+  (`catalog_scene.REFERENCE_SELECTION`)의 머리 상자에서 정해지기 때문이다. 기본 몸 레이어, `layerBands`, `layerVisibilityDefaults`, `colorBindings`, `rules`, 기준 조합
+  아이템의 해시, 기준 조합에 없는 슬롯마다 기본 아이템의 아이디와 그 해시(기준 장면이 그 아이템도 입는다)를 해시한다. **장면 해시가 이전 버전과 다르면 조각을
+  하나도 가져오지 않는다.**
+- `art.json`은 불러올 때 한 번 쓴다. 없는 폴더(2단계 전에 불러온 버전, 예전 구조에서 옮긴 0.52.5)는 `catalog_art.cached_art`가 그때그때 계산하고 그 폴더에는 쓰지 않는다.
+
+### 불러올 때 (`catalog_store.load_master`)
+
+지금 버전(이전 버전)이 있으면, 새 폴더(`.incoming-*`) 안에서 다음을 한다.
+
+1. 이전 버전과 비교해 `meta.json`에 `"diff": {"from", "added", "removed", "changed", "carried", "sameBase"}`를 쓴다. `from`은 이전 버전의 폴더 이름, `added` ·
+   `removed` · `changed`는 `슬롯/아이디` 목록(`changed`는 그림 해시가 다른 것), `carried`는 가져온 조각의 매니페스트 키, `sameBase`는 장면 해시가 같은지다.
+2. `catalog_art.carry_rigged`가 이전 버전의 `rigged/<슬롯>/<아이템>/`을 새 폴더로 복사한다.
+   - 가져온다: 그림 해시가 같은 아이템, 그리고 장면 해시가 같으면 기본 몸(`base/-`)의 조각.
+   - 가져오지 않는다: 장면 해시가 다르면 전부, 매니페스트에 `error`가 있는 항목, 폴더가 없는 항목.
+   - 조각은 매니페스트 키 단위로 비교한다. 얼굴 색 변형은 원본 아이템의 키 아래에 저장되므로(`catalog_rig.shared_rigs`) 원본의 그림이 같으면 함께 오고, 새 버전에서 원본이 없어졌으면 오지 않는다.
+   - 새 `rigged/manifest.json`은 이전 것에서 가져온 항목만 남긴 것이다. 공유 트랙(`rigged/_tracks`)도 복사한다. 가져온 것이 없으면 둘 다 쓰지 않는다.
+3. 전환 확인(4절)의 개수는 `diff`에서 센다(`loaded_diff`). 목록은 `meta.json`에만 있다.
+
+### 신규 · 다시 맞춰야 함 (`GET /api/manifest`의 `catalog`)
+
+`catalog`는 `{"name", "from", "added", "changed", "realign": {"슬롯/아이디": 이유}}`이고, 지금 버전의 `meta.json`의 `diff`에서 읽는다(`catalog_diff_info`). 요청마다 읽는다.
+버전 폴더가 아닌 곳(시험 고정본)이나 `diff`가 없는 버전은 모두 비어 있다.
+
+- `realign`은 `changed` 중 설정이 있고(악세사리 · 바디템은 `accessory_parts.json`, 헤어는 `hair_motion.json`) 이 버전에서 아직 설정을 저장하지 않은 아이템이다.
+  이유는 설정이 새 그림과 맞지 않으면(`accessories.errors`) 「설정이 그림과 맞지 않습니다」, 아니면 「그림이 바뀌었습니다. 움직임을 확인해 주세요」다. 헤어는 설정이 요소 이름을 갖지 않아 늘 뒤쪽이다.
+- 설정을 저장하면(`item_motion_save`, `hair_motion_save`, 「삭제」로 설정을 비우는 것 포함) `catalog_store.mark_reviewed`가 그 아이템을 `reviewed.json`에 적고, 그 아이템은 `realign`에서 빠진다.
+  `reviewed.json`은 버전 폴더 안에 있어 다른 버전에는 영향이 없다.
+- 악세사리 · 바디템 · 헤어 탭 목록(`items.js`)의 카드에 「신규」(`added`)와 「다시 맞춰야 함」(`realign`, 이유는 배지의 title) 배지가 붙는다. 신규가 하나라도 있으면 거르기에 「신규」 단추가 생긴다.
+  아이템을 고르면 하단 바의 상태 앞에 「다시 맞춰야 함 · {이유} · 」가 붙는다.
+
+### 아이템 편집 이력 (`itemedit.js`)
+
+아이템 버전 히스토리(`build/item_drafts`)의 기록에 만든 때의 카탈로그 버전 이름을 `catalogVersion`으로 적는다(`keep_item_draft`). 지금 버전이 아닌 버전에서 만든 기록은
+이력 목록 줄 끝에 ` · {버전}에서 만든 버전`이 붙고, 그 기록을 열면 「{버전}에서 만든 버전입니다. 지금 카탈로그의 그림과 다를 수 있습니다」가 토스트로 뜬다. 2단계 전에 남긴 기록은 `catalogVersion`이 없어 표시하지 않는다.
+
+### 세트 (`avatar.js`)
+
+저장한 세트 카드에 지금 버전에 없는 아이템(슬롯이 없는 것 포함)의 개수가 「없는 아이템 n개」로 뜬다. 마우스를 올리면 목록이 보인다. 세트 파일(`sets/`)은 바꾸지 않는다.
+세트를 불러오면 없는 것을 빼고 입히고 토스트에 「카탈로그에 없는 항목 n개 제외」를 붙인다(2단계 전과 같다).
+
+## 10. 남은 것과 알려진 한계
+
+계획한 2단계 항목(그림 해시로 조각 가져오기, 차이 요약, 「신규」 · 「다시 맞춰야 함」, 이력 · 세트 표시)은 모두 있다. 아직 없는 것은 없다. 알려진 한계:
+
+- 「신규」 거르기 단추는 탭마다가 아니라 카탈로그 전체의 신규로 생긴다. 신규가 다른 탭에만 있어도 단추가 보이고, 이 탭에서는 빈 목록이 나온다. 거르기 상태(`itemsFilter`)는 탭끼리 공유한다(「모션 있음」과 같다).
+- 「다시 맞춰야 함」은 `/api/manifest`를 읽을 때마다 계산한다(`realign_reasons`). 설정이 있고 그림이 바뀐 아이템이 아직 저장되지 않고 남아 있는 동안만 카탈로그를 읽고 설정을 검사하는 비용이 든다. 모두 저장하면 비용이 없다.
+- 그림 해시는 그림(에셋 내용, 레이어 키 · 보이는 조건, 태그, 그룹, 팔레트)만 본다. `catalog/fixes.json` 같은 git의 카탈로그 설정이나 파이프라인 코드를 고쳐서 조각이 달라져야 하는 경우에는 가져온 조각이
+  그대로 온다. 그런 아이템은 스튜디오에서 다시 생성한다.
+- 해시가 같아도 조각을 가져오지 못하는 경우가 있다: 장면 해시가 다를 때(기본 몸 · 얼굴, 기준 조합 아이템, `layerBands` · `layerVisibilityDefaults` · `colorBindings`, 규칙이 바뀜) 전부, 이전 버전의 매니페스트가 없거나 읽을 수 없을 때, 그 아이템의 조각이 `error`이거나 폴더가 없을 때. 가져오지 못한 조각은 스튜디오에서 다시 생성한다.
+- 낡은 `art.json`(해시 계산을 바꾸기 전에 쓴 것)은 그림 바뀜이 많이 나오고 조각을 가져오지 못하게 한다(8절).

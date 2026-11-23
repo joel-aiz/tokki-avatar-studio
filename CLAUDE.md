@@ -25,6 +25,8 @@
   - 카탈로그: 이 맥에 불러온 버전은 `catalogs/<버전>/`(git 제외)에 하나씩 있고 `catalogs/current`가 지금 버전을 가리킨다
     (`pipeline/catalog_store.py`, `docs/catalog-versions.md`). 처음 열면 「카탈로그 없음」 화면이 뜨니 마스터 json을 불러온다
     (터미널은 `./fetch_catalog.sh <json>`). 전환하면 서버가 다시 켜진다. 모션 조각(`rigged/`)·점검 기록·아이템 모션 설정은 버전마다 따로다.
+    새 버전은 그림이 같은 아이템의 모션 조각을 이전 버전에서 가져오고(`pipeline/catalog_art.py`), 새 아이템은 「신규」,
+    그림이 바뀌었는데 설정이 있는 아이템은 「다시 맞춰야 함」으로 표시한다.
     시험·엔진 기준 파일은 `tests/fixtures/catalog/`(0.52.5)로만 돈다(`AVATAR_CATALOG_DIR`, `tests/conftest.py`).
   - 감정 모션 전체 보기: `./run.sh --open` → `output/index.html`
   - 스튜디오 **점검**: 모션 탭(이 아바타의 모든 모션)과 액팅 탭(지금 대본)의 `점검` 버튼. 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔·입 떨림을 찾는다(`pipeline/checks.py`). 모션·액팅을 고친 뒤 한 번 누른다.
