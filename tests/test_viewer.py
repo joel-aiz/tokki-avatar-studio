@@ -365,9 +365,15 @@ def test_a_studio_without_a_catalog_loads_one_from_a_file(tmp_path):
     assert got["noCatalog"] == "카탈로그 없음" and got["button"] == "카탈로그 불러오기", got
     assert "studio/catalogs.js" in got["scripts"] and not set(STUDIO_SCRIPTS) & set(got["scripts"]), got["scripts"]
     loads = "\n에셋을 내려받고, 지금 버전의 아이템 모션 설정을 복사해 시작합니다"
-    # (a catalog loaded is switched to without asking again; deleting one asks)
+    # (a catalog loaded asks before switching to it: the first has no version to compare with; the second has hair001
+    # taken out by its download, which counts as 삭제, and the first version has no fragments to carry)
     assert got["dialogs"] == [f"0.52.5을 불러옵니다 · 슬롯 27개 · 아이템 522개{loads}",
+                              "「0.52.5」을 불러왔습니다. 이 버전으로 바꿀까요?",
                               f"0.53.0을 불러옵니다 · 슬롯 27개 · 아이템 522개{loads}",
+                              "「0.53.0」을 불러왔습니다.\n"
+                              "0.52.5과 비교: 아이템 추가 0개 · 삭제 1개 · 그림 바뀜 0개\n"
+                              "모션 조각을 그대로 가져온 아이템 0개, 나머지는 스튜디오에서 다시 생성합니다.\n"
+                              "이 버전으로 바꿀까요?",
                               "0.52.5과 그 버전에서 한 모션 작업이 지워집니다. 지울까요?"], got["dialogs"]
     first, second, deleted = got["first"], got["second"], got["deleted"]
     assert first["meta"].startswith("카탈로그 0.52.5 · 슬롯 "), first

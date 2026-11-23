@@ -5,7 +5,9 @@
 //                      server, file://: how to open it with one)
 //   loadCatalogFile    a master catalog json picked: its size and its JSON checked here, its version, slots and items
 //                      asked about (confirm), POST api/catalogs/load; a master loaded already offers to switch to its
-//                      version; a load is a job (api/jobs/<id>) followed here, then switched to
+//                      version; a load is a job (api/jobs/<id>) followed here; when it is done (the assets downloaded)
+//                      what changed since the version in use is said and the switch asked (catalogLoadedText: the
+//                      counts of the job's diff); declined, the version stays loaded for 카탈로그 ▾ to switch to
 //   switchCatalog      POST api/catalogs/switch: the server runs itself again on that version; api/catalogs asked every
 //                      0.5 s (60 s at most) till it is back with it, then the page reads itself anew
 //   renderCatalogMenu  the header's 카탈로그 ▾ (#catalog-menu): the versions with the day each was loaded (the one in use
@@ -107,8 +109,10 @@
         else catalogSay("");
       } else {
         const job = await catalogFollow(answer.job);
-        if (job.state === "done") name = job.result.name;
-        else catalogSay(job.message || "카탈로그를 불러오지 못했습니다", true);  // ("실패: " and the reason)
+        if (job.state === "done") {
+          if (confirm(catalogLoadedText(job.result.name, job.result.diff))) name = job.result.name;
+          else catalogSay("불러왔습니다. 「카탈로그 ▾」에서 바꿀 수 있습니다");
+        } else catalogSay(job.message || "카탈로그를 불러오지 못했습니다", true);  // ("실패: " and the reason)
       }
     } catch (e) {
       catalogSay(`카탈로그를 불러오지 못했습니다: ${e.message}`, true);
@@ -116,6 +120,18 @@
       catalogBusy = false;
     }
     if (name) await switchCatalog(name);
+  }
+
+  // what a load that is done asks before the switch: what changed since the version in use (`diff`: the counts of the
+  // job's result, tools/studio_server.py's loaded_diff; null with no version in use to compare with). A scene that
+  // changed (sameBase false) carried no fragment: all are made again
+  function catalogLoadedText(name, diff) {
+    if (!diff) return `「${name}」을 불러왔습니다. 이 버전으로 바꿀까요?`;
+    return [`「${name}」을 불러왔습니다.`,
+            `${diff.from}과 비교: 아이템 추가 ${diff.added}개 · 삭제 ${diff.removed}개 · 그림 바뀜 ${diff.changed}개`,
+            diff.sameBase ? `모션 조각을 그대로 가져온 아이템 ${diff.carried}개, 나머지는 스튜디오에서 다시 생성합니다.`
+              : "기본 몸·얼굴 그림이 바뀌어 모션 조각을 모두 다시 생성해야 합니다.",
+            "이 버전으로 바꿀까요?"].join("\n");
   }
 
   // a load job followed till it is done or failed (its progress said) -> the job

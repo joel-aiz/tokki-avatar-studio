@@ -280,6 +280,7 @@ import numpy as np  # noqa: E402
 from svgpathtools import parse_path  # noqa: E402
 
 import accessories  # noqa: E402
+import catalog_art  # noqa: E402
 import catalog_rig  # noqa: E402
 import catalog_store  # noqa: E402
 import hair_motion  # noqa: E402
@@ -1112,14 +1113,15 @@ def run_catalog(job, progress):
 
 def loaded_diff(name):
     """The counts of the diff in the meta.json of the version folder `name` (None without one); the lists stay in the
-    file."""
+    file. "carried" counts items: the base body's fragments (catalog_art.BASE_KEY) are in the list but not in the count."""
     try:
         diff = json.loads((catalog_store.catalogs_dir() / name / "meta.json").read_text(encoding="utf-8")).get("diff")
     except (OSError, ValueError, AttributeError):
         return None
     if not isinstance(diff, dict):
         return None
-    counts = {key: len(diff.get(key) or []) for key in ("added", "removed", "changed", "carried")}
+    counts = {key: len(diff.get(key) or []) for key in ("added", "removed", "changed")}
+    counts["carried"] = sum(1 for key in diff.get("carried") or [] if key != catalog_art.BASE_KEY)
     return {"from": diff.get("from"), **counts, "sameBase": bool(diff.get("sameBase"))}
 
 

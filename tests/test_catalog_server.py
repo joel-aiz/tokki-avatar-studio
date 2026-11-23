@@ -11,6 +11,7 @@ import urllib.request
 
 import pytest
 
+import catalog_art
 import catalog_store
 from test_catalog_store import fake_fetch, master_of_fixture
 from test_motion_create_server import _raw, _worker, server, studio_server  # noqa: F401  (the fixture and its workers)
@@ -100,6 +101,20 @@ def test_a_load_after_another_reports_the_counts_of_its_diff(server, catalogs): 
     assert job["state"] == "done", job
     assert job["result"] == {"name": "0.53.0", "diff": {"from": "0.52.5", "added": 0, "removed": 1, "changed": 0,
                                                         "carried": 0, "sameBase": True}}
+
+
+def test_the_carried_count_of_a_load_is_of_items_only(catalogs):  # noqa: F811
+    """meta.json lists the base body's fragments among the carried keys; the count the page asks about is of items."""
+    folder, _ = catalogs
+    (folder / "0.53.0").mkdir(parents=True)
+    diff = {"from": "0.52.5", "added": [], "removed": ["hair/hair001"], "changed": [],
+            "carried": [catalog_art.BASE_KEY, "top/top001"], "sameBase": True}
+    (folder / "0.53.0" / "meta.json").write_text(json.dumps({"diff": diff}))
+    assert studio_server.loaded_diff("0.53.0") == {"from": "0.52.5", "added": 0, "removed": 1, "changed": 0,
+                                                   "carried": 1, "sameBase": True}
+    diff["carried"] = [catalog_art.BASE_KEY]  # (only the base body: no item carried)
+    (folder / "0.53.0" / "meta.json").write_text(json.dumps({"diff": diff}))
+    assert studio_server.loaded_diff("0.53.0")["carried"] == 0
 
 
 def test_a_wrong_master_is_refused_before_a_job(server, catalogs):  # noqa: F811
