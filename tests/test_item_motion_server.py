@@ -317,6 +317,28 @@ def test_each_plan_and_save_is_kept_as_a_version_of_its_work(server, parts, draf
         assert server.post("/api/item-motion/save", body, expect=400)["error"], body
 
 
+def test_an_item_version_keeps_the_catalog_version_it_was_made_in(server, parts, drafts):  # noqa: F811
+    here = catalog_store.active_name()
+    assert here  # (the tests' catalog: the folder AVATAR_CATALOG_DIR names)
+    asked = server.wait(server.post("/api/item-motion/plan", {"item": "backitem004", "request": "날개를 크게"})["id"])
+    saved = server.post("/api/item-motion/save", {"item": "backitem004", "plan": asked["result"]["plan"],
+                                                  "request": "날개를 크게", "from": asked["result"]["draftId"]})
+    ids = [asked["result"]["draftId"], saved["draftId"]]
+    work, = server.get("/api/item-drafts")["works"]
+    assert [d["catalogVersion"] for d in work["drafts"]] == [here, here]
+    assert [server.get(f"/api/item-drafts/{i}")["catalogVersion"] for i in ids] == [here, here]
+    # a version kept before the catalog versions (no key) or with one that is not a name is listed with none
+    drafts.mkdir(parents=True, exist_ok=True)
+    old = json.loads((drafts / f"{ids[0]}.json").read_text())
+    for name, extra in (("aaaaaaaaaaaa", {}), ("bbbbbbbbbbbb", {"catalogVersion": 3})):
+        record = {k: v for k, v in old.items() if k != "catalogVersion"}
+        (drafts / f"{name}.json").write_text(json.dumps({**record, "id": name, "item": "headwear029",
+                                                         "slot": "headwear", "from": None, **extra}))
+    listed = {d["id"]: d for w in server.get("/api/item-drafts")["works"] for d in w["drafts"]}
+    assert listed["aaaaaaaaaaaa"]["catalogVersion"] is None and listed["bbbbbbbbbbbb"]["catalogVersion"] is None
+    assert "catalogVersion" not in server.get("/api/item-drafts/aaaaaaaaaaaa")
+
+
 def test_a_version_goes_on_only_from_the_same_items(server, parts, drafts):  # noqa: F811
     wing = server.wait(server.post("/api/item-motion/plan", {"item": "backitem004", "request": "날개"})["id"])
     ears = server.wait(server.post("/api/item-motion/plan", {"item": "headwear029", "request": "귀",

@@ -232,7 +232,8 @@ API (JSON)
                               만들기's) asking the AI once for the item's plan (연출안), to refine the plan given
                               (run_item_plan); its result's "draftId" the version it was kept as (going on from "from")
   GET  /api/item-drafts       the item editor's versions by work (list_item_drafts: {"works": [{"drafts": [{"id",
-                              "created", "request", "item", "slot", "slotLabel", "from", "kind"}]}], "kept"})
+                              "created", "request", "item", "slot", "slotLabel", "from", "kind", "catalogVersion"}]}],
+                              "kept"}; "catalogVersion": the catalog version it was made in, None for one kept before)
   GET  /api/item-drafts/<id>  a kept version with its plan (read_item_draft); 400 for an id that is none, 404 for one
                               not kept (both GETs: 403 for an Origin that is not this server's own)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
@@ -2744,8 +2745,9 @@ item_drafts_lock = threading.Lock()  # (a version written and the oldest pruned:
 
 def keep_item_draft(item, slot, plan, *, request, kind, from_id):
     """An item's version written to ITEM_DRAFTS_DIR: {"id", "item", "slot", "created", "request", "plan" (cleaned),
-    "from", "kind": "plan" (asked or refined) | "save"} -> its id, or None when it could not be written (what it keeps
-    goes on all the same). "from" is from_id when that is a version kept of the same item, else None (a work never
+    "from", "kind": "plan" (asked or refined) | "save", "catalogVersion": the catalog version in use (the versions
+    are shared by all of them: 이력 says one made in another)} -> its id, or None when it could not be written (what it
+    keeps goes on all the same). "from" is from_id when that is a version kept of the same item, else None (a work never
     mixes items). Only the ITEM_DRAFTS_KEPT newest are kept."""
     was = None
     if isinstance(from_id, str) and DRAFT_ID.fullmatch(from_id):
@@ -2755,7 +2757,8 @@ def keep_item_draft(item, slot, plan, *, request, kind, from_id):
             was = None
     draft_id = uuid.uuid4().hex[:12]
     record = {"id": draft_id, "item": item, "slot": slot, "created": time.time(), "request": request, "plan": plan,
-              "from": from_id if isinstance(was, dict) and was.get("item") == item else None, "kind": kind}
+              "from": from_id if isinstance(was, dict) and was.get("item") == item else None, "kind": kind,
+              "catalogVersion": catalog_store.active_name()}
     try:
         with item_drafts_lock:
             ITEM_DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -2773,8 +2776,9 @@ def keep_item_draft(item, slot, plan, *, request, kind, from_id):
 
 
 def listed_item_draft(path):
-    """{"id", "created", "request", "item", "slot", "slotLabel", "from", "kind"} of a kept version for the history
-    list, or None for a file that is not one. Its words are as kept: the page escapes them."""
+    """{"id", "created", "request", "item", "slot", "slotLabel", "from", "kind", "catalogVersion"} of a kept version
+    for the history list, or None for a file that is not one ("catalogVersion" None for one kept without it or with
+    what is not a name). Its words are as kept: the page escapes them."""
     try:
         draft = json.loads(path.read_text())
         created = draft.get("created")
@@ -2788,7 +2792,8 @@ def listed_item_draft(path):
         return None
     return {"id": path.stem, "created": created, "item": item, "slot": slot, "slotLabel": ITEM_SLOT_LABELS[slot],
             "request": " ".join(request.split())[:DRAFT_LIST_REQUEST] if isinstance(request, str) else "",
-            "from": draft["from"] if isinstance(draft.get("from"), str) else None, "kind": draft["kind"]}
+            "from": draft["from"] if isinstance(draft.get("from"), str) else None, "kind": draft["kind"],
+            "catalogVersion": draft["catalogVersion"] if isinstance(draft.get("catalogVersion"), str) else None}
 
 
 def list_item_drafts():

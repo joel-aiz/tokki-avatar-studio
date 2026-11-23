@@ -4,13 +4,16 @@
 // Three columns as 모션 만들기's: the preview (the item alone, cut to its area, or on 편집's avatar) with the player and
 // 「모션 재생」; the request and the plan card; the item, 저장 · 되돌리기 and the reason 저장 cannot go, the exports (the
 // preview's Lottie as a Lottie or a GIF) and 이력 (the versions the server kept of this opening: each plan asked or
-// refined and each save, api/item-drafts; a version pressed opens its plan). The tab of the item stays pressed and
-// takes back to the list; leaving with the card changed since it came asks first (its state is dropped on leaving).
+// refined and each save, api/item-drafts; a version pressed opens its plan; one made in another catalog version than the
+// one in use (its catalogVersion against manifest.catalog.name) says so at the end of its row and as it opens). The tab
+// of the item stays pressed and takes back to the list; leaving with the card changed since it came asks first (its
+// state is dropped on leaving).
 "use strict";
 
   let itemEditTab = "accitems";  // the list the editor came from (pressed while it is open; 「← 목록」 goes back to it)
-  // 이력: [{v, id (the version the server kept), kind: "plan" | "save", request, created (s), plan}] of this opening, in
-  // make order; the one the card came from (0: 「저장된 움직임」, the saved settings' card)
+  // 이력: [{v, id (the version the server kept), kind: "plan" | "save", request, created (s), plan, catalogVersion (the
+  // catalog version it was made in, or null)}] of this opening, in make order; the one the card came from (0: 「저장된
+  // 움직임」, the saved settings' card)
   let itemVersions = [], itemVersionShown = 0;
   let itemsExporting = "";  // the export going ("lottie" | "gif"), "" none
 
@@ -55,10 +58,14 @@
   function addItemVersion(kind, id, request, plan) {
     if (typeof id !== "string" || !id) return;
     const v = itemVersions.length ? itemVersions[itemVersions.length - 1].v + 1 : 1;
-    itemVersions.push({ v, id, kind, request: request || "", created: Date.now() / 1000, plan: planClone(plan) });
+    itemVersions.push({ v, id, kind, request: request || "", created: Date.now() / 1000, plan: planClone(plan),
+      catalogVersion: manifest?.catalog?.name ?? null });
     itemVersionShown = v;
     renderItemVersions();
   }
+  // the catalog version a version was made in when that is not the one in use, else ""
+  const itemOtherCatalog = (x) => x.catalogVersion && manifest?.catalog?.name && x.catalogVersion !== manifest.catalog.name
+    ? x.catalogVersion : "";
   const itemHhmm = (seconds) => {
     const d = new Date(seconds * 1000);
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -69,7 +76,8 @@
       `title="${title}">${text}</li>`;
     $("itemedit-history").innerHTML = [row(0, "지금 저장된 움직임을 카드로 엽니다", "<b>저장된 움직임</b>"),
       ...[...itemVersions].reverse().map((x) => row(x.v, "이 버전의 연출안을 카드로 엽니다",
-        `v${x.v} · ${itemHhmm(x.created)} · ${x.kind === "save" ? "저장" : "연출안"}${x.request ? ` · ${esc(x.request)}` : ""}`))].join("");
+        `v${x.v} · ${itemHhmm(x.created)} · ${x.kind === "save" ? "저장" : "연출안"}${x.request ? ` · ${esc(x.request)}` : ""}` +
+        `${itemOtherCatalog(x) ? ` · ${esc(itemOtherCatalog(x))}에서 만든 버전` : ""}`))].join("");
   }
   // a version pressed: its plan as the card (a plan's as the AI gave it, with its request), 0 the saved settings'; asked
   // first when the card was changed since it came
@@ -84,6 +92,7 @@
     itemsFocus = null;
     renderItemVersions();
     itemsEdited();
+    if (x && itemOtherCatalog(x)) toast(`${itemOtherCatalog(x)}에서 만든 버전입니다. 지금 카탈로그의 그림과 다를 수 있습니다`);
     return true;
   }
   $("itemedit-history").onclick = (e) => {
@@ -116,7 +125,8 @@
     if (missed.length) toast(`${missed.map(historyMissed).join(", ")}은 더 읽을 수 없어 뺐습니다`);
     await openItemEditor(read[0].version.item);
     itemVersions = read.map(({ version: x }, k) => ({ v: k + 1, id: x.id, kind: x.kind === "save" ? "save" : "plan",
-      request: typeof x.request === "string" ? x.request : "", created: Number(x.created) || 0, plan: x.plan }));
+      request: typeof x.request === "string" ? x.request : "", created: Number(x.created) || 0, plan: x.plan,
+      catalogVersion: typeof x.catalogVersion === "string" ? x.catalogVersion : null }));
     const picked = v === null ? -1 : read.findIndex((r) => r.listed === v);
     showItemVersion(picked < 0 ? itemVersions.length : picked + 1);
     return true;
