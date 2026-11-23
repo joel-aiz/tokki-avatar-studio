@@ -7,7 +7,9 @@
 //                      asked about (confirm), POST api/catalogs/load; a master loaded already offers to switch to its
 //                      version; a load is a job (api/jobs/<id>) followed here; when it is done (the assets downloaded)
 //                      what changed since the version in use is said and the switch asked (catalogLoadedText: the
-//                      counts of the job's diff); declined, the version stays loaded for 카탈로그 ▾ to switch to
+//                      counts of the job's diff); declined, the version stays loaded for 카탈로그 ▾ to switch to. On
+//                      the 「카탈로그 없음」 screen (nothing to compare with, no 카탈로그 ▾ to switch from later) it is
+//                      switched to at once, without asking
 //   switchCatalog      POST api/catalogs/switch: the server runs itself again on that version; api/catalogs asked every
 //                      0.5 s (60 s at most) till it is back with it, then the page reads itself anew
 //   renderCatalogMenu  the header's 카탈로그 ▾ (#catalog-menu): the versions with the day each was loaded (the one in use
@@ -26,6 +28,7 @@
   const CATALOG_OLD_SERVER_MS = 2000;
   const CATALOG_SERVER = location.protocol === "http:" || location.protocol === "https:";
   let catalogBusy = false;  // a load or a switch going: the other buttons wait
+  let catalogNone = false;  // the page is the 「카탈로그 없음」 screen (showNoCatalog ran): no version in use
 
   // an element with its class, its text (textContent: never markup) and its attributes
   function catalogEl(tag, cls, text, attrs) {
@@ -69,6 +72,7 @@
   }
 
   function showNoCatalog() {
+    catalogNone = true;
     const screen = catalogEl("main", "no-catalog");
     screen.append(catalogEl("h1", "", "카탈로그 없음"));
     if (!CATALOG_SERVER) {
@@ -110,7 +114,8 @@
       } else {
         const job = await catalogFollow(answer.job);
         if (job.state === "done") {
-          if (confirm(catalogLoadedText(job.result.name, job.result.diff))) name = job.result.name;
+          // (the 「카탈로그 없음」 screen has no 카탈로그 ▾ to switch from later and nothing to compare with: switched at once)
+          if (catalogNone || confirm(catalogLoadedText(job.result.name, job.result.diff))) name = job.result.name;
           else catalogSay("불러왔습니다. 「카탈로그 ▾」에서 바꿀 수 있습니다");
         } else catalogSay(job.message || "카탈로그를 불러오지 못했습니다", true);  // ("실패: " and the reason)
       }
