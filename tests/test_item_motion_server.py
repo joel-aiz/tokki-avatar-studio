@@ -10,6 +10,8 @@ import pytest
 
 import accessories
 import catalog_rig
+import catalog_store
+import hair_motion
 import item_brief
 import item_plan
 from test_motion_create_server import _worker, server  # noqa: F401 - the server fixture (and its workers)
@@ -404,3 +406,81 @@ def test_an_items_motion_deleted_is_seen_by_the_manifest_at_once(server, parts):
     assert got["rules"] == {} and got["job"]["state"] == "queued", got
     assert "backitem004" not in accessories.load()
     assert "backitem004" not in server.get("/api/manifest")["accessories"]
+
+
+# ---- the version in use: what it added and redrew, and the redrawn items whose settings are not looked at yet ----
+DIFF = {"from": "0.52.5", "added": ["bditem/backitem021", "hair/hair039"], "removed": ["bditem/backitem001"],
+        "changed": ["bditem/backitem004", "bditem/backitem009", "bditem/backitem010", "bditem/backitem005",
+                    "hair/hair017", "hair/hair032"],
+        "carried": [], "sameBase": True}
+SAME_AS_DRAWN = "그림이 바뀌었습니다. 움직임을 확인해 주세요"
+NOT_FITTING = "설정이 그림과 맞지 않습니다"
+
+
+@pytest.fixture
+def version(tmp_path, monkeypatch):
+    """A version folder of the test's own in use (the tests' catalog, its drawings linked; a meta.json whose "diff" is
+    DIFF), and a hair_motion.json of the test's own that has hair032 (hair017 has none)."""
+    folder = tmp_path / "catalogs" / "0.53.0"
+    folder.mkdir(parents=True)
+    for name in ("catalog.json", "viewer-data.js"):
+        shutil.copy(catalog_store.FIXTURE / name, folder / name)
+    (folder / "assets").symlink_to(catalog_store.FIXTURE / "assets")
+    (folder / "meta.json").write_text(json.dumps({"version": "0.53.0", "name": "0.53.0", "from": "0.52.5",
+                                                  "diff": DIFF}))
+    monkeypatch.setitem(os.environ, "AVATAR_CATALOG_DIR", str(folder))
+    hairs = tmp_path / "hair_motion.json"
+    hairs.write_text(json.dumps({"hair032": {"front": {"follow": "off", "wind": None},
+                                             "back": {"follow": "off", "wind": None}}}))
+    monkeypatch.setattr(hair_motion, "HAIR_MOTION", hairs)
+    monkeypatch.setitem(os.environ, "AVATAR_HAIR_MOTION", str(hairs))
+    return folder
+
+
+def settings_to_realign(parts):  # noqa: F811
+    """The settings made to say what the manifest should tell: backitem009's no longer fit its drawing (an element it has
+    not), backitem004's fit, backitem010's were looked at already."""
+    path, _ = parts
+    config = json.loads(path.read_text())
+    assert accessories.errors({"backitem004": config["backitem004"]}, studio_server.Catalog()) == []
+    config["backitem009"] = {"flap_L": {"ids": ["Gone"]}}
+    assert accessories.errors({"backitem009": config["backitem009"]}, studio_server.Catalog())
+    path.write_text(json.dumps(config))
+    catalog_store.mark_reviewed("bditem/backitem010")
+
+
+def test_the_manifest_has_a_catalog_even_where_there_is_no_version_folder(server):  # noqa: F811
+    """The tests' catalog is no version folder: nothing to compare with, said all the same."""
+    assert server.get("/api/manifest")["catalog"] == {"name": catalog_store.active_name(), "from": None, "added": [],
+                                                      "changed": [], "realign": {}}
+
+
+def test_the_manifest_says_the_catalogs_diff_and_what_to_realign(server, parts, version):  # noqa: F811
+    settings_to_realign(parts)
+    got = server.get("/api/manifest")["catalog"]
+    assert got["name"] == "0.53.0" and got["from"] == "0.52.5"
+    assert got["added"] == DIFF["added"] and got["changed"] == DIFF["changed"]
+    # (backitem004: settings that fit; 009: an element it no longer has; 010: looked at already; 005 and hair017: no
+    # settings to look at; hair032: a hair's, whose settings are not checked against the drawing)
+    assert got["realign"] == {"bditem/backitem004": SAME_AS_DRAWN, "bditem/backitem009": NOT_FITTING,
+                              "hair/hair032": SAME_AS_DRAWN}
+    assert json.loads((version / "reviewed.json").read_text()) == {"items": ["bditem/backitem010"]}  # (the read wrote none)
+
+
+def test_a_save_clears_realign(server, parts, version):  # noqa: F811
+    settings_to_realign(parts)
+    assert set(server.get("/api/manifest")["catalog"]["realign"]) == {
+        "bditem/backitem004", "bditem/backitem009", "hair/hair032"}
+    server.post("/api/item-motion/save", {"item": "backitem004", "rules": WING})
+    assert set(server.get("/api/manifest")["catalog"]["realign"]) == {"bditem/backitem009", "hair/hair032"}
+    server.post("/api/item-motion/save", {"item": "backitem009", "rules": {}})  # (the list's 「삭제」: settings taken out)
+    assert set(server.get("/api/manifest")["catalog"]["realign"]) == {"hair/hair032"}
+    server.post("/api/item-motion/save", {"item": "hair032", "settings": {"front": {"follow": "off"}}})
+    assert "hair032" in hair_motion.load()  # (its settings stay: it is the save that takes it off the list)
+    assert server.get("/api/manifest")["catalog"]["realign"] == {}
+    assert json.loads((version / "reviewed.json").read_text())["items"] == [
+        "bditem/backitem010", "bditem/backitem004", "bditem/backitem009", "hair/hair032"]
+    # a save that is refused marks nothing
+    server.post("/api/item-motion/save", {"item": "backitem005", "rules": {
+        "u_backitem005_1": {"ids": ["Nope"], "move": {"type": "float"}}}}, expect=400)
+    assert "bditem/backitem005" not in catalog_store.reviewed()

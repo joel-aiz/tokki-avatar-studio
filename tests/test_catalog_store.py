@@ -239,6 +239,37 @@ def test_set_current_makes_the_catalogs_folder(tmp_path, monkeypatch):
     assert (tmp_path / "new" / "current").read_text() == "a\n"
 
 
+def test_reviewed_items_are_kept_in_the_version_folder(catalogs):
+    """The redrawn items whose settings the designer saved in the version in use: its own file, the other versions'
+    folders untouched, written beside and renamed over."""
+    a, b = _version(catalogs, "a"), _version(catalogs, "b")
+    (catalogs / "current").write_text("a\n")
+    assert catalog_store.reviewed() == set()
+    catalog_store.mark_reviewed("bditem/backitem004")
+    catalog_store.mark_reviewed("hair/hair032")
+    catalog_store.mark_reviewed("bditem/backitem004")  # (again: once)
+    assert catalog_store.reviewed() == {"bditem/backitem004", "hair/hair032"}
+    assert json.loads((a / "reviewed.json").read_text()) == {"items": ["bditem/backitem004", "hair/hair032"]}
+    assert not (b / "reviewed.json").exists() and sorted(p.name for p in a.iterdir()) == ["meta.json", "reviewed.json"]
+    (catalogs / "current").write_text("b\n")  # (another version in use: its own list)
+    assert catalog_store.reviewed() == set()
+    (a / "reviewed.json").write_text("not json")  # (a file broken by hand: nothing reviewed, never an error)
+    (catalogs / "current").write_text("a\n")
+    assert catalog_store.reviewed() == set()
+    catalog_store.mark_reviewed("hair/hair017")
+    assert catalog_store.reviewed() == {"hair/hair017"}
+
+
+def test_reviewed_is_empty_without_a_version_folder(tmp_path_factory, monkeypatch, catalogs):
+    plain = tmp_path_factory.mktemp("plain")  # (the tests' catalog: no meta.json, its settings are git's)
+    monkeypatch.setenv("AVATAR_CATALOG_DIR", str(plain))
+    catalog_store.mark_reviewed("bditem/backitem004")
+    assert catalog_store.reviewed() == set() and list(plain.iterdir()) == []
+    monkeypatch.delenv("AVATAR_CATALOG_DIR")  # (no catalog at all)
+    catalog_store.mark_reviewed("bditem/backitem004")
+    assert catalog_store.reviewed() == set() and list(catalogs.iterdir()) == []
+
+
 # ---- loading a master catalog ----
 
 def master_of_fixture():

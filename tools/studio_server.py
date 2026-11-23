@@ -33,6 +33,14 @@ API (JSON)
   switch above takes the pin off before it runs itself again. An AVATAR_CATALOG_DIR given from outside is used as it is.
   GET  /api/manifest          the rigged store (format 4): motions (hash, face span), items
                               (+ "ready": the motions each item has up to date) (+ "motionsNow")
+                              (+ "catalog": the version in use and what it changed, from its meta.json's "diff":
+                              {"name" (None: none), "from" (the version it was loaded after, None: no diff),
+                              "added": ["slot/id", ...], "changed" (drawn differently), "realign": {"slot/id": why}}:
+                              the changed items that have settings (accessory_parts.json, a hair's hair_motion.json)
+                              not saved in this version yet (catalog_store.reviewed: a save, a 「삭제」 too, marks the
+                              item), why being "설정이 그림과 맞지 않습니다" when the settings do not fit the new drawing
+                              (accessories.errors), else "그림이 바뀌었습니다. 움직임을 확인해 주세요". All empty for a
+                              folder that is no version folder (the tests' catalog))
   POST /api/jobs              {"selection": {...}} or {"items": [["slot","item"], ...]},
                               optional "action": "generate" (default) | "delete",
                               "motions": [...] (default all; required for delete),
@@ -1011,6 +1019,59 @@ def catalog_name(body):
 def catalogs_info():
     """GET /api/catalogs: the version in use (None: none) and the ones loaded, newest first."""
     return {"current": catalog_store.active_name(), "versions": catalog_store.versions()}
+
+
+REALIGN_NOT_FITTING = "설정이 그림과 맞지 않습니다"  # (a redrawn accessory whose settings name what its drawing no longer has)
+REALIGN_REDRAWN = "그림이 바뀌었습니다. 움직임을 확인해 주세요"
+
+
+def catalog_diff_info():
+    """/api/manifest's "catalog": {"name": the version in use (None: none), "from": the version it was loaded after (its
+    meta.json's "diff"; None when it has none: the first version, a plain folder), "added": ["slot/id", ...],
+    "changed": [...] (drawn differently), "realign": {"slot/id": why}}. The realign is the "changed" items that have
+    settings in this version (an accessory or body item in accessory_parts.json, a hair in hair_motion.json) and are not
+    in catalog_store.reviewed() (a save in this version marks the item): the why is REALIGN_NOT_FITTING when the item's
+    settings are wrong for the drawing it has now (accessories.errors, run for these items alone), else REALIGN_REDRAWN
+    (a hair's always: its settings name no element)."""
+    folder = catalog_store.active()
+    diff = {}
+    if folder is not None and catalog_store.is_version(folder):
+        try:
+            got = json.loads((folder / "meta.json").read_text(encoding="utf-8")).get("diff")
+        except (OSError, ValueError, AttributeError):
+            got = None
+        diff = got if isinstance(got, dict) else {}
+
+    def keys(name):
+        listed = diff.get(name)
+        return [key for key in listed if isinstance(key, str)] if isinstance(listed, list) else []
+    changed = keys("changed")
+    return {"name": catalog_store.active_name(), "from": diff.get("from"), "added": keys("added"), "changed": changed,
+            "realign": realign_reasons(changed)}
+
+
+def realign_reasons(changed):
+    """{"slot/id": why} of the changed items to look at again (catalog_diff_info), in the order given."""
+    if not changed:
+        return {}
+    done = catalog_store.reviewed()
+    accessory_settings, hair_settings = accessories.load(), hair_motion.load()
+    catalog, found = None, {}
+    for key in changed:
+        slot, _, item = key.partition("/")
+        if key in done:
+            continue
+        if slot == hair_motion.HAIR_SLOT:
+            if item in hair_settings:
+                found[key] = REALIGN_REDRAWN
+        elif item in accessory_settings:
+            catalog = Catalog() if catalog is None else catalog
+            try:
+                wrong = accessories.errors({item: accessory_settings[item]}, catalog)
+            except Exception:  # noqa: BLE001 - a drawing the checker cannot read is one the settings do not fit
+                wrong = True
+            found[key] = REALIGN_NOT_FITTING if wrong else REALIGN_REDRAWN
+    return found
 
 
 def load_catalog(body):
@@ -2914,6 +2975,7 @@ def item_motion_save(body):
         else:
             config.pop(item, None)
         write_accessory_parts(config)
+        catalog_store.mark_reviewed(f"{slot}/{item}")  # (settings saved, or taken out: looked at in this version)
     job = new_job([(slot, item)], None, True, f"아이템 모션 저장: {item}")
     draft_id = keep_item_draft(item, slot, plan, request=request.strip(), kind="save", from_id=from_id) \
         if plan is not None else None
@@ -3009,6 +3071,7 @@ def hair_motion_save(catalog, item, body, request, from_id):
     settings, fixes, plan = hair_settings_of_body(catalog, item, body, saving=True)
     with item_motion_lock:
         hair_motion.save_settings(item, settings)
+        catalog_store.mark_reviewed(f"{hair_motion.HAIR_SLOT}/{item}")
     job = new_job([(hair_motion.HAIR_SLOT, item)], None, True, f"헤어 모션 저장: {item}")
     draft_id = keep_item_draft(item, hair_motion.HAIR_SLOT, plan, request=request.strip(), kind="save",
                                from_id=from_id) if plan is not None else None
@@ -3903,6 +3966,7 @@ class Handler(SimpleHTTPRequestHandler):
             manifest["motionsNow"] = list(manifest["motions"])
             manifest["sharedRigs"] = catalog_rig.shared_rigs(Catalog())  # a face's colorings share one rig
             manifest["motionTypes"] = motion_types_info()  # read each time: the studio changes it
+            manifest["catalog"] = catalog_diff_info()  # (what the version in use changed; read each time: a save marks)
             return self.send_json(manifest)
         if path == "/api/jobs":
             with lock:

@@ -15,7 +15,8 @@ A master catalog (tokki's json) is loaded into a folder of its own: made aside i
 rename when it is whole, removed when anything fails, so a version in the list is always a complete one. Loading never
 changes the version in use (CATALOGS/current): switching is a separate step. The new folder gets art.json (what each
 item looks like, pipeline/catalog_art.py), the rigged fragments of the items drawn as in the version in use, and in
-meta.json a "diff" from that version (items added, removed, drawn differently, fragments carried).
+meta.json a "diff" from that version (items added, removed, drawn differently, fragments carried). A version folder
+also keeps reviewed.json (the drawn-differently items whose settings the designer saved in it: reviewed, mark_reviewed).
 
 A Mac that worked before versions (catalog/rigged, build/check_runs ...) has its work moved once into CATALOGS/0.52.5/,
 made of the tests' copy of that catalog (migrate_legacy, run by the studio as it starts).
@@ -43,6 +44,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "catalog"  # the catalog 0.52.5 (the tes
 LEGACY_VERSION = "0.52.5"  # (migrate_legacy)
 SETTINGS = ("accessory_parts.json", "hair_motion.json")  # what a version folder keeps of the designers' settings
 WORK = ("rigged", "check_runs", "check_cache", "check_kept", "check_store")  # what a version folder keeps of the work
+REVIEWED = "reviewed.json"  # a version folder's: the redrawn items whose settings were saved in it (reviewed, mark_reviewed)
 NAME_LENGTH = 32
 RESERVED = ("current",)  # names in CATALOGS that are not version folders: the pointer file's
 MAX_MASTER_BYTES = 10_000_000  # the largest master catalog json
@@ -184,6 +186,39 @@ def work_path(name, legacy):
     """A place the studio keeps its work: in the version folder when one is in use, else where it was (legacy)."""
     folder = _in_version(name, WORK)
     return folder / name if folder else legacy
+
+
+def _reviewed_list(folder):
+    """The keys ("slot/id") in the folder's reviewed.json, in the order marked; none for a file that is not there or cannot
+    be read."""
+    try:
+        items = json.loads((folder / REVIEWED).read_text(encoding="utf-8")).get("items")
+    except (OSError, ValueError, AttributeError):  # (ValueError: not UTF-8 or not JSON; AttributeError: not an object)
+        return []
+    return [item for item in items if isinstance(item, str)] if isinstance(items, list) else []
+
+
+def reviewed():
+    """The items ("slot/id") whose settings the designer saved in the version in use since it was loaded: the ones of its
+    diff's "changed" that are no longer to be looked at again. Kept in the version folder (REVIEWED); with none in use,
+    or a plain folder (the tests' catalog), none."""
+    folder = active()
+    return set(_reviewed_list(folder)) if folder is not None and is_version(folder) else set()
+
+
+def mark_reviewed(key):
+    """The item "slot/id" looked at in the version in use (its settings saved or taken out): written beside and renamed
+    over reviewed.json, so a reader sees the old list or the new one, never half. Nothing is written when no version
+    folder is in use."""
+    folder = active()
+    if folder is None or not is_version(folder):
+        return
+    items = _reviewed_list(folder)
+    if key in items:
+        return
+    temp = folder / f".{REVIEWED}.tmp"
+    temp.write_text(json.dumps({"items": [*items, key]}, ensure_ascii=False), encoding="utf-8")
+    os.replace(temp, folder / REVIEWED)
 
 
 def folder_name(version, taken):
