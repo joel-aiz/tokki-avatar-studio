@@ -67,7 +67,7 @@ def test_the_same_folder_has_the_same_art(old, tmp_path):
 def test_the_art_has_a_context_and_an_item_per_slot_and_id(old):
     art = catalog_art.art_of(old)
     catalog = read(old)
-    assert set(art) == {"context", "items"}
+    assert set(art) == {"recipe", "context", "items"}
     assert len(art["context"]) == 16
     assert set(art["items"]) == {f"{slot}/{i['id']}" for slot, spec in catalog["slots"].items() for i in spec["items"]}
     assert all(len(h) == 16 and int(h, 16) >= 0 for h in art["items"].values())
@@ -197,10 +197,27 @@ def test_cached_art_reads_the_file_and_never_writes(old, new):
     assert catalog_art.cached_art(new) == catalog_art.art_of(new)
     assert digest(new) == before  # computed, not written
 
-    kept = {"context": "0" * 16, "items": {"a/1": "1" * 16}}
+    kept = {"recipe": catalog_art.RECIPE, "context": "0" * 16, "items": {"a/1": "1" * 16}}
     (new / catalog_art.ART_FILE).write_text(json.dumps(kept))
     before = digest(new)
     assert catalog_art.cached_art(new) == kept
+    assert digest(new) == before
+
+
+def test_the_art_says_the_recipe_it_was_hashed_by(old):
+    assert catalog_art.RECIPE == 1 and catalog_art.art_of(old)["recipe"] == catalog_art.RECIPE
+
+
+@pytest.mark.parametrize("recipe", [2, 0, None, "1"])
+def test_cached_art_computes_when_the_recipe_is_another_or_missing(old, new, recipe):
+    """What the hash is made of changed since the file was written: its hashes would all differ from the ones computed
+    now, and every item would read as drawn again."""
+    kept = {"context": "0" * 16, "items": {"a/1": "1" * 16}}
+    if recipe is not None:
+        kept["recipe"] = recipe
+    (new / catalog_art.ART_FILE).write_text(json.dumps(kept))
+    before = digest(new)
+    assert catalog_art.cached_art(new) == catalog_art.art_of(new)
     assert digest(new) == before
 
 
@@ -211,10 +228,10 @@ def test_cached_art_computes_when_the_file_is_not_the_right_shape(old, new, text
     assert catalog_art.cached_art(new) == catalog_art.art_of(new)
 
 
-def _rigged(folder, keys, motions=None):
+def _rigged(folder, keys, motions=None, format_=51):
     """A rigged store of the tests' own: a manifest of these keys, each with a static fragment, and a shared track."""
     rigged = folder / "rigged"
-    manifest = {"format": 51, "motions": motions or {"idle": {"hash": "h"}},
+    manifest = {"format": format_, "motions": motions or {"idle": {"hash": "h"}},
                 "items": {k: {"static": True, "motions": ["idle"]} for k in keys}, "extra": {"note": "kept"}}
     for key in keys:
         (rigged / key).mkdir(parents=True)
@@ -249,6 +266,36 @@ def test_carry_copies_the_same_items_only(tmp_path):
     assert {k: v for k, v in saved.items() if k != "items"} == {k: v for k, v in manifest.items() if k != "items"}
     assert (new / "rigged" / "_tracks" / "idle.json").is_file()
     assert digest(old) == before
+
+
+@pytest.mark.parametrize("stored, wanted, carries", [(51, 51, True), (52, 51, True), (50, 51, False), (1, 51, False)])
+def test_carry_copies_nothing_from_a_store_of_an_older_format(tmp_path, stored, wanted, carries):
+    """The new version's store reads a manifest of an older format as empty and clears its files at the first generate:
+    what is copied from one would be copied for nothing (catalog_rig.load_manifest)."""
+    old = copy_of(FIXTURE, tmp_path / "old")
+    new = copy_of(FIXTURE, tmp_path / "new")
+    same, _, _ = _two_bditems(read(new))
+    _rigged(old, [same], format_=stored)
+    before = digest(old)
+    got = catalog_art.carry_rigged(old, new, catalog_art.art_of(old), catalog_art.art_of(new), min_format=wanted)
+    assert got == ([same] if carries else [])
+    assert (new / "rigged").exists() == carries
+    assert digest(old) == before
+
+
+@pytest.mark.parametrize("format_", [None, "51", [51]])
+def test_carry_copies_nothing_from_a_manifest_without_a_format_number(tmp_path, format_):
+    old = copy_of(FIXTURE, tmp_path / "old")
+    new = copy_of(FIXTURE, tmp_path / "new")
+    same, _, _ = _two_bditems(read(new))
+    manifest = _rigged(old, [same])
+    if format_ is None:
+        del manifest["format"]  # (no format at all: format 1, as catalog_rig.load_manifest reads it)
+    else:
+        manifest["format"] = format_
+    (old / "rigged" / "manifest.json").write_text(json.dumps(manifest))
+    assert catalog_art.carry_rigged(old, new, catalog_art.art_of(old), catalog_art.art_of(new), min_format=51) == []
+    assert not (new / "rigged").exists()
 
 
 def test_carry_copies_nothing_when_the_context_changed(tmp_path):

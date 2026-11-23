@@ -575,10 +575,11 @@ def load_master(master, progress=None, fetch_fn=None):
         }
         try:
             old = catalog_art.cached_art(used) if used is not None else None
-        except (OSError, ValueError, KeyError):  # a version folder whose drawings cannot be read: no comparison
+        except (OSError, ValueError, KeyError, TypeError):  # a version folder whose drawings cannot be read: no comparison
             old = None
         if old is not None:
-            carried = catalog_art.carry_rigged(used, incoming, old, art)
+            import catalog_rig  # (the store's format: a manifest of an older one is read as empty, nothing to carry)
+            carried = catalog_art.carry_rigged(used, incoming, old, art, min_format=catalog_rig.FORMAT)
             meta["diff"] = {"from": used.name, **catalog_art.diff(old, art), "carried": carried,
                             "sameBase": old["context"] == art["context"]}
         (incoming / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")

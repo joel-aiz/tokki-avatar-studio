@@ -482,13 +482,16 @@ def test_a_load_without_problems_says_none(loading):
     assert json.loads((loading / name / "meta.json").read_text())["problems"] == []
 
 
-def _rigged_for(folder, keys):
-    """A rigged store of the tests' own in a version folder: a manifest of these keys, each with a static fragment."""
+def _rigged_for(folder, keys, format_=None):
+    """A rigged store of the tests' own in a version folder: a manifest of these keys, each with a static fragment, of
+    the store's format now (catalog_rig.FORMAT) unless another is given."""
+    import catalog_rig
     rigged = folder / "rigged"
     for key in keys:
         (rigged / key).mkdir(parents=True)
         (rigged / key / "static.json").write_text(json.dumps({"key": key}))
-    (rigged / "manifest.json").write_text(json.dumps({"format": 51, "items": {k: {"static": True} for k in keys}}))
+    (rigged / "manifest.json").write_text(json.dumps({"format": catalog_rig.FORMAT if format_ is None else format_,
+                                                      "items": {k: {"static": True} for k in keys}}))
 
 
 def _drawing_changed(master, item, fetch):
@@ -570,6 +573,32 @@ def test_a_load_with_the_scene_changed_says_so_and_carries_nothing(loading):
     assert not (folder / "rigged").exists()
 
 
+def test_a_load_after_a_store_of_an_older_format_carries_nothing(loading):
+    """The new version's store reads a manifest of an older format as empty and clears its files at the first generate:
+    the confirm would say 「가져온 아이템 n개」 for fragments that go at once."""
+    import catalog_rig
+    master = master_of_fixture()
+    first_name = catalog_store.load_master(master, fetch_fn=fake_fetch)
+    first = loading / first_name
+    catalog_store.set_current(first_name)
+    keep = f"bditem/{master['slots']['bditem']['items'][0]['id']}"
+    _rigged_for(first, [keep], format_=catalog_rig.FORMAT - 1)
+    before = digest(first)
+    second = master_of_fixture()
+    second["version"] = "0.53.0"
+    folder = loading / catalog_store.load_master(second, fetch_fn=fake_fetch)
+    d = json.loads((folder / "meta.json").read_text())["diff"]
+    assert d["carried"] == [] and d["sameBase"] is True
+    assert not (folder / "rigged").exists()
+    assert digest(first) == before
+    # (the same store at the format now is carried)
+    (first / "rigged" / "manifest.json").write_text(json.dumps({"format": catalog_rig.FORMAT, "items": {keep: {}}}))
+    third = master_of_fixture()
+    third["version"] = "0.54.0"
+    folder = loading / catalog_store.load_master(third, fetch_fn=fake_fetch)
+    assert json.loads((folder / "meta.json").read_text())["diff"]["carried"] == [keep]
+
+
 def test_a_version_without_art_is_compared_without_writing_to_it(loading):
     master = master_of_fixture()
     first_name = catalog_store.load_master(master, fetch_fn=fake_fetch)
@@ -596,6 +625,18 @@ def test_a_version_in_use_whose_art_cannot_be_computed_loads_without_a_diff(load
     meta = json.loads((folder / "meta.json").read_text())
     assert meta["from"] == "odd" and "diff" not in meta
     assert (folder / "art.json").is_file() and not (folder / "rigged").exists()
+
+
+def test_a_version_in_use_whose_catalog_json_holds_no_items_loads_without_a_diff(loading):
+    """An item that is not an object (art_of reads item['id']): a TypeError, which leaves the diff out like the
+    unreadable files do."""
+    folder = _version(loading, "odd", version="0.1")
+    (folder / "catalog.json").write_text(json.dumps({"slots": {"top": {"items": [7]}}}))
+    catalog_store.set_current("odd")
+    new = loading / catalog_store.load_master(master_of_fixture(), fetch_fn=fake_fetch)
+    meta = json.loads((new / "meta.json").read_text())
+    assert meta["from"] == "odd" and "diff" not in meta
+    assert (new / "art.json").is_file() and not (new / "rigged").exists()
 
 
 def test_an_asset_outside_the_items_not_downloaded_leaves_nothing(loading):

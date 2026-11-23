@@ -12,7 +12,9 @@ of that scene: the base, the layer tables and rules, the reference avatar's item
 slots (the reference scene wears them too). A version whose context differs from the previous one's carries no
 fragment at all, whichever items did not change.
 
-A version folder may keep its hashes in art.json (cached_art); nothing here writes it.
+A version folder may keep its hashes in art.json (cached_art); nothing here writes it. The file says the RECIPE its
+hashes were made by: a later change of what goes into a hash (the inputs of _item_sha or of the context) raises it, and a
+file of another recipe is computed anew, never compared with hashes of a different make.
 """
 import hashlib
 import json
@@ -22,6 +24,7 @@ from pathlib import Path
 from catalog_scene import REFERENCE_SELECTION
 
 ART_FILE = "art.json"
+RECIPE = 1  # what the hashes are made of (art_of): raise it when that changes, or every item would read as drawn again
 MANIFEST = "rigged/manifest.json"
 BASE_KEY = "base/-"  # the manifest key of the base body's fragments (catalog_rig): its drawing is part of the context
 
@@ -59,8 +62,8 @@ def _item_sha(folder, item):
 
 
 def art_of(folder):
-    """{"context": hash of the scene every item is rigged in, "items": {"slot/id": hash of its drawing}} of the
-    catalog.json in the folder and the files it names."""
+    """{"recipe": RECIPE, "context": hash of the scene every item is rigged in, "items": {"slot/id": hash of its
+    drawing}} of the catalog.json in the folder and the files it names."""
     folder = Path(folder)
     catalog = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
     slots = catalog.get("slots") or {}
@@ -78,7 +81,7 @@ def art_of(folder):
                          "rules": catalog.get("rules"),
                          "reference": reference,
                          "defaults": defaults})
-    return {"context": context, "items": items}
+    return {"recipe": RECIPE, "context": context, "items": items}
 
 
 def _is_art(value):
@@ -87,12 +90,13 @@ def _is_art(value):
 
 
 def cached_art(folder):
-    """The folder's art.json when it has one of the right shape, else art_of(folder). Never writes the file."""
+    """The folder's art.json when it has one of the right shape made by this RECIPE, else art_of(folder). Never writes
+    the file."""
     try:
         kept = json.loads((Path(folder) / ART_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         kept = None
-    return kept if _is_art(kept) else art_of(folder)
+    return kept if _is_art(kept) and kept.get("recipe") == RECIPE else art_of(folder)
 
 
 def diff(old, new):
@@ -107,10 +111,12 @@ def _safe_key(key):
     return bool(parts) and not Path(key).is_absolute() and ".." not in parts
 
 
-def carry_rigged(old_folder, new_folder, old, new):
+def carry_rigged(old_folder, new_folder, old, new, min_format=None):
     """Copy the rigged fragments of the items drawn the same in `new` as in `old` from the old version folder to the
     new one; return the manifest keys copied, sorted. Nothing is copied when the scene changed or the old folder has no
-    manifest. The new manifest is the old one cut down to the copied items (its other fields as they were); with
+    manifest, nor, with `min_format` (the store's current format: catalog_rig.FORMAT), from a manifest of an older
+    format (a missing or non-number one is format 1): the new version's store reads such a manifest as empty and
+    clears its files at the first generate (catalog_rig.load_manifest). The new manifest is the old one cut down to the copied items (its other fields as they were); with
     nothing copied, neither it nor the shared tracks are written. The old folder is only read.
 
     The manifest's own keys are compared, not the catalog's items: the colorings of a face share the rig stored under
@@ -124,6 +130,9 @@ def carry_rigged(old_folder, new_folder, old, new):
     except (OSError, ValueError):
         return []
     if not isinstance(manifest, dict) or not isinstance(manifest.get("items"), dict):
+        return []
+    stored = manifest.get("format", 1)
+    if min_format is not None and not (isinstance(stored, (int, float)) and stored >= min_format):
         return []
     carried = []
     for key, entry in manifest["items"].items():
