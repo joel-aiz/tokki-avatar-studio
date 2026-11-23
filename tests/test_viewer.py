@@ -391,6 +391,18 @@ def test_a_studio_without_a_catalog_loads_one_from_a_file(tmp_path):
                               "모션 조각을 그대로 가져온 아이템 0개, 나머지는 스튜디오에서 다시 생성합니다.\n"
                               "이 버전으로 바꿀까요?",
                               "0.52.5과 그 버전에서 한 모션 작업이 지워집니다. 지울까요?"], got["dialogs"]
+    # (the switch confirm in each shape of a load's diff: the scene changed says what the scene is made of, which is
+    # more than the base body and face: the rules, the layer tables and the reference avatar's items too)
+    assert got["texts"] == {
+        "same": "「0.53.0」을 불러왔습니다.\n"
+                "0.52.5과 비교: 아이템 추가 1개 · 삭제 2개 · 그림 바뀜 3개\n"
+                "모션 조각을 그대로 가져온 아이템 4개, 나머지는 스튜디오에서 다시 생성합니다.\n"
+                "이 버전으로 바꿀까요?",
+        "scene": "「0.53.0」을 불러왔습니다.\n"
+                 "0.52.5과 비교: 아이템 추가 1개 · 삭제 2개 · 그림 바뀜 3개\n"
+                 "기본 몸·얼굴, 기준 아바타의 아이템이나 레이어 규칙이 바뀌어 모션 조각을 모두 다시 생성해야 합니다.\n"
+                 "이 버전으로 바꿀까요?",
+        "none": "「0.53.0」을 불러왔습니다. 이 버전으로 바꿀까요?"}, got["texts"]
     first, second, deleted = got["first"], got["second"], got["deleted"]
     assert first["meta"].startswith("카탈로그 0.52.5 · 슬롯 "), first
     assert first["versions"] == ["0.52.5"] and first["current"] == ["0.52.5"] and first["deletes"] == 0, first

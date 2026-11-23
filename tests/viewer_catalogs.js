@@ -2,7 +2,8 @@
 // catalog json put in its file box is loaded (the confirms accepted), the server runs again on it and the page reads
 // itself anew; then the header's catalog menu lists the versions. A second master (another version) put in the menu's
 // file box (다른 카탈로그 불러오기) is loaded and switched to the same way (an item of it not downloaded: the header's
-// 「⚠ 빠진 아이템」 pressed shows it), and the first one deleted from the menu.
+// 「⚠ 빠진 아이템」 pressed shows it), and the first one deleted from the menu. The words of the switch confirm for
+// each shape of a load's diff (same scene, scene changed, no version to compare with) are read from the page.
 // Prints what it saw, the dialogs' words and the script errors met on the way.
 // usage: node tests/viewer_catalogs.js <viewer url> <master.json> <another master.json>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
@@ -63,7 +64,14 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => document.querySelectorAll('#catalog-menu .catalog-version').length === 1,
       { timeout: 10000 });
     const deleted = await menu();
-    process.stdout.write(JSON.stringify({ noCatalog, button, scripts, first, second, deleted, dialogs, errors }));
+    // what a finished load asks before the switch (catalogs.js's catalogLoadedText), for each shape of the job's diff
+    const counts = { from: '0.52.5', added: 1, removed: 2, changed: 3, carried: 4, sameBase: true };
+    const texts = await page.evaluate((counts) => ({
+      same: catalogLoadedText('0.53.0', counts),
+      scene: catalogLoadedText('0.53.0', { ...counts, carried: 0, sameBase: false }),
+      none: catalogLoadedText('0.53.0', null),
+    }), counts);
+    process.stdout.write(JSON.stringify({ noCatalog, button, scripts, first, second, deleted, dialogs, texts, errors }));
   } finally {
     await browser.close();
   }

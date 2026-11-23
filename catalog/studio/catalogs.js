@@ -129,13 +129,14 @@
 
   // what a load that is done asks before the switch: what changed since the version in use (`diff`: the counts of the
   // job's result, tools/studio_server.py's loaded_diff; null with no version in use to compare with). A scene that
-  // changed (sameBase false) carried no fragment: all are made again
+  // changed (sameBase false) carried no fragment: all are made again. The scene is more than the base body and face
+  // (catalog_art's context: the layer rules and tables, the reference avatar's items, the other slots' default items)
   function catalogLoadedText(name, diff) {
     if (!diff) return `「${name}」을 불러왔습니다. 이 버전으로 바꿀까요?`;
     return [`「${name}」을 불러왔습니다.`,
             `${diff.from}과 비교: 아이템 추가 ${diff.added}개 · 삭제 ${diff.removed}개 · 그림 바뀜 ${diff.changed}개`,
             diff.sameBase ? `모션 조각을 그대로 가져온 아이템 ${diff.carried}개, 나머지는 스튜디오에서 다시 생성합니다.`
-              : "기본 몸·얼굴 그림이 바뀌어 모션 조각을 모두 다시 생성해야 합니다.",
+              : "기본 몸·얼굴, 기준 아바타의 아이템이나 레이어 규칙이 바뀌어 모션 조각을 모두 다시 생성해야 합니다.",
             "이 버전으로 바꿀까요?"].join("\n");
   }
 
