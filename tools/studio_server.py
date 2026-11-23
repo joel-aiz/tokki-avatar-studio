@@ -1109,8 +1109,9 @@ def run_catalog(job, progress):
     if inputs is None:
         raise JobFailed("불러올 카탈로그를 찾지 못했습니다. 다시 불러와 주세요")
     try:
-        name = catalog_store.load_master(inputs["master"],
-                                         lambda done, total: progress(done, total, f"에셋 {done}/{total}"))
+        # (the step after the assets has no count: the page shows a job's message when it has no total)
+        name = catalog_store.load_master(inputs["master"], lambda done, total: progress(done, total, f"에셋 {done}/{total}"),
+                                         say=lambda text: progress(0, 0, text))
     except Exception as e:  # noqa: BLE001 - a master the bundler cannot read fails in its own words: said in Korean
         raise JobFailed(f"카탈로그를 불러오지 못했습니다: {e}") from None
     return {"name": name, "diff": loaded_diff(name)}
@@ -2960,6 +2961,16 @@ def write_accessory_parts(config):
     tmp.replace(path)
 
 
+def mark_item_reviewed(key):
+    """catalog_store.mark_reviewed for a save whose settings are written already (the caller holds item_motion_lock): a
+    mark that cannot be written (a full disk) is said in the log and the save goes on to its generate job, never a 500
+    over settings that are kept. The item then shows 「다시 맞춰야 함」 once more, till its next save."""
+    try:
+        catalog_store.mark_reviewed(key)
+    except OSError:
+        traceback.print_exc()
+
+
 def item_motion_save(body):
     """POST /api/item-motion/save {"item", "plan" or "rules", "request"?, "from"?} -> {"item", "rules", "fixes", "job",
     "draftId", "plan" (the card as saved: item_rules_of_body's; None for "rules")}: the item's settings (item_rules_of_body) written
@@ -2986,7 +2997,7 @@ def item_motion_save(body):
         else:
             config.pop(item, None)
         write_accessory_parts(config)
-        catalog_store.mark_reviewed(f"{slot}/{item}")  # (settings saved, or taken out: looked at in this version)
+        mark_item_reviewed(f"{slot}/{item}")  # (settings saved, or taken out: looked at in this version)
     job = new_job([(slot, item)], None, True, f"아이템 모션 저장: {item}")
     draft_id = keep_item_draft(item, slot, plan, request=request.strip(), kind="save", from_id=from_id) \
         if plan is not None else None
@@ -3082,7 +3093,7 @@ def hair_motion_save(catalog, item, body, request, from_id):
     settings, fixes, plan = hair_settings_of_body(catalog, item, body, saving=True)
     with item_motion_lock:
         hair_motion.save_settings(item, settings)
-        catalog_store.mark_reviewed(f"{hair_motion.HAIR_SLOT}/{item}")
+        mark_item_reviewed(f"{hair_motion.HAIR_SLOT}/{item}")
     job = new_job([(hair_motion.HAIR_SLOT, item)], None, True, f"헤어 모션 저장: {item}")
     draft_id = keep_item_draft(item, hair_motion.HAIR_SLOT, plan, request=request.strip(), kind="save",
                                from_id=from_id) if plan is not None else None

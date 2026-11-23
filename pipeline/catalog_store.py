@@ -210,7 +210,8 @@ def reviewed():
 def mark_reviewed(key):
     """The item "slot/id" looked at in the version in use (its settings saved or taken out): written beside and renamed
     over reviewed.json, so a reader sees the old list or the new one, never half. Nothing is written when no version
-    folder is in use."""
+    folder is in use. It reads the list and writes it back whole, so the callers hold one lock (the studio server's
+    item_motion_lock): two marks at once would lose one."""
     folder = active()
     if folder is None or not is_version(folder):
         return
@@ -543,7 +544,7 @@ def drop_items(catalog, ids):
                 group.pop("defaultItemId")
 
 
-def load_master(master, progress=None, fetch_fn=None):
+def load_master(master, progress=None, fetch_fn=None, say=None):
     """Load a master catalog into a new version folder and return its name. Nothing is in the list until it is whole:
     check_master, then CATALOGS/.incoming-<id>/ gets master.json, the downloaded assets (progress(done, total)), the
     viewer bundle (then check_whole: nothing missing), the settings copied from the version in use (else from SEED),
@@ -551,9 +552,11 @@ def load_master(master, progress=None, fetch_fn=None):
     (carry_rigged), meta.json (with "diff" when there is a version in use to compare with: see _pending for its
     "pending"), and one rename puts it in.
     Anything that fails removes the folder and is raised again. The version in use is only read, never changed (its
-    art is computed, not written, when it has no art.json). An item with an asset that was not downloaded or cannot
-    be read (asset_problems) is taken out of its catalog.json and said in meta.json's "problems" (the studio's warning
-    beside the version); such an asset outside the items (the base, a group's thumbnail) fails the load."""
+    art is computed, not written, when it has no art.json). say(text) tells the step that follows the assets and takes
+    long without a count of its own: the drawings hashed and compared, the fragments copied. An item with an asset that
+    was not downloaded or cannot be read (asset_problems) is taken out of its catalog.json and said in meta.json's
+    "problems" (the studio's warning beside the version); such an asset outside the items (the base, a group's
+    thumbnail) fails the load."""
     check_master(master)
     import build_catalog_viewer  # here, not above: it imports the modules that import this one
     import catalog_art  # (likewise: it imports catalog_scene, which imports catalog_model, which imports this)
@@ -583,6 +586,8 @@ def load_master(master, progress=None, fetch_fn=None):
                 (incoming / name).write_text("{}", encoding="utf-8")
         in_use = active()
         used = in_use if in_use is not None and is_version(in_use) else None
+        if say:
+            say("그림을 비교하고 모션 조각을 가져오는 중" if used is not None else "그림을 확인하는 중")
         art = catalog_art.art_of(incoming)
         (incoming / catalog_art.ART_FILE).write_text(json.dumps(art, ensure_ascii=False, indent=1), encoding="utf-8")
         name = folder_name(master["version"], {path.name for path in catalogs.iterdir()})

@@ -103,6 +103,21 @@ def test_a_load_after_another_reports_the_counts_of_its_diff(server, catalogs): 
                                                         "carried": 0, "sameBase": True}}
 
 
+def test_a_load_job_says_its_step_after_the_assets_without_a_count(catalogs):  # noqa: F811
+    """The page shows 「에셋 n/n」 while a job has a total and the job's message when it has none: the step after the
+    assets is said with no total (progress(0, 0, text))."""
+    catalog_store.load_master(master_of_fixture())
+    catalog_store.set_current("0.52.5")
+    master = master_of_fixture()
+    master["version"] = "0.53.0"
+    calls = []
+    studio_server.create_inputs["said"] = {"master": master}
+    result = studio_server.run_catalog({"id": "said"}, lambda *args: calls.append(args))
+    assert result["name"] == "0.53.0"
+    assert calls[0][2].startswith("에셋 ") and calls[0][1] > 0  # (the assets: done, total, text)
+    assert calls[-1] == (0, 0, "그림을 비교하고 모션 조각을 가져오는 중")
+
+
 def test_the_carried_count_of_a_load_is_of_items_only(catalogs):  # noqa: F811
     """meta.json lists the base body's fragments among the carried keys; the count the page asks about is of items."""
     folder, _ = catalogs

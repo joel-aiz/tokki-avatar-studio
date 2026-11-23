@@ -536,3 +536,20 @@ def test_a_pending_list_that_is_not_one_is_ignored(server, parts, version):  # n
     meta["diff"]["changed"] = []
     (version / "meta.json").write_text(json.dumps(meta))
     assert server.get("/api/manifest")["catalog"]["realign"] == {}
+
+
+def test_a_save_goes_on_when_the_reviewed_list_cannot_be_written(server, parts, version, monkeypatch, capfd):  # noqa: F811
+    """The settings are written before the item is marked looked at: a mark that cannot be written (a full disk) must not
+    answer the save with a 500 and skip the generate job. The item only shows 「다시 맞춰야 함」 once more."""
+    path, queued = parts
+
+    def full(key):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(catalog_store, "mark_reviewed", full)
+    got = server.post("/api/item-motion/save", {"item": "backitem004", "rules": WING})
+    assert got["item"] == "backitem004" and got["job"]["state"] == "queued"
+    assert json.loads(path.read_text())["backitem004"] == got["rules"]  # (the settings are written)
+    assert queued == [([("bditem", "backitem004")], None, True, "generate")]
+    got = server.post("/api/item-motion/save", {"item": "hair032", "settings": {"front": {"follow": "off"}}})
+    assert got["item"] == "hair032" and queued[-1] == ([("hair", "hair032")], None, True, "generate")
+    assert "No space left on device" in capfd.readouterr().err  # (said in the server's log, not hidden)

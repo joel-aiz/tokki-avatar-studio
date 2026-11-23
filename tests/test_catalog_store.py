@@ -670,6 +670,23 @@ def test_a_load_after_a_store_of_an_older_format_carries_nothing(loading):
     assert json.loads((folder / "meta.json").read_text())["diff"]["carried"] == [keep]
 
 
+def test_a_load_says_its_step_after_the_assets_are_downloaded(loading):
+    """Hashing the drawings of two versions and copying the fragments take a while after the last asset: the bar must
+    not sit at 「에셋 n/n」 (progress says the assets; say the step after them)."""
+    events = []
+    progress = lambda done, total: events.append(("assets", done, total))  # noqa: E731
+    first = catalog_store.load_master(master_of_fixture(), progress, fake_fetch, say=lambda text: events.append(("say", text)))
+    assert [e[0] for e in events].count("say") == 1 and events[-1][0] == "say" and events[-2][:2] == ("assets", events[-2][2])
+    assert "모션 조각" not in events[-1][1]  # (no version in use: nothing to compare or carry, only the drawings looked at)
+    catalog_store.set_current(first)
+    events.clear()
+    second = master_of_fixture()
+    second["version"] = "0.53.0"
+    catalog_store.load_master(second, progress, fake_fetch, say=lambda text: events.append(("say", text)))
+    assert events[-1] == ("say", "그림을 비교하고 모션 조각을 가져오는 중") and [e[0] for e in events].count("say") == 1
+    assert catalog_store.load_master(master_of_fixture() | {"version": "0.54.0"}, fetch_fn=fake_fetch)  # (say is optional)
+
+
 def test_a_version_without_art_is_compared_without_writing_to_it(loading):
     master = master_of_fixture()
     first_name = catalog_store.load_master(master, fetch_fn=fake_fetch)
