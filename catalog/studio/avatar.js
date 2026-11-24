@@ -697,9 +697,9 @@
           setSelection(sanitizeSelection(set.selection).sel, { fromSet: set.id });
           setMode("motion");
         }),
-        button("이름 변경", null, (e) => {
+        button("이름 변경", null, async (e) => {
           e.stopPropagation();
-          const name = (prompt("세트 이름", set.name) || "").trim().slice(0, 40);
+          const name = ((await askText("세트 이름", set.name, { maxLength: 40 })) || "").trim().slice(0, 40);
           if (!name) return;
           set.name = name;
           keepSet(set);

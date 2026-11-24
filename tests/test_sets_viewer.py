@@ -71,3 +71,17 @@ def test_sets_api_round_trip(sets_server):
     with pytest.raises(urllib.error.HTTPError) as bad:
         call("PUT", "/..%2Fevil", a_set("x", "x", 1))
     assert bad.value.code == 400 and not (sets_dir.parent / "evil.json").exists()
+
+
+def test_a_set_is_renamed_in_the_page_not_by_prompt(sets_server):
+    """이름 변경 asks in the page (askText): the app's window has no prompt(). A cancel or a blank answer keeps the name,
+    an answer is trimmed and saved to the sets folder."""
+    url, sets_dir = sets_server
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_set_rename.js"), url, "서버 세트"],
+                         capture_output=True, text=True, cwd=ROOT)
+    assert out.returncode == 0, out.stderr[-2000:]
+    shown = json.loads(out.stdout)
+    assert shown["asked"] == {"title": "세트 이름", "value": "서버 세트", "maxLength": 40}
+    assert shown["cancelled"] == shown["blank"] == ["서버 세트"]
+    assert shown["renamed"] == ["새 이름"] and shown["hidden"] is True
+    assert json.loads((sets_dir / "onserver.json").read_text())["name"] == "새 이름"
