@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unicodedata
 from pathlib import Path
 
@@ -42,9 +43,12 @@ TAIL_FROM = 8  # a key's last four characters are shown only when it is longer t
 # where Claude Code is installed, looked for in this order when the PATH has no `claude` (an app opened from Finder does
 # not get the terminal's PATH). "~" is this user's home at the time of the look; the nvm line takes its newest node.
 CLAUDE_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
-                 "~/.nvm/versions/node/*/bin/claude")
-CLAUDE_LOGIN_SHELL = ["/bin/zsh", "-lc", "command -v claude"]  # (the last resort: what the user's own terminal finds)
+                 "~/.nvm/versions/node/*/bin/claude", "~/.npm-global/bin/claude", "~/.volta/bin/claude")
+# the last resort: what a login shell finds. `zsh -lc` reads ~/.zprofile and ~/.zlogin but not ~/.zshrc, so a PATH set
+# only there is not seen (it is not the user's terminal)
+CLAUDE_LOGIN_SHELL = ["/bin/zsh", "-lc", "command -v claude"]
 CLAUDE_LOGIN_SHELL_TIMEOUT = 3  # seconds
+CLAUDE_MISSING_SECONDS = 60  # a login shell that found no claude is not asked again for this long
 
 
 def _text(path):
@@ -122,13 +126,19 @@ def write_env_value(path, key, value):
         raise
 
 
-_claude_found = None  # (the first place found, kept for the process; a Mac without claude is looked at again each time)
+_claude_found = None  # (the first place found, kept for the process)
+_shell_missing_until = 0.0  # (the login shell found no claude: not asked again before this time, by _now())
+
+
+def _now():
+    return time.monotonic()
 
 
 def _reset_claude_cache():
-    """Forget the place claude_path kept (for the tests)."""
-    global _claude_found
+    """Forget the place claude_path kept and the minute a login shell was not asked again (for the tests)."""
+    global _claude_found, _shell_missing_until
     _claude_found = None
+    _shell_missing_until = 0.0
 
 
 def _runnable(path):
@@ -171,12 +181,19 @@ def _claude_from_login_shell():
 
 def claude_path():
     """Where Claude Code's `claude` is on this Mac, or None: the PATH, then where it installs itself (CLAUDE_PLACES),
-    then the login shell (only when those found nothing). The first one found is kept for the process."""
-    global _claude_found
+    then the login shell (only when those found nothing). The first one found is kept for the process. A login shell
+    that found nothing is not started again for CLAUDE_MISSING_SECONDS (the settings screen and each finished job ask),
+    while the PATH and the places are looked at each time: a claude installed meanwhile is found at once."""
+    global _claude_found, _shell_missing_until
     if _claude_found and _runnable(_claude_found):
         return _claude_found
-    _claude_found = shutil.which("claude") or _claude_in_places() or _claude_from_login_shell()
-    return _claude_found
+    found = shutil.which("claude") or _claude_in_places()
+    if not found and _now() >= _shell_missing_until:
+        found = _claude_from_login_shell()
+        if not found:
+            _shell_missing_until = _now() + CLAUDE_MISSING_SECONDS
+    _claude_found = found
+    return found
 
 
 def mode():

@@ -1144,6 +1144,22 @@ def claude_argv(system, model, effort, imaged, schema=None):
                    "--no-session-persistence"]
 
 
+def _claude_env(exe):
+    """The environment of the claude child: this one without the team's key, and the folder of `exe` (and of what it
+    links to) in front of its PATH. An app opened from Finder has a PATH of /usr/bin:/bin:/usr/sbin:/sbin only, and a
+    claude installed through npm or nvm is a `#!/usr/bin/env node` script, whose node is in the folder beside it. Each
+    folder is on the PATH once; the rest of the PATH stays as it was."""
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    front = []
+    for folder in (os.path.dirname(exe), os.path.dirname(os.path.realpath(exe))):
+        if folder and folder not in front:
+            front.append(folder)
+    path = env.get("PATH")
+    rest = (path if path is not None else os.defpath).split(os.pathsep)
+    env["PATH"] = os.pathsep.join(front + [p for p in rest if p not in front])
+    return env
+
+
 def _ask_claude_code(system, content, model, effort, schema=None):
     """claude -p (claude_argv), the request on stdin; with images, its content blocks go in as a stream-json user
     message (the result is the last line). The answer is of `schema` (a make's: motion_edit.EDIT_SCHEMA). The team's
@@ -1157,7 +1173,7 @@ def _ask_claude_code(system, content, model, effort, schema=None):
     else:
         stdin = "\n\n".join(b["text"] for b in content)
     argv = claude_argv(system, model, effort, imaged, schema)
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    env = _claude_env(exe)
     try:
         done = subprocess.run(argv, executable=exe, input=stdin, capture_output=True, text=True, env=env,
                               cwd=tempfile.gettempdir(), timeout=CLAUDE_TIMEOUT, shell=False)

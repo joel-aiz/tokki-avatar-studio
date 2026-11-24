@@ -370,6 +370,71 @@ def test_the_claude_code_call_in_full(monkeypatch):
     assert out["usage"] == {"inputTokens": 7002, "outputTokens": 900, "costUsd": pytest.approx(0.0789)}
 
 
+def _node_claude(folder, with_node=True):
+    """A claude as npm installs it: a script run by `#!/usr/bin/env fakenode`, with a fakenode (a shell script that
+    records the PATH and the key it was given in $FAKE_CLAUDE_ENV and prints a claude -p result) in the folder beside
+    it. It runs only when that folder is on the PATH of the child: `env` looks fakenode up there, as it does node."""
+    folder.mkdir(parents=True, exist_ok=True)
+    claude = folder / "claude"
+    claude.write_text("#!/usr/bin/env fakenode\n")
+    claude.chmod(0o755)
+    if with_node:
+        node = folder / "fakenode"
+        node.write_text(
+            "#!/bin/sh\n"
+            'printf "%s\\n%s\\n" "$PATH" "${ANTHROPIC_API_KEY-unset}" > "$FAKE_CLAUDE_ENV"\n'
+            "cat > /dev/null\n"
+            """echo '{"type":"result","subtype":"success","is_error":false,"result":"{}","""
+            """"structured_output":{"ok":true},"total_cost_usd":0.01,"usage":{"input_tokens":1,"output_tokens":2}}"""
+            "'\n")
+        node.chmod(0o755)
+    return claude
+
+
+def _run_node_claude(tmp_path, monkeypatch, exe, path):
+    """_ask_claude_code with the real subprocess.run on `exe` and a PATH of `path` (an app opened from Finder has
+    /usr/bin:/bin:/usr/sbin:/sbin). Returns (the edit, the child's PATH entries, its API key or "unset")."""
+    record = tmp_path / "child_env.txt"
+    monkeypatch.setenv("FAKE_CLAUDE_ENV", str(record))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-abcd")
+    monkeypatch.setenv("PATH", path)
+    monkeypatch.setattr(local_settings, "claude_path", lambda: str(exe))
+    edit, _ = motion_ai._ask_claude_code("system", [{"type": "text", "text": "hi"}], "claude-opus-5-5", "high")
+    child_path, key = record.read_text().splitlines()
+    return edit, child_path.split(":"), key
+
+
+def test_a_claude_that_needs_node_runs_from_an_app_with_no_terminal_path(tmp_path, monkeypatch):
+    """npm / nvm install claude as a `#!/usr/bin/env node` script, and node is in the folder beside it: not on the PATH
+    an app opened from Finder gets. The child gets claude's own folder in front of its PATH (exit 127 otherwise)."""
+    claude = _node_claude(tmp_path / "nvm" / "bin")
+    edit, child_path, key = _run_node_claude(tmp_path, monkeypatch, claude, "/usr/bin:/bin")
+    assert edit == {"ok": True}
+    assert child_path == [str(claude.parent), "/usr/bin", "/bin"]  # (everything else of the PATH kept)
+    assert key == "unset"  # (the team's key stays out of it, as before)
+
+
+def test_the_folder_of_a_linked_claude_and_of_what_it_links_to_are_both_on_the_path_once(tmp_path, monkeypatch):
+    """/opt/homebrew/bin/claude is a link into a folder of its own, where node may be: that folder goes on the PATH too,
+    after the link's, and a folder the PATH already had is moved to the front, not listed twice."""
+    real = _node_claude(tmp_path / "cellar" / "bin")
+    link = tmp_path / "links" / "claude"
+    link.parent.mkdir()
+    link.symlink_to(real)
+    edit, child_path, _ = _run_node_claude(tmp_path, monkeypatch, link, f"/usr/bin:{real.parent}:/bin")
+    assert edit == {"ok": True}
+    assert child_path == [str(link.parent), str(real.parent.resolve()), "/usr/bin", "/bin"]
+
+
+def test_a_claude_with_no_node_beside_it_still_fails_the_way_it_did(tmp_path, monkeypatch):
+    """(The folder on the PATH is no promise that node is there: the error is the one `claude` gave.)"""
+    claude = _node_claude(tmp_path / "bin", with_node=False)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(local_settings, "claude_path", lambda: str(claude))
+    with pytest.raises(motion_ai.MotionAIError):
+        motion_ai._ask_claude_code("system", [{"type": "text", "text": "hi"}], "claude-opus-5-5", "high")
+
+
 def test_claude_code_loads_nothing_of_the_users_own(monkeypatch):
     """--tools "" turns off the built-in tools only: the user's MCP servers (their tools), hooks, CLAUDE.md, skills
     and settings files are kept out too, so the model can read and run nothing and gets the same instructions as

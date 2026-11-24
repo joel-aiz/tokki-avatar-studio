@@ -161,6 +161,9 @@ def bare_mac(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", "")
+    # (only the places under the home: a claude of this Mac in /opt/homebrew/bin or /usr/local/bin changes no test)
+    monkeypatch.setattr(local_settings, "CLAUDE_PLACES", tuple(p for p in local_settings.CLAUDE_PLACES
+                                                               if p.startswith("~")))
     calls = []
 
     def shell(argv, **kwargs):
@@ -175,6 +178,28 @@ def test_claude_is_found_in_a_usual_place_when_the_path_lacks_it(bare_mac):
     claude = _executable(home / ".claude" / "local" / "claude")
     assert local_settings.claude_path() == claude
     assert calls == []  # (the login shell is the last resort: not started when a usual place has it)
+
+
+def test_the_usual_places_are_these_in_this_order():
+    assert local_settings.CLAUDE_PLACES == (
+        "~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
+        "~/.nvm/versions/node/*/bin/claude", "~/.npm-global/bin/claude", "~/.volta/bin/claude")
+
+
+@pytest.mark.parametrize("place", [".local/bin", ".claude/local", ".nvm/versions/node/v20.11.1/bin", ".npm-global/bin",
+                                   ".volta/bin"])
+def test_claude_is_found_in_each_usual_place(bare_mac, place):
+    home, calls = bare_mac
+    claude = _executable(home / place / "claude")
+    assert local_settings.claude_path() == claude and calls == []
+
+
+def test_an_earlier_usual_place_wins_over_a_later_one(bare_mac):
+    home, _ = bare_mac
+    for place in (".volta/bin", ".npm-global/bin", ".nvm/versions/node/v20.11.1/bin", ".claude/local", ".local/bin"):
+        claude = _executable(home / place / "claude")  # (made from the last place to the first)
+        local_settings._reset_claude_cache()
+        assert local_settings.claude_path() == claude, place
 
 
 def test_the_path_comes_first_then_the_usual_places_in_order(bare_mac, tmp_path, monkeypatch):
@@ -244,12 +269,36 @@ def test_no_claude_is_none(bare_mac, monkeypatch):
     def too_slow(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
     monkeypatch.setattr(local_settings.subprocess, "run", too_slow)
+    local_settings._reset_claude_cache()  # (not found is kept for a minute: asked again)
     assert local_settings.claude_path() is None
 
     def broken(argv, **kwargs):
         raise FileNotFoundError(argv[0])  # (no /bin/zsh)
     monkeypatch.setattr(local_settings.subprocess, "run", broken)
+    local_settings._reset_claude_cache()
     assert local_settings.claude_path() is None
+
+
+def test_not_finding_claude_is_remembered_for_a_minute(bare_mac, monkeypatch):
+    """The settings screen asks at each opening and every finished job asks too: on a Mac without claude the login
+    shell is not started each time. The PATH and the places are looked at each time: a claude installed just now is
+    found at once."""
+    home, calls = bare_mac
+    clock = [1000.0]
+    monkeypatch.setattr(local_settings, "_now", lambda: clock[0])
+    assert local_settings.claude_path() is None and len(calls) == 1
+    clock[0] += 59.0
+    assert local_settings.claude_path() is None and local_settings.ai_settings()["claudeFound"] is False
+    assert len(calls) == 1  # (no second login shell inside the minute)
+    installed = _executable(home / ".local" / "bin" / "claude")
+    assert local_settings.claude_path() == installed and len(calls) == 1  # (found at once)
+    Path(installed).unlink()
+    local_settings._reset_claude_cache()  # (forgets the found place and the minute alike)
+    assert local_settings.claude_path() is None and len(calls) == 2
+    clock[0] += 59.0
+    assert local_settings.claude_path() is None and len(calls) == 2
+    clock[0] += 2.0  # (the minute is over)
+    assert local_settings.claude_path() is None and len(calls) == 3
 
 
 def test_the_first_place_found_is_kept_for_the_process(bare_mac):
