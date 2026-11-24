@@ -165,3 +165,25 @@ def test_app_mode_is_set_by_the_environment_when_the_server_is_imported():
     assert imported(AVATAR_APP="1") == ["True", "''"]
     assert imported() == ["False", "''"]
     assert imported(AVATAR_APP="0")[0] == "False" and imported(AVATAR_APP="")[0] == "False"
+
+
+def test_the_app_takes_its_saved_settings_from_the_data_folder_and_a_checkout_does_not(tmp_path, monkeypatch):
+    """The app has no ./studio.sh: its server sets the settings screen's names and the catalog download address from
+    the data folder's .env.local as it starts (the environment's own win). A checkout (no AVATAR_DATA_DIR) reads nothing."""
+    import local_settings
+    assert studio_server.APP_ENV_NAMES == (*studio_server.SETTING_NAMES.values(), "AVATAR_ASSET_BASE_URL")
+    env = tmp_path / ".env.local"
+    env.write_text("MOTION_AI=claude-code\nANTHROPIC_API_KEY=sk-ant-saved-0123456789\nMOTION_AI_EFFORT=low\n"
+                   "AVATAR_ASSET_BASE_URL=https://cdn.example.com\nACTING_MODEL=a.gguf\nAVATAR_SETS_DIR=/elsewhere\n")
+    monkeypatch.setattr(local_settings, "ENV_FILE", env)
+    for name in (*studio_server.APP_ENV_NAMES, "ACTING_MODEL", "AVATAR_SETS_DIR", "AVATAR_DATA_DIR"):
+        monkeypatch.setenv(name, "")  # (set first, so that what the load sets is taken away after the test)
+        monkeypatch.delenv(name)
+    assert studio_server.load_app_settings() == [] and "MOTION_AI" not in os.environ  # (a checkout)
+    monkeypatch.setenv("AVATAR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MOTION_AI_EFFORT", "max")
+    assert studio_server.load_app_settings() == ["MOTION_AI", "ANTHROPIC_API_KEY", "AVATAR_ASSET_BASE_URL"]
+    assert os.environ["MOTION_AI"] == "claude-code" and os.environ["MOTION_AI_EFFORT"] == "max"
+    assert local_settings.ai_settings()["keySet"] is True
+    assert os.environ["AVATAR_ASSET_BASE_URL"] == "https://cdn.example.com"
+    assert "ACTING_MODEL" not in os.environ and "AVATAR_SETS_DIR" not in os.environ

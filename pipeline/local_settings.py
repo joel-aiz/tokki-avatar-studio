@@ -91,6 +91,18 @@ def read_env(path):
     return out
 
 
+def load_env_names(path, names):
+    """The app's ./studio.sh: each of `names` that the .env file at path gives (read_env) set in os.environ, unless the
+    environment has it already (it wins, as with ./studio.sh). Any other line of the file stays out of the environment.
+    -> the names set, never their values (the caller may say them)."""
+    taken = []
+    for key, value in read_env(path).items():
+        if key in names and key not in os.environ:
+            os.environ[key] = value
+            taken.append(key)
+    return taken
+
+
 def write_env_value(path, key, value):
     """Set key=value in the .env file at path: the key's line(s) changed in place, or one added at the end; every other
     line, comment and the order kept. A new file is made readable by this user only. ValueError for a name that is

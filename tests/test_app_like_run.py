@@ -89,7 +89,7 @@ class App:
         self.base = f"http://127.0.0.1:{self.port}"
 
     def start(self):
-        self.log = open(self.log_path, "wb")
+        self.log = open(self.log_path, "ab")  # (a start again adds to the same log, as the app's server.log)
         self.proc = subprocess.Popen([sys.executable, str(self.src / "tools" / "studio_server.py"), "--port", str(self.port)],
                                      cwd=self.src, env=self.env, stdout=self.log, stderr=subprocess.STDOUT)
         self.wait_for(lambda: self.get("/api/catalogs"), "the studio server")
@@ -236,10 +236,17 @@ def test_the_app_runs_from_a_read_only_copy_and_writes_only_to_its_folders(tmp_p
         assert (exports / out["folderName"] / "app_like_pose.gif").is_file() and gif["frames"] > 1
 
         # the AI settings: the key goes to .env.local and is never answered
-        settings = app.post("/api/motion-ai/settings", {"apiKey": KEY})
+        settings = app.post("/api/motion-ai/settings", {"apiKey": KEY, "mode": "fake", "effort": "low"})
         assert settings["keySet"] is True and KEY not in json.dumps(settings)
         assert f"ANTHROPIC_API_KEY={KEY}" in (data / ".env.local").read_text().splitlines()
         assert app.get("/api/motion-ai/settings")["keySet"] is True  # (read again: the key is not in this answer either)
+        # the app quit and opened again: the settings saved are read from the data folder's .env.local (the app sets no
+        # MOTION_AI: the test's own is not given to this start, the AI's examples are asked for by the saved mode)
+        app.stop()
+        app.env = {k: v for k, v in env.items() if k != "MOTION_AI"}
+        app.start()
+        again = app.get("/api/motion-ai/settings")
+        assert (again["keySet"], again["mode"], again["effort"]) == (True, "fake", "low") and KEY not in json.dumps(again)
 
         # a motion with a new graphic asked for (the AI's examples), played on the avatar (the graphic's picture is written
         # in build/), kept as the studio's own motion

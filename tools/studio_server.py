@@ -1080,6 +1080,9 @@ create_lock = threading.Lock()  # a make asked for: checked against the one goin
 create_inputs = {}
 SETTING_NAMES = {"mode": "MOTION_AI", "apiKey": "ANTHROPIC_API_KEY", "model": "MOTION_AI_MODEL",
                  "effort": "MOTION_AI_EFFORT", "maxTokens": "MOTION_AI_MAX_TOKENS"}
+# what the app's server takes from the data folder's .env.local as it starts (load_app_settings): the settings screen's and
+# the catalog download address. A checkout has ./studio.sh, which exports the whole file
+APP_ENV_NAMES = (*SETTING_NAMES.values(), "AVATAR_ASSET_BASE_URL")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
 DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
@@ -1265,6 +1268,16 @@ def loaded_diff(name):
 class JobFailed(Exception):
     """A job that could not be done for a reason the designer can act on (the message, Korean): failed without a
     traceback in its log."""
+
+
+def load_app_settings():
+    """In the app (AVATAR_DATA_DIR given) the settings saved in its data folder's .env.local, set in os.environ as the
+    server starts: no ./studio.sh exports them there, and the settings screen's would be gone at every start. Only
+    APP_ENV_NAMES, a variable the environment has already winning; nothing from a checkout (./studio.sh's). -> the names
+    set (never their values: the key is one)."""
+    if not app_paths.in_app_data():
+        return []
+    return local_settings.load_env_names(local_settings.ENV_FILE, APP_ENV_NAMES)
 
 
 def clean_ai_settings(body):
@@ -4569,6 +4582,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
+    load_app_settings()  # (first: what the app saved, as ./studio.sh's .env.local is for a checkout)
     stop_earlier(args.port)  # (first: an earlier server may still be writing its work or loading a catalog)
     catalog_store.clear_incoming()  # (what a load cut off by a stop left)
     moved = catalog_store.migrate_legacy()  # (this Mac's work of before versions, once)

@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -310,3 +311,23 @@ def test_the_first_place_found_is_kept_for_the_process(bare_mac):
     Path(first).unlink()  # (gone: looked for again)
     assert local_settings.claude_path() == str(home / ".local" / "bin" / "claude")
     assert calls == []
+
+
+def test_the_app_takes_only_the_names_it_is_given_from_the_file_and_the_environment_wins(tmp_path, monkeypatch):
+    """The app has no ./studio.sh to export .env.local: the server sets the names it is given from the file, a variable
+    already in the environment wins (as ./studio.sh), and any other line of the file is left out of the environment."""
+    env = tmp_path / ".env.local"
+    env.write_text("MOTION_AI=claude-code\nANTHROPIC_API_KEY=sk-ant-from-file-0123456789\nMOTION_AI_EFFORT=low\n"
+                   "PATH=/evil\nACTING_MODEL=a.gguf\nMOTION_AI_MODEL=\n")
+    for name in ("MOTION_AI", "ANTHROPIC_API_KEY", "MOTION_AI_MODEL", "ACTING_MODEL"):
+        monkeypatch.setenv(name, "")  # (set first, so that what the load sets is taken away after the test)
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("MOTION_AI_EFFORT", "max")  # (set already: wins)
+    path = os.environ["PATH"]
+    taken = local_settings.load_env_names(env, ("MOTION_AI", "ANTHROPIC_API_KEY", "MOTION_AI_EFFORT", "MOTION_AI_MODEL"))
+    environ = os.environ
+    assert environ["MOTION_AI"] == "claude-code" and environ["ANTHROPIC_API_KEY"] == "sk-ant-from-file-0123456789"
+    assert environ["MOTION_AI_EFFORT"] == "max" and "MOTION_AI_MODEL" not in environ  # (an empty value is no value)
+    assert environ["PATH"] == path and "ACTING_MODEL" not in environ
+    assert taken == ["MOTION_AI", "ANTHROPIC_API_KEY"]  # (the names, never the values: the caller may say them)
+    assert local_settings.load_env_names(tmp_path / "none.env", ("MOTION_AI",)) == []  # (no file: nothing)
