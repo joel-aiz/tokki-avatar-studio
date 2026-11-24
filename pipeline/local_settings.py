@@ -13,9 +13,11 @@ The AI connection (docs/superpowers/specs/2026-11-09-motion-creator-design.md):
 The API has no daily limit (the settings show what was spent today and in all, in dollars at PRICES). The key is never
 shown again: only that one is set and its last four characters. An unknown MOTION_AI is api.
 """
+import glob
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import unicodedata
 from pathlib import Path
@@ -37,7 +39,12 @@ PRICES = {"claude-opus-5-5": (4.00, 20.00)}
 
 KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 TAIL_FROM = 8  # a key's last four characters are shown only when it is longer than this
-CLAUDE_HOME_BIN = Path.home() / ".local" / "bin" / "claude"  # (where Claude Code installs itself)
+# where Claude Code is installed, looked for in this order when the PATH has no `claude` (an app opened from Finder does
+# not get the terminal's PATH). "~" is this user's home at the time of the look; the nvm line takes its newest node.
+CLAUDE_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
+                 "~/.nvm/versions/node/*/bin/claude")
+CLAUDE_LOGIN_SHELL = ["/bin/zsh", "-lc", "command -v claude"]  # (the last resort: what the user's own terminal finds)
+CLAUDE_LOGIN_SHELL_TIMEOUT = 3  # seconds
 
 
 def _text(path):
@@ -115,12 +122,61 @@ def write_env_value(path, key, value):
         raise
 
 
+_claude_found = None  # (the first place found, kept for the process; a Mac without claude is looked at again each time)
+
+
+def _reset_claude_cache():
+    """Forget the place claude_path kept (for the tests)."""
+    global _claude_found
+    _claude_found = None
+
+
+def _runnable(path):
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def _node_version(path):
+    """(24, 16, 0) for .../versions/node/v24.16.0/bin/claude, so that v24.16.0 is newer than v9.1.0; None when the
+    folder is not named as a version."""
+    folder = os.path.basename(os.path.dirname(os.path.dirname(path)))
+    m = re.fullmatch(r"v?(\d+(?:\.\d+)*)", folder)
+    return tuple(int(n) for n in m.group(1).split(".")) if m else None
+
+
+def _claude_in_places():
+    """The first of CLAUDE_PLACES that has a runnable claude (a place with a `*` gives its newest node version)."""
+    home = glob.escape(os.path.expanduser("~"))
+    for place in CLAUDE_PLACES:
+        found = [m for m in glob.glob(home + place[1:] if place.startswith("~") else place) if _runnable(m)]
+        if "*" in place:
+            found = sorted((m for m in found if _node_version(m)), key=_node_version, reverse=True)
+        if found:
+            return found[0]
+    return None
+
+
+def _claude_from_login_shell():
+    """What the user's login shell says `claude` is: the answer's last line when it is the absolute path of an
+    executable file. Prints nothing, and gives up after CLAUDE_LOGIN_SHELL_TIMEOUT seconds or on any error."""
+    try:
+        done = subprocess.run(CLAUDE_LOGIN_SHELL, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, errors="replace",
+                              timeout=CLAUDE_LOGIN_SHELL_TIMEOUT, shell=False)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    lines = [line.strip() for line in (done.stdout or "").splitlines() if line.strip()]
+    answer = lines[-1] if lines else ""  # (a profile may print something before `command -v` does)
+    return answer if os.path.isabs(answer) and _runnable(answer) else None
+
+
 def claude_path():
-    """Where Claude Code's `claude` is on this Mac (the PATH, then where it installs itself), or None."""
-    found = shutil.which("claude")
-    if found:
-        return found
-    return str(CLAUDE_HOME_BIN) if CLAUDE_HOME_BIN.is_file() and os.access(CLAUDE_HOME_BIN, os.X_OK) else None
+    """Where Claude Code's `claude` is on this Mac, or None: the PATH, then where it installs itself (CLAUDE_PLACES),
+    then the login shell (only when those found nothing). The first one found is kept for the process."""
+    global _claude_found
+    if _claude_found and _runnable(_claude_found):
+        return _claude_found
+    _claude_found = shutil.which("claude") or _claude_in_places() or _claude_from_login_shell()
+    return _claude_found
 
 
 def mode():

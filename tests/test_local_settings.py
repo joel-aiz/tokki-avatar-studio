@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,14 @@ import local_settings
 def no_usage_of_this_mac(tmp_path, monkeypatch):
     """The settings read a usage record of the test's own (motion_ai.spent_today), never build/'s."""
     monkeypatch.setenv("AVATAR_MOTION_AI_USAGE", str(tmp_path / "usage.jsonl"))
+
+
+@pytest.fixture(autouse=True)
+def forget_where_claude_was_found():
+    """claude_path keeps the first place it found for the process: a test never meets what another found."""
+    local_settings._reset_claude_cache()
+    yield
+    local_settings._reset_claude_cache()
 
 
 def test_writing_the_key_keeps_the_other_lines(tmp_path):
@@ -132,3 +141,123 @@ def test_the_settings_show_the_spending_of_all_days_too(monkeypatch, tmp_path):
     monkeypatch.setenv("AVATAR_MOTION_AI_USAGE", str(path))
     s = local_settings.ai_settings()
     assert s["spentTodayUsd"] == pytest.approx(1.25) and s["spentTotalUsd"] == pytest.approx(51.25)
+
+
+# --- 「이 맥의 Claude Code」: Finder에서 연 앱은 터미널의 PATH를 받지 않는다 ---
+
+
+def _executable(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+@pytest.fixture
+def bare_mac(tmp_path, monkeypatch):
+    """A Mac as an app opened from Finder sees it: an empty PATH, a home of the test's own (nothing installed), and a
+    login shell that finds nothing. Returns (home, the login shell's calls)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", "")
+    calls = []
+
+    def shell(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+    monkeypatch.setattr(local_settings.subprocess, "run", shell)
+    return home, calls
+
+
+def test_claude_is_found_in_a_usual_place_when_the_path_lacks_it(bare_mac):
+    home, calls = bare_mac
+    claude = _executable(home / ".claude" / "local" / "claude")
+    assert local_settings.claude_path() == claude
+    assert calls == []  # (the login shell is the last resort: not started when a usual place has it)
+
+
+def test_the_path_comes_first_then_the_usual_places_in_order(bare_mac, tmp_path, monkeypatch):
+    home, _ = bare_mac
+    _executable(home / ".claude" / "local" / "claude")
+    local_bin = _executable(home / ".local" / "bin" / "claude")
+    assert local_settings.claude_path() == local_bin  # ~/.local/bin before ~/.claude/local
+    local_settings._reset_claude_cache()
+    monkeypatch.setenv("PATH", str(tmp_path / "on_path"))
+    on_path = _executable(tmp_path / "on_path" / "claude")
+    assert local_settings.claude_path() == on_path
+
+
+def test_a_usual_place_that_is_not_an_executable_file_is_skipped(bare_mac):
+    home, _ = bare_mac
+    (home / ".local" / "bin" / "claude").mkdir(parents=True)  # (a folder)
+    plain = home / ".claude" / "local" / "claude"
+    plain.parent.mkdir(parents=True)
+    plain.write_text("not executable")
+    plain.chmod(0o644)
+    assert local_settings.claude_path() is None
+
+
+def test_the_newest_nvm_node_is_taken_by_its_number_not_its_letters(bare_mac):
+    home, _ = bare_mac
+    for version in ("v9.1.0", "v24.16.0", "v18.20.4", "v24.2.10"):
+        _executable(home / ".nvm" / "versions" / "node" / version / "bin" / "claude")
+    (home / ".nvm" / "versions" / "node" / "v99.0.0" / "bin").mkdir(parents=True)  # (no claude in it)
+    assert local_settings.claude_path() == str(home / ".nvm" / "versions" / "node" / "v24.16.0" / "bin" / "claude")
+
+
+def test_claude_is_found_through_the_login_shell(bare_mac, tmp_path, monkeypatch):
+    _, calls = bare_mac
+    claude = _executable(tmp_path / "elsewhere" / "claude")
+
+    def shell(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, stdout=f"welcome from .zprofile\n{claude}\n", stderr="")
+    monkeypatch.setattr(local_settings.subprocess, "run", shell)
+    assert local_settings.claude_path() == claude
+    argv, kwargs = calls[0]
+    assert argv == ["/bin/zsh", "-lc", "command -v claude"]
+    assert kwargs["timeout"] == 3 and kwargs["stdin"] == subprocess.DEVNULL and not kwargs.get("shell")
+
+
+@pytest.mark.parametrize("answer", ["", "claude", "alias claude=/x/claude", "/nonexistent/claude", "relative/claude"])
+def test_a_login_shell_answer_that_is_not_an_absolute_executable_file_is_not_used(bare_mac, monkeypatch, answer):
+    monkeypatch.setattr(local_settings.subprocess, "run",
+                        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=answer + "\n", stderr=""))
+    assert local_settings.claude_path() is None
+
+
+def test_a_file_that_is_not_executable_from_the_login_shell_is_not_used(bare_mac, tmp_path, monkeypatch):
+    plain = tmp_path / "plain" / "claude"
+    plain.parent.mkdir()
+    plain.write_text("x")
+    plain.chmod(0o644)
+    monkeypatch.setattr(local_settings.subprocess, "run",
+                        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=f"{plain}\n", stderr=""))
+    assert local_settings.claude_path() is None
+
+
+def test_no_claude_is_none(bare_mac, monkeypatch):
+    assert local_settings.claude_path() is None
+    assert local_settings.ai_settings()["claudeFound"] is False
+
+    def too_slow(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+    monkeypatch.setattr(local_settings.subprocess, "run", too_slow)
+    assert local_settings.claude_path() is None
+
+    def broken(argv, **kwargs):
+        raise FileNotFoundError(argv[0])  # (no /bin/zsh)
+    monkeypatch.setattr(local_settings.subprocess, "run", broken)
+    assert local_settings.claude_path() is None
+
+
+def test_the_first_place_found_is_kept_for_the_process(bare_mac):
+    home, calls = bare_mac
+    first = _executable(home / ".claude" / "local" / "claude")
+    assert local_settings.claude_path() == first
+    _executable(home / ".local" / "bin" / "claude")  # (earlier in the order, but found later: not taken)
+    assert local_settings.claude_path() == first
+    Path(first).unlink()  # (gone: looked for again)
+    assert local_settings.claude_path() == str(home / ".local" / "bin" / "claude")
+    assert calls == []
