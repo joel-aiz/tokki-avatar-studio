@@ -182,7 +182,20 @@ async function reapOrphan(pidFile, graceMs) {
   return null;
 }
 
+/**
+ * reapOrphan that never stops a start: what goes wrong (a pid file that cannot be removed, a group the app may not
+ * signal) is told to `log` as a line for server.log, and the new server starts anyway. Resolves to the pid ended, else null.
+ */
+async function reapOrphanOrLog(pidFile, log, graceMs) {
+  try {
+    return await reapOrphan(pidFile, graceMs);
+  } catch (e) {
+    log(`[shell ${new Date().toISOString()}] could not end what an earlier run left (${(e && (e.code || e.message)) || e}); starting anyway\n`);
+    return null;
+  }
+}
+
 module.exports = {
   freePort, dataDir, serverEnv, pythonCommand, isStudioUrl, isOpenableUrl, killTree,
-  readPidFile, writePidFile, removePidFile, isStudioServerPid, reapOrphan,
+  readPidFile, writePidFile, removePidFile, isStudioServerPid, reapOrphan, reapOrphanOrLog,
 };

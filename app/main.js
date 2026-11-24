@@ -118,9 +118,10 @@ function stopServer() {
 }
 
 // A server an earlier run of the app left (it crashed or was force-quit) is ended first: this one takes a port of its
-// own, so the server's same-port guard would not, and two servers would write one data folder.
+// own, so the server's same-port guard would not, and two servers would write one data folder. A failure (a pid file
+// that cannot be removed) is logged and the start goes on: it must not keep every start from the studio.
 async function endOrphan() {
-  const pid = await lib.reapOrphan(PID_FILE);
+  const pid = await lib.reapOrphanOrLog(PID_FILE, appendLog);
   if (pid !== null) appendLog(`[shell ${new Date().toISOString()}] ended the server (pid ${pid}) an earlier run left\n`);
 }
 

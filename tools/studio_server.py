@@ -727,13 +727,15 @@ def work_files(version):
     """[(name in the zip, file)] of the designer's work that is there, in the zip's order: the item settings of the
     catalog version folder `version` (None: no version in use), the motion-type setting the studio saved (motion_types:
     with an AVATAR_DATA_DIR the data folder's copy, there once a save made it), the motions made (user_motions/*.json:
-    the trash is a folder of its own) and the sets. Settings and motions only: nothing here can hold the API key."""
+    the trash is a folder of its own) and the sets. Settings and motions only: nothing here can hold the API key. A
+    motion's or a set's file that is a symbolic link is left out (it may point at any file, .env.local among them)."""
     found = []
     if version is not None:
         found += [(f"catalog/{name}", version / name) for name in (*catalog_store.SETTINGS, catalog_store.REVIEWED)]
     found.append(("settings/motion_types.json", motion_types._files()[1]))  # (the file the studio saves it to)
-    found += [(f"user_motions/{path.name}", path) for path in sorted(user_motions.USER_MOTIONS_DIR.glob("*.json"))]
-    found += [(f"sets/{path.name}", path) for path in sorted(SETS_DIR.glob("*.json"))]
+    found += [(f"user_motions/{path.name}", path) for path in sorted(user_motions.USER_MOTIONS_DIR.glob("*.json"))
+              if not path.is_symlink()]
+    found += [(f"sets/{path.name}", path) for path in sorted(SETS_DIR.glob("*.json")) if not path.is_symlink()]
     return [(name, path) for name, path in found if path.is_file()]
 
 

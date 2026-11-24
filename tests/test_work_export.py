@@ -290,3 +290,16 @@ def test_a_work_zip_the_mac_does_not_let_the_studio_write_says_where_to_allow_it
     with pytest.raises(ValueError) as refused:
         studio_server.export_work(DAY)
     assert str(refused.value) == said and list(work["out"].iterdir()) == []  # (no half zip)
+
+
+def test_a_link_among_the_motions_or_the_sets_is_not_followed_into_the_zip(work, tmp_path):
+    """A *.json in user_motions/ or sets/ that is a symbolic link (to .env.local, to any file elsewhere) is left out: the
+    zip holds the designer's own files of those folders only."""
+    secret = tmp_path / ".env.local"
+    secret.write_text(f"ANTHROPIC_API_KEY={KEY}\n")
+    (work["motions"] / "u_link.json").symlink_to(secret)
+    (work["sets"] / "linked.json").symlink_to(work["sets"] / "solo.json")
+    made = studio_server.export_work(DAY)
+    assert made["files"] == EVERYTHING
+    with opened(work, made) as z:
+        assert all(KEY.encode() not in z.read(name) for name in z.namelist())

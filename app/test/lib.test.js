@@ -358,3 +358,27 @@ test('reapOrphan: no file, or one that is not a pid, ends nothing and is not an 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('reapOrphanOrLog: a pid file that cannot be removed is told to the log and does not stop the start', async () => {
+  const dir = tempDir();
+  const gone = spawn('true', [], { stdio: 'ignore' });
+  await new Promise((r) => gone.once('exit', r));
+  const file = path.join(dir, 'server.pid');
+  lib.writePidFile(file, gone.pid);
+  fs.chmodSync(dir, 0o500);  // (the folder may not be written: the file stays)
+  try {
+    await assert.rejects(lib.reapOrphan(file), { code: 'EACCES' });  // (what would stop every start)
+    const said = [];
+    assert.equal(await lib.reapOrphanOrLog(file, (line) => said.push(line)), null);
+    assert.equal(said.length, 1);
+    assert.match(said[0], /^\[shell .+\] could not end what an earlier run left \(EACCES\); starting anyway\n$/);
+    const ended = [];  // (nothing wrong: nothing said)
+    fs.chmodSync(dir, 0o700);
+    assert.equal(await lib.reapOrphanOrLog(file, (line) => ended.push(line)), null);
+    assert.deepEqual(ended, []);
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    fs.chmodSync(dir, 0o700);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -41,7 +41,7 @@ KEPT_GETS = ["/app-mode.js", "/viewer.html", "/api/catalogs", "/api/manifest", "
 KEPT_POSTS = ["/api/rig", "/api/rig/package", "/api/timing", "/api/export/lottie", "/api/motion-create/preview",
               "/api/motion-create/face", "/api/motion-create/base-marks", "/api/motion-create/import",
               "/api/motion-create/revert", "/api/motion-create/export-gif", "/api/user-motions", "/api/export/reveal",
-              "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/catalogs/load",
+              "/api/export/work", "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/catalogs/load",
               "/api/catalogs/switch", "/api/catalogs/delete", "/api/motion-ai/settings"]
 
 
@@ -73,7 +73,7 @@ def app_server(tmp_path_factory):
         port = s.getsockname()[1]
     env = {**os.environ, "AVATAR_APP": "1", "APP_VERSION": VERSION, "AVATAR_MOTION_DRAFTS_DIR": str(folder / "drafts"),
            "AVATAR_ITEM_DRAFTS_DIR": str(folder / "item_drafts"), "AVATAR_TIMING_LOG": str(folder / "timing.jsonl"),
-           "AVATAR_REVEAL_LOG": os.devnull}
+           "AVATAR_REVEAL_LOG": os.devnull, "AVATAR_OUTPUT_DIR": str(folder / "exports")}
     proc = subprocess.Popen([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
                             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     studio = Studio(f"http://127.0.0.1:{port}")
@@ -121,6 +121,7 @@ def test_the_kept_features_answer_in_the_app(app_server):
         assert app_server.status("GET", path) == 200, path
     for path in KEPT_POSTS:
         assert app_server.status("POST", path, {}) not in (404, 415, 500), path
+    assert app_server.status("POST", "/api/export/work", {}) == 200  # (a zip of what there is, in the test's export folder)
     assert app_server.status("POST", "/api/rig", {}) == 400
 
 
