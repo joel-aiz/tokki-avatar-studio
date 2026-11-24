@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Avatar Studio</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #2b2b2b; --sub: #6f6f6b; --line: #d8d8d4; --accent: #6b5ce7; --on-accent: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1e; --fg: #e8e8e6; --sub: #a0a09c; --line: #3a3a38; --accent: #9d92ff; --on-accent: #1e1e1e; } }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 24px;
+         background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif; text-align: center; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  p { margin: 0; color: var(--sub); }
+  .log { max-width: 640px; word-break: break-all; user-select: text; padding: 8px 12px;
+         border: 1px solid var(--line); border-radius: 8px; font: 12px/1.4 ui-monospace, Menlo, monospace; color: var(--fg); }
+  button { margin-top: 6px; padding: 8px 20px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent);
+           font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+  <h1>스튜디오 서버가 멈췄습니다</h1>
+  <p id="reason" hidden></p>
+  <p>문제를 알릴 때 아래 로그 파일을 함께 보내 주세요.</p>
+  <div class="log" id="log"></div>
+  <button id="restart" type="button">다시 시작</button>
+<script>
+  // The reason and the log path come in the page's address, shown as text only (never as markup).
+  const query = new URLSearchParams(location.search);
+  const reason = query.get('reason');
+  if (reason) { const el = document.getElementById('reason'); el.textContent = reason; el.hidden = false; }
+  document.getElementById('log').textContent = query.get('log') || '';
+  const button = document.getElementById('restart');
+  button.addEventListener('click', () => {
+    button.disabled = true;
+    if (window.avatarShell) window.avatarShell.restart();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Avatar Studio</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #2b2b2b; --sub: #8a8a86; --accent: #6b5ce7; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1e; --fg: #e8e8e6; --sub: #8a8a86; --accent: #9d92ff; } }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+         background: var(--bg); color: var(--fg); font: 15px -apple-system, "Apple SD Gothic Neo", sans-serif;
+         -webkit-user-select: none; user-select: none; }
+  .spinner { width: 28px; height: 28px; border: 3px solid var(--sub); border-top-color: var(--accent);
+             border-radius: 50%; animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <div class="spinner" aria-hidden="true"></div>
+  <div>스튜디오를 켜는 중…</div>
+</body>
+</html>

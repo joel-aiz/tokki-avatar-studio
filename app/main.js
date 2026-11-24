@@ -1,0 +1,291 @@
+'use strict';
+// Avatar Studio's window: starts the studio server from the app's own Python, shows it, stops it (with every job it
+// started) when the window closes. The plain parts are in lib.js (node --test test/*.test.js).
+const { app, BrowserWindow, Menu, ipcMain, session, shell } = require('electron');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { spawn } = require('child_process');
+const lib = require('./lib');
+
+const DEV = !app.isPackaged;  // `npm start` runs from the repository's .venv and sources, the .dmg's app from its own copy
+const REPO = path.resolve(__dirname, '..');
+const HOME = os.homedir();
+const PAGES = path.join(__dirname, 'pages');
+const READY_TIMEOUT_MS = 60000;
+const READY_POLL_MS = 200;
+const LOG_ROTATE_BYTES = 10 * 1024 * 1024;
+
+// Where it writes: the app's folders (spec section 5), dev's own under app/build so a dev run never touches the
+// designers' work.
+const DEV_BUILD = path.join(__dirname, 'build');
+const LOG_DIR = DEV ? path.join(DEV_BUILD, 'dev-logs') : path.join(HOME, 'Library', 'Logs', 'Avatar Studio');
+const LOG_FILE = path.join(LOG_DIR, 'server.log');
+
+app.setName('Avatar Studio');
+if (DEV) app.setPath('userData', path.join(DEV_BUILD, 'dev-electron'));
+
+function appVersion() {
+  if (DEV) return 'dev';
+  try {  // version.json {"version": "<YYYYMMDD>-<git short hash>"}: written by the build
+    const { version } = JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8'));
+    if (typeof version === 'string' && version) return version;
+  } catch (e) { /* none: the build did not write it */ }
+  return 'unknown';
+}
+const VERSION = appVersion();
+
+function serverEnvironment() {
+  const env = lib.serverEnv(HOME, process.env, VERSION);
+  if (DEV) {
+    env.AVATAR_DATA_DIR = path.join(DEV_BUILD, 'dev-data');
+    env.AVATAR_OUTPUT_DIR = path.join(DEV_BUILD, 'dev-exports');
+  }
+  return env;
+}
+
+let win = null;
+let server = null;      // the running one: {child, port, gone}; null while none runs or when it is being stopped
+let quitting = false;
+let restarting = false;
+let pendingStop = null; // the kill of the server's group that is under way
+let quitStep = 'running';  // 'running' -> 'stopping' (killing the server tree) -> 'stopped' (quit goes on)
+
+function appendLog(text) {
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    fs.appendFileSync(LOG_FILE, text);
+  } catch (e) { /* the log is for reading: not a reason to stop */ }
+}
+
+function rotateLog() {  // (a log that grows for months: the last one stays as server.log.1)
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    if (fs.statSync(LOG_FILE).size > LOG_ROTATE_BYTES) fs.renameSync(LOG_FILE, `${LOG_FILE}.1`);
+  } catch (e) { /* no log yet */ }
+}
+
+function showPage(name, query) {
+  if (!win || win.isDestroyed()) return;
+  win.loadFile(path.join(PAGES, `${name}.html`), query ? { query } : undefined).catch(() => { /* the window went away */ });
+}
+
+function showStopped(reason) {
+  showPage('stopped', { log: LOG_FILE, reason });
+}
+
+function probe(port) {  // whether the server answers /viewer.html
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/viewer.html', timeout: 1000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode < 500);
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(false));
+  });
+}
+
+async function waitForServer(entry) {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (server !== entry || entry.gone) return false;
+    if (await probe(entry.port)) return true;
+    await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS));
+  }
+  return false;
+}
+
+function stopServer() {
+  if (pendingStop) return pendingStop;
+  const entry = server;
+  if (!entry) return Promise.resolve();
+  server = null;  // (first: the exit it causes is not a stop to tell about)
+  pendingStop = (async () => {
+    if (!entry.child.pid) return;
+    try {
+      await lib.killTree(entry.child.pid);
+    } catch (e) {
+      appendLog(`[shell] stopping the server failed: ${e.message}\n`);
+    }
+  })().finally(() => { pendingStop = null; });
+  return pendingStop;
+}
+
+async function startServer() {
+  showPage('starting');
+  const cmd = lib.pythonCommand(process.resourcesPath, DEV, REPO);
+  const port = await lib.freePort();
+  if (quitting) return;
+  rotateLog();
+  let child;
+  try {
+    // detached: the server leads its own process group, which is how stopping it takes its jobs and `claude -p` too
+    const log = fs.openSync(LOG_FILE, 'a');
+    appendLog(`\n[shell ${new Date().toISOString()}] app ${VERSION}: ${cmd.python} ${cmd.script} --port ${port}\n`);
+    try {
+      child = spawn(cmd.python, [cmd.script, '--port', String(port)], {
+        cwd: cmd.cwd, env: serverEnvironment(), detached: true, stdio: ['ignore', log, log],
+      });
+    } finally {
+      fs.closeSync(log);
+    }
+  } catch (e) {
+    appendLog(`[shell] could not start the server: ${e.message}\n`);
+    showStopped(`서버를 실행하지 못했습니다 (${e.code || e.message})`);
+    return;
+  }
+  const entry = { child, port, gone: false };
+  server = entry;
+  child.once('error', (e) => {  // (no such Python, not allowed to run it)
+    entry.gone = true;
+    appendLog(`[shell] could not start the server: ${e.message}\n`);
+    if (server !== entry) return;
+    server = null;
+    showStopped(`서버를 실행하지 못했습니다 (${e.code || e.message})`);
+  });
+  // The server re-runs itself with os.execv on a catalog switch: same process, no exit here, so a switch passes unseen.
+  child.once('exit', (code, signal) => {
+    entry.gone = true;
+    appendLog(`[shell ${new Date().toISOString()}] the server exited (code ${code}, signal ${signal})\n`);
+    if (server !== entry) return;  // (stopped by the app: restart, quit)
+    server = null;
+    lib.killTree(child.pid).catch(() => { /* nothing left of its group */ });  // (jobs it left running)
+    if (!quitting) showStopped(signal ? `서버가 종료되었습니다 (신호 ${signal})` : `서버가 종료되었습니다 (종료 코드 ${code})`);
+  });
+  if (await waitForServer(entry)) {
+    if (server === entry && win && !win.isDestroyed()) win.loadURL(`http://127.0.0.1:${port}/viewer.html`).catch(() => { /* the window went away */ });
+  } else if (server === entry) {  // (it did not answer in time and is still there)
+    appendLog(`[shell] the server did not answer within ${READY_TIMEOUT_MS / 1000} s\n`);
+    await stopServer();
+    showStopped(`${READY_TIMEOUT_MS / 1000}초 안에 서버가 응답하지 않았습니다`);
+  }
+}
+
+async function restartServer() {
+  if (restarting) return;
+  restarting = true;
+  try {
+    await stopServer();
+    await startServer();
+  } finally {
+    restarting = false;
+  }
+}
+
+function openOutside(url) {
+  if (lib.isOpenableUrl(url)) shell.openExternal(url);
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    title: 'Avatar Studio',
+    backgroundColor: '#f6f6f4',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
+    },
+  });
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => { win = null; });
+  const contents = win.webContents;
+  // The window shows this server's pages and the app's own; any other address opens in the browser.
+  const studioUrl = (url) => lib.isStudioUrl(url, server ? server.port : -1);
+  contents.setWindowOpenHandler(({ url }) => {
+    openOutside(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    if (studioUrl(url)) return;
+    event.preventDefault();
+    openOutside(url);
+  });
+  contents.on('will-redirect', (event, url) => {
+    if (studioUrl(url)) return;
+    event.preventDefault();
+    openOutside(url);
+  });
+}
+
+function buildMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about', label: 'Avatar Studio 정보' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ]));
+  // (the same text as the build number too: macOS shows one version, not "1 (1)", when they are alike)
+  app.setAboutPanelOptions({ applicationName: 'Avatar Studio', applicationVersion: VERSION, version: VERSION });
+}
+
+// A save window for what the page downloads (a set file): ~/Downloads/<the name the page gave> to start from.
+function askWhereToSaveDownloads() {
+  session.defaultSession.on('will-download', (event, item) => {
+    const name = path.basename(item.getFilename() || 'download');
+    item.setSaveDialogOptions({ defaultPath: path.join(app.getPath('downloads'), name) });
+  });
+}
+
+// Only the app's own 「stopped」 page may ask for a restart (not a page of the studio).
+ipcMain.on('shell:restart', (event) => {
+  const from = (event.senderFrame && event.senderFrame.url) || '';
+  if (!from.startsWith(pathToFileURL(path.join(PAGES, 'stopped.html')).href)) return;
+  restartServer();
+});
+
+app.on('window-all-closed', () => app.quit());  // (on a Mac too: the window is the app)
+
+app.on('before-quit', (event) => {
+  quitting = true;
+  if (quitStep === 'stopped' || (!server && !pendingStop)) return;
+  event.preventDefault();  // (the server and its jobs go first, then the quit goes on)
+  if (win && !win.isDestroyed()) win.hide();
+  if (quitStep === 'stopping') return;
+  quitStep = 'stopping';
+  stopServer().finally(() => {
+    quitStep = 'stopped';
+    app.quit();
+  });
+});
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {  // (the server is in its own group: it would not get these)
+  process.on(signal, () => app.quit());
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  app.whenReady().then(() => {
+    buildMenu();
+    askWhereToSaveDownloads();
+    createWindow();
+    return startServer();
+  }).catch((e) => {
+    appendLog(`[shell] ${e && e.stack ? e.stack : e}\n`);
+    showStopped('스튜디오를 켜지 못했습니다');
+  });
+}

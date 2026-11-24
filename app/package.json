@@ -1,0 +1,16 @@
+{
+  "name": "avatar-studio-app",
+  "productName": "Avatar Studio",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Avatar Studio: the studio server in its own window",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  }
+}
