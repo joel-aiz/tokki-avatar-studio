@@ -1,0 +1,4 @@
+# The Python the app carries: python-build-standalone's CPython (install_only, Apple Silicon). app/build.sh downloads
+# it into app/build/cache/ and checks the sha256 before using it. Change both lines together.
+url=https://github.com/astral-sh/python-build-standalone/releases/download/20261123/cpython-3.12.16%2B20261123-aarch64-apple-darwin-install_only.tar.gz
+sha256=4068a8a2355083e29f84138c1c6ce70654e5833424bbe79e63289031a11fd8b2

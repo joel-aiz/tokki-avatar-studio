@@ -18,6 +18,19 @@ npm test           # lib.js의 시험 (node:test)
 - 저장소에 `.venv`가 없으면(git worktree 등) 창에 「서버를 실행하지 못했습니다 (ENOENT)」가 뜬다.
 - 터미널에서 Ctrl+C를 누르면 앱이 서버를 끝내고 닫힌다.
 
+## 빌드 (.dmg)
+
+```
+./app/build.sh            # → dist/Avatar Studio-<YYYYMMDD>-<git 짧은 해시>.dmg (커밋하지 않은 변경이 있으면 멈춤)
+./app/build.sh --dirty    # 변경이 있어도 빌드, 버전 끝에 -dirty
+./app/verify.sh "app/build/electron/mac-arm64/Avatar Studio.app"   # 서명 · 패키지 · 서버 · 들어가면 안 되는 것 · 크기 (build.sh가 마지막에 돌림)
+```
+
+- Python은 `python.lock`의 python-build-standalone 배포본이다(처음 한 번 내려받아 `app/build/cache/`에 두고 sha256을 확인). 그 Python에
+  `requirements.txt`를 arm64 휠로만 설치한다. 휠이 없는 패키지가 있으면 빌드가 멈춘다.
+- 앱에 넣는 소스는 git이 추적하는 `pipeline/`, `tools/*.py`, `catalog/`(연기 모델 데이터 `model_contract/` · `judge_eval/` 제외)뿐이다(`build.sh`의 `keep`).
+- 서명은 ad-hoc(`codesign -s -`)이다. 받은 맥에서 처음 열면 「시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기」를 한 번 눌러야 한다.
+
 ## 파일
 
 | 파일 | 역할 |
@@ -26,6 +39,7 @@ npm test           # lib.js의 시험 (node:test)
 | `lib.js` | Electron 없이 시험하는 순수 함수: `freePort`, `serverEnv`, `pythonCommand`, `isStudioUrl`, `isOpenableUrl`, `killTree` |
 | `preload.js` | 「다시 시작」 단추 하나만 로컬 화면(`file:`)에 연다. 스튜디오 화면에는 아무것도 주지 않는다 |
 | `pages/starting.html` · `pages/stopped.html` | 「스튜디오를 켜는 중…」, 「스튜디오 서버가 멈췄습니다」(로그 경로 · 다시 시작) |
+| `build.sh` · `verify.sh` · `electron-builder.yml` · `python.lock` | .dmg 빌드, 만든 앱 확인, electron-builder 설정(서명 끔), 앱의 Python 주소와 sha256 |
 | `version.json` | 빌드가 쓴다(저장소에는 없음, `.gitignore`): `{"version": "<YYYYMMDD>-<git 짧은 해시>"}`. 「Avatar Studio 정보」와 서버의 `APP_VERSION`이 읽는다. 개발 실행은 `dev` |
 
 ## 동작

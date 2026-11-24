@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# Builds the Mac app (Apple Silicon, macOS 14+): dist/Avatar Studio-<YYYYMMDD>-<git short hash>.dmg.
+#
+# usage: ./app/build.sh [--dirty]
+#
+#   1. the working tree has no uncommitted change to a file git keeps (else it stops; --dirty builds it, "-dirty" in the
+#      version); files git does not keep never go in the app, so they do not count
+#   2. the version: <YYYYMMDD>-<git short hash>[-dirty], written to app/version.json (the window's About and APP_VERSION)
+#   3. the Python of app/python.lock (python-build-standalone), downloaded once into app/build/cache/, its sha256 checked
+#   4. requirements.txt into that Python, binary wheels only (a package with no arm64 wheel stops the build)
+#   5. the sources the app's server runs, from what git keeps (SOURCES below), into app/build/package/studio
+#   6. no bytecode (__pycache__, .pyc) in either
+#   7. electron-builder: the arm64 .app (app/electron-builder.yml), python/ and studio/ as its extra resources
+#   8. every Mach-O in its Python signed ad hoc, then the app (no Developer ID: the first open needs 그래도 열기 in the system settings)
+#   9. the .dmg (the app and a link to Applications) in dist/, then app/verify.sh on the app
+#
+# Needs: Node and app/node_modules (cd app && npm install), the network the first time (the Python, the wheels).
+set -euo pipefail
+
+DIRTY=0
+for arg in "$@"; do
+  case "$arg" in
+    --dirty) DIRTY=1 ;;
+    *) echo "usage: $0 [--dirty]" >&2; exit 2 ;;
+  esac
+done
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+APPDIR="$REPO/app"
+CACHE="$APPDIR/build/cache"
+WORK="$APPDIR/build/package"
+PYDIR="$WORK/python"
+STUDIO="$WORK/studio"
+DIST="$REPO/dist"
+cd "$REPO"
+
+step() { echo; echo "== $*"; }
+die() { echo "build: $*" >&2; exit 1; }
+
+[ "$(uname -m)" = arm64 ] || die "Apple Silicon에서 빌드합니다 (지금: $(uname -m))"
+[ -x "$APPDIR/node_modules/.bin/electron-builder" ] || die "app/node_modules가 없습니다: cd app && npm install"
+
+# ---------------------------------------------------------------- 1. the working tree, 2. the version
+step "작업 트리"
+changed=$(git status --porcelain --untracked-files=no)
+if [ -n "$changed" ]; then
+  echo "$changed"
+  [ "$DIRTY" = 1 ] || die "커밋하지 않은 변경이 있습니다. 커밋하거나 --dirty로 빌드하세요"
+fi
+VERSION="$(date +%Y%m%d)-$(git rev-parse --short HEAD)"
+[ -n "$changed" ] && VERSION="$VERSION-dirty"
+echo "version $VERSION"
+printf '{"version": "%s"}\n' "$VERSION" >"$APPDIR/version.json"
+
+# ---------------------------------------------------------------- 3. the Python
+step "Python (app/python.lock)"
+URL=$(sed -n 's/^url=//p' "$APPDIR/python.lock")
+SHA=$(sed -n 's/^sha256=//p' "$APPDIR/python.lock")
+[[ "$URL" == https://* && "$SHA" =~ ^[0-9a-f]{64}$ ]] || die "app/python.lock에 url과 sha256이 없습니다"
+TARBALL="$CACHE/$(basename "${URL//%2B/+}")"
+mkdir -p "$CACHE"
+sha_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+if [ -f "$TARBALL" ] && [ "$(sha_of "$TARBALL")" = "$SHA" ]; then
+  echo "cached $(basename "$TARBALL")"
+else
+  rm -f "$TARBALL" "$TARBALL.part"
+  echo "downloading $URL"
+  curl -fL --retry 3 --proto '=https' -o "$TARBALL.part" "$URL"
+  got=$(sha_of "$TARBALL.part")
+  [ "$got" = "$SHA" ] || { rm -f "$TARBALL.part"; die "sha256이 다릅니다: $got (python.lock: $SHA)"; }
+  mv "$TARBALL.part" "$TARBALL"
+fi
+rm -rf "$PYDIR"
+mkdir -p "$WORK"
+tar -xzf "$TARBALL" -C "$WORK"  # (the archive's top folder is python/)
+PY="$PYDIR/bin/python3"
+[ -x "$PY" ] || die "$PY가 없습니다"
+"$PY" -c "import platform, sys; assert platform.machine() == 'arm64', platform.machine(); print('Python', sys.version.split()[0])"
+
+# ---------------------------------------------------------------- 4. the packages
+step "패키지 (requirements.txt, arm64 휠만)"
+bin_before=$(ls "$PYDIR/bin")
+env -u PYTHONPATH -u PYTHONHOME -u PIP_REQUIRE_VIRTUALENV PYTHONNOUSERSITE=1 \
+  "$PY" -m pip install --only-binary=:all: --no-compile --disable-pip-version-check --no-warn-script-location \
+  -r "$REPO/requirements.txt"
+# (the commands pip wrote in bin/ start with this Mac's path to the Python: the app runs none of them)
+for f in $(ls "$PYDIR/bin"); do
+  grep -qxF "$f" <<<"$bin_before" || rm -f "$PYDIR/bin/$f"
+done
+PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "$PY" -I -B -c \
+  "import numpy, scipy, cv2, PIL, resvg_py, rlottie_python, svgpathtools, pathops, anthropic; print('import ok')"
+
+# ---------------------------------------------------------------- 5. the sources
+# What the app's server reads and runs, of what git keeps (as the working tree has it):
+#   pipeline/                  every module (the server imports most, runs catalog_rig.py and catalog_store.py)
+#   tools/*.py                 studio_server.py and the tools it imports or runs (check_all, engine_package,
+#                              fetch_catalog, timing_report, ...; all the top-level ones: small, none left out by mistake)
+#   catalog/                   the studio's page and scripts, the settings and the first-load settings
+# Left out: catalog/model_contract, catalog/judge_eval (the acting model's data: its tools only), tools/joint_split
+# (모아보기, not in the app), tools/judgment_sim, tools/*.js and its package files (node), and engine/, tests/, docs/,
+# training/, parts/, reference/, output/, sets/, app/, the scripts and the documents of the repository.
+step "소스 (app/build/package/studio)"
+keep() {
+  case "$1" in
+    catalog/model_contract/* | catalog/judge_eval/*) return 1 ;;
+    pipeline/* | catalog/*) return 0 ;;
+    tools/*/*) return 1 ;;
+    tools/*.py) return 0 ;;
+  esac
+  return 1
+}
+rm -rf "$STUDIO"
+mkdir -p "$STUDIO"
+count=0
+while IFS= read -r -d '' rel; do
+  keep "$rel" || continue
+  [ -f "$rel" ] || continue  # (listed and deleted in the working tree)
+  mkdir -p "$STUDIO/$(dirname "$rel")"
+  cp -p "$rel" "$STUDIO/$rel"
+  count=$((count + 1))
+done < <(git ls-files -z)
+echo "$count files: $(cd "$STUDIO" && ls | tr '\n' ' ')"
+[ -f "$STUDIO/tools/studio_server.py" ] || die "tools/studio_server.py가 복사되지 않았습니다"
+
+# ---------------------------------------------------------------- 6. no bytecode
+find "$WORK" -name __pycache__ -type d -prune -exec rm -rf {} +
+find "$WORK" -name '*.pyc' -type f -delete
+
+# ---------------------------------------------------------------- 7. the .app
+step "electron-builder (arm64 .app)"
+OUT="$APPDIR/build/electron"
+rm -rf "$OUT"
+(cd "$APPDIR" && ./node_modules/.bin/electron-builder --mac dir --arm64 --config electron-builder.yml --publish never)
+BUNDLE="$OUT/mac-arm64/Avatar Studio.app"
+[ -d "$BUNDLE" ] || die "$BUNDLE가 없습니다"
+RES="$BUNDLE/Contents/Resources"
+# (the extra resources as they were made: electron-builder leaves nothing out of them)
+for part in python studio; do
+  if ! diff <(cd "$WORK/$part" && find . | sort) <(cd "$RES/$part" && find . | sort) >/dev/null; then
+    diff <(cd "$WORK/$part" && find . | sort) <(cd "$RES/$part" && find . | sort) | head -20
+    die "Resources/$part가 app/build/package/$part와 다릅니다"
+  fi
+done
+min=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$BUNDLE/Contents/Info.plist")
+[ "$min" = 14.0 ] || die "LSMinimumSystemVersion이 14.0이 아닙니다: $min"
+
+# ---------------------------------------------------------------- 8. ad hoc signatures
+step "서명 (ad hoc)"
+signed=0
+while IFS= read -r -d '' f; do
+  if file -b "$f" | grep -q "Mach-O"; then
+    out=$(codesign --force --sign - --timestamp=none "$f" 2>&1) || die "서명하지 못했습니다: $out"
+    signed=$((signed + 1))
+  fi
+done < <(find "$RES/python" -type f -print0)
+echo "$signed Mach-O files in Resources/python"
+out=$(codesign --force --deep --sign - --timestamp=none "$BUNDLE" 2>&1) || die "앱을 서명하지 못했습니다: $out"
+codesign --verify --deep --strict "$BUNDLE"
+echo "app signed"
+
+# ---------------------------------------------------------------- 9. the .dmg, the check
+step ".dmg"
+DMG="$DIST/Avatar Studio-$VERSION.dmg"
+STAGE="$APPDIR/build/dmg"
+rm -rf "$STAGE"
+mkdir -p "$STAGE" "$DIST"
+ditto "$BUNDLE" "$STAGE/Avatar Studio.app"
+ln -s /Applications "$STAGE/Applications"
+rm -f "$DMG"
+hdiutil create -quiet -volname "Avatar Studio" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
+rm -rf "$STAGE"
+hdiutil verify "$DMG" >/dev/null
+echo "$DMG"
+
+step "확인 (app/verify.sh)"
+"$APPDIR/verify.sh" "$BUNDLE" || { rm -f "$DMG"; die "verify.sh가 실패해 .dmg를 지웠습니다"; }
+
+echo
+echo "app  $(du -sh "$BUNDLE" | cut -f1)  $BUNDLE"
+echo "dmg  $(du -sh "$DMG" | cut -f1)  $DMG"

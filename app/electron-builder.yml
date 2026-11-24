@@ -1,0 +1,32 @@
+# electron-builder: the .app of Avatar Studio. app/build.sh runs it (--mac dir --arm64) and then signs the app ad hoc
+# and makes the .dmg itself: electron-builder signs nothing (identity: null) and downloads nothing (electronDist).
+appId: com.avatarstudio.app
+productName: Avatar Studio
+electronVersion: 45.4.1
+electronDist: node_modules/electron/dist
+npmRebuild: false
+asar: true
+directories:
+  output: build/electron
+  buildResources: build/resources
+files:
+  - package.json
+  - main.js
+  - lib.js
+  - preload.js
+  - pages/**
+  - version.json
+# what the window runs the studio server with (lib.pythonCommand): the Python with its packages, the sources
+extraResources:
+  - from: build/package/python
+    to: python
+    filter: ["**/*"]
+  - from: build/package/studio
+    to: studio
+    filter: ["**/*"]
+mac:
+  category: public.app-category.graphics-design
+  minimumSystemVersion: "14.0"
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
