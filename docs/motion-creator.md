@@ -30,6 +30,16 @@
 저장된다. 손으로 고쳐도 된다. `MOTION_AI`에 모르는 값(오타 등)을 적으면 알리지 않고 `api`로 동작한다. 예전에 적어 둔 `MOTION_AI_DAILY_USD`
 줄은 어디서도 읽지 않는다.
 
+「이 맥의 Claude Code」는 `claude`를 이 순서로 찾는다(`local_settings.claude_path`). 하나라도 찾으면 거기서 멈춘다.
+
+1. 서버의 `PATH`
+2. 흔한 설치 위치(`CLAUDE_PLACES`, 위에서부터): `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.nvm/versions/node/*/bin`(가장 높은 node 버전),
+   `~/.npm-global/bin`, `~/.volta/bin`
+3. 로그인 셸(`/bin/zsh -lc 'command -v claude'`, 3초 안에 답이 없으면 포기). `~/.zshrc`는 읽지 않아서 거기에만 적은 `PATH`는 못 본다. 못 찾으면 60초 동안 다시 묻지 않는다
+
+Finder에서 연 맥 앱은 터미널의 `PATH`를 받지 않아서 2와 3이 필요하다(`docs/studio-app.md`). `claude`를 부를 때는 그 실행 파일이 있는 폴더를 하위 프로세스의 `PATH` 맨 앞에 붙인다
+(`motion_ai._claude_env`). npm · nvm으로 설치한 `claude`는 `#!/usr/bin/env node` 스크립트라서 옆 폴더의 `node`를 찾게 하려는 것이다.
+
 ### 만들기
 
 1. 모션 탭 카드 목록 맨 앞, 기본 대기 앞의 '+' 카드를 누른다. 전체 화면 제작 모드가 열린다. 세 칸이다. 왼쪽은 미리보기

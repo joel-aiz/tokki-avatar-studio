@@ -35,6 +35,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 - 폴더 이름은 `version`에서 영문 · 숫자 · `.` · `_` · `-`만 남기고 나머지는 `_`로 바꿔 32자까지 쓴다. 앞의 `.`는 뗀다. `current`(대소문자 무관)와 이미
   있는 이름이면 `-2`, `-3`을 붙인다.
 - `catalogs/`의 위치는 환경 변수 `AVATAR_CATALOGS_DIR`로 바꿀 수 있다(시험이 쓴다).
+- 맥 앱에서는 `catalogs/`가 저장소가 아니라 데이터 폴더 `~/Library/Application Support/Avatar Studio/catalogs/`에 있다(`AVATAR_DATA_DIR`, `pipeline/app_paths.py`). `AVATAR_CATALOGS_DIR`가 있으면 그것이 먼저다. 앱은 예전 구조 옮기기(`migrate_legacy`)를 하지 않는다. `docs/studio-app.md`.
 
 ## 2. 버전마다 따로인 것과 하나인 것
 

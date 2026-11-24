@@ -2,6 +2,7 @@
 
 스튜디오 서버(`tools/studio_server.py`)를 앱 자체의 Python으로 띄우고, 그 화면을 창 하나에 보인다. 창을 닫으면 서버와 그 작업을 모두 끝낸다.
 설계: `docs/superpowers/specs/2026-11-24-studio-mac-app-design.md` 3절 · 5절.
+디자이너용 설치 · 사용 안내와 작업 내보내기 zip의 대응표는 `docs/studio-app.md`다. 이 파일은 개발 실행 · 빌드 · 셸 동작의 정본이다.
 
 ## 개발 실행
 
