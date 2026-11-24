@@ -483,16 +483,34 @@ DRAFT_LABEL_MAX = 16  # a draft's characters in the marker's label: the start of
 LABEL_BARRED = ("Cc", "Cs", "Zl", "Zp")  # the categories of the characters a marker's label may not have (read_marker)
 
 
+def export_denied():
+    """What an export the Mac does not let the studio write answers (a PermissionError: the app's exports are in
+    ~/Documents, which macOS has the user allow, EPERM till then): what to turn on and where. The folder only is named."""
+    return (f"내보내기 폴더({OUTPUT_DIR})에 쓸 수 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 "
+            "Avatar Studio의 '문서 폴더'를 켜 주세요.")
+
+
+def make_output_dir():
+    """OUTPUT_DIR made if it is not there. ValueError, Korean: export_denied for a folder the Mac does not let the studio
+    make, the reason for another failure (a full disk)."""
+    try:
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    except PermissionError:
+        raise ValueError(export_denied()) from None
+    except OSError as e:
+        raise ValueError(f"내보내기 폴더({OUTPUT_DIR})를 만들지 못했습니다: {e.strerror or e}") from None
+
+
 def export_folder(folder=None, today=None):
     """The output/ folder a 내보내기 writes into: the one named (an earlier motion of the same 내보내기 made it; it
     must be one of these names and be there), else a new one, today's date and the day's next number (_01, _02...).
-    ValueError for a name that is not one."""
+    ValueError for a name that is not one, and for a folder that cannot be made (make_output_dir's)."""
     if folder is not None:
         if not isinstance(folder, str) or not EXPORT_FOLDER.fullmatch(folder) or not (OUTPUT_DIR / folder).is_dir():
             raise ValueError("folder: 이번 내보내기에서 먼저 만든 폴더(YYYY-MM-DD_NN)가 아닙니다")
         return folder
     day = (today or datetime.date.today()).isoformat()
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    make_output_dir()
     for n in range(1, 1000):
         name = f"{day}_{n:02d}"
         try:
@@ -500,6 +518,10 @@ def export_folder(folder=None, today=None):
             return name
         except FileExistsError:
             continue
+        except PermissionError:
+            raise ValueError(export_denied()) from None
+        except OSError as e:
+            raise ValueError(f"내보내기 폴더({OUTPUT_DIR / name})를 만들지 못했습니다: {e.strerror or e}") from None
     raise ValueError(f"{day}: 오늘 내보내기 폴더가 너무 많습니다")
 
 
@@ -582,14 +604,15 @@ def export_lottie(body):
     try:
         tmp.write_text(text)
         tmp.replace(out / f"{motion}.json")
-    except OSError:  # (no half file, and no empty dated folder of a 내보내기 that wrote nothing)
+    except OSError as e:  # (no half file, and no empty dated folder of a 내보내기 that wrote nothing)
         tmp.unlink(missing_ok=True)
         if made:
             try:
                 out.rmdir()  # (only when empty)
             except OSError:
                 pass
-        raise ValueError(f"{motion}.json을 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
+        raise ValueError(export_denied() if isinstance(e, PermissionError)
+                         else f"{motion}.json을 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
     return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.json", "folder": f"{OUTPUT_DIR.name}/{folder}",
             "folderName": folder, "bytes": len(text.encode())}
 
@@ -671,14 +694,15 @@ def export_gif(body):
                       duration=delays if len(delays) > 1 else delays[0])
         size = tmp.stat().st_size
         tmp.replace(out / f"{motion}.gif")
-    except (OSError, ValueError):  # (no half file, and no empty dated folder of a 내보내기 that wrote nothing)
+    except (OSError, ValueError) as e:  # (no half file, and no empty dated folder of a 내보내기 that wrote nothing)
         tmp.unlink(missing_ok=True)
         if made:
             try:
                 out.rmdir()  # (only when empty)
             except OSError:
                 pass
-        raise ValueError(f"{motion}.gif를 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
+        raise ValueError(export_denied() if isinstance(e, PermissionError)
+                         else f"{motion}.gif를 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
     return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.gif", "folder": f"{OUTPUT_DIR.name}/{folder}",
             "folderName": folder, "bytes": size, "frames": len(drawn)}
 
@@ -715,15 +739,20 @@ def work_files(version):
 
 def work_zip_file(today=None):
     """(name, the file open for writing) of the day's next work zip: work-<YYYY-MM-DD>_01.zip, _02... Created, not
-    checked for (export_folder's rule): two exports at once take two numbers. ValueError, Korean, when the day has 999."""
+    checked for (export_folder's rule): two exports at once take two numbers. ValueError, Korean, when the day has 999,
+    and for a folder the zip cannot be made in (export_denied when the Mac does not let the studio write there)."""
     day = (today or datetime.date.today()).isoformat()
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    make_output_dir()
     for n in range(1, 1000):
         name = f"work-{day}_{n:02d}.zip"
         try:
             return name, open(OUTPUT_DIR / name, "xb")
         except FileExistsError:
             continue
+        except PermissionError:
+            raise ValueError(export_denied()) from None
+        except OSError:
+            raise ValueError(f"{name}을(를) {OUTPUT_DIR.name}에 쓰지 못했습니다") from None
     raise ValueError(f"{day}: 오늘 작업 내보내기가 너무 많습니다")
 
 
@@ -760,9 +789,10 @@ def export_work(today=None):
             z.writestr("manifest.json", json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")
             for name, data in contents.items():
                 z.writestr(name, data)
-    except OSError:
+    except OSError as e:
         (OUTPUT_DIR / zip_name).unlink(missing_ok=True)  # (no half zip)
-        raise ValueError(f"{zip_name}을(를) {OUTPUT_DIR.name}에 쓰지 못했습니다") from None
+        raise ValueError(export_denied() if isinstance(e, PermissionError)
+                         else f"{zip_name}을(를) {OUTPUT_DIR.name}에 쓰지 못했습니다") from None
     return {"path": f"{OUTPUT_DIR.name}/{zip_name}", "files": names}
 
 

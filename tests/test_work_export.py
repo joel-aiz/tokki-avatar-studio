@@ -258,3 +258,35 @@ def test_other_sites_cannot_export_work(server, work):
                        {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"})
     assert status == 200 and out["files"] == EVERYTHING, (status, out)
     assert [p.name for p in work["out"].iterdir()] == [Path(out["path"]).name]
+
+
+def test_a_work_zip_the_mac_does_not_let_the_studio_write_says_where_to_allow_it(server, work, monkeypatch):
+    """The app writes the work zip in ~/Documents, which macOS asks the user to allow: a folder the studio may not make or
+    write in answers 400 with what to turn on, naming the folder only (never a key: the API key is set)."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    said = studio_server.export_denied()
+    assert str(work["out"]) in said and "문서 폴더" in said
+    real_mkdir = Path.mkdir
+
+    def denied(self, *args, **kwargs):
+        if self == work["out"]:
+            raise PermissionError(1, "Operation not permitted", str(self))
+        return real_mkdir(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "mkdir", denied)  # (the export folder not made)
+    refused = server.post("/api/export/work", {}, expect=400)
+    assert refused == {"error": said} and KEY not in json.dumps(refused)
+    monkeypatch.setattr(Path, "mkdir", real_mkdir)
+    work["out"].mkdir()
+    work["out"].chmod(0o500)  # (there, but not to be written in)
+    try:
+        assert server.post("/api/export/work", {}, expect=400) == {"error": said}
+    finally:
+        work["out"].chmod(0o700)
+    assert list(work["out"].iterdir()) == []
+
+    def denied_zip(*args, **kwargs):
+        raise PermissionError(1, "Operation not permitted")
+    monkeypatch.setattr(studio_server.zipfile.ZipFile, "writestr", denied_zip)  # (made, then refused while written)
+    with pytest.raises(ValueError) as refused:
+        studio_server.export_work(DAY)
+    assert str(refused.value) == said and list(work["out"].iterdir()) == []  # (no half zip)

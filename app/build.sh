@@ -143,6 +143,9 @@ for part in python studio; do
 done
 min=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$BUNDLE/Contents/Info.plist")
 [ "$min" = 14.0 ] || die "LSMinimumSystemVersion이 14.0이 아닙니다: $min"
+# (the sentence macOS shows when the first export asks for the Documents folder: electron-builder.yml mac.extendInfo)
+docs=$(/usr/libexec/PlistBuddy -c "Print :NSDocumentsFolderUsageDescription" "$BUNDLE/Contents/Info.plist" 2>/dev/null) || docs=
+[ -n "$docs" ] || die "Info.plist에 NSDocumentsFolderUsageDescription이 없습니다"
 
 # ---------------------------------------------------------------- 8. ad hoc signatures
 step "서명 (ad hoc)"

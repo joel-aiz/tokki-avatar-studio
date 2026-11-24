@@ -30,3 +30,6 @@ mac:
   identity: null
   hardenedRuntime: false
   gatekeeperAssess: false
+  # the exports go to ~/Documents/Avatar Studio/Exports: macOS asks the user once, with this sentence
+  extendInfo:
+    NSDocumentsFolderUsageDescription: "Avatar Studio가 Lottie · GIF와 작업 내보내기 파일을 문서 폴더의 Avatar Studio/Exports에 저장합니다."

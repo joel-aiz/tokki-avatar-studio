@@ -376,3 +376,47 @@ def test_the_studio_says_which_models_act(tmp_path, monkeypatch):
     finally:
         stop()
         stop_nameless()
+
+
+def test_an_export_the_mac_does_not_let_the_studio_write_says_where_to_allow_it(tmp_path, monkeypatch):
+    """The app writes its exports in ~/Documents, which macOS asks the user to allow (EPERM till then): making the export
+    folder, the day's folder or writing a Lottie or a GIF there answers what to turn on, naming the folder only."""
+    import pathlib
+    import pytest
+    from PIL import Image
+    out = tmp_path / "Avatar Studio" / "Exports"
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", out)
+    said = f"내보내기 폴더({out})에 쓸 수 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 Avatar Studio의 '문서 폴더'를 켜 주세요."
+    assert studio_server.export_denied() == said
+    lottie = {"v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 545, "h": 763, "nm": "x", "assets": [],
+              "layers": [{"ty": 3, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {}}]}
+    real_mkdir = pathlib.Path.mkdir
+
+    def denied(*args, **kwargs):
+        raise PermissionError(1, "Operation not permitted")
+    monkeypatch.setattr(pathlib.Path, "mkdir", denied)  # (the export folder itself, then the day's)
+    for ask in (studio_server.export_folder, lambda: studio_server.export_lottie({"motion": "idle", "lottie": lottie})):
+        with pytest.raises(ValueError) as refused:
+            ask()
+        assert str(refused.value) == said
+    real_mkdir(out.parent)  # (Documents' own folder there: the export folder is made, the day's is refused)
+    monkeypatch.setattr(pathlib.Path, "mkdir", lambda self, *a, **k: real_mkdir(self, *a, **k)
+                        if self == out else denied())
+    with pytest.raises(ValueError) as refused:
+        studio_server.export_folder()
+    assert str(refused.value) == said and out.is_dir() and list(out.iterdir()) == []
+    monkeypatch.setattr(pathlib.Path, "mkdir", real_mkdir)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", denied)  # (the Lottie's file)
+    with pytest.raises(ValueError) as refused:
+        studio_server.export_lottie({"motion": "idle", "lottie": lottie})
+    assert str(refused.value) == said and list(out.iterdir()) == []  # (no empty dated folder)
+    monkeypatch.setattr(studio_server, "gif_frames", lambda data: [Image.new("P", (4, 4))] * 2)
+    monkeypatch.setattr(Image.Image, "save", denied)  # (the GIF's file)
+    with pytest.raises(ValueError) as refused:
+        studio_server.export_gif({"motion": "idle", "lottie": lottie})
+    assert str(refused.value) == said and list(out.iterdir()) == []
+    # (a write that fails for another reason says so as before)
+    monkeypatch.setattr(pathlib.Path, "mkdir", lambda *a, **k: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+    with pytest.raises(ValueError, match="내보내기 폴더.*를 만들지 못했습니다"):
+        studio_server.export_folder()
