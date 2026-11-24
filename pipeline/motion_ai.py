@@ -41,6 +41,7 @@ from pathlib import Path
 
 import numpy as np
 
+import app_paths
 import local_settings
 import motion_brief
 import motion_edit
@@ -53,7 +54,7 @@ import rig_pose
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "catalog" / "motion_create_examples.json"
-USAGE_LOG = ROOT / "build" / "motion_ai_usage.jsonl"
+USAGE_LOG = app_paths.data_path("build", "motion_ai_usage.jsonl")
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # a refused request goes on with another model on the server
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")

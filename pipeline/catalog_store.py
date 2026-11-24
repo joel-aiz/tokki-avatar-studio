@@ -38,6 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "tools") not in sys.path:
     sys.path.append(str(ROOT / "tools"))  # last: a module of tools/ never shadows one of the pipeline's
+import app_paths  # noqa: E402  where the studio writes (AVATAR_DATA_DIR, else the repository)
 import fetch_catalog  # noqa: E402  standard library only: the download and its rules, shared with the script
 
 SEED = ROOT / "catalog"  # what git keeps: the settings a version folder starts from, the viewer's scripts
@@ -78,7 +79,12 @@ def default_fetch(url, dest, base_url=None):
 
 
 def catalogs_dir():
-    return Path(os.environ.get("AVATAR_CATALOGS_DIR") or ROOT / "catalogs")
+    """AVATAR_CATALOGS_DIR, else catalogs/ in the data folder (AVATAR_DATA_DIR), else under this module's ROOT (the
+    repository: the tests' fake repositories move it)."""
+    given = os.environ.get("AVATAR_CATALOGS_DIR")
+    if given:
+        return Path(given)
+    return app_paths.data_path("catalogs") if app_paths.in_app_data() else ROOT / "catalogs"
 
 
 def __getattr__(name):  # CATALOGS is read like a constant but follows AVATAR_CATALOGS_DIR as it is now
@@ -354,8 +360,9 @@ def migrate_legacy():
     move that failed is taken up again on the next call (the version made is there, the old place too), and a work
     whose place in the version folder is taken already is left where it was (said on stderr), never written over.
     -> the version's name when it was made or a work moved, else None. The modules read their paths as they are
-    imported: a process that moved must run itself again."""
-    if os.environ.get("AVATAR_CATALOG_DIR") or os.environ.get("AVATAR_CATALOGS_DIR"):
+    imported: a process that moved must run itself again. Nothing moves with an AVATAR_DATA_DIR (the app has no work of
+    before versions)."""
+    if os.environ.get("AVATAR_CATALOG_DIR") or os.environ.get("AVATAR_CATALOGS_DIR") or app_paths.in_app_data():
         return None
     folder = _legacy_folder()
     made = folder is None

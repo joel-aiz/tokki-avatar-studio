@@ -28,10 +28,12 @@ import json
 from pathlib import Path
 
 import accessories
+import app_paths
 from catalog_model import Catalog
 from svg_flatten import flatten, to_svg
 
 ROOT = Path(__file__).resolve().parent.parent
+SCENE_DIR = app_paths.data_path("build", "catalog_scene")  # where a scene is written unless told otherwise
 CANVAS = (545, 763)
 FRAME = (200, 280)  # the catalog frame: a drawing of another size is fitted into it (svg_flatten.flatten)
 SCALE = CANVAS[0] / FRAME[0]
@@ -127,7 +129,7 @@ def split_paths(paths, spec):
     return {n: ps for n, ps in out.items() if ps}
 
 
-def build_scene(selection, out_dir=ROOT / "build" / "catalog_scene", catalog=None, bake_colors=True):
+def build_scene(selection, out_dir=SCENE_DIR, catalog=None, bake_colors=True):
     """The visible layers of a selection as a scene (optionally in its palette colors)."""
     catalog = catalog or Catalog()
     return write_scene(catalog.layers(selection), out_dir,
@@ -204,7 +206,7 @@ def write_scene(layers, out_dir, colors=None, extra=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("selection", nargs="?", type=Path, help="JSON: {slot: item id} (default: the avatar.png set)")
-    ap.add_argument("--out", type=Path, default=ROOT / "build" / "catalog_scene")
+    ap.add_argument("--out", type=Path, default=SCENE_DIR)
     args = ap.parse_args()
     selection = REFERENCE_SELECTION
     if args.selection:

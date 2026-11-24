@@ -283,6 +283,7 @@ import numpy as np  # noqa: E402
 from svgpathtools import parse_path  # noqa: E402
 
 import accessories  # noqa: E402
+import app_paths  # noqa: E402
 import catalog_art  # noqa: E402
 import catalog_rig  # noqa: E402
 import catalog_store  # noqa: E402
@@ -311,24 +312,24 @@ from svg_to_lottie import cubic_at, load_svg_paths, segment_to_cubic  # noqa: E4
 
 CATALOG_DIR = ROOT / "catalog"
 PIPELINE_DIR = ROOT / "pipeline"
-SETS_DIR = Path(os.environ.get("AVATAR_SETS_DIR") or ROOT / "sets")  # env: a separate folder (tests)
+SETS_DIR = Path(os.environ.get("AVATAR_SETS_DIR") or app_paths.data_path("sets"))  # env: a separate folder (tests)
 SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_BODY = 1 << 20
 LOG_LINES = 200
-OUTPUT_DIR = Path(os.environ.get("AVATAR_OUTPUT_DIR") or ROOT / "output")  # env: a separate folder (tests)
+OUTPUT_DIR = Path(os.environ.get("AVATAR_OUTPUT_DIR") or app_paths.data_path("output"))  # env: a separate folder (tests)
 MAX_EXPORT = 64 << 20  # a Lottie exported (a knit skirt flaring with the legs was 18 MB)
 MOTION_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # 모션 만들기: the drafts (each one the AI made, before it is saved) and what a request may carry
-DRAFTS_DIR = Path(os.environ.get("AVATAR_MOTION_DRAFTS_DIR") or ROOT / "build" / "motion_drafts")
+DRAFTS_DIR = Path(os.environ.get("AVATAR_MOTION_DRAFTS_DIR") or app_paths.data_path("build", "motion_drafts"))
 DRAFTS_KEPT = 50
 # the item editor's versions (이력): each plan asked, refined or saved of an item (keep_item_draft), the newest kept
-ITEM_DRAFTS_DIR = Path(os.environ.get("AVATAR_ITEM_DRAFTS_DIR") or ROOT / "build" / "item_drafts")
+ITEM_DRAFTS_DIR = Path(os.environ.get("AVATAR_ITEM_DRAFTS_DIR") or app_paths.data_path("build", "item_drafts"))
 ITEM_DRAFTS_KEPT = 50
 DRAFT_ID = re.compile(r"[0-9a-f]{12}")
 # a Lottie handed in that carries its motion (MARKER_KEY) is the base of a make: kept here under `import:<id>`, the
 # IMPORTS_KEEP newest (import_lottie, base_motion)
-IMPORTS_DIR = Path(os.environ.get("AVATAR_MOTION_IMPORTS_DIR") or ROOT / "build" / "motion_imports")
+IMPORTS_DIR = Path(os.environ.get("AVATAR_MOTION_IMPORTS_DIR") or app_paths.data_path("build", "motion_imports"))
 IMPORTS_KEEP = 20
 IMPORT_BASE = re.compile(r"import:[0-9a-f]{16}")
 IMPORT_LABEL_MAX = user_motions.LABEL_MAX   # a marker's label's characters (a motion saved is held to it: studio_marker)
@@ -341,7 +342,7 @@ LOGGED_REQUEST = 80            # a request's characters a job's label (and so it
 # ---------------------------------------------------------------- timing: how long each thing took
 # One JSON line per request, job and step of the page ({"at", "what", "ms", ...}) in build/studio_timing.jsonl, and
 # on the console: where the time goes when a motion, an acting or a pose is made (tools/timing_report.py reads it).
-TIMING_LOG = Path(os.environ.get("AVATAR_TIMING_LOG") or ROOT / "build" / "studio_timing.jsonl")
+TIMING_LOG = Path(os.environ.get("AVATAR_TIMING_LOG") or app_paths.data_path("build", "studio_timing.jsonl"))
 timing_lock = threading.Lock()
 _stages = threading.local()  # the steps of the request this thread is answering: {name: ms}
 
@@ -2532,7 +2533,7 @@ HAIR_PREVIEW_MOTION = "tease"  # the motion a hair is previewed in till the desi
 ITEM_AVATAR_SLOTS = ("faceexpression", "faceexpression_palette", "hair", "hair_palette")
 ITEM_RULE_KEYS = ("ids", "side", "layer", "hand", "piece", "cut", "move", "from", "of", "around")
 ITEM_IDS_MAX = 60
-ITEM_PREVIEW_WORK = ROOT / "build" / "item_motion_preview"  # its scenes: apart from what a generate reads
+ITEM_PREVIEW_WORK = app_paths.data_path("build", "item_motion_preview")  # its scenes: apart from what a generate reads
 item_motion_lock = threading.Lock()  # one item rigged for a preview, or one save, at a time
 
 

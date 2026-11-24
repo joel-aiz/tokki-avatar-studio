@@ -31,7 +31,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ENV_FILE = ROOT / ".env.local"
+if str(ROOT / "pipeline") not in sys.path:
+    sys.path.append(str(ROOT / "pipeline"))  # last: nothing of the pipeline shadows a module of tools/
+import app_paths  # noqa: E402  standard library only
+
+ENV_FILE = app_paths.data_path(".env.local")  # the repository's, or the app's data folder's (AVATAR_DATA_DIR)
 BASE_URL_VAR = "AVATAR_ASSET_BASE_URL"
 DEFAULT_HOST_SUFFIX = ".amazonaws.com"  # without a base URL, only S3 buckets are fetched
 TIMEOUT_S = 30

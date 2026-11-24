@@ -34,10 +34,10 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import app_paths
 from motion_data import motion_from_data, motion_to_data
 
-ROOT = Path(__file__).resolve().parent.parent
-USER_MOTIONS_DIR = Path(os.environ.get("AVATAR_USER_MOTIONS_DIR") or ROOT / "user_motions")
+USER_MOTIONS_DIR = Path(os.environ.get("AVATAR_USER_MOTIONS_DIR") or app_paths.data_path("user_motions"))
 KINDS = ("동작", "감정")
 NAME_LENGTH = (3, 42)
 NAME = re.compile(r"u_[a-z0-9_]{1,40}")

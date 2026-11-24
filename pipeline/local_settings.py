@@ -20,8 +20,9 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-ENV_FILE = ROOT / ".env.local"
+import app_paths
+
+ENV_FILE = app_paths.data_path(".env.local")  # where the settings screen writes (AVATAR_DATA_DIR, else the repository)
 
 MODES = ("api", "claude-code", "fake")
 MODEL = "claude-opus-5-5"

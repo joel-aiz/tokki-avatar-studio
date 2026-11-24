@@ -36,12 +36,16 @@ import os
 import re
 from pathlib import Path
 
+import app_paths
 import regions
 from motions import EASE, hold, jitter, sway_steps
 from rig_model import LINEAR, BoneMotion, Track
 
 ROOT = Path(__file__).resolve().parent.parent
-MOTION_TYPES = Path(os.environ.get("AVATAR_MOTION_TYPES") or ROOT / "catalog" / "motion_types.json")
+SETTING = "catalog/motion_types.json"  # the assignments, as a path in the repository (app_paths.writable_setting)
+# a file of its own (AVATAR_MOTION_TYPES: the tests') or None: the setting's place, which is catalog/motion_types.json in the
+# repository and, with an AVATAR_DATA_DIR, the data folder's copy once saved (the one in git read till then)
+MOTION_TYPES = Path(os.environ["AVATAR_MOTION_TYPES"]) if os.environ.get("AVATAR_MOTION_TYPES") else None
 SPITEM_SLOT = "spitem"
 TYPES = {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "동물 옷(팔 고정)",
          "legfix": "꼭짓점 많은 옷(다리 고정)"}
@@ -264,13 +268,21 @@ def variants_of(motion):
     return {t: variant(motion, t) for t in TYPES if t != "human"}
 
 
+def _files(path=None):
+    """(the file to read, the file to write): the one given, else MOTION_TYPES, else the setting's own places."""
+    path = path or MOTION_TYPES
+    if path:
+        return Path(path), Path(path)
+    return app_paths.writable_setting(SETTING)
+
+
 def load(path=None):
-    path = Path(path or MOTION_TYPES)
+    path = _files(path)[0]
     return json.loads(path.read_text()) if path.exists() else {}
 
 
 def save(config, path=None):
-    path = Path(path or MOTION_TYPES)
+    path = _files(path)[1]
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(config, indent=1, ensure_ascii=False, sort_keys=True) + "\n")

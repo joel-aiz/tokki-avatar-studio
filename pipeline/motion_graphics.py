@@ -27,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
+import app_paths
 import generated
 import motions as motion_defs
 import rig_pose
@@ -808,7 +809,7 @@ def graphic_tracks(graphics, frames):
 # ---- drawing: a motion's pieces as parts of the face item's rig (the bake and the preview alike)
 
 GRAPHIC_BAND = 1001  # stacked over the existing marks (catalog_rig.EFFECT_BANDS: 1000), so over hats and glasses
-GRAPHICS_DIR = ROOT / "build" / "motion_graphics"  # the pieces' SVGs, named by their content
+GRAPHICS_DIR = app_paths.data_path("build", "motion_graphics")  # the pieces' SVGs, named by their content
 
 
 def _px(v):

@@ -14,12 +14,13 @@ from pathlib import Path
 
 import numpy as np
 
+import app_paths
 from morph import mouth_bbox, teeth_points, tongue_d, tongue_points
 from svg_to_lottie import bezier_points, load_svg_paths, parse_d
 from svg_flatten import rect_d
 
 ROOT = Path(__file__).resolve().parent.parent
-GEN_DIR = ROOT / "build" / "generated"
+GEN_DIR = app_paths.data_path("build", "generated")
 
 TEAR_FILL, SWEAT_FILL = "#86C3F0", "#9FD6FA"  # flat fills, no outlines (matches the art)
 DROOL_FILL = "#BFE4F8"
