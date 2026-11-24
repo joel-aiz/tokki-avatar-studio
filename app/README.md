@@ -28,7 +28,14 @@ npm test           # lib.js의 시험 (node:test)
 ```
 
 - Python은 `python.lock`의 python-build-standalone 배포본이다(처음 한 번 내려받아 `app/build/cache/`에 두고 sha256을 확인). 그 Python에
-  `requirements.txt`를 arm64 휠로만 설치한다. 휠이 없는 패키지가 있으면 빌드가 멈춘다.
+  `requirements.txt`를 PyPI에서 arm64 휠로만 설치한다. 휠이 없는 패키지가 있으면 빌드가 멈춘다.
+- 빌드할 때마다 인터넷이 필요하다. pip가 매번 PyPI에 묻는다. 저장해 두는 것은 Python 압축 파일(`app/build/cache/`)뿐이다.
+- 패키지 버전은 `python-constraints.txt`로 고정한다(`pip install -c`). `requirements.txt`가 끌어오는 패키지까지 마지막으로 확인한 앱의 버전이다.
+  pip는 이 맥의 설정을 읽지 않는다(`PIP_*` 환경 변수 · `pip.conf` 없이, PyPI만).
+  - 버전을 바꿀 때: `requirements.txt`와 `python-constraints.txt`의 그 줄을 고친다 → 빌드하고 앱을 확인한다 → 만든 앱의 Python으로
+    `python-constraints.txt`의 패키지 줄을 다시 쓴다(맨 위 주석은 남긴다).
+    `"app/build/electron/mac-arm64/Avatar Studio.app/Contents/Resources/python/bin/python3" -I -m pip freeze`
+  - 목록에 없는 패키지는 그때의 최신 버전이 들어간다. 다시 쓰면 그 줄이 더해진다.
 - 앱에 넣는 소스는 git이 추적하는 `pipeline/`, `tools/*.py`, `catalog/`(연기 모델 데이터 `model_contract/` · `judge_eval/` 제외)뿐이다(`build.sh`의 `keep`).
 - 서명은 ad-hoc(`codesign -s -`)이다. 받은 맥에서 처음 열면 「시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기」를 한 번 눌러야 한다.
 
@@ -40,7 +47,7 @@ npm test           # lib.js의 시험 (node:test)
 | `lib.js` | Electron 없이 시험하는 순수 함수: `freePort`, `serverEnv`, `pythonCommand`, `isStudioUrl`, `isOpenableUrl`, `killTree` |
 | `preload.js` | 「다시 시작」 단추 하나만 로컬 화면(`file:`)에 연다. 스튜디오 화면에는 아무것도 주지 않는다 |
 | `pages/starting.html` · `pages/stopped.html` | 「스튜디오를 켜는 중…」, 「스튜디오 서버가 멈췄습니다」(로그 경로 · 다시 시작) |
-| `build.sh` · `verify.sh` · `electron-builder.yml` · `python.lock` | .dmg 빌드, 만든 앱 확인, electron-builder 설정(서명 끔), 앱의 Python 주소와 sha256 |
+| `build.sh` · `verify.sh` · `electron-builder.yml` · `python.lock` · `python-constraints.txt` | .dmg 빌드, 만든 앱 확인, electron-builder 설정(서명 끔, 문서 폴더 권한 문구), 앱의 Python 주소와 sha256, 앱의 Python 패키지 버전 |
 | `version.json` | 빌드가 쓴다(저장소에는 없음, `.gitignore`): `{"version": "<YYYYMMDD>-<git 짧은 해시>"}`. 「Avatar Studio 정보」와 서버의 `APP_VERSION`이 읽는다. 개발 실행은 `dev` |
 
 ## 동작

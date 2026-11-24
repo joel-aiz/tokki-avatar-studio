@@ -7,14 +7,17 @@
 #      version); files git does not keep never go in the app, so they do not count
 #   2. the version: <YYYYMMDD>-<git short hash>[-dirty], written to app/version.json (the window's About and APP_VERSION)
 #   3. the Python of app/python.lock (python-build-standalone), downloaded once into app/build/cache/, its sha256 checked
-#   4. requirements.txt into that Python, binary wheels only (a package with no arm64 wheel stops the build)
+#   4. requirements.txt into that Python from PyPI, binary wheels only (a package with no arm64 wheel stops the build), every
+#      package at the version of app/python-constraints.txt (the last tested app's, what requirements.txt pulls in too),
+#      pip given none of this Mac's pip settings (no PIP_* variable, no pip.conf)
 #   5. the sources the app's server runs, from what git keeps (SOURCES below), into app/build/package/studio
 #   6. no bytecode (__pycache__, .pyc) in either
 #   7. electron-builder: the arm64 .app (app/electron-builder.yml), python/ and studio/ as its extra resources
 #   8. every Mach-O in its Python signed ad hoc, then the app (no Developer ID: the first open needs 그래도 열기 in the system settings)
 #   9. the .dmg (the app and a link to Applications) in dist/, then app/verify.sh on the app
 #
-# Needs: Node and app/node_modules (cd app && npm install), the network the first time (the Python, the wheels).
+# Needs: Node and app/node_modules (cd app && npm install), and the network on every build: pip asks PyPI each time
+# (only the Python's archive is kept, in app/build/cache/).
 set -euo pipefail
 
 DIRTY=0
@@ -78,11 +81,18 @@ PY="$PYDIR/bin/python3"
 "$PY" -c "import platform, sys; assert platform.machine() == 'arm64', platform.machine(); print('Python', sys.version.split()[0])"
 
 # ---------------------------------------------------------------- 4. the packages
-step "패키지 (requirements.txt, arm64 휠만)"
+step "패키지 (requirements.txt, app/python-constraints.txt, arm64 휠만)"
 bin_before=$(ls "$PYDIR/bin")
-env -u PYTHONPATH -u PYTHONHOME -u PIP_REQUIRE_VIRTUALENV PYTHONNOUSERSITE=1 \
-  "$PY" -m pip install --only-binary=:all: --no-compile --disable-pip-version-check --no-warn-script-location \
-  -r "$REPO/requirements.txt"
+# (pip with none of this Mac's settings: no PIP_* variable or pip.conf adds an index or changes what is taken; PyPI
+# only. A proxy of the environment is kept)
+proxy=()
+for v in HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy; do
+  [ -n "${!v:-}" ] && proxy+=("$v=${!v}")
+done
+env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME" TMPDIR="${TMPDIR:-/tmp/}" PIP_CONFIG_FILE=/dev/null \
+  PYTHONNOUSERSITE=1 ${proxy[@]+"${proxy[@]}"} \
+  "$PY" -m pip install --index-url https://pypi.org/simple --only-binary=:all: --no-compile --disable-pip-version-check \
+  --no-warn-script-location -r "$REPO/requirements.txt" -c "$APPDIR/python-constraints.txt"
 # (the commands pip wrote in bin/ start with this Mac's path to the Python: the app runs none of them)
 for f in $(ls "$PYDIR/bin"); do
   grep -qxF "$f" <<<"$bin_before" || rm -f "$PYDIR/bin/$f"
