@@ -252,6 +252,25 @@ API (JSON)
   GET  /lab/joints/           the 모아보기 tab's page (tools/joint_split/page.html), in a frame
   POST /api/lab/joints/package {"selection"} -> its rig package (tools/joint_split/export.package: every item rigged
                               on the spot, the limb joints)
+  GET  /app-mode.js           `window.AVATAR_APP = {"version": $APP_VERSION or ""};` in the app (AVATAR_APP=1), else
+                              `window.AVATAR_APP = null;`: the page (catalog/viewer.html) reads it before its scripts
+
+The Mac app (AVATAR_APP=1, APP_MODE: read once, as the module is imported) leaves some features out: the 연기 group (액팅,
+채팅), the 출시 group (점검, 패키지), the 움직임 group's 모아보기 and the 점검 button of the 움직임 > 아바타 tab with the
+badges on its cards (they need Node and Chrome, the model servers or the Rust build). The page does not draw them
+(catalog/studio/main.js, checks.js) and app_blocked answers their requests, whatever the method, 404
+{"error": "앱에 없는 기능입니다"} before anything else is read (APP_LEFT_OUT):
+  /api/acting*            액팅 (POST /api/acting, /api/acting/write)
+  /api/chat*              채팅 (POST /api/chat, /api/chat/prepare, GET /api/chat/options)
+  /api/models             the model servers' addresses, which 액팅 and 채팅 show and nothing else asks
+  /api/checks             the 점검 of the 아바타 tab and of the 액팅 tab (POST)
+  /api/check-runs*, /api/check-kept, /api/check-ignores, /check-runs/*   the 점검 tab and its pictures
+  /api/engine-package     the 패키지 tab
+  /api/lab/*, /lab/*      모아보기 (POST /api/lab/joints/package, GET /lab/joints/)
+and a POST /api/jobs of a kind of job the page would queue only from them (APP_LEFT_OUT_ACTIONS: "check", "checkall",
+"package"). What the tabs that stay call is never refused: /api/jobs (generate, delete), /api/manifest, /api/sets,
+/api/motion-types, /api/rig*, /api/motion-*, /api/item-*, /api/user-motions*, /api/export/*, /api/catalogs*, /api/timing
+and the pages and files. Without AVATAR_APP nothing here is refused: the studio is as it was.
 """
 import argparse
 import copy
@@ -971,6 +990,13 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/export/reveal", "/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
+# the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
+APP_MODE = os.environ.get("AVATAR_APP") == "1"
+APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<git short hash>`; none from a checkout)
+APP_LEFT_OUT = ("/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
+                "/api/check-ignores", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
+APP_LEFT_OUT_ACTIONS = ("check", "checkall", "package")  # the jobs of the 점검 and 패키지 tabs (new_job's action)
+APP_REFUSAL = {"error": "앱에 없는 기능입니다"}
 
 
 # ---------------------------------------------------------------- catalogs: the versions loaded, one in use
@@ -3877,6 +3903,26 @@ def served_inside(base, rel):
     return str(base / "__invalid__")
 
 
+def app_blocked(method, path):
+    """Whether the app (APP_MODE) leaves this request out: its path is one of a left-out feature's (APP_LEFT_OUT, the
+    path alone or what is under it; the query is not read). The method does not matter: a feature is left out whole.
+    Never outside the app."""
+    if not APP_MODE:
+        return False
+    clean = path.split("?", 1)[0].split("#", 1)[0]
+    return any(clean == left or clean.startswith(left + "/") for left in APP_LEFT_OUT)
+
+
+def app_blocked_job(body):
+    """Whether a POST /api/jobs asks the app for a kind of job it has not got (APP_LEFT_OUT_ACTIONS)."""
+    return APP_MODE and isinstance(body, dict) and body.get("action") in APP_LEFT_OUT_ACTIONS
+
+
+def app_mode_script():
+    """GET /app-mode.js: how the page learns it is the app's (the version) or not (null)."""
+    return f"window.AVATAR_APP = {json.dumps({'version': APP_VERSION}) if APP_MODE else 'null'};\n".encode()
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(CATALOG_DIR), **kwargs)
@@ -3948,11 +3994,23 @@ class Handler(SimpleHTTPRequestHandler):
             steps, _stages.steps = _stages.steps, None
             timing(f"{self.command} {path}", (time.time() - started) * 1000, kb=self._sent // 1024, **steps)
 
+    def app_refused(self):
+        """True when this request is for a feature the app leaves out (app_blocked): answered 404 here, before the
+        request is read any further."""
+        if not app_blocked(self.command, self.path):
+            return False
+        try:  # (a body on its way is read first: an answer sent over it can be lost to the connection's reset)
+            self.rfile.read(min(int(self.headers.get("Content-Length") or 0), MAX_BODY))
+        except (ValueError, OSError):
+            pass
+        self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
+        return True
+
     def do_GET(self):
-        return self.timed(self.get)
+        return self.app_refused() or self.timed(self.get)
 
     def do_POST(self):
-        return self.timed(self.post)
+        return self.app_refused() or self.timed(self.post)
 
     def page_timing(self):
         """POST /api/timing {"what", "ms", ...}: a step the page timed (a request with its answer read, an animation
@@ -3972,6 +4030,13 @@ class Handler(SimpleHTTPRequestHandler):
 
     def get(self):
         path = self.path.split("?", 1)[0]
+        if path == "/app-mode.js":  # (the page reads it before the catalog's data; served with a catalog loaded or not)
+            script = app_mode_script()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(script)))
+            self.end_headers()  # (no-store: a .js)
+            return self.wfile.write(script)
         if path == "/viewer-data.js" and catalog_store.active() is None:  # (no catalog: the page shows its load screen)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/javascript; charset=utf-8")
@@ -4230,6 +4295,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
         try:
             body = json.loads(self.rfile.read(length))
+            if app_blocked_job(body):  # (a job of a left-out feature: before its selection is read)
+                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
             items, motions = validate(body)
         except (ValueError, TypeError, json.JSONDecodeError) as e:
             return self.send_refusal(e)
@@ -4242,6 +4309,8 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json(summary(job), HTTPStatus.ACCEPTED)
 
     def do_PUT(self):
+        if self.app_refused():
+            return
         path = self.path.split("?", 1)[0]
         if path == "/api/check-ignores":
             length = int(self.headers.get("Content-Length") or 0)
@@ -4276,6 +4345,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_refusal(e)
 
     def do_DELETE(self):
+        if self.app_refused():
+            return
         path = self.path.split("?", 1)[0]
         if path == "/api/check-kept":
             return self.send_json({"removed": check_all.unkeep_all()})

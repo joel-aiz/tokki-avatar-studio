@@ -1,0 +1,167 @@
+"""The studio in the Mac app (AVATAR_APP=1): the features the app leaves out (연기: 액팅 · 채팅, 출시: 점검 · 패키지, 모아보기,
+the 점검 of the 모션 tab) answer 404 and nothing else changes; without AVATAR_APP the studio is as it was. The app's server
+is a process of its own (the variable is read when the module is imported); the studio without it is the in-process
+server of test_motion_create_server. The page's side is tests/test_viewer.py's (tests/viewer_app_mode.js)."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import studio_server  # noqa: E402
+from test_motion_create_server import server  # noqa: E402,F401  (the studio without the app mode, in this process)
+
+VERSION = "20261124-abc1234"
+REFUSAL = {"error": "앱에 없는 기능입니다"}
+# each is an endpoint of a left-out feature that answers something else (400, 200) outside the app
+BLOCKED = [("POST", "/api/acting"), ("POST", "/api/acting/write"), ("POST", "/api/chat"), ("POST", "/api/chat/prepare"),
+           ("GET", "/api/chat/options"), ("POST", "/api/checks"), ("POST", "/api/check-runs"), ("GET", "/api/check-runs"),
+           ("PUT", "/api/check-ignores"), ("GET", "/api/engine-package"), ("POST", "/api/engine-package"),
+           ("POST", "/api/lab/joints/package"), ("GET", "/lab/joints/")]
+# the same features' other calls (a run, a kept run, a picture, a model's address), which answer 404 or do harm outside
+# the app (a kept run removed), so the studio without the app mode is not asked them
+ALSO_BLOCKED = [("POST", "/api/check-ignores"), ("GET", "/api/models"), ("GET", "/api/check-runs/2026-11-24_01"),
+                ("PUT", "/api/check-runs/2026-11-24_01/keep"), ("DELETE", "/api/check-runs/2026-11-24_01/keep"),
+                ("DELETE", "/api/check-kept"), ("GET", "/check-runs/2026-11-24_01/images/1.png"),
+                ("GET", "/lab/joints"), ("GET", "/lab/joints/?embed"), ("GET", "/api/acting/write"),
+                ("GET", "/api/chat?x=1")]
+# what the tabs that stay call (the page's fetchJson of 편집 · 세트 · 아바타 with 모션 만들기 · 헤어 · 악세사리 · 바디템 with the
+# item editor · 리깅 · 히스토리, the 카탈로그 menu and 설정): GETs answer 200, the POSTs are asked with nothing to do
+# (a refusal of 400 is an answer of the studio, 404 is the app's)
+KEPT_GETS = ["/app-mode.js", "/viewer.html", "/api/catalogs", "/api/manifest", "/api/sets", "/api/motion-types",
+             "/api/rig/options", "/api/jobs", "/api/motion-ai/settings", "/api/motion-drafts", "/api/item-drafts"]
+KEPT_POSTS = ["/api/rig", "/api/rig/package", "/api/timing", "/api/export/lottie", "/api/motion-create/preview",
+              "/api/motion-create/face", "/api/motion-create/base-marks", "/api/motion-create/import",
+              "/api/motion-create/revert", "/api/motion-create/export-gif", "/api/user-motions", "/api/export/reveal",
+              "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/catalogs/load",
+              "/api/catalogs/switch", "/api/catalogs/delete", "/api/motion-ai/settings"]
+
+
+class Studio:
+    def __init__(self, base):
+        self.base = base
+
+    def call(self, method, path, body=None):
+        """(status, content type, cache control, body bytes) of a request (a JSON body when there is one)."""
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.base + path, data=data, method=method,
+                                     headers={"Content-Type": "application/json"} if data is not None else {})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.status, r.headers.get("Content-Type"), r.headers.get("Cache-Control"), r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get("Content-Type"), e.headers.get("Cache-Control"), e.read()
+
+    def status(self, method, path, body=None):
+        return self.call(method, path, body)[0]
+
+
+@pytest.fixture(scope="module")
+def app_server(tmp_path_factory):
+    """tools/studio_server.py started with AVATAR_APP=1 and APP_VERSION, every file it writes in a folder of the test's own."""
+    folder = tmp_path_factory.mktemp("app")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {**os.environ, "AVATAR_APP": "1", "APP_VERSION": VERSION, "AVATAR_MOTION_DRAFTS_DIR": str(folder / "drafts"),
+           "AVATAR_ITEM_DRAFTS_DIR": str(folder / "item_drafts"), "AVATAR_TIMING_LOG": str(folder / "timing.jsonl"),
+           "AVATAR_REVEAL_LOG": os.devnull}
+    proc = subprocess.Popen([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
+                            cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    studio = Studio(f"http://127.0.0.1:{port}")
+    deadline = time.time() + 30
+    while True:
+        try:
+            studio.call("GET", "/api/catalogs")
+            break
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if time.time() > deadline or proc.poll() is not None:
+                proc.terminate()
+                raise RuntimeError("studio_server.py did not come up in time")
+            time.sleep(0.1)
+    try:
+        yield studio
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def test_the_left_out_features_answer_404_in_the_app(app_server):
+    for method, path in BLOCKED + ALSO_BLOCKED:
+        body = {} if method in ("POST", "PUT") else None
+        status, kind, _, raw = app_server.call(method, path, body)
+        assert status == 404, (method, path, status)
+        assert json.loads(raw) == REFUSAL and kind.startswith("application/json"), (method, path, raw)
+
+
+def test_jobs_of_left_out_features_are_refused_in_the_app(app_server):
+    # (the kinds of job the 점검 · 패키지 tabs queue: studio_server.APP_LEFT_OUT_ACTIONS, as the worker names them)
+    for action in ("check", "checkall", "package"):
+        status, _, _, raw = app_server.call("POST", "/api/jobs", {"action": action})
+        assert (status, json.loads(raw)) == (404, REFUSAL), action
+    # the jobs that stay are asked as before: no 404 (a request with nothing to make is a 400, an unknown kind too)
+    for action in ("generate", "delete", "bogus"):
+        assert app_server.status("POST", "/api/jobs", {"action": action}) == 400, action
+
+
+def test_the_kept_features_answer_in_the_app(app_server):
+    for path in KEPT_GETS:
+        assert app_server.status("GET", path) == 200, path
+    for path in KEPT_POSTS:
+        assert app_server.status("POST", path, {}) not in (404, 415, 500), path
+    assert app_server.status("POST", "/api/rig", {}) == 400
+
+
+def test_app_mode_js(app_server, server):  # noqa: F811
+    status, kind, cache, raw = app_server.call("GET", "/app-mode.js")
+    assert status == 200 and kind.startswith("text/javascript") and cache == "no-store", (status, kind, cache)
+    assert raw.decode() == f'window.AVATAR_APP = {{"version": "{VERSION}"}};\n'
+    status, kind, _, raw = Studio(server.base).call("GET", "/app-mode.js")  # (the studio without the app mode)
+    assert status == 200 and kind.startswith("text/javascript"), (status, kind)
+    assert raw.decode() == "window.AVATAR_APP = null;\n"
+
+
+def test_without_app_mode_nothing_is_blocked(server, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(studio_server, "APP_MODE", False)
+    studio = Studio(server.base)
+    for method, path in BLOCKED:  # (no body: a POST with one would start a real 점검 or a package build in this process's worker)
+        assert studio.status(method, path) != 404, (method, path)
+    for method, path in BLOCKED + ALSO_BLOCKED:
+        assert studio_server.app_blocked(method, path) is False, (method, path)
+    # (a job of any kind is refused or taken as it was: 400 for the kind the queue never takes from the page)
+    assert studio.status("POST", "/api/jobs", {"action": "check"}) == 400
+
+
+def test_app_blocked_is_decided_by_the_path_in_the_app(monkeypatch):
+    monkeypatch.setattr(studio_server, "APP_MODE", True)
+    for method, path in BLOCKED + ALSO_BLOCKED:
+        assert studio_server.app_blocked(method, path) is True, (method, path)
+    # (a path that only starts with a left-out one's name is not that feature's)
+    for path in KEPT_GETS + KEPT_POSTS + ["/api/jobs/abc123", "/api/rig/channels", "/api/check", "/api/acting-x",
+                                          "/api/chatty", "/labs/joints/", "/check-runsx"]:
+        assert studio_server.app_blocked("GET", path) is False, path
+
+
+def test_app_mode_is_set_by_the_environment_when_the_server_is_imported():
+    def imported(**env):
+        got = {k: v for k, v in os.environ.items() if k not in ("AVATAR_APP", "APP_VERSION")}
+        got.update(env, PYTHONPATH=str(ROOT / "tools"))
+        out = subprocess.run([sys.executable, "-c", "import studio_server as s; print(s.APP_MODE, repr(s.APP_VERSION))"],
+                             cwd=ROOT, env=got, capture_output=True, text=True, check=True)
+        return out.stdout.split()
+    assert imported(AVATAR_APP="1", APP_VERSION="x1") == ["True", "'x1'"]
+    assert imported(AVATAR_APP="1") == ["True", "''"]
+    assert imported() == ["False", "''"]
+    assert imported(AVATAR_APP="0")[0] == "False" and imported(AVATAR_APP="")[0] == "False"

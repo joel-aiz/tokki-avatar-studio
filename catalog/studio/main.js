@@ -4,7 +4,17 @@
 "use strict";
 
   // ---------------------------------------------------------------- modes + toolbar
+  // The Mac app (window.AVATAR_APP, from app-mode.js: the server's AVATAR_APP=1) leaves out the 연기 group (액팅, 채팅), the
+  // 출시 group (점검, 패키지) and 모아보기: their buttons and a group left with none are not drawn, and setMode sends
+  // a left-out mode to 편집 (the server answers their requests 404: tools/studio_server.py's app_blocked). The 점검 button of
+  // the 아바타 tab and the badges of its cards are left out in checks.js.
+  const APP_LEFT_OUT_MODES = ["acting", "chat", "check", "package", "lab"];
+  if (window.AVATAR_APP) {
+    APP_LEFT_OUT_MODES.forEach((m) => document.querySelector(`#modes button[data-mode="${m}"]`)?.remove());
+    document.querySelectorAll("#modes .mode-group").forEach((g) => { if (!g.querySelector("button")) g.remove(); });
+  }
   function setMode(next) {
+    if (window.AVATAR_APP && APP_LEFT_OUT_MODES.includes(next)) next = "edit";
     const was = mode;
     mode = next;
     // 모션 만들기 ("create", the '+' card's) is the 아바타 tab's, the item editor ("itemedit") its list's: their buttons stay

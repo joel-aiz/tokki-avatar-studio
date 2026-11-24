@@ -41,6 +41,7 @@
     markChecks();
   };
   function markChecks() {  // a badge on each motion card checked for this avatar
+    if (window.AVATAR_APP) return;  // (the app has no 점검: it needs Node and Chrome)
     const result = motionCheck && motionCheck.key === selKey(selection) ? motionCheck.result : null;
     document.querySelectorAll("#motion-cards .card").forEach((card) => {
       card.querySelector(".thumbwrap .check")?.remove();
@@ -83,6 +84,7 @@
       status("점검하지 못했습니다: " + e.message);
     } finally { btn.disabled = false; }
   };
+  if (window.AVATAR_APP) $("btn-check-motions").remove();  // (not drawn in the app; the badges: markChecks)
   function markBeatChecks() {
     const issues = actingCheck?.result?.issues || [];
     $("acting-beats").querySelectorAll("li").forEach((li) => {

@@ -302,6 +302,33 @@ def every_tab_opens(server):
             assert (r.headers.get("Cache-Control") != "no-store") == cached, path
 
 
+def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_the_app_lacks(store, tmp_path):  # noqa: F811
+    """The server run with AVATAR_APP=1 (the Mac app) tells the page so (app-mode.js): no 연기 · 출시 group, no 모아보기
+    tab, no 점검 button in the 아바타 tab nor a badge on its cards; setMode sends a left-out tab to 편집; no request of the
+    page is answered 404 (tests/viewer_app_mode.js). The studio without the variable keeps every tab (the test of every
+    tab's, above)."""
+    (tmp_path / "drafts").mkdir()
+    (tmp_path / "user_motions").mkdir()
+    for server in run_server(store, {"AVATAR_APP": "1", "APP_VERSION": "20261124-abc1234",
+                                     "AVATAR_MOTION_DRAFTS_DIR": str(tmp_path / "drafts"),
+                                     "AVATAR_USER_MOTIONS_DIR": str(tmp_path / "user_motions")}):
+        done = subprocess.run(["node", str(ROOT / "tests" / "viewer_app_mode.js"), server],
+                              capture_output=True, text=True, cwd=ROOT)
+        assert done.returncode == 0, done.stderr[-3000:]
+        out = json.loads(done.stdout)
+    assert out["errors"] == [] and out["notFound"] == [], out
+    assert out["app"] == {"version": "20261124-abc1234"}, out["app"]
+    assert out["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "history"], out["modes"]
+    assert out["groups"] == ["아바타", "움직임"], out["groups"]  # (no 「연기」, no 「출시」)
+    panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
+    assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in out["tabs"].items()), out["tabs"]
+    assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "package", "lab")}, out["sent"]
+    assert out["lab"] is None, out  # (the 모아보기 page is never asked for)
+    motion = out["motion"]
+    assert motion["button"] is None and motion["badges"] == 0 and motion["cards"] > 1, motion
+    assert "btn-check-motions" not in motion["filterRow"] and "btn-pick-motions" in motion["filterRow"], motion
+
+
 def test_the_motion_tab_has_the_create_card_and_the_settings():
     """모션 만들기: a '+' card first in the motion grid opens the maker (its own panel, studio/create.js), and a
     settings menu in the header sets the AI connection (studio/settings.js)."""
@@ -324,7 +351,7 @@ def test_the_page_puts_its_scripts_in_through_boot_js():
     share one scope: each uses what the ones before it declared), only when there is a catalog."""
     html = (ROOT / "catalog" / "viewer.html").read_text()
     tags = re.findall(r'<script src="([^"]+)"></script>', html)
-    assert tags == ["vendor/lottie.min.js", "viewer-data.js", "studio/boot.js"], tags
+    assert tags == ["vendor/lottie.min.js", "app-mode.js", "viewer-data.js", "studio/boot.js"], tags  # (app-mode.js: window.AVATAR_APP)
     boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()
     listed = re.search(r"const STUDIO_SCRIPTS = \[(.*?)\];", boot, re.S).group(1)
     assert re.findall(r'"([^"]+)"', listed) == STUDIO_SCRIPTS
