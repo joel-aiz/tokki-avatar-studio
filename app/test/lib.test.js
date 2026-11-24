@@ -1,8 +1,10 @@
 'use strict';
-// node --test test/ : the pure functions of lib.js (no Electron here).
+// npm test (node --test test/*.test.js): the plain functions of lib.js (no Electron here).
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const net = require('node:net');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 
@@ -39,17 +41,38 @@ test('freePort: never a port that is in use', async () => {
   }
 });
 
-test('serverEnv: the four variables and the version, the base kept as it was', () => {
+test('serverEnv: the four variables, the Python settings and the version, the base kept as it was', () => {
   const base = { PATH: '/usr/bin', LANG: 'ko_KR.UTF-8' };
   const env = lib.serverEnv('/Users/joel', base, '20261124-abc1234');
   assert.equal(env.AVATAR_APP, '1');
   assert.equal(env.AVATAR_DATA_DIR, '/Users/joel/Library/Application Support/Avatar Studio');
   assert.equal(env.AVATAR_OUTPUT_DIR, '/Users/joel/Documents/Avatar Studio/Exports');
   assert.equal(env.PYTHONDONTWRITEBYTECODE, '1');
+  assert.equal(env.PYTHONNOUSERSITE, '1');
+  assert.equal(env.PYTHONUNBUFFERED, '1');
   assert.equal(env.APP_VERSION, '20261124-abc1234');
   assert.equal(env.PATH, '/usr/bin');
   assert.equal(env.LANG, 'ko_KR.UTF-8');
   assert.deepEqual(base, { PATH: '/usr/bin', LANG: 'ko_KR.UTF-8' }, 'the base object is not changed');
+});
+
+test('serverEnv: what would send the app\'s Python or Node tools elsewhere is not passed on', () => {
+  const base = {
+    PATH: '/usr/bin', HOME: '/Users/joel', SHELL: '/bin/zsh',
+    ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--inspect', PYTHONHOME: '/elsewhere', PYTHONPATH: '/elsewhere/lib',
+  };
+  const env = lib.serverEnv('/Users/joel', base, 'v');
+  for (const name of ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'PYTHONHOME', 'PYTHONPATH']) {
+    assert.equal(name in env, false, `${name} is dropped`);
+    assert.ok(name in base, `${name} stays in the base object`);
+  }
+  assert.equal(env.PATH, '/usr/bin');
+  assert.equal(env.HOME, '/Users/joel');
+  assert.equal(env.SHELL, '/bin/zsh');
+});
+
+test('dataDir: the app\'s data folder under the home', () => {
+  assert.equal(lib.dataDir('/Users/joel'), '/Users/joel/Library/Application Support/Avatar Studio');
 });
 
 test('serverEnv: a home with spaces and Korean letters is used as it is', () => {
@@ -62,12 +85,14 @@ test('serverEnv: a home with spaces and Korean letters is used as it is', () => 
 test('serverEnv: its own values win over the same names in the base', () => {
   const env = lib.serverEnv('/h', {
     AVATAR_APP: '0', AVATAR_DATA_DIR: '/elsewhere', AVATAR_OUTPUT_DIR: '/elsewhere/out',
-    PYTHONDONTWRITEBYTECODE: '', APP_VERSION: 'old',
+    PYTHONDONTWRITEBYTECODE: '', PYTHONNOUSERSITE: '0', PYTHONUNBUFFERED: '', APP_VERSION: 'old',
   }, 'new');
   assert.equal(env.AVATAR_APP, '1');
   assert.equal(env.AVATAR_DATA_DIR, '/h/Library/Application Support/Avatar Studio');
   assert.equal(env.AVATAR_OUTPUT_DIR, '/h/Documents/Avatar Studio/Exports');
   assert.equal(env.PYTHONDONTWRITEBYTECODE, '1');
+  assert.equal(env.PYTHONNOUSERSITE, '1');
+  assert.equal(env.PYTHONUNBUFFERED, '1');
   assert.equal(env.APP_VERSION, 'new');
 });
 
@@ -196,5 +221,140 @@ test('killTree: a group that is already gone is not an error', async () => {
 test('killTree: refuses a pid that would signal this app\'s own group or every process', async () => {
   for (const pid of [0, 1, -1, NaN, undefined, '123']) {
     await assert.rejects(lib.killTree(pid), /not a process id/);
+  }
+});
+
+// ---- the pid file of the server and the orphan an earlier run left ----
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'avatar-shell-test-'));
+}
+
+// A real process whose command line has studio_server.py (a shell with it as $0), leading its own group as the app's
+// server does, with a child of its own to see the whole group go.
+async function startDummyServer() {
+  const child = spawn('sh', ['-c', 'sleep 60 & wait', 'studio_server.py'], { detached: true, stdio: 'ignore' });
+  child.unref();
+  const pids = await until(() => {
+    const now = groupPids(child.pid);
+    return now.length >= 2 ? now : null;
+  });
+  assert.ok(pids && pids.length >= 2, `the dummy server started (got ${pids})`);
+  return child;
+}
+
+function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+function killGroupQuietly(pid) {
+  try { process.kill(-pid, 'SIGKILL'); } catch (e) { /* already gone */ }
+}
+
+test('readPidFile: the pid in the file, nothing for a missing file or a bad value', () => {
+  const dir = tempDir();
+  try {
+    const file = path.join(dir, 'server.pid');
+    assert.equal(lib.readPidFile(file), null, 'no file');
+    fs.writeFileSync(file, ' 4242\n');
+    assert.equal(lib.readPidFile(file), 4242);
+    for (const bad of ['', 'abc', '12 34', '-5', '0', '1', '1.5', '99999999999999999999']) {
+      fs.writeFileSync(file, bad);
+      assert.equal(lib.readPidFile(file), null, `"${bad}"`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writePidFile and removePidFile: written where asked, removed only when it names that pid', () => {
+  const dir = tempDir();
+  try {
+    const file = path.join(dir, 'logs', 'server.pid');
+    lib.writePidFile(file, 4242);
+    assert.equal(lib.readPidFile(file), 4242);
+    lib.removePidFile(file, 4243);
+    assert.equal(lib.readPidFile(file), 4242, 'another pid\'s file stays');
+    lib.removePidFile(file, 4242);
+    assert.equal(fs.existsSync(file), false);
+    lib.removePidFile(file, 4242);  // (already gone: no error)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('isStudioServerPid: a live process with studio_server.py in its command line, nothing else', async () => {
+  const dummy = await startDummyServer();
+  const other = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+  other.unref();
+  const gone = spawn('true', [], { stdio: 'ignore' });
+  await new Promise((r) => gone.once('exit', r));
+  try {
+    assert.equal(lib.isStudioServerPid(dummy.pid), true);
+    assert.equal(lib.isStudioServerPid(other.pid), false, 'another program');
+    assert.equal(lib.isStudioServerPid(process.pid), false, 'this test process');
+    assert.equal(lib.isStudioServerPid(gone.pid), false, 'a pid that is dead');
+    for (const bad of [0, 1, -1, NaN, undefined, '123']) assert.equal(lib.isStudioServerPid(bad), false);
+  } finally {
+    killGroupQuietly(dummy.pid);
+    killGroupQuietly(other.pid);
+  }
+});
+
+test('reapOrphan: a server an earlier run left is ended with its group and the file removed', async () => {
+  const dir = tempDir();
+  const dummy = await startDummyServer();
+  try {
+    const file = path.join(dir, 'server.pid');
+    lib.writePidFile(file, dummy.pid);
+    assert.equal(await lib.reapOrphan(file), dummy.pid);
+    assert.deepEqual(groupPids(dummy.pid), [], 'the whole group is gone');
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    killGroupQuietly(dummy.pid);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('reapOrphan: a pid file naming a dead process is only removed', async () => {
+  const dir = tempDir();
+  const gone = spawn('true', [], { stdio: 'ignore' });
+  await new Promise((r) => gone.once('exit', r));
+  try {
+    const file = path.join(dir, 'server.pid');
+    lib.writePidFile(file, gone.pid);
+    assert.equal(await lib.reapOrphan(file), null);
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('reapOrphan: a pid another program got is left running, the file removed', async () => {
+  const dir = tempDir();
+  const other = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+  other.unref();
+  try {
+    const file = path.join(dir, 'server.pid');
+    lib.writePidFile(file, other.pid);
+    assert.equal(await lib.reapOrphan(file), null);
+    assert.equal(alive(other.pid), true, 'the other program was not touched');
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    killGroupQuietly(other.pid);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('reapOrphan: no file, or one that is not a pid, ends nothing and is not an error', async () => {
+  const dir = tempDir();
+  try {
+    const file = path.join(dir, 'server.pid');
+    assert.equal(await lib.reapOrphan(file), null);
+    fs.writeFileSync(file, 'not a pid');
+    assert.equal(await lib.reapOrphan(file), null);
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

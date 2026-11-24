@@ -23,9 +23,12 @@ const LOG_ROTATE_BYTES = 10 * 1024 * 1024;
 const DEV_BUILD = path.join(__dirname, 'build');
 const LOG_DIR = DEV ? path.join(DEV_BUILD, 'dev-logs') : path.join(HOME, 'Library', 'Logs', 'Avatar Studio');
 const LOG_FILE = path.join(LOG_DIR, 'server.log');
+const PID_FILE = path.join(LOG_DIR, 'server.pid');  // the running server's pid: what a crashed run of the app left is found by it
 
+// Electron's own state (Chromium's caches, ...) in a folder of its own: by default it would be the data folder itself,
+// the designers' work, and deleting that folder now removes everything.
 app.setName('Avatar Studio');
-if (DEV) app.setPath('userData', path.join(DEV_BUILD, 'dev-electron'));
+app.setPath('userData', DEV ? path.join(DEV_BUILD, 'dev-electron') : path.join(lib.dataDir(HOME), 'electron'));
 
 function appVersion() {
   if (DEV) return 'dev';
@@ -106,6 +109,7 @@ function stopServer() {
     if (!entry.child.pid) return;
     try {
       await lib.killTree(entry.child.pid);
+      lib.removePidFile(PID_FILE, entry.child.pid);
     } catch (e) {
       appendLog(`[shell] stopping the server failed: ${e.message}\n`);
     }
@@ -113,9 +117,27 @@ function stopServer() {
   return pendingStop;
 }
 
+// A server an earlier run of the app left (it crashed or was force-quit) is ended first: this one takes a port of its
+// own, so the server's same-port guard would not, and two servers would write one data folder.
+async function endOrphan() {
+  const pid = await lib.reapOrphan(PID_FILE);
+  if (pid !== null) appendLog(`[shell ${new Date().toISOString()}] ended the server (pid ${pid}) an earlier run left\n`);
+}
+
+// Starts a server and shows the studio when it answers. Never rejects: what goes wrong is shown on the stopped page.
 async function startServer() {
+  try {
+    await launchServer();
+  } catch (e) {
+    appendLog(`[shell] could not start the server: ${e && e.stack ? e.stack : e}\n`);
+    showStopped(`서버를 실행하지 못했습니다 (${(e && (e.code || e.message)) || e})`);
+  }
+}
+
+async function launchServer() {
   showPage('starting');
   const cmd = lib.pythonCommand(process.resourcesPath, DEV, REPO);
+  await endOrphan();
   const port = await lib.freePort();
   if (quitting) return;
   rotateLog();
@@ -138,6 +160,11 @@ async function startServer() {
   }
   const entry = { child, port, gone: false };
   server = entry;
+  try {
+    if (child.pid) lib.writePidFile(PID_FILE, child.pid);
+  } catch (e) {
+    appendLog(`[shell] could not write ${PID_FILE}: ${e.message}\n`);
+  }
   child.once('error', (e) => {  // (no such Python, not allowed to run it)
     entry.gone = true;
     appendLog(`[shell] could not start the server: ${e.message}\n`);
@@ -151,7 +178,9 @@ async function startServer() {
     appendLog(`[shell ${new Date().toISOString()}] the server exited (code ${code}, signal ${signal})\n`);
     if (server !== entry) return;  // (stopped by the app: restart, quit)
     server = null;
-    lib.killTree(child.pid).catch(() => { /* nothing left of its group */ });  // (jobs it left running)
+    lib.killTree(child.pid)  // (jobs it left running)
+      .catch(() => { /* nothing left of its group */ })
+      .finally(() => lib.removePidFile(PID_FILE, child.pid));
     if (!quitting) showStopped(signal ? `서버가 종료되었습니다 (신호 ${signal})` : `서버가 종료되었습니다 (종료 코드 ${code})`);
   });
   if (await waitForServer(entry)) {
@@ -169,6 +198,9 @@ async function restartServer() {
   try {
     await stopServer();
     await startServer();
+  } catch (e) {  // (neither rejects: kept so that a restart never leaves the window on the starting page)
+    appendLog(`[shell] restart failed: ${e && e.stack ? e.stack : e}\n`);
+    showStopped(`서버를 다시 시작하지 못했습니다 (${(e && (e.code || e.message)) || e})`);
   } finally {
     restarting = false;
   }
@@ -284,7 +316,7 @@ if (!app.requestSingleInstanceLock()) {
     askWhereToSaveDownloads();
     createWindow();
     return startServer();
-  }).catch((e) => {
+  }).catch((e) => {  // (the window or the menu: startServer reports its own failures)
     appendLog(`[shell] ${e && e.stack ? e.stack : e}\n`);
     showStopped('스튜디오를 켜지 못했습니다');
   });

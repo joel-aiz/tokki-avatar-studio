@@ -30,7 +30,8 @@ engine/target/
 # old copies of the model files: the models are in tokki-models' output/ (Git LFS there), not in this repository
 models/
 
-# the Mac app (app/): Electron's packages, its dev run's folders, the built .dmg
+# the Mac app (app/): Electron's packages, its dev run's folders, the version the build writes, the built .dmg
 app/node_modules/
 app/build/
+app/version.json
 dist/

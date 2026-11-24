@@ -1,7 +1,9 @@
 'use strict';
 // The shell's plain functions. No Electron in here: `node --test` loads this file (test/lib.test.js).
+const fs = require('fs');
 const net = require('net');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 /** A port on 127.0.0.1 nothing listens on (the studio server binds that address only). */
 function freePort() {
@@ -16,18 +18,32 @@ function freePort() {
   });
 }
 
+/** The folder the app keeps the designers' work in (and, under it, Electron's own state): `home`'s Application Support. */
+function dataDir(home) {
+  return path.join(home, 'Library', 'Application Support', 'Avatar Studio');
+}
+
+// Taken out of the environment the server inherits: they would send its Python or its Node-based tools (`claude`) somewhere
+// else than the app's own Python.
+const DROPPED_ENV = ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'PYTHONHOME', 'PYTHONPATH'];
+
 /**
- * The environment the studio server runs in: `base` (not changed) plus what the app sets. The folders it writes are
- * under `home`: the data (catalogs, work, settings), the exports (Lottie, GIF, 작업 내보내기). Its own values win over
- * the same names in `base`; the other AVATAR_* variables of `base` pass through (the server reads those first).
+ * The environment the studio server runs in: `base` (not changed) without DROPPED_ENV, plus what the app sets. The
+ * folders it writes are under `home`: the data (catalogs, work, settings), the exports (Lottie, GIF, 작업 내보내기).
+ * Its own values win over the same names in `base`; the other AVATAR_* variables of `base` pass through (the server
+ * reads those first), as do PATH, HOME and SHELL.
  */
 function serverEnv(home, base, version) {
+  const env = { ...base };
+  for (const name of DROPPED_ENV) delete env[name];
   return {
-    ...base,
+    ...env,
     AVATAR_APP: '1',
-    AVATAR_DATA_DIR: path.join(home, 'Library', 'Application Support', 'Avatar Studio'),
+    AVATAR_DATA_DIR: dataDir(home),
     AVATAR_OUTPUT_DIR: path.join(home, 'Documents', 'Avatar Studio', 'Exports'),
     PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONNOUSERSITE: '1',   // (no packages from the user's own site-packages in the app's Python)
+    PYTHONUNBUFFERED: '1',   // (the log shows a line when it is printed)
     APP_VERSION: version,
   };
 }
@@ -116,4 +132,57 @@ async function killTree(pid, graceMs = 3000) {
   while (groupAlive(pid) && Date.now() < gone) await sleep(25);
 }
 
-module.exports = { freePort, serverEnv, pythonCommand, isStudioUrl, isOpenableUrl, killTree };
+/** The pid a pid file names: an integer above 1, else null (no file, not a number). */
+function readPidFile(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    return null;
+  }
+  if (!/^\s*\d+\s*$/.test(text)) return null;
+  const pid = Number(text);
+  return Number.isSafeInteger(pid) && pid > 1 ? pid : null;
+}
+
+function writePidFile(file, pid) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${pid}\n`);
+}
+
+/** Removes the pid file when it names `pid` (a newer server's file is left alone). */
+function removePidFile(file, pid) {
+  if (readPidFile(file) === pid) fs.rmSync(file, { force: true });
+}
+
+/** Whether `pid` is a live process whose command line has `studio_server.py` (a dead pid, or one another program got, is not). */
+function isStudioServerPid(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 1) return false;
+  try {
+    return execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).includes('studio_server.py');
+  } catch (e) {
+    return false;  // (ps exits 1 when there is no such process)
+  }
+}
+
+/**
+ * A studio server an earlier run of the app left (the app crashed or was force-quit, its pid file stayed): its group is
+ * ended and the file removed, before a new server starts on a port of its own and writes the same folders. A file that
+ * names no process, or one that is not a studio server (the pid was given to another program), is only removed.
+ * Resolves to the pid ended, else null.
+ */
+async function reapOrphan(pidFile, graceMs) {
+  const pid = readPidFile(pidFile);
+  if (pid !== null && isStudioServerPid(pid)) {
+    await killTree(pid, graceMs);
+    fs.rmSync(pidFile, { force: true });
+    return pid;
+  }
+  fs.rmSync(pidFile, { force: true });
+  return null;
+}
+
+module.exports = {
+  freePort, dataDir, serverEnv, pythonCommand, isStudioUrl, isOpenableUrl, killTree,
+  readPidFile, writePidFile, removePidFile, isStudioServerPid, reapOrphan,
+};
