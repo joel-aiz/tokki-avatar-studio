@@ -438,6 +438,7 @@
   #ask-yes-title { font-size: 14.5px; }
   #ask-yes-text { margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-line; }
   header .header-end { margin-left: auto; align-self: center; }
+  header .header-actions { display: flex; gap: 10px; }
   /* the catalog menu beside the version (catalogs.js): its button, what it is doing, and the list it opens */
   .catalog-menu { position: relative; align-self: center; display: flex; gap: 8px; align-items: center; }
   .catalog-menu > button { padding: 3px 9px; font-size: 13px; }
@@ -825,7 +826,9 @@
 <body>
 <header><h1>Avatar Studio</h1><span id="meta"></span>
   <div class="catalog-menu" id="catalog-menu"></div>
-  <button type="button" class="header-end" id="btn-settings" title="모션 만들기가 AI를 부르는 방식(API 키 / 이 맥의 Claude Code), 모델, 최대 토큰">설정</button></header>
+  <div class="header-end header-actions">
+    <button type="button" id="btn-export-work" title="세트, 내가 만든 모션, 아이템 모션 설정을 zip 하나로 묶어 내보내기 폴더에 두고 Finder에서 보여 줍니다. 개발자에게 보낼 때 씁니다">작업 내보내기</button>
+    <button type="button" id="btn-settings" title="모션 만들기가 AI를 부르는 방식(API 키 / 이 맥의 Claude Code), 모델, 최대 토큰">설정</button></div></header>
 <main class="layout">
   <!-- the tabs over both columns: each tab's preview and panel under them -->
   <nav class="modes" id="modes">

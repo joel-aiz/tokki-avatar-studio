@@ -190,9 +190,22 @@ API (JSON)
                               the catalog has not got
   POST /api/motion-create/base-marks {"base"} -> {"marks": [mark, ...]}: the marks of motion_brief.IMPORTABLE the base
                               plays (in that order), for 편집 to pick one in the 기호 box; 400 for a base that is none
+  POST /api/export/work       {} -> {"path": "output/work-<YYYY-MM-DD_NN>.zip", "files": [the names in the zip]}: the
+                              designer's work in one zip for the developers (the 「작업 내보내기」 button beside 「설정」,
+                              the app and the repository's studio alike; the day's next number, taken by creating the file
+                              so two at once take two): manifest.json {"app": $APP_VERSION, else the repository's short
+                              commit hash, "" with none, "made": ISO time, "catalog": {"name": the version's folder,
+                              "version"} or null with no version in use, "files": the names in the zip}, catalog/
+                              accessory_parts.json, hair_motion.json and reviewed.json of the version in use (those
+                              there), settings/motion_types.json (when saved: the data folder's copy), user_motions/*.json
+                              (not .trash/), sets/*.json. Never the API key or .env.local, the catalog and its assets,
+                              the motions' pieces (rigged/) or the drafts (build/): what it reads is settings and motions
+                              only. 400 in Korean for a file that cannot be read or written; JSON from this server's own
+                              page only, as 모션 만들기's POSTs
   POST /api/export/reveal     {"path": an export's "path" or "folder"} -> {"revealed": path}: that file shown selected in
-                              the Finder (open -R), or that folder opened; only output/<YYYY-MM-DD_NN> and a <motion>.json /
-                              .gif in it, there (400 in Korean for any other path, one gone, a computer that is no Mac);
+                              the Finder (open -R), or that folder opened; only output/<YYYY-MM-DD_NN>, a <motion>.json /
+                              .gif in it and output/work-<YYYY-MM-DD_NN>.zip, there (400 in Korean for any other path, one
+                              gone, a computer that is no Mac);
                               JSON from this server's own page only, as 모션 만들기's POSTs. AVATAR_REVEAL_LOG (tests): the
                               command written to that file, not run
   POST /api/motion-create/import {"lottie": a Lottie} -> a Lottie that carries no studio marker (meta.avatarStudio) is
@@ -291,6 +304,7 @@ import time
 import traceback
 import unicodedata
 import uuid
+import zipfile
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -669,8 +683,92 @@ def export_gif(body):
             "folderName": folder, "bytes": size, "frames": len(drawn)}
 
 
+# ---------------------------------------------------------------- 작업 내보내기: the designer's work in one zip
+WORK_ZIP = re.compile(r"work-\d{4}-\d{2}-\d{2}_\d{2,3}\.zip")  # work-2026-11-24_01.zip: a day's work exports numbered
+
+
+def repository_commit():
+    """The repository's short commit hash; "" when it has none to say: the app has no .git (a git above its folder is
+    not its own), and a computer may have no git program."""
+    if not (ROOT / ".git").exists():
+        return ""
+    try:
+        done = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def work_files(version):
+    """[(name in the zip, file)] of the designer's work that is there, in the zip's order: the item settings of the
+    catalog version folder `version` (None: no version in use), the motion-type setting the studio saved (motion_types:
+    with an AVATAR_DATA_DIR the data folder's copy, there once a save made it), the motions made (user_motions/*.json:
+    the trash is a folder of its own) and the sets. Settings and motions only: nothing here can hold the API key."""
+    found = []
+    if version is not None:
+        found += [(f"catalog/{name}", version / name) for name in (*catalog_store.SETTINGS, catalog_store.REVIEWED)]
+    found.append(("settings/motion_types.json", motion_types._files()[1]))  # (the file the studio saves it to)
+    found += [(f"user_motions/{path.name}", path) for path in sorted(user_motions.USER_MOTIONS_DIR.glob("*.json"))]
+    found += [(f"sets/{path.name}", path) for path in sorted(SETS_DIR.glob("*.json"))]
+    return [(name, path) for name, path in found if path.is_file()]
+
+
+def work_zip_file(today=None):
+    """(name, the file open for writing) of the day's next work zip: work-<YYYY-MM-DD>_01.zip, _02... Created, not
+    checked for (export_folder's rule): two exports at once take two numbers. ValueError, Korean, when the day has 999."""
+    day = (today or datetime.date.today()).isoformat()
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    for n in range(1, 1000):
+        name = f"work-{day}_{n:02d}.zip"
+        try:
+            return name, open(OUTPUT_DIR / name, "xb")
+        except FileExistsError:
+            continue
+    raise ValueError(f"{day}: 오늘 작업 내보내기가 너무 많습니다")
+
+
+def export_work(today=None):
+    """POST /api/export/work: the designer's work (work_files) in OUTPUT_DIR/work-<YYYY-MM-DD_NN>.zip with a manifest.json
+    that says which app (APP_VERSION, else the repository's commit), when, which catalog version and what files.
+    -> {"path": "<OUTPUT_DIR's name>/work-<YYYY-MM-DD_NN>.zip", "files": [the names in the zip]}. Every file is read before
+    the zip is made, and one that cannot be written leaves no zip: ValueError, Korean, for either."""
+    version = catalog_store.active()
+    if version is not None and not catalog_store.is_version(version):
+        version = None  # (a folder that is no loaded version, as the tests' own catalog: there is none to name)
+    contents = {}
+    for name, path in work_files(version):
+        try:
+            contents[name] = path.read_bytes()
+        except FileNotFoundError:  # (taken away since the list was made: no longer part of the work)
+            continue
+        except OSError:
+            raise ValueError(f"{name}을(를) 읽지 못했습니다") from None
+    catalog = None
+    if version is not None:
+        try:
+            number = json.loads((version / "meta.json").read_text(encoding="utf-8")).get("version")
+        except (OSError, ValueError, AttributeError):
+            number = None
+        catalog = {"name": version.name, "version": number if isinstance(number, str) else ""}
+    names = ["manifest.json", *contents]
+    manifest = {"app": os.environ.get("APP_VERSION") or repository_commit(),
+                "made": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "catalog": catalog,
+                "files": names}
+    zip_name, out = work_zip_file(today)
+    try:
+        with out, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("manifest.json", json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")
+            for name, data in contents.items():
+                z.writestr(name, data)
+    except OSError:
+        (OUTPUT_DIR / zip_name).unlink(missing_ok=True)  # (no half zip)
+        raise ValueError(f"{zip_name}을(를) {OUTPUT_DIR.name}에 쓰지 못했습니다") from None
+    return {"path": f"{OUTPUT_DIR.name}/{zip_name}", "files": names}
+
+
 # 내보내기's notice pressed: what was exported shown in the Finder (POST /api/export/reveal). Only what the exports write:
-# output/<YYYY-MM-DD_NN> (the 모션 tab's 내보내기, many files) or a <motion>.json / .gif in it (the maker's)
+# output/<YYYY-MM-DD_NN> (the 모션 tab's 내보내기, many files), a <motion>.json / .gif in it (the maker's) or a
+# work-<YYYY-MM-DD_NN>.zip of output/ itself (작업 내보내기)
 REVEAL_FILE = re.compile(r"[A-Za-z0-9_-]{1,64}\.(json|gif)")
 REVEAL_REFUSED = "path: 내보낸 파일이나 폴더(output/날짜_번호)의 경로가 아닙니다"
 CAN_REVEAL = sys.platform == "darwin"  # (the Finder is the Mac's: elsewhere the notice only goes away)
@@ -702,11 +800,16 @@ def reveal_export(body):
     on a computer with no Finder."""
     path = body.get("path") if isinstance(body, dict) else None
     parts = path.split("/") if isinstance(path, str) else []
-    if not (len(parts) in (2, 3) and parts[0] == OUTPUT_DIR.name and EXPORT_FOLDER.fullmatch(parts[1])
-            and (len(parts) == 2 or REVEAL_FILE.fullmatch(parts[2]))):
+    if not (len(parts) in (2, 3) and parts[0] == OUTPUT_DIR.name):
+        raise ValueError(REVEAL_REFUSED)
+    if len(parts) == 2 and WORK_ZIP.fullmatch(parts[1]):  # (a work zip: a file of output/ itself)
+        folder = False
+    elif EXPORT_FOLDER.fullmatch(parts[1]) and (len(parts) == 2 or REVEAL_FILE.fullmatch(parts[2])):
+        folder = len(parts) == 2
+    else:
         raise ValueError(REVEAL_REFUSED)
     target = OUTPUT_DIR.joinpath(*parts[1:])
-    there = target.is_dir() if len(parts) == 2 else target.is_file()
+    there = target.is_dir() if folder else target.is_file()
     if not there or not target.resolve().is_relative_to(OUTPUT_DIR.resolve()):
         raise ValueError(f"{path}이(가) 없습니다. 지워졌거나 옮겨졌습니다")
     if not CAN_REVEAL:
@@ -981,13 +1084,14 @@ MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
 DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
 NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions' answer for an id the trash has not got: sent as it is)
-# 모션 만들기's POSTs (and 내보내기's 「Finder에서 열기」: it runs a command on this Mac): JSON only, and from this
-# server's own page only (Handler.motion_post)
+# 모션 만들기's POSTs (and 내보내기's 「Finder에서 열기」: it runs a command on this Mac; 작업 내보내기 writes a file): JSON
+# only, and from this server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
                 "/api/motion-plan", "/api/motion-create/revert", "/api/motion-create/face",
                 "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif",
                 "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
-                "/api/export/reveal", "/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
+                "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
+                "/api/catalogs/delete")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -4144,7 +4248,7 @@ class Handler(SimpleHTTPRequestHandler):
     def motion_post(self):
         """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create and /api/motion-plan (jobs),
         /api/motion-create/preview, /api/motion-create/revert, /api/motion-create/face, /api/motion-create/import,
-        /api/motion-create/export-gif, /api/user-motions, /api/export/reveal, /api/catalogs/* (catalog_post). They
+        /api/motion-create/export-gif, /api/user-motions, /api/export/reveal, /api/export/work, /api/catalogs/* (catalog_post). They
         spend the team's key, delete a
         designer's motion, write .env.local and open the Finder, so a page of another site open in the browser must not reach them: 403
         for an Origin not this server's own (foreign_origin) and 415 for a body that is not said to be JSON (a
@@ -4198,6 +4302,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
+                       "/api/export/work": lambda body: export_work(),
                        "/api/item-motion/item": item_motion_info, "/api/item-motion/preview": item_motion_preview,
                        "/api/item-motion/save": item_motion_save}[self.path]
                 return self.send_json(act(body))

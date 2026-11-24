@@ -97,6 +97,28 @@
 
   $("btn-settings").hidden = !SERVER;  // (the AI connection is the server's)
   $("btn-settings").onclick = openSettings;
+  // 작업 내보내기: the settings, motions and sets the designer made in one zip (POST api/export/work: output/work-<날짜_NN>.zip),
+  // shown in the Finder (POST api/export/reveal). No question asked; what went wrong is the server's own words, toasted
+  $("btn-export-work").hidden = !SERVER;  // (the server writes the zip)
+  $("btn-export-work").onclick = async () => {
+    const button = $("btn-export-work"), post = (body) => ({
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const { path } = await fetchJson("api/export/work", post({}));
+      try {
+        await fetchJson("api/export/reveal", post({ path }));
+        toast(`작업을 내보냈습니다: ${path}`);
+      } catch (e) {
+        toast(`작업을 ${path}에 내보냈지만 Finder를 열지 못했습니다: ${e.message}`);
+      }
+    } catch (e) {
+      toast(`작업을 내보내지 못했습니다: ${e.message}`);
+    } finally {
+      button.disabled = false;
+    }
+  };
   $("btn-save").onclick = openSaveForm;
   $("btn-random").onclick = () => setSelection(randomSelection());
   $("btn-reroll").onclick = reroll;
