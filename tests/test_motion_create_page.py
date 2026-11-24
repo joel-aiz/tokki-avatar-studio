@@ -1571,6 +1571,14 @@ def test_saving_in_the_item_editor_keeps_the_card():
     assert after["fromAi"] is True and after["infos"] == 2 and after["save"] is True, after
 
 
+def test_an_item_saved_in_the_app_points_to_the_work_export_not_the_package_tab():
+    """The app has no 패키지 tab: its save says to hand the work over with 「작업 내보내기」; the studio says as before."""
+    studio, app = run("itemedit-save")["after"]["toast"], run("itemedit-save", "app")["after"]["toast"]
+    assert studio.startswith("backitem004 저장함 · 아이템을 다시 생성합니다. 앱에 넣으려면 패키지 탭에서 다시 만듭니다"), studio
+    assert app.startswith("backitem004 저장함 · 아이템을 다시 생성합니다. 개발자에게 넘기려면 상단의 「작업 내보내기」를 누르세요"), app
+    assert "패키지" not in app
+
+
 def test_the_item_editor_keeps_each_plan_and_save_as_a_version_to_go_back_to():
     """이력: 「저장된 움직임」 first, then each plan asked or refined and each save as vN, newest first, going on from the
     version shown; pressing a version opens its plan (asked first only when the card was changed); words escaped."""

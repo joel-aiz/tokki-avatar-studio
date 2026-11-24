@@ -720,8 +720,8 @@
       const c = itemsCard, from = itemVersionId();
       const got = await fetchJson("api/item-motion/save", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item, plan: planClone(c.plan), request: c.request, ...(from ? { from } : {}) }) });
-      // (the Mac app has no 패키지 tab: there the work goes to the developers in a 작업 내보내기 zip)
-      const next = window.AVATAR_APP ? "개발자에게 넘기려면 상단의 「작업 내보내기」를 누르세요" : "앱에 넣으려면 패키지 탭에서 다시 만듭니다";
+      // (the Mac app, AVATAR_APP, has no 패키지 tab: there the work goes to the developers in a 작업 내보내기 zip)
+      const next = globalThis.AVATAR_APP ? "개발자에게 넘기려면 상단의 「작업 내보내기」를 누르세요" : "앱에 넣으려면 패키지 탭에서 다시 만듭니다";
       toast(`${item} 저장함 · 아이템을 다시 생성합니다. ${next}` +
             (got.fixes?.length ? ` · 고친 곳: ${got.fixes.join(" · ")}` : ""));
       rigJob = got.job;

@@ -1139,6 +1139,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     element("itemedit-back").onclick();
     out.back = { mode: vm.runInContext("mode", sandbox), picked: vm.runInContext("itemsPicked", sandbox) };
   } else if (scenario === "itemedit-save") {
+    if (process.argv[3] === "app") sandbox.AVATAR_APP = { version: "20261124-abc1234" };  // (as app-mode.js sets it in the app)
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await openEditor();
     element("items-request").value = "날개를 크게";
@@ -1154,7 +1155,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
                   base: vm.runInContext("itemsCard.plan.items.every((i) => i.base)", sandbox),
                   changed: vm.runInContext("itemsChangedSince()", sandbox), saved: vm.runInContext("itemsSaved()", sandbox),
                   fromAi: vm.runInContext("itemsCard.fromAi", sandbox), infos: seen.itemInfos.length,
-                  save: element("btn-itemedit-save").disabled };
+                  save: element("btn-itemedit-save").disabled, toast: seen.toasts.at(-1) };
   } else if (scenario === "itemedit-versions") {
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await openEditor();
