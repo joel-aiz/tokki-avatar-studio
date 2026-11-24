@@ -41,7 +41,7 @@
   - 걸린 시간: 스튜디오 서버가 요청·작업·화면 단계마다 걸린 시간을 `build/studio_timing.jsonl`에 남긴다.
     `.venv/bin/python tools/timing_report.py`로 어디서 시간이 드는지 본다(`--since HH:MM`, `--last N`).
   - 테스트: `.venv/bin/python -m pytest tests/`
-  - 맥 앱(`app/`): 빌드 `./app/build.sh`(커밋하지 않은 변경이 있으면 멈춤, `--dirty`로 허용), 확인 `./app/verify.sh`, 셸 시험 `cd app && npm test`. 설치·사용·빌드 설명은 `docs/studio-app.md`.
+  - 맥 앱(`app/`): 빌드 `./app/build.sh`(커밋하지 않은 변경이 있으면 멈춤, `--dirty`로 허용), 확인 `./app/verify.sh`, 셸 시험 `cd app && npm test`. 앱의 Python 패키지 버전은 `app/python-constraints.txt`로 고정한다(`requirements.txt`를 바꾸면 함께 고친다, `app/README.md`). 설치·사용·빌드 설명은 `docs/studio-app.md`.
   - git worktree(`catalogs/`가 없음)에서는 점검 도구(`tools/outfit_check.py`, `arm_front_check.py`, `face_sheet.py`, `outfit_frames.py` 등)에
     `AVATAR_CATALOG_DIR=tests/fixtures/catalog`를 준다. 안 주면 「카탈로그를 먼저 불러오세요」로 멈춘다.
 - 맥 앱(`docs/studio-app.md`): 저장소 뿌리(`ROOT`) 아래에 쓰는 코드는 `pipeline/app_paths.py`의 `data_path`를 거친다. 앱은 자기 묶음(`ROOT`) 안에 쓰지 않고 `AVATAR_DATA_DIR` 아래에만 쓴다.

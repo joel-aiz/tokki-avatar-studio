@@ -61,7 +61,8 @@ npm test           # lib.js의 시험 (node:test)
 - 서버 로그: 앱은 `~/Library/Logs/Avatar Studio/server.log`. 10 MB를 넘으면 시작할 때 `server.log.1`로 넘긴다.
 - 서버 pid는 로그 폴더의 `server.pid`에 적는다. 앱이 충돌하거나 강제 종료돼 서버가 남았으면, 다음 실행이 서버를 띄우기 전에 그 pid의 명령줄에
   `studio_server.py`가 있는지 보고(`ps -o command=`) 맞으면 그룹째 끝낸다. 서버는 새 포트를 쓰므로 서버 자신의 같은 포트 검사가 못 잡는다.
-  pid가 이미 죽었거나 다른 프로그램의 것이면 파일만 지운다. 앱이 서버를 끝낼 때도 파일을 지운다.
+  pid가 이미 죽었거나 다른 프로그램의 것이면 파일만 지운다. 앱이 서버를 끝낼 때도 파일을 지운다. 파일을 지우지 못하거나 그룹을 끝내지 못하면
+  `server.log`에 적고 새 서버를 그대로 띄운다(`lib.reapOrphanOrLog`).
 - 서버 환경에서 `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`, `PYTHONHOME`, `PYTHONPATH`는 뺀다. `PYTHONNOUSERSITE=1`, `PYTHONUNBUFFERED=1`은 더한다.
 - 패키지된 앱의 Electron 상태(Chromium 캐시 등)는 데이터 폴더의 `electron/`에 둔다(개발 실행은 `app/build/dev-electron`).
   데이터 폴더를 지우면 모두 지워진다.

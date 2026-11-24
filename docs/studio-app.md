@@ -26,6 +26,7 @@ Avatar Studio 앱은 저장소 · Python · 터미널 없이 스튜디오를 쓰
 ### 3. 처음 열 때 막히면
 
 앱에 Apple의 서명(Developer ID)과 공증이 없어서, 처음 열면 맥이 「확인되지 않은 개발자」라며 막는다. 한 번만 허용하면 된다.
+막는 창의 문구와 단추 이름은 macOS 버전마다 다르다. 아래 순서는 macOS 14 · 15에서 확인하지 않았다.
 
 1. 막는 창을 닫는다(「완료」).
 2. 「시스템 설정 → 개인정보 보호 및 보안」을 열고 아래로 내려가 「Avatar Studio」 항목의 「그래도 열기」를 누른다.
@@ -40,18 +41,22 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
 ### 4. 쓰는 법
 
 - 처음 열면 「스튜디오를 켜는 중…」이 뜨고, 서버가 준비되면 「카탈로그 없음 · 카탈로그 불러오기」 화면이 나온다. 개발자에게 받은
-  마스터 카탈로그 json을 불러오는 것으로 시작한다(`docs/catalog-versions.md`).
+  마스터 카탈로그 json을 불러오는 것으로 시작한다(`docs/catalog-versions.md`). 불러올 때 카탈로그의 에셋을 내려받으므로 인터넷이 필요하다.
 - 화면과 동작은 저장소 스튜디오의 같은 탭과 같다. 없는 탭은 9절이다.
 - 앱은 하나만 뜬다. 앱을 한 번 더 열면 열려 있는 창이 앞으로 온다.
 - **창을 닫으면 앱이 끝나고, 서버와 돌고 있던 작업(생성 · AI 요청)도 함께 멈춘다.** 작업이 끝난 뒤에 닫는다.
 - 카탈로그를 전환하면 서버가 스스로 다시 켜지고 화면이 새로 읽힌다. 창은 그대로다.
-- 「Lottie 내보내기」 · GIF는 `~/Documents/Avatar Studio/Exports/<날짜_NN>/`에 쓴다. 알림의 「Finder에서 보기」가 그 파일을 보여 준다.
+- 「Lottie 내보내기」 · GIF는 `~/Documents/Avatar Studio/Exports/<날짜_NN>/`에 쓴다. 저장하면 「Lottie를 저장했습니다」 같은 알림 막대가 뜨고,
+  그 막대(「클릭하면 Finder에서 엽니다」)를 누르면 Finder가 그 파일을 보여 준다.
+- 처음 내보낼 때(Lottie · GIF · 작업 내보내기) 맥이 Avatar Studio의 문서 폴더 접근을 묻는다. 허용한다. 허용하지 않았으면 내보내기가 「내보내기 폴더(…)에 쓸 수
+  없습니다」로 멈춘다. 그때는 「시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더」에서 Avatar Studio의 「문서 폴더」를 켠다.
 - 세트 파일 내보내기처럼 브라우저가 내려받던 것은 저장 창이 뜬다.
 - 바깥 주소의 링크는 기본 브라우저로 열린다. 앱 창에는 스튜디오만 보인다.
 - 서버가 예기치 않게 멈추거나 켠 지 60초가 지나도 답하지 않으면 창에 「스튜디오 서버가 멈췄습니다」, 로그 파일 위치, 「다시 시작」이 뜬다.
-- 모션 만들기의 AI 연결은 상단 「설정」에서 정한다(`docs/motion-creator.md` 1절). API 키는 데이터 폴더의 `.env.local`에 저장된다. 「이 맥의 Claude Code」는 앱이
-  터미널의 `PATH`를 받지 못하므로 로그인 셸의 `PATH`와 흔한 설치 위치에서 `claude`를 찾는다. 찾지 못하면 설정 화면에 「이 맥에서 claude(Claude Code)를
-  찾지 못했습니다」가 뜬다. 그때는 API 키 방식을 쓴다.
+- 모션 만들기의 AI 연결은 상단 「설정」에서 정한다(`docs/motion-creator.md` 1절). API 키와 연결 방식은 데이터 폴더의 `.env.local`에 저장되고, 앱을 다시 열어도
+  남는다. 「이 맥의 Claude Code」는 앱이 터미널의 `PATH`를 받지 못하므로 로그인 셸의 `PATH`와 흔한 설치 위치에서 `claude`를 찾는다. 찾지 못하면 설정 화면에
+  「이 맥에서 claude(Claude Code)를 찾지 못했습니다」가 뜬다. 그때는 API 키 방식을 쓴다.
+- 아이템 모션을 저장하면 「개발자에게 넘기려면 상단의 「작업 내보내기」를 누르세요」가 뜬다(8절).
 
 ### 5. 파일이 있는 곳
 
@@ -65,11 +70,11 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
 
 | 이름 | 내용 |
 |---|---|
-| `catalogs/` | 불러온 카탈로그 버전마다 폴더 하나. 그 버전의 아이템 모션 설정 · 모션 조각 · 점검 기록도 이 안에 있다 |
+| `catalogs/` | 불러온 카탈로그 버전마다 폴더 하나. 그 버전의 아이템 모션 설정 · 모션 조각도 이 안에 있다(앱에는 점검이 없어서 점검 기록은 생기지 않는다) |
 | `user_motions/` | 모션 만들기에서 저장한 내 모션(`u_….json`), 지운 모션은 `.trash/` |
 | `sets/` | 저장한 세트 |
 | `build/` | 시안 · 아이템 버전 기록 · 가져온 Lottie · 만든 그림 조각 · AI 사용 기록 · 걸린 시간 기록 |
-| `.env.local` | 모션 만들기 AI 설정(API 키 포함). 남에게 보내지 않는다 |
+| `.env.local` | 모션 만들기 AI 설정(API 키 포함). 앱이 켜질 때 읽는다. 남에게 보내지 않는다 |
 | `catalog/motion_types.json` | 스튜디오에서 저장한 스페셜 아이템의 모션 타입(저장한 적이 있을 때만) |
 | `electron/` | 앱 창(Electron)이 스스로 쓰는 파일. 작업이 아니다 |
 
@@ -93,7 +98,8 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
   - `~/Documents/Avatar Studio/`
   - `~/Library/Logs/Avatar Studio/`
 - **데이터 폴더를 지우면 불러온 카탈로그, 내가 만든 모션, 세트, 아이템 모션 설정, 저장한 API 키가 모두 사라진다. 되돌릴 수 없다.** 지우기 전에 8절의 작업 내보내기로
-  zip을 만들어 두고, 쓰던 API 키는 따로 적어 둔다(zip에는 키가 없다).
+  zip을 만든다. 그 zip은 `~/Documents/Avatar Studio/` 안에 생기므로 위 폴더와 함께 지워진다. 지우기 전에 zip을 그 밖(예: 바탕화면)으로 옮기거나 개발자에게 보낸다.
+  쓰던 API 키는 따로 적어 둔다(zip에는 키가 없다).
 
 ### 8. 작업 내보내기
 
@@ -134,8 +140,13 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
 - `app/main.js` · `lib.js`가 창을 만들고 빈 포트에 서버(`tools/studio_server.py`)를 앱 안의 Python으로 띄운다. 창을 닫으면 서버의 프로세스 그룹을 통째로 끝낸다.
   동작과 파일은 `app/README.md`의 「동작」 · 「파일」에 있다.
 - 서버 환경은 `AVATAR_APP=1`, `AVATAR_DATA_DIR=~/Library/Application Support/Avatar Studio`, `AVATAR_OUTPUT_DIR=~/Documents/Avatar Studio/Exports`,
-  `PYTHONDONTWRITEBYTECODE=1`(`app/lib.js`의 `serverEnv`)이다. 이미 있던 `AVATAR_*_DIR` 환경 변수가 있으면 그것이 먼저다.
-- 저장소 뿌리에 쓰던 모든 곳은 `pipeline/app_paths.py`의 `data_path()`를 거친다. `AVATAR_DATA_DIR`가 없으면 저장소 뿌리라서 `./studio.sh`는 예전과 똑같이 쓴다.
+  `PYTHONDONTWRITEBYTECODE=1`(`app/lib.js`의 `serverEnv`)이다. `AVATAR_DATA_DIR`와 `AVATAR_OUTPUT_DIR`는 앱이 직접 정해서, 앱을 연 환경에 같은 이름이 있어도
+  앱의 값을 쓴다. 그 밖의 `AVATAR_*_DIR`(`AVATAR_CATALOGS_DIR`, `AVATAR_SETS_DIR` 등)는 환경에 있으면 그대로 서버에 넘어가 데이터 폴더보다 먼저 쓰인다.
+- 앱에는 `.env.local`을 환경에 넣어 주는 `./studio.sh`가 없다. 서버가 켜질 때 데이터 폴더의 `.env.local`에서 설정 화면의 값(`MOTION_AI`, `ANTHROPIC_API_KEY`,
+  `MOTION_AI_MODEL`, `MOTION_AI_EFFORT`, `MOTION_AI_MAX_TOKENS`)과 `AVATAR_ASSET_BASE_URL`만 환경에 넣는다(`studio_server.load_app_settings`, `APP_ENV_NAMES`).
+  환경에 이미 있는 값이 먼저다. `AVATAR_DATA_DIR`가 없으면(저장소) 읽지 않는다.
+- 스튜디오 서버가 쓰던 곳은 `pipeline/app_paths.py`의 `data_path()`를 거친다. `AVATAR_DATA_DIR`가 없으면 저장소 뿌리라서 `./studio.sh`는 예전과 똑같이 쓴다.
+  `run.sh` 같은 명령줄 도구는 지금도 저장소 아래에 쓴다.
   스튜디오가 저장하는 git의 설정(`catalog/motion_types.json`)은 `app_paths.writable_setting`이 데이터 폴더에 저장하고, 저장한 적이 없으면 소스의 파일을 읽는다.
 - 앱은 묶음 안에 아무것도 쓰지 않는다. `tests/test_app_like_run.py`가 아무도 쓸 수 없는 소스 복사본으로 서버를 돌려 확인한다.
 
@@ -151,8 +162,14 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 (cd app && npm test)             # lib.js 시험 (node:test)
 ```
 
-- Node: 이 맥은 24(`~/.nvm`)로 만들었다. Node와 Electron(45.4.1) · electron-builder(26.18.0, `app/package.json`에 고정)는 **빌드하는 맥에만** 필요하다.
-- 처음 빌드할 때만 네트워크가 필요하다(Python 배포본과 휠). Python 배포본은 `app/python.lock`의 주소 · sha256으로 고정한다.
+- Node: 이 맥의 24(`~/.nvm`)로 확인했다. 최소 버전은 확인하지 않았다. Node와 Electron(45.4.1) · electron-builder(26.18.0, `app/package.json`에 고정)는
+  **빌드하는 맥에만** 필요하다.
+- 빌드할 때마다 인터넷이 필요하다. pip가 매번 PyPI에 묻는다. 저장해 두는 것은 Python 배포본(`app/build/cache/`)뿐이다. Python 배포본은 `app/python.lock`의
+  주소 · sha256으로 고정한다.
+- Python 패키지는 `app/python-constraints.txt`의 버전으로 설치한다(`requirements.txt`가 끌어오는 패키지까지, 마지막으로 확인한 앱의 버전). pip는 빌드하는 맥의
+  pip 설정(`PIP_*` 환경 변수, `pip.conf`)을 읽지 않는다. 버전을 바꾸는 법은 `app/README.md` 「빌드」에 있다.
+- 처음 내보낼 때 맥이 보이는 문서 폴더 권한 문구는 `app/electron-builder.yml`의 `mac.extendInfo`(`NSDocumentsFolderUsageDescription`)다. 빌드가 `Info.plist`에 이 값이
+  있는지 본다.
 - 앱 버전은 `<YYYYMMDD>-<git 짧은 해시>`이고 `app/version.json`에 쓴다(git 제외). git이 추적하는 파일에 커밋하지 않은 변경이 있으면 빌드가 멈춘다.
 - `verify.sh`는 서명, 앱 Python의 패키지 import, 앱의 서버가 임시 데이터 폴더에서 `/viewer.html` · `/app-mode.js` · `/api/catalogs`에 답하는지, 묶음에 들어가면 안 되는 것
   (`.env.local`, `catalogs/`, `build/`, `user_motions/`, `sets/`, `output/`, `__pycache__`, `node_modules`)이 없는지, 크기를 본다.
@@ -170,8 +187,9 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 
 - 새 파일은 git에 추가하고(`git add` 뒤 커밋) 빌드해야 앱에 들어간다. 추적하지 않는 새 파일은 빌드가 멈추지 않고 그냥 빠진다(작업 트리 검사가 추적하는 파일만 보기 때문이다). 앱에서 import 오류가 나면 이것부터 본다.
 - 서버가 `tools/` 하위 폴더의 파일을 부르게 되면 `build.sh`의 `keep`에 더해야 한다.
-- Python과 패키지는 `requirements.txt`(pytest 제외)를 arm64 휠로만 설치한다. 휠이 없는 패키지가 있으면 빌드가 멈춘다.
-- 앱에는 Node · Chrome · puppeteer · `llama-server` · Rust 엔진이 없다. 앱에 남는 탭의 흐름은 이것을 부르지 않아야 한다.
+- Python과 패키지는 `requirements.txt`를 arm64 휠로만 설치한다. 휠이 없는 패키지가 있으면 빌드가 멈춘다.
+- 앱의 서버가 부를 수 있는 Node · Chrome(puppeteer) · `llama-server` · Rust 엔진은 앱에 없다. 앱에 남는 탭의 흐름은 이것을 부르지 않아야 한다. 창을 그리는
+  Electron 안에는 Chromium이 들어 있지만 서버의 도구가 쓸 수 있는 것이 아니다.
 
 ### 14. 앱 모드가 막는 것
 
@@ -180,8 +198,7 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 `AVATAR_APP`이 없으면 아무것도 막지 않는다. 시험은 `tests/test_app_mode.py` · `tests/viewer_app_mode.js`다.
 
 - 새 기능이 Node나 Chrome을 부르면 앱 모드에서 숨기고 엔드포인트를 `APP_LEFT_OUT`에 더한다(`CLAUDE.md` 「공통」).
-- 앱에 남는 탭이 부르는 엔드포인트는 막지 않는다(`/api/jobs`의 generate · delete, `/api/manifest`, `/api/sets`, `/api/motion-types`, `/api/rig*`, `/api/motion-*`,
-  `/api/item-*`, `/api/user-motions*`, `/api/export/*`, `/api/catalogs*`, `/api/timing`).
+- 앱에 남는 탭이 부르는 엔드포인트는 막지 않는다. 그 목록도 서버 docstring의 같은 문단에 있다.
 
 ### 15. 작업 zip을 저장소에 반영
 
@@ -208,9 +225,9 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 |---|---|
 | `tests/test_app_paths.py` | `AVATAR_DATA_DIR`가 있을 때와 없을 때의 쓰는 곳 |
 | `tests/test_app_mode.py` · `tests/viewer_app_mode.js` | 앱 모드에서 빠지는 탭 · 단추와 404, 앱 모드가 아니면 그대로인 것 |
-| `tests/test_app_like_run.py` | 쓸 수 없는 소스 복사본과 `node`가 없는 `PATH`로 서버를 돌려, 남는 탭의 주요 흐름(카탈로그 불러오기 · 아이템 설정 저장 · 모션 만들기 · 세트 저장 · 내보내기 · 설정 저장)이 통하고 쓴 것이 데이터 · 내보내기 폴더에만 있는지 |
-| `tests/test_work_export.py` | 작업 zip의 파일 목록 · `manifest.json` · API 키가 없음 · 휴지통 모션이 빠짐 |
+| `tests/test_app_like_run.py` | 쓸 수 없는 소스 복사본과 `node`가 없는 `PATH`로 서버를 돌려, 남는 탭의 주요 흐름(카탈로그 불러오기 · 아이템 설정 저장 · 모션 만들기 · 세트 저장 · 내보내기 · 설정 저장)이 통하고 쓴 것이 데이터 · 내보내기 폴더에만 있는지, 서버를 다시 켜도 저장한 설정이 남는지 |
+| `tests/test_work_export.py` | 작업 zip의 파일 목록 · `manifest.json` · API 키가 없음 · 휴지통 모션과 링크 파일이 빠짐 · 내보내기 폴더에 쓸 수 없을 때의 문구 |
 | `tests/test_local_settings.py` · `tests/test_motion_ai.py` | 「이 맥의 Claude Code」 찾기와 `claude` 하위 프로세스의 `PATH` |
-| `app/test/lib.test.js` (`cd app && npm test`) | `lib.js`: 포트 · 서버 환경 · 주소 판정 · 프로세스 종료 · pid 파일 |
+| `app/test/lib.test.js` (`cd app && npm test`) | `lib.js`: 포트 · 서버 환경 · 주소 판정 · 프로세스 종료 · pid 파일(지우지 못해도 시작은 계속) |
 
 화면 확인(다른 맥이나 새 사용자 계정): `.dmg` 설치 → 처음 열기 → 카탈로그 불러오기 → 아바타 모션 생성 → 아이템 저장 → 작업 내보내기 → 창을 닫고 다시 열어 작업이 남았는지.
