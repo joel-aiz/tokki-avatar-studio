@@ -92,7 +92,7 @@ private func pathSetting(_ key: String) -> URL? {
     return path.hasPrefix("/") ? URL(fileURLWithPath: path) : repoDir.appendingPathComponent(path).standardizedFileURL
 }
 
-/// tokki-models' output/ (the models the app and the studio use, Git LFS there): $MODEL_PATH/output, else
+/// tokki-models' output/ (the models the app and the studio use, Git LFS there; the adapters in output/lora/): $MODEL_PATH/output, else
 /// ../tokki-models/output beside this repository.
 private let modelsDir = (pathSetting("MODEL_PATH") ?? repoDir.appendingPathComponent("../tokki-models").standardizedFileURL)
     .appendingPathComponent("output")
@@ -102,7 +102,7 @@ private let modelsDir = (pathSetting("MODEL_PATH") ?? repoDir.appendingPathCompo
 /// each from the environment or .env.local; a pointer of a few bytes before `git lfs pull` is no model).
 private func gemmaFiles() throws -> (base: URL, adapter: URL) {
     let base = pathSetting("ACTING_BASE_FILE") ?? modelsDir.appendingPathComponent("gemma4-e2b-Q6_K-p4-v82k.gguf")
-    let adapter = pathSetting("ACTING_ADAPTER_FILE") ?? modelsDir.appendingPathComponent("acting-gemma-c3e2-f16.gguf")
+    let adapter = pathSetting("ACTING_ADAPTER_FILE") ?? modelsDir.appendingPathComponent("lora").appendingPathComponent("acting-gemma-c3e2-f16.gguf")
     for file in [base, adapter] {
         let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
         if (size ?? 0) < 1_000_000 {
@@ -116,7 +116,7 @@ private func gemmaFiles() throws -> (base: URL, adapter: URL) {
 /// The reaction-emoji adapter put on the same base, or a skip: $ACTING_REACTION_FILE (the environment or .env.local),
 /// else tokki-models' output/ (MODEL_PATH).
 private func reactionFile() throws -> URL {
-    let file = pathSetting("ACTING_REACTION_FILE") ?? modelsDir.appendingPathComponent("reaction-gemma-emoji-v5-f16.gguf")
+    let file = pathSetting("ACTING_REACTION_FILE") ?? modelsDir.appendingPathComponent("lora").appendingPathComponent("reaction-gemma-emoji-v5-f16.gguf")
     let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
     if (size ?? 0) < 1_000_000 {
         print("ActingModel: skipped, no \(file.path) (tokki-models' output/ after git lfs pull there: MODEL_PATH, or ACTING_REACTION_FILE, in .env.local or the environment)")

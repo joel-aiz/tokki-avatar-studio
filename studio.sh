@@ -7,7 +7,7 @@
 #   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
 #                               $MODEL_PATH/output/ (tokki-models' models the app and the studio use, Git LFS there:
 #                               the Gemma base gemma4-e2b-Q6_K-p4-v82k.gguf, the adapters, the old v5
-#                               qwen-acting-v5-Q4_K_M.gguf), else in build/models/, else in $MODEL_PATH/shared/models/
+#                               qwen-acting-v5-Q4_K_M.gguf), else in build/models/, else in $MODEL_PATH/base/models/
 #                               (tokki-models' work, e.g. gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf, the adapter merged),
 #                               or a path (a value with a "/": that file only, from this repository if relative);
 #                               ".gguf" may be left out. Without --model: ACTING_MODEL, if set
@@ -151,14 +151,14 @@ start_model() {  # port, GGUF, env var for its URL, name[, adapter GGUF]: starte
   export "$var=http://127.0.0.1:$port"
 }
 
-find_gguf() {  # a model or adapter by its name or path -> its file ($MODEL_PATH/output/, build/models/, $MODEL_PATH/shared/models/)
+find_gguf() {  # a model or adapter by its name or path -> its file ($MODEL_PATH/output/ and output/lora/, build/models/, $MODEL_PATH/base/models/)
   local name=$1 at places
   if [[ "$name" == */* ]]; then  # a path (absolute, or from this repository): that file only, not looked for elsewhere
     places=("$name" "$name.gguf")
   else
-    places=("$name" "$name.gguf" "$MODEL_PATH/output/$name" "$MODEL_PATH/output/$name.gguf"
+    places=("$name" "$name.gguf" "$MODEL_PATH/output/$name" "$MODEL_PATH/output/$name.gguf" "$MODEL_PATH/output/lora/$name" "$MODEL_PATH/output/lora/$name.gguf"
             "build/models/$name" "build/models/$name.gguf"
-            "$MODEL_PATH/shared/models/$name" "$MODEL_PATH/shared/models/$name.gguf")
+            "$MODEL_PATH/base/models/$name" "$MODEL_PATH/base/models/$name.gguf")
   fi
   for at in "${places[@]}"; do
     if [[ -f "$at" ]]; then
@@ -174,8 +174,8 @@ find_gguf() {  # a model or adapter by its name or path -> its file ($MODEL_PATH
     echo "[models] no file at $name (ACTING_MODEL / ACTING_ADAPTER in .env.local, or --model / --adapter)" >&2
     exit 1
   fi
-  echo "[models] no model $name in $MODEL_PATH/output/, build/models/ or $MODEL_PATH/shared/models/; there:" >&2
-  ls "$MODEL_PATH/output" build/models "$MODEL_PATH/shared/models" 2>/dev/null | grep '\.gguf$' >&2 || true
+  echo "[models] no model $name in $MODEL_PATH/output/, output/lora/, build/models/ or $MODEL_PATH/base/models/; there:" >&2
+  ls "$MODEL_PATH/output" "$MODEL_PATH/output/lora" build/models "$MODEL_PATH/base/models" 2>/dev/null | grep '\.gguf$' >&2 || true
   exit 1
 }
 

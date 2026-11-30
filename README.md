@@ -49,7 +49,7 @@ tokki-models의 `output/`에 Git LFS로 모여 있다(`output/README.md`). tokki
 ```
 
 매번 켜려면 `.env.local`에 `ACTING_MODEL=gemma4-e2b-Q6_K-p4-v82k`와 `ACTING_ADAPTER=acting-gemma-c3e2-f16`을 적는다.
-어댑터를 합친 파일(`gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`, 판정이 같다), 줄이기 전 파일, 2차는 tokki-models 의 `shared/models/`에
+어댑터를 합친 파일(`gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`, 판정이 같다), 줄이기 전 파일, 2차는 tokki-models 의 `base/models/`에
 있고(`MODEL_PATH`) `--model=` 하나로 켠다. 예전 모델 v5(`qwen-acting-v5-Q4_K_M.gguf`, 1.3 GB, tokki-models `output/`)는
 `--model=qwen-acting-v5-Q4_K_M`으로 켠다. 대사 모델(`--writer`)은 `WRITER_MODEL`에 GGUF 경로를 적어야 켜진다.
 모델 변수 전체는 `docs/face-acting.md`의 "모델 켜기"에 있다.

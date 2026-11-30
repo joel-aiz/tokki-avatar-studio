@@ -169,7 +169,7 @@ def test_the_models_come_from_tokki_models_output(monkeypatch, tmp_path):
     try:
         importlib.reload(engine_package)
         assert engine_package.MODELS == (tmp_path / "output" / "gemma4-e2b-Q6_K-p4-v82k.gguf",
-                                         tmp_path / "output" / "acting-gemma-c3e2-f16.gguf")
+                                         tmp_path / "output" / "lora" / "acting-gemma-c3e2-f16.gguf")
         monkeypatch.delenv("MODEL_PATH")
         importlib.reload(engine_package)
         assert engine_package.MODELS[0] == ROOT.parent / "tokki-models" / "output" / "gemma4-e2b-Q6_K-p4-v82k.gguf"

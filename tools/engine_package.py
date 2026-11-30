@@ -6,7 +6,7 @@ usage: .venv/bin/python tools/engine_package.py [--platforms ios android] [--mod
        ios/ActingModel/    with --model: the Swift package that runs the acting model (llama.xcframework)
        ios/models/         with --model: the model's own files, the Gemma 4 base (gemma4-e2b-Q6_K-p4-v82k.gguf, 2.09 GB)
                            and the acting adapter put on it (acting-gemma-c3e2-f16.gguf, 48 MB), from tokki-models'
-                           output/ (MODEL_PATH, else ../tokki-models; Git LFS there: `git lfs pull` in tokki-models
+                           output/ (the base) and output/lora/ (the adapter) (MODEL_PATH, else ../tokki-models; Git LFS there: `git lfs pull` in tokki-models
                            first). --no-model-file leaves them out, for an app that brings its own.
                            The model judges a message only with both: the package that runs it and its files
        ios/bundle/         the whole catalog's data the engine reads (pipeline/engine_bundle.py --all)
@@ -43,7 +43,7 @@ OUT = Path(os.environ.get("AVATAR_ENGINE_PACKAGE") or ROOT / "build" / "engine_p
 # the model files the app and the studio use: tokki-models' output/ (Git LFS there)
 OUTPUT = Path(os.environ.get("MODEL_PATH") or ROOT.parent / "tokki-models") / "output"
 # the acting model the iOS example bundles: the base and the acting adapter put on it
-MODELS = (OUTPUT / "gemma4-e2b-Q6_K-p4-v82k.gguf", OUTPUT / "acting-gemma-c3e2-f16.gguf")
+MODELS = (OUTPUT / "gemma4-e2b-Q6_K-p4-v82k.gguf", OUTPUT / "lora" / "acting-gemma-c3e2-f16.gguf")
 GUIDE = ROOT / "docs" / "engine-app-guide.md"  # how an app uses the engine and what changed: goes with the package
 
 PLATFORMS = {"ios": "iOS", "android": "Android"}  # in the order they are built and shown
