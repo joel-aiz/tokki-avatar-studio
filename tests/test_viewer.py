@@ -631,7 +631,7 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
                              check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["opened"] == {"open": True, "gen": True, "export": True, "text": "Lottie 내보내기", "disabled": True,
-                               "label": "선택 끝내기"}
+                               "gif": {"text": "GIF로 내보내기", "disabled": True}, "label": "선택 끝내기"}
     assert shown["picked"]["text"] == "Lottie 내보내기 (2)" and not shown["picked"]["disabled"]
     # where they went in a notice at the bottom right; pressed, the server opens that folder in the Finder and the bar goes
     assert shown["note"] == {"text": f"Lottie 2개를 저장했습니다output/{folder}클릭하면 Finder에서 엽니다✕", "bars": 1}, shown["note"]
@@ -646,6 +646,68 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
         assert (marker["format"], marker["name"], marker["motion"]["name"]) == (1, name, name)
         assert (marker["kind"], marker["label"]) == catalog_rig.motion_labels()[name]
     assert shown["closed"]["open"] is False and shown["closed"]["label"] == "선택"
+
+
+def _gif_export(store, out_dir, fail="", error=""):
+    """What tests/viewer_export.js prints when it exports the motions wave and smile with GIF로 내보내기 (`fail`: the
+    motions, comma-separated, whose GIF the page is told the server refuses, in the words of `error`: by default those for
+    a Lottie over 300 frames), the server writing under out_dir/output."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "EXPORT_KIND": "gif", "EXPORT_FAIL": fail, "EXPORT_FAIL_ERROR": error}
+    for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(out_dir / "output"),
+                                  "AVATAR_REVEAL_LOG": str(out_dir / "reveal.jsonl")}):
+        done = subprocess.run(["node", str(ROOT / "tests" / "viewer_export.js"), url,
+                               json.dumps(SELECTIONS["face2"]), "wave", "smile"],
+                              capture_output=True, text=True, cwd=ROOT, env=env)
+    assert done.returncode == 0, done.stderr[-1500:]  # (the script's own error, not only that it failed)
+    return json.loads(done.stdout)
+
+
+def test_picked_motions_are_exported_as_gifs(store, tmp_path):  # noqa: F811
+    """GIF로 내보내기: the motions picked under 선택 are written together to a new output/<YYYY-MM-DD_NN>/<motion>.gif."""
+    folder = f"{datetime.date.today().isoformat()}_01"
+    shown = _gif_export(store, tmp_path)
+    assert shown["opened"]["gif"] == {"text": "GIF로 내보내기", "disabled": True}
+    assert shown["picked"]["gif"] == {"text": "GIF로 내보내기 (2)", "disabled": False}
+    # while the first GIF is being made: it says so, and the Lottie button is shut too
+    assert shown["during"]["gif"] == {"text": "GIF 만드는 중 1/2", "disabled": True}, shown["during"]
+    assert shown["during"]["disabled"] is True, shown["during"]
+    assert shown["note"] == {"text": f"GIF 2개를 저장했습니다output/{folder}클릭하면 Finder에서 엽니다✕", "bars": 1}, shown["note"]
+    assert sorted(p.name for p in (tmp_path / "output").iterdir()) == [folder]  # (both motions in one folder)
+    assert sorted(p.name for p in (tmp_path / "output" / folder).iterdir()) == ["smile.gif", "wave.gif"]  # (no .json)
+    for name in ("wave", "smile"):
+        lottie = shown["composed"][name]
+        with Image.open(tmp_path / "output" / folder / f"{name}.gif") as gif:
+            # (Pillow joins neighbouring frames that are the same, so n_frames can be under the Lottie's frames)
+            assert gif.format == "GIF" and gif.width <= 400 and gif.info["loop"] == 0
+            assert 2 <= gif.n_frames <= round(lottie["op"] - lottie.get("ip", 0)), (name, gif.n_frames)
+    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "선택"
+
+
+def test_a_motion_that_cannot_be_a_gif_is_left_out_of_the_gif_export(store, tmp_path):  # noqa: F811
+    """The server refuses one motion's GIF (400): that one is left out, the rest go on, and a toast says how many were left out."""
+    folder = f"{datetime.date.today().isoformat()}_01"
+    one = _gif_export(store, tmp_path / "one", fail="wave")  # (the first fails: the second makes the folder)
+    # (the notice stays till it is closed: it says how many were left out, as it says how many were not generated)
+    assert one["note"]["text"] == (f"GIF 1개를 저장했습니다 (GIF로 만들지 못한 1개는 건너뛰었습니다)"
+                                   f"output/{folder}클릭하면 Finder에서 엽니다✕"), one["note"]
+    assert one["gifRequests"] == ["wave", "smile"]
+    assert [p.name for p in (tmp_path / "one" / "output" / folder).iterdir()] == ["smile.gif"]
+    assert one["toast"].startswith("GIF로 만들지 못해 건너뛴 모션 1개: ") and "301프레임" in one["toast"], one["toast"]
+    every = _gif_export(store, tmp_path / "all", fail="wave,smile")
+    assert every["note"] is None and list((tmp_path / "all" / "output").glob("*")) == []  # (no folder, no notice)
+    assert every["toast"].startswith("GIF로 만들지 못해 건너뛴 모션 2개: "), every["toast"]
+
+
+def test_a_gif_export_stops_at_a_refusal_that_is_not_the_motions_own(store, tmp_path):  # noqa: F811
+    """The server answers 400 for more than a Lottie that cannot be a GIF (the export folder cannot be written...): that is
+    no motion's fault and every motion would meet it, so the 내보내기 stops at the first, as a Lottie export does, and the
+    toast says why."""
+    said = "내보내기 폴더에 쓸 수 없습니다 (시스템 설정에서 허용하세요)"
+    shown = _gif_export(store, tmp_path, fail="wave", error=said)
+    assert shown["gifRequests"] == ["wave"], shown["gifRequests"]  # (smile was never asked)
+    assert shown["note"] is None and list((tmp_path / "output").glob("*")) == []
+    assert shown["toast"] == f"내보내지 못했습니다: {said}", shown["toast"]
 
 
 def test_the_acting_tab_acts_a_sample_script(server, tmp_path):

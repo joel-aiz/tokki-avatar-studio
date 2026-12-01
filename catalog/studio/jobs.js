@@ -59,6 +59,8 @@
     const exportable = picked.filter((n) => rigCtx.ready?.(n)).length;
     if (!rigExporting) $("btn-export-picked").textContent = exportable ? `Lottie 내보내기 (${exportable})` : "Lottie 내보내기";
     $("btn-export-picked").disabled = !exportable || rigExporting;
+    if (!rigExporting) $("btn-export-picked-gif").textContent = exportable ? `GIF로 내보내기 (${exportable})` : "GIF로 내보내기";
+    $("btn-export-picked-gif").disabled = !exportable || rigExporting;
   }
   $("pick-all").onchange = (e) => {
     visibleMotionNames().forEach((n) => (e.target.checked ? rigChecked.add(n) : rigChecked.delete(n)));
@@ -81,30 +83,45 @@
   $("btn-del-picked").onclick = () => deleteMotions([...rigChecked]);
 
   // 내보내기: the picked motions composed as the preview plays them, each saved by the server as a Lottie JSON in
-  // output/<YYYY-MM-DD_NN>/<motion>.json, one new folder per 내보내기 (POST api/export/lottie); the ones not generated
-  // for this avatar are left out
-  async function exportMotions(names) {
+  // output/<YYYY-MM-DD_NN>/<motion>.json (kind "lottie", POST api/export/lottie) or as a GIF in <motion>.gif (kind "gif",
+  // POST api/motion-create/export-gif: to share and look at, it cannot be taken in again), one new folder per 내보내기;
+  // the ones not generated for this avatar are left out
+  async function exportMotions(names, kind = "lottie") {
+    const gif = kind === "gif", button = $(gif ? "btn-export-picked-gif" : "btn-export-picked");
     const sel = rigCtx.sel, todo = names.filter((n) => rigCtx.ready?.(n));
     if (!todo.length) return;
     rigExporting = true;
     updatePickButtons();
-    const saved = [];
+    const saved = [], skipped = [];  // (skipped: GIFs the server refused, { name, message })
     try {
       for (const name of todo) {
-        $("btn-export-picked").textContent = `내보내는 중 ${saved.length + 1}/${todo.length}`;
+        button.textContent = `${gif ? "GIF 만드는 중" : "내보내는 중"} ${saved.length + 1}/${todo.length}`;
         const { data } = await composeMotion(sel, name);
         if (!data) continue;
-        saved.push(await fetchJson("api/export/lottie", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          // (the first motion makes the folder, the rest go into it)
-          body: JSON.stringify({ motion: name, lottie: data, ...(saved.length ? { folder: saved[0].folderName } : {}) }),
-        }));
+        try {
+          saved.push(await fetchJson(gif ? "api/motion-create/export-gif" : "api/export/lottie", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            // (the first motion saved makes the folder, the rest go into it)
+            body: JSON.stringify({ motion: name, lottie: data, ...(saved.length ? { folder: saved[0].folderName } : {}) }),
+          }));
+        } catch (e) {
+          // (the server refusing this motion's own Lottie as a GIF: a 400 saying "lottie: ..." (over 300 frames...): that
+          // motion is left out and the rest go on. Any other failure stops the 내보내기, as a Lottie export's does: a 400
+          // is also an export folder that cannot be written or a tool that is missing, which every motion would meet)
+          if (!gif || e.status !== 400 || !e.message.startsWith("lottie:")) throw e;
+          skipped.push({ name, message: e.message });
+        }
       }
-      const left = names.length - saved.length;
+      const left = names.length - saved.length - skipped.length;
+      // (the ones left out of a GIF 내보내기: the toast says why of the first, and is gone in 2 s; the notice below says how
+      // many, and stays till it is closed. When every one was left out there is only the toast)
+      if (skipped.length) toast(`GIF로 만들지 못해 건너뛴 모션 ${skipped.length}개: ${motionLabel(skipped[0].name)} — ${skipped[0].message}`);
+      const leftOut = [...(left ? [`생성되지 않은 ${left}개는 뺐습니다`] : []),
+                        ...(skipped.length ? [`GIF로 만들지 못한 ${skipped.length}개는 건너뛰었습니다`] : [])];
       // (where they went in a notice: pressed, the folder in the Finder)
-      if (saved.length) noteSaved(`Lottie ${saved.length}개를 저장했습니다${left ? ` (생성되지 않은 ${left}개는 뺐습니다)` : ""}`,
+      if (saved.length) noteSaved(`${gif ? "GIF" : "Lottie"} ${saved.length}개를 저장했습니다${leftOut.length ? ` (${leftOut.join(", ")})` : ""}`,
                                   saved[0].folder);
-      else toast("내보낼 수 있는 모션이 없습니다");
+      else if (!skipped.length) toast("내보낼 수 있는 모션이 없습니다");
     } catch (e) {
       toast("내보내지 못했습니다: " + e.message + (saved.length ? ` (${saved.length}개는 저장됨)` : ""));
     } finally {
@@ -113,6 +130,7 @@
     }
   }
   $("btn-export-picked").onclick = () => exportMotions([...rigChecked]);
+  $("btn-export-picked-gif").onclick = () => exportMotions([...rigChecked], "gif");
 
   async function startJob({ motions = null, force = false, action = "generate", sel = selection, items = null } = {}) {
     try {
