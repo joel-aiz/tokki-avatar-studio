@@ -40,6 +40,7 @@
   let rigCtx = { sel: {}, items: [], faceOk: false, busy: false };
   const rigChecked = new Set();  // motions picked with the card checkboxes
   let rigExporting = false;  // 내보내기 going (exportMotions)
+  let rigReleasing = false;  // 릴리즈 going (releasePicked)
   const visibleMotionNames = () => Object.keys(manifest?.motions || {})
     .filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
   // how many of the set's items have the motion's fragment
@@ -61,6 +62,9 @@
     $("btn-export-picked").disabled = !exportable || rigExporting;
     if (!rigExporting) $("btn-export-picked-gif").textContent = exportable ? `GIF로 내보내기 (${exportable})` : "GIF로 내보내기";
     $("btn-export-picked-gif").disabled = !exportable || rigExporting;
+    // (a release is of every item: it needs none of the picked motions made for this avatar, only a pick)
+    if (!rigReleasing) $("btn-release-picked").textContent = picked.length ? `Lottie 릴리즈 (${picked.length})` : "Lottie 릴리즈";
+    $("btn-release-picked").disabled = !picked.length || rigReleasing || rigExporting;
   }
   $("pick-all").onchange = (e) => {
     visibleMotionNames().forEach((n) => (e.target.checked ? rigChecked.add(n) : rigChecked.delete(n)));
@@ -131,6 +135,88 @@
   }
   $("btn-export-picked").onclick = () => exportMotions([...rigChecked]);
   $("btn-export-picked-gif").onclick = () => exportMotions([...rigChecked], "gif");
+
+  // 릴리즈: the picked motions made into the parts of every item, and the list the service reads them by, in a new
+  // output/<YYYY-MM-DD_NN>/lottie-release (a server job, POST api/lottie-release; it has nothing to do with the avatar being
+  // edited, which 「Lottie 내보내기」 is of). The server says first whether it can (POST api/lottie-release/check): a motion
+  // it cannot release stops all of it, the note says which and why, and the ones that could go do not go alone. Then the
+  // person confirms (it takes minutes) and the job is followed. Its progress is the server's message (「생성 n/m」, then
+  // 「조립 n/m」): done and total start again in each part, so the button says the message and shows no bar.
+  // Whatever stops it is told in the note (#release-note: it stays till it is closed or the next press), the toast only
+  // says to read it: a person who waited minutes for a release looks at the screen long after a toast (1.8 s) is gone.
+  async function releasePicked() {
+    const names = [...rigChecked];
+    if (rigReleasing || !names.length) return;  // (a press while it goes does nothing)
+    const button = $("btn-release-picked"), started = performance.now();
+    const post = (url) => fetchJson(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify({ motions: names }) });
+    // where it was when it stopped: "check" (nothing is started), "start" (the job asked for), "poll" (its progress asked for:
+    // the job may go on without the page), then "report" (the job is over)
+    let stage = "check";
+    rigReleasing = true;
+    noteBox("release-note", "");
+    updatePickButtons();
+    button.textContent = "Lottie 릴리즈 확인 중";
+    try {
+      const check = await post("api/lottie-release/check");
+      const refused = [...(check.blocked || []), ...(check.unsupported || [])];  // (blocked first)
+      if (refused.length) {
+        noteBox("release-note", ["Lottie 릴리즈를 시작하지 않았습니다. 아래 모션은 릴리즈할 수 없습니다.",
+          ...refused.map((r) => `- ${motionLabel(r.motion)} (${r.motion}): ${r.reason}`),
+          "선택에서 빼고 다시 눌러 주세요."].join("\n"));
+        return;
+      }
+      const toGenerate = check.toGenerate ?? check.items;  // (the items whose pieces the release makes first: they are the minutes; not told: all)
+      if (!confirm(`Lottie 릴리즈를 시작할까요?\n모션 ${names.length}개를 모든 아이템 ${check.items}개(이 중 생성이 필요한 아이템 ${toGenerate}개)의 파츠 Lottie로 만듭니다.` +
+                   (check.unsupportedItems ? `\n릴리즈하지 않는 아이템 ${check.unsupportedItems}개는 목록에 적기만 합니다.` : "") +
+                   (toGenerate ? "\n몇 분 걸립니다." : "\n생성은 필요 없고 목록과 파일만 만듭니다."))) return;
+      stage = "start";
+      let job = await post("api/lottie-release");
+      stage = "poll";
+      button.textContent = `Lottie 릴리즈 중 · ${job.message || "대기 중"}`;
+      for (;;) {  // (as pollJob: asked at once, then every 0.7 s)
+        job = await fetchJson(`api/jobs/${job.id}`);
+        if (job.state === "done" || job.state === "failed") break;
+        button.textContent = `Lottie 릴리즈 중 · ${job.message || "대기 중"}`;
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      stage = "report";
+      reportTiming("job release", performance.now() - started, { state: job.state });
+      if (job.state === "done") {
+        const { summary, folder } = job.result;
+        // (an item whose pieces could not be made is listed as it is in the release's list: how many items, not how many motions)
+        const left = new Set((summary.failed || []).map((f) => `${f.slot}/${f.item}`)).size;
+        // (the folder, not the release inside it: what POST api/export/reveal opens)
+        noteSaved(`Lottie 릴리즈 ${(summary.motions || names).length}개 모션을 저장했습니다${left ? ` (생성 못 한 아이템 ${left}개)` : ""}`, folder);
+      } else {
+        // (the server says 「실패: …」)
+        noteBox("release-note", "Lottie 릴리즈를 하지 못했습니다: " + (job.message || "").replace(/^실패: /, ""));
+        toast("Lottie 릴리즈를 하지 못했습니다. 이유는 위 안내를 보세요");
+      }
+      // (the job made pieces: the cards of this avatar that waited for them play now. The release is over and saved, or
+      // it failed in its own words above: a page that cannot be drawn again is no release that failed, it goes to the console)
+      try {
+        await refreshManifest();
+        if (mode === "motion") renderMotion().catch((e) => console.error("release: the cards were not drawn again after the release", e));  // (not waited for)
+      } catch (e) { console.error("release: the pieces list was not read again after the release", e); }
+    } catch (e) {
+      if (stage === "poll") {  // (the job is the server's: it may still run, write the folder, and no notice comes)
+        noteBox("release-note", "진행 상태를 받지 못했습니다. 릴리즈는 서버에서 계속 돌 수 있습니다. " +
+                                "끝나도 저장 알림이 뜨지 않으니 잠시 뒤 출력 폴더를 확인해 주세요.");
+        toast("진행 상태를 받지 못했습니다. 위 안내를 보세요");
+      } else {
+        // (the check failed: no job was asked for yet; any later answer of the server is a release that did not go)
+        const how = stage === "check" ? "시작하지" : "하지";
+        noteBox("release-note", `Lottie 릴리즈를 ${how} 못했습니다: ${e.message}`);
+        toast(`Lottie 릴리즈를 ${how} 못했습니다. 이유는 위 안내를 보세요`);
+      }
+    } finally {
+      rigReleasing = false;
+      updatePickButtons();
+    }
+  }
+  $("btn-release-picked").onclick = releasePicked;
+  $("btn-release-note-close").onclick = () => noteBox("release-note", "");
 
   async function startJob({ motions = null, force = false, action = "generate", sel = selection, items = null } = {}) {
     try {

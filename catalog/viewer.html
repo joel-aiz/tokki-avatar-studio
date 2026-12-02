@@ -409,6 +409,7 @@
   .need-note:has(.need-acts) > span:first-child { padding-top: 6px; }  /* its first line level with the buttons' text */
   .need-note .need-acts { display: flex; flex: none; gap: 6px; margin-left: auto; }
   .need-note .danger { border-color: var(--danger); }
+  #release-note .need-text { white-space: pre-line; }  /* a line for each motion that cannot be released */
   /* while a job runs the bar says how far it is, and fills from the left as it goes (--pct) */
   .need-note.busy { background: linear-gradient(to right, color-mix(in srgb, var(--accent) 22%, var(--accent-soft)) var(--pct, 0%),
                                                 var(--accent-soft) var(--pct, 0%)); }
@@ -921,12 +922,17 @@
             <button type="button" class="danger" id="btn-reset-inline">초기화</button>
           </span>
         </div>
+        <!-- 「Lottie 릴리즈」 (jobs.js releasePicked): why a release did not start; stays till closed or the next press -->
+        <div class="warn need-note" id="release-note" hidden>
+          <span class="need-text"></span>
+          <span class="need-acts"><button type="button" id="btn-release-note-close" aria-label="안내 닫기" title="이 안내를 닫습니다">✕</button></span>
+        </div>
         <div class="note info" id="motion-summary"></div>
         <div class="status-chips" id="motion-items"></div>
         <div class="filter-row">
           <nav class="chips" id="motion-filter"></nav>
           <nav class="chips motion-type" id="motion-type" hidden></nav>
-          <button type="button" id="btn-pick-motions" aria-pressed="false" title="모션을 여러 개 골라 한 번에 생성 · Lottie 내보내기 · GIF로 내보내기 · 초기화합니다">선택</button>
+          <button type="button" id="btn-pick-motions" aria-pressed="false" title="모션을 여러 개 골라 한 번에 생성 · Lottie 내보내기 · GIF로 내보내기 · Lottie 릴리즈 · 초기화합니다">선택</button>
           <button type="button" id="btn-check-motions" title="이 아바타의 모든 모션을 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔을 봅니다">점검</button>
           <button type="button" id="btn-trash" aria-pressed="false" title="지운 디자이너 모션을 복구하거나 영구 삭제합니다">휴지통 (0)</button>
         </div>
@@ -939,6 +945,7 @@
           <button type="button" class="primary" id="btn-gen-picked" title="선택한 모션을 생성합니다. 이미 있으면 덮어씁니다">생성</button>
           <button type="button" class="primary" id="btn-export-picked" title="선택한 모션을 미리보기에서 재생되는 그대로 output/&lt;날짜_번호&gt;/&lt;모션&gt;.json 에 저장합니다. 생성되지 않은 모션은 뺍니다">Lottie 내보내기</button>
           <button type="button" class="primary" id="btn-export-picked-gif" title="선택한 모션을 미리보기에서 재생되는 그대로 output/&lt;날짜_번호&gt;/&lt;모션&gt;.gif 에 저장합니다. 공유해서 확인하는 용도이고 다시 가져올 수는 없습니다. 생성되지 않은 모션은 뺍니다">GIF로 내보내기</button>
+          <button type="button" class="primary" id="btn-release-picked" title="고른 모션을 모든 아이템의 파츠 Lottie와 서비스용 목록으로 저장합니다. 지금 편집 중인 조합과 상관없습니다">Lottie 릴리즈</button>
           <button type="button" class="danger" id="btn-del-picked" title="선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)">초기화</button>
         </div>
         <div class="cards" id="motion-cards"></div>

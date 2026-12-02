@@ -340,7 +340,7 @@ def test_the_motion_tab_has_the_create_card_and_the_settings():
     assert "new-motion" in js  # the '+' card's class
 
 
-STUDIO_SCRIPTS = ["rig_engine.js", "studio/avatar.js", "studio/motion.js", "studio/checks.js", "studio/acting.js",
+STUDIO_SCRIPTS = ["rig_engine.js", "studio/avatar-core.js", "studio/avatar.js", "studio/motion.js", "studio/checks.js", "studio/acting.js",
                   "studio/rig.js", "studio/chat.js", "studio/jobs.js", "studio/settings.js", "studio/create.js",
                   "studio/plan.js", "studio/brief.js", "studio/history.js", "studio/package.js", "studio/items.js",
                   "studio/itemedit.js", "studio/main.js"]
@@ -1399,3 +1399,17 @@ def test_the_acting_tab_streams_an_answer_in(server, tmp_path):
     cap = json.loads(out)["caption"]
     assert cap and cap["said"] <= cap["arrived"] <= cap["length"]
     assert cap["arrived"] < cap["length"]  # 2.5 s in at 6 characters a second: still coming in
+
+
+def test_the_selection_core_gives_the_results_it_gave_before_it_moved(server):
+    """The studio's selection · rules · palette calculations (catalog/studio/avatar-core.js, which the release viewer
+    page loads too) give, in the page, what they gave in avatar.js before they moved: resolveAvatar,
+    effectiveSelection and disableState of every SELECTIONS entry, defaultSelection(), and applySelection of the
+    default with one item swapped in (tests/fixtures/viewer_core_expected.json, written by tests/viewer_core.js)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_core.js"), server, json.dumps(SELECTIONS)],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    expected = json.loads((ROOT / "tests" / "fixtures" / "viewer_core_expected.json").read_text())
+    got = json.loads(out)
+    assert got.keys() == expected.keys()
+    for key in expected:
+        assert got[key] == expected[key], key

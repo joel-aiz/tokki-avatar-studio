@@ -6,10 +6,10 @@
 // with its 카탈로그 불러오기 (every studio script takes the catalog as given, so none is loaded then).
 "use strict";
 
-  const STUDIO_SCRIPTS = ["rig_engine.js", "studio/avatar.js", "studio/motion.js", "studio/checks.js", "studio/acting.js",
-    "studio/rig.js", "studio/chat.js", "studio/jobs.js", "studio/settings.js", "studio/create.js", "studio/plan.js",
-    "studio/brief.js", "studio/history.js", "studio/package.js", "studio/items.js", "studio/itemedit.js",
-    "studio/main.js"];
+  const STUDIO_SCRIPTS = ["rig_engine.js", "studio/avatar-core.js", "studio/avatar.js", "studio/motion.js", "studio/checks.js",
+    "studio/acting.js", "studio/rig.js", "studio/chat.js", "studio/jobs.js", "studio/settings.js", "studio/create.js",
+    "studio/plan.js", "studio/brief.js", "studio/history.js", "studio/package.js", "studio/items.js",
+    "studio/itemedit.js", "studio/main.js"];
 
   (() => {
     const put = (src, onload) => {
