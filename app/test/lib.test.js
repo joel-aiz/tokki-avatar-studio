@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { spawn, execFileSync } = require('node:child_process');
 
 const lib = require('../lib');
@@ -157,6 +158,39 @@ test('isOpenableUrl: web and mail addresses only', () => {
   assert.equal(lib.isOpenableUrl('vscode://file/etc/passwd'), false);
   assert.equal(lib.isOpenableUrl('not a url'), false);
   assert.equal(lib.isOpenableUrl(undefined), false);
+});
+
+test('isAppPage: the file address of that page, with or without a query', () => {
+  const login = pathToFileURL('/x/pages/login.html').href;
+  assert.equal(lib.isAppPage(login, '/x/pages', 'login.html'), true);
+  assert.equal(lib.isAppPage(`${login}?reason=none`, '/x/pages', 'login.html'), true);
+  assert.equal(lib.isAppPage(`${login}?offline=1&error=network`, '/x/pages', 'login.html'), true);
+  const spaced = pathToFileURL('/Users/조엘/My App/pages/login.html').href;
+  assert.equal(lib.isAppPage(spaced, '/Users/조엘/My App/pages', 'login.html'), true, 'a folder with spaces and Korean letters');
+});
+
+test('isAppPage: another page, another folder, another scheme or host is not that page', () => {
+  assert.equal(lib.isAppPage(pathToFileURL('/x/pages/stopped.html').href, '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage(pathToFileURL('/x/pages/login.html.evil').href, '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage(pathToFileURL('/x/pages/sub/login.html').href, '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage(`${pathToFileURL('/x/pages/login.html').href}#x`, '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('file:///tmp/login.html', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('file:///x/pages/../login.html', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('file:///x/pages/%6Cogin.html', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('file://evil.example/x/pages/login.html', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('http://127.0.0.1:1/login.html', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('http://127.0.0.1:1/x/pages/login.html', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('https://example.com/x/pages/login.html', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('about:blank', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('javascript:alert(1)', '/x/pages', 'login.html'), false);
+});
+
+test('isAppPage: nothing, or something that is not an address, is not a page', () => {
+  assert.equal(lib.isAppPage(undefined, '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage(null, '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage('not a url', '/x/pages', 'login.html'), false);
+  assert.equal(lib.isAppPage({}, '/x/pages', 'login.html'), false);
 });
 
 // The pids in a process group (pgrep -g), empty when none is left.

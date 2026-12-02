@@ -7,7 +7,7 @@ Avatar Studio 앱은 저장소 · Python · 터미널 없이 스튜디오를 쓰
 앱 안에 들어 있다. 앱을 새 버전으로 바꿔도 작업은 앱 밖의 사용자 폴더에 남는다.
 
 - 1~10절: 디자이너용(설치와 사용)
-- 11~16절: 개발자용(빌드, 앱에 넣는 것, 막는 기능, 작업 zip을 저장소에 반영하는 법)
+- 11~17절: 개발자용(빌드, 앱에 넣는 것, 막는 기능, 작업 zip을 저장소에 반영하는 법, 로그인 설정)
 
 ## 디자이너용
 
@@ -40,7 +40,17 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
 
 ### 4. 쓰는 법
 
-- 처음 열면 「스튜디오를 켜는 중…」이 뜨고, 서버가 준비되면 「카탈로그 없음 · 카탈로그 불러오기」 화면이 나온다. 개발자에게 받은
+- **저장한 로그인이 없으면(처음 열 때, 로그아웃한 뒤) 앱이 구글 로그인을 먼저 묻는다.** 「구글로 로그인」을 누르면 기본 브라우저가 열린다. 회사 구글 계정으로 로그인하고 앱으로 돌아온다. 회사 도메인의 계정만 통과한다(개인 계정과
+  다른 회사 계정은 「회사 계정이 아닙니다」로 거절된다). 로그인할 때마다 구글의 동의 화면이 뜬다. 로그인이 끝나야 스튜디오가 켜진다.
+- 한 번 로그인하면 기억한다. 앱을 다시 열 때마다 앱이 구글에 로그인이 아직 유효한지 조용히 확인한다. 구글이 거절하거나 앱의 확인을 통과하지 못하면(계정이 정지됐거나, 접근이 취소됐거나, 회사 계정이 아닌 경우)
+  저장한 로그인을 지우고 로그인 화면이 뜬다. 인터넷이 없어도 마지막으로 확인한 뒤 7일까지는 그냥 열린다. 7일이 지나면 「인터넷에 연결해 로그인을 확인해야 합니다」와 「다시 시도」가
+  뜬다. 맥의 키체인을 쓸 수 없으면 로그인을 저장하지 못하므로 열 때마다 로그인한다.
+- 앱은 ad hoc 서명이라서, 새 버전을 설치하고 처음 열면 맥이 키체인 접근을 물을 수 있다. 「항상 허용」을 누른다.
+- 로그아웃: 메뉴 「Avatar Studio」 → 「로그아웃」. 서버와 돌고 있던 작업을 멈추고, 저장한 로그인을 지우고, 로그인 화면을 보인다. 앱이 켜지는 중이거나 로그인 중이거나 다시 시작하는 중이거나
+  이미 로그아웃하는 중이면 아무 일도 일어나지 않는다. 잠시 뒤 다시 누른다.
+- 「구글로 로그인」을 누르면 단추가 흐려지고 「브라우저에서 로그인을 마치세요. 브라우저 창을 닫았다면 5분 뒤 다시 시도할 수 있습니다. 바로 다시 하려면 앱을 종료하고 다시 여세요.」가 뜬다.
+  브라우저 창을 그냥 닫으면 앱은 5분 동안 기다리고, 그동안 단추를 다시 누를 수 없다. 5분이 지나면 「로그인 시간이 지났습니다」가 뜨고 단추가 다시 켜지므로 그때 다시 누른다. 기다리지 않으려면 앱을 종료하고 다시 연다.
+- 로그인이 끝나면 「스튜디오를 켜는 중…」이 뜨고, 서버가 준비되면 「카탈로그 없음 · 카탈로그 불러오기」 화면이 나온다. 개발자에게 받은
   마스터 카탈로그 json을 불러오는 것으로 시작한다(`docs/catalog-versions.md`). 불러올 때 카탈로그의 에셋을 내려받으므로 인터넷이 필요하다.
 - 화면과 동작은 저장소 스튜디오의 같은 탭과 같다. 없는 탭은 9절이다.
 - 앱은 하나만 뜬다. 앱을 한 번 더 열면 열려 있는 창이 앞으로 온다.
@@ -77,6 +87,7 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
 | `.env.local` | 모션 만들기 AI 설정(API 키 포함). 앱이 켜질 때 읽는다. 남에게 보내지 않는다 |
 | `catalog/motion_types.json` | 스튜디오에서 저장한 스페셜 아이템의 모션 타입(저장한 적이 있을 때만) |
 | `electron/` | 앱 창(Electron)이 스스로 쓰는 파일. 작업이 아니다 |
+| `electron/auth.json` | 로그인 기억. 구글 로그인 토큰(refresh token) · 이메일 · 마지막으로 구글에 확인한 시각을 묶어 맥 키체인의 키로 암호화한 파일이다(`safeStorage`). 지우면 다음에 열 때 다시 로그인한다 |
 
 내보내기 폴더에는 `<날짜_NN>/`(Lottie · GIF)과 `work-<날짜_NN>.zip`(8절)이 쌓인다. 로그는 10 MB를 넘으면 앱을 켤 때 `server.log.1`로 넘어가고
 새 `server.log`가 시작된다. 앱은 자기 묶음(`Avatar Studio.app`) 안에는 아무것도 쓰지 않는다.
@@ -139,6 +150,7 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
 
 - `app/main.js` · `lib.js`가 창을 만들고 빈 포트에 서버(`tools/studio_server.py`)를 앱 안의 Python으로 띄운다. 창을 닫으면 서버의 프로세스 그룹을 통째로 끝낸다.
   동작과 파일은 `app/README.md`의 「동작」 · 「파일」에 있다.
+- 패키지된 앱은 서버를 띄우기 전에 구글 로그인을 거친다(`app/auth.js` · `gate.js` · `pages/login.html`). 로그인을 통과하기 전에는 서버를 띄우지 않는다. 17절에 있다.
 - 서버 환경은 `AVATAR_APP=1`, `AVATAR_DATA_DIR=~/Library/Application Support/Avatar Studio`, `AVATAR_OUTPUT_DIR=~/Documents/Avatar Studio/Exports`,
   `PYTHONDONTWRITEBYTECODE=1`(`app/lib.js`의 `serverEnv`)이다. `AVATAR_DATA_DIR`와 `AVATAR_OUTPUT_DIR`는 앱이 직접 정해서, 앱을 연 환경에 같은 이름이 있어도
   앱의 값을 쓴다. 그 밖의 `AVATAR_*_DIR`(`AVATAR_CATALOGS_DIR`, `AVATAR_SETS_DIR` 등)는 환경에 있으면 그대로 서버에 넘어가 데이터 폴더보다 먼저 쓰인다.
@@ -159,8 +171,10 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 ./app/build.sh                   # → dist/Avatar Studio-<YYYYMMDD>-<git 짧은 해시>.dmg
 ./app/build.sh --dirty           # 커밋하지 않은 변경이 있어도 빌드, 버전 끝에 -dirty
 ./app/verify.sh "app/build/electron/mac-arm64/Avatar Studio.app"   # 만든 앱 확인 (build.sh가 마지막에 돌린다)
-(cd app && npm test)             # lib.js 시험 (node:test)
+(cd app && npm test)             # lib.js · auth.js · gate.js 시험 (node:test)
 ```
+
+- **빌드에는 로그인 설정 `app/auth.config.json`이 있어야 한다**(git에 없다, 17절). 없거나 올바르지 않으면 `build.sh`가 작업 트리 확인보다 먼저 멈춘다. 설정은 앱 묶음(`app.asar`)에 들어간다.
 
 - Node: 이 맥의 24(`~/.nvm`)로 확인했다. 최소 버전은 확인하지 않았다. Node와 Electron(45.4.1) · electron-builder(26.18.0, `app/package.json`에 고정)는
   **빌드하는 맥에만** 필요하다.
@@ -172,7 +186,8 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
   있는지 본다.
 - 앱 버전은 `<YYYYMMDD>-<git 짧은 해시>`이고 `app/version.json`에 쓴다(git 제외). git이 추적하는 파일에 커밋하지 않은 변경이 있으면 빌드가 멈춘다.
 - `verify.sh`는 서명, 앱 Python의 패키지 import, 앱의 서버가 임시 데이터 폴더에서 `/viewer.html` · `/app-mode.js` · `/api/catalogs`에 답하는지, 묶음에 들어가면 안 되는 것
-  (`.env.local`, `catalogs/`, `build/`, `user_motions/`, `sets/`, `output/`, `__pycache__`, `node_modules`)이 없는지, 크기를 본다.
+  (`.env.local`, `catalogs/`, `build/`, `user_motions/`, `sets/`, `output/`, `__pycache__`, `node_modules`)이 없는지, 로그인에 필요한 파일(`auth.js` · `gate.js` · `auth.config.json` ·
+  `pages/login.html`)이 `app.asar`에 있는지(이름만 보고 설정 파일의 내용은 읽지 않는다), 크기를 본다.
 - 서명은 ad-hoc(`codesign -s -`)이다. 받는 맥이 처음 열 때 막히는 것은 의도된 동작이고 1~3절에서 안내한다.
 
 ### 13. 앱에 넣는 소스
@@ -228,6 +243,63 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 | `tests/test_app_like_run.py` | 쓸 수 없는 소스 복사본과 `node`가 없는 `PATH`로 서버를 돌려, 남는 탭의 주요 흐름(카탈로그 불러오기 · 아이템 설정 저장 · 모션 만들기 · 세트 저장 · 내보내기 · 설정 저장)이 통하고 쓴 것이 데이터 · 내보내기 폴더에만 있는지, 서버를 다시 켜도 저장한 설정이 남는지 |
 | `tests/test_work_export.py` | 작업 zip의 파일 목록 · `manifest.json` · API 키가 없음 · 휴지통 모션과 링크 파일이 빠짐 · 내보내기 폴더에 쓸 수 없을 때의 문구 |
 | `tests/test_local_settings.py` · `tests/test_motion_ai.py` | 「이 맥의 Claude Code」 찾기와 `claude` 하위 프로세스의 `PATH` |
-| `app/test/lib.test.js` (`cd app && npm test`) | `lib.js`: 포트 · 서버 환경 · 주소 판정 · 프로세스 종료 · pid 파일(지우지 못해도 시작은 계속) |
+| `app/test/lib.test.js` (`cd app && npm test`) | `lib.js`: 포트 · 서버 환경 · 주소 판정(`isAppPage`: 로그인 화면에서 온 메시지만 받는 판정 포함) · 프로세스 종료 · pid 파일(지우지 못해도 시작은 계속) |
+| `app/test/auth.test.js` | `auth.js`: 설정 파일 읽기 · ID 토큰 검사 · PKCE와 루프백 로그인(가짜 구글로) · 암호화해 저장하는 곳 · 시작할 때의 확인 |
+| `app/test/gate.test.js` | `gate.js`: 시작 · 로그인 · 로그아웃 · 다시 시작의 흐름(서버는 로그인을 통과한 뒤에만 켜진다) |
 
-화면 확인(다른 맥이나 새 사용자 계정): `.dmg` 설치 → 처음 열기 → 카탈로그 불러오기 → 아바타 모션 생성 → 아이템 저장 → 작업 내보내기 → 창을 닫고 다시 열어 작업이 남았는지.
+진짜 구글 로그인과 창 동작은 시험으로 볼 수 없다. 진짜 구글 값(`app/auth.config.json`)으로 만든 앱을 맥에서 눈으로 확인한다.
+
+화면 확인(다른 맥이나 새 사용자 계정): `.dmg` 설치 → 처음 열기 → 로그인 → 앱을 닫고 다시 열어 로그인이 유지되는지 → 카탈로그 불러오기 → 아바타 모션 생성 → 아이템 저장 → 작업 내보내기 →
+창을 닫고 다시 열어 작업이 남았는지. 로그인은 이어서 확인한다: 로그아웃 → 회사 밖 계정 거절 → 키체인 접근 묻기(새 버전 첫 실행) → 브라우저를 닫았을 때의 단추(5분 뒤 「로그인 시간이 지났습니다」).
+
+### 17. 로그인 설정
+
+패키지된 앱은 스튜디오 서버를 띄우기 전에 회사 구글 계정으로 로그인하게 한다. 설계: `docs/superpowers/specs/2026-12-01-app-google-login-design.md`. 코드: `app/auth.js`(설정 파일 · 구글 요청 · ID 토큰 검사 ·
+저장 · 시작할 때의 확인), `app/gate.js`(시작 · 로그인 · 로그아웃 · 다시 시작의 흐름), `app/pages/login.html`(로그인 화면), 이어 붙이는 곳은 `app/main.js` · `app/preload.js`. 앱 사용자가 보는 동작은 4절이다.
+
+**설정 파일 `app/auth.config.json`**
+
+```
+{ "clientId": "<번호>.apps.googleusercontent.com", "clientSecret": "<구글 클라이언트 비밀>", "domains": ["example.com"] }
+```
+
+- 견본은 `app/auth.config.sample.json`이다. 복사해 값을 채운다. 실제 파일은 git에 올리지 않는다(`.gitignore`).
+- `clientId` · `clientSecret`은 비어 있지 않은 문자열, `domains`는 통과시킬 회사 도메인의 목록(비어 있으면 안 된다, 소문자로 읽는다)이다. `auth.loadConfig`가 읽는다.
+- 구글 OAuth 클라이언트의 유형은 「Desktop app」이다. 이 유형의 비밀은 구글 문서상 비밀이 아니다. 그래도 앱 안에 들어가므로 저장소에 올리지 않는다.
+- 구글 쪽에서도 회사 밖 계정을 막으려면 그 OAuth 클라이언트가 있는 Google Cloud 프로젝트의 관리자가 OAuth 동의 화면의 사용자 유형을 「내부(Internal)」로 정할 수 있다. 프로젝트가 회사 조직에 속해야 한다.
+- 빌드는 이 파일을 `app.asar`에 넣는다(`electron-builder.yml`의 `files`). 앱은 그 안의 파일을 읽는다.
+
+**흐름**
+
+1. 앱을 열면 「켜는 중」 화면을 보이고, 저장한 로그인이 아직 유효한지 구글에 확인한다(저장한 refresh token으로 새 ID 토큰을 받는다). 서버는 아직 띄우지 않는다.
+2. 통과하면 서버를 띄운다. 저장한 로그인이 없으면 로그인 화면을 보인다. 구글이 거절하거나(`rejected`) 앱의 확인(구글의 답과 ID 토큰 검사)을 통과하지 못하면(`domain` · `claims`) 저장한 로그인을 지우고 로그인 화면을 보인다.
+   구글에 닿지 못하면 마지막으로 확인한 뒤 7일까지는 통과하고(`auth.js`의 `OFFLINE_GRACE_MS`), 7일이 지났으면 「인터넷에 연결해 로그인을 확인해야 합니다」와 「다시 시도」를 보인다.
+3. 「구글로 로그인」: 앱이 `127.0.0.1`의 빈 포트에서 돌아올 주소(`/oauth2/callback`)를 열고, 기본 브라우저로 구글 로그인 주소를 연다(authorization code + PKCE, scope `openid email`,
+   `access_type=offline`, `prompt=consent select_account`, 도메인이 하나면 `hd` 힌트). 브라우저가 코드를 들고 돌아오면 앱이 구글의 토큰 주소에서 토큰으로 바꾼다.
+   5분 안에 돌아오지 않으면(`loginWithBrowser`의 `timeoutMs` 300000) 「로그인 시간이 지났습니다」를 보이고 단추를 다시 켠다. 기다리는 동안 로그인 화면은 단추를 흐리게 하고
+   「브라우저에서 로그인을 마치세요. 브라우저 창을 닫았다면 5분 뒤 다시 시도할 수 있습니다. 바로 다시 하려면 앱을 종료하고 다시 여세요.」를 보인다(`pages/login.html`). 그동안 `gate.js`는 다른 로그인 요청을 무시한다.
+   진행 중인 로그인을 취소하는 길은 아직 없다.
+4. ID 토큰은 `iss` · `aud` · `exp` · `nonce`(로그인할 때)가 맞고, 이메일이 인증됐고(`email_verified`), `hd`와 이메일의 도메인이 **모두** `domains`에 있어야 통과한다. 토큰은 구글의 토큰 주소에서
+   TLS로 직접 받은 것이라 서명은 검사하지 않는다.
+5. 통과하면 refresh token · 이메일 · 마지막 확인 시각을 `safeStorage`(맥 키체인)로 암호화해 `electron/auth.json`에 저장하고(데이터 폴더, 개발 실행은 `app/build/dev-electron/auth.json`) 서버를 띄운다.
+   키체인을 쓸 수 없으면(`safeStorage`를 쓸 수 없으면) 저장하지 않고 서버는 띄운다. 다음에 열 때 다시 로그인한다.
+6. 메뉴 「Avatar Studio」 → 「로그아웃」(로그인을 묻는 실행에만 있다): 서버를 멈추고, 저장한 로그인을 지우고, 로그인 화면을 보인다. 켜는 중 · 로그인 중 · 다시 시작 중 · 이미 로그아웃 중에는 아무 일도 하지 않는다.
+   로그인을 통과하기 전에는 「스튜디오 서버가 멈췄습니다」 화면의 「다시 시작」도 로그인 확인부터 다시 한다.
+- 구글 요청(코드 교환 · 시작할 때의 확인)은 Electron의 `net.fetch`로 보낸다(`main.js`의 `electronFetch`). Chromium의 네트워크라서 시스템 프록시와 맥 키체인의 인증서를 따른다. 프록시 뒤의 망에서는 시험하지 않았다.
+- 로그는 `server.log`에 `[auth <시각>] startup: ok`처럼 결과 코드만 남긴다. 토큰 · 이메일 · 오류 문장 · 경로는 남기지 않는다.
+
+**한계**
+
+**앱 파일을 고치거나 묶음의 Python으로 서버를 직접 돌리면 로그인을 건너뛸 수 있다.** 이 로그인이 막는 것은 회사 밖 사람이 `.dmg`를 설치해 쓰는 정도다. 더 막으려면 서버 쪽 검사(예: 카탈로그 에셋을
+내려받을 때 로그인을 요구)가 필요하고, 지금은 하지 않는다. 앱은 로그인을 통과하기 전에는 스튜디오 서버를 띄우지 않는다.
+
+**개발 실행**
+
+- `npm start`는 로그인 없이 켠다. 로그인을 보려면 `AVATAR_APP_LOGIN=1 npm start`로 켠다(`app/auth.config.json`이 있어야 한다).
+- 패키지된 앱에는 로그인을 끄는 방법이 없다.
+
+**빌드와 확인이 보는 것**
+
+- `build.sh`는 작업 트리 확인보다 먼저 `app/auth.config.json`이 있고 `auth.loadConfig`로 읽히는지 본다. 아니면 멈춘다(설정 값은 출력하지 않는다).
+- `verify.sh`의 `-- login` 구간은 `app.asar`에 `auth.js` · `gate.js` · `auth.config.json` · `pages/login.html`이 있는지 파일 이름만 본다. 로그인을 넣기 전에 만든 앱은 이 구간에서 실패한다.
+- 시험은 16절이다.

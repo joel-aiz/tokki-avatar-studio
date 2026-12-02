@@ -13,9 +13,13 @@ files:
   - package.json
   - main.js
   - lib.js
+  - auth.js
+  - gate.js
   - preload.js
   - pages/**
   - version.json
+  # the sign-in settings (git does not keep them: build.sh stops without them); main.js reads them from inside app.asar
+  - auth.config.json
 # what the window runs the studio server with (lib.pythonCommand): the Python with its packages, the sources
 extraResources:
   - from: build/package/python

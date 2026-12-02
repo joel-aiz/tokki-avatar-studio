@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Avatar Studio</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #2b2b2b; --sub: #6f6f6b; --line: #d8d8d4; --accent: #6b5ce7; --on-accent: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1e; --fg: #e8e8e6; --sub: #a0a09c; --line: #3a3a38; --accent: #9d92ff; --on-accent: #1e1e1e; } }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 24px;
+         background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif; text-align: center; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  p { margin: 0; color: var(--sub); }
+  button { margin-top: 6px; padding: 8px 20px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent);
+           font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+  <h1>Avatar Studio 로그인</h1>
+  <p id="message"></p>
+  <button id="action" type="button">구글로 로그인</button>
+  <p id="progress" hidden></p>
+<script>
+  // The words are in these tables. The page's address only picks a key: an address that names no key gets the plain prompt,
+  // and nothing of the address itself is shown. Maps, so that a key like "constructor" is not a hit.
+  const PROMPT = '회사 구글 계정으로 로그인하세요';
+  const OFFLINE = '인터넷에 연결해 로그인을 확인해야 합니다';
+  const REASONS = new Map([  // why the app asks to sign in (what the start found)
+    ['none', '회사 구글 계정으로 로그인하세요'],
+    ['rejected', '로그인이 만료되었거나 이 계정을 쓸 수 없습니다. 다시 로그인하세요'],
+    ['domain', '회사 계정이 아닙니다. 회사 구글 계정으로 로그인하세요'],
+    ['claims', '로그인을 확인하지 못했습니다. 다시 로그인하세요'],
+  ]);
+  const ERRORS = new Map([  // why the sign-in that was tried did not work
+    ['denied', '로그인이 취소되었습니다'],
+    ['timeout', '로그인 시간이 지났습니다. 다시 시도하세요'],
+    ['network', '인터넷에 연결해 로그인하세요'],
+    ['rejected', '구글이 로그인을 거절했습니다. 다시 시도하세요'],
+    ['claims', '로그인을 확인하지 못했습니다. 다시 로그인하세요'],
+    ['domain', '회사 계정이 아닙니다. 회사 구글 계정으로 로그인하세요'],
+  ]);
+
+  const query = new URLSearchParams(location.search);
+  const offline = query.get('offline') === '1';
+  const message = ERRORS.get(query.get('error')) || (offline ? OFFLINE : REASONS.get(query.get('reason'))) || PROMPT;
+  document.getElementById('message').textContent = message;
+
+  const button = document.getElementById('action');
+  const progress = document.getElementById('progress');
+  if (offline) button.textContent = '다시 시도';
+  button.addEventListener('click', () => {
+    button.disabled = true;
+    progress.textContent = offline
+      ? '확인하는 중입니다'
+      : '브라우저에서 로그인을 마치세요. 브라우저 창을 닫았다면 5분 뒤 다시 시도할 수 있습니다. 바로 다시 하려면 앱을 종료하고 다시 여세요.';
+    progress.hidden = false;
+    if (!window.avatarShell) return;
+    if (offline) window.avatarShell.retry();
+    else window.avatarShell.login();
+  });
+</script>
+</body>
+</html>

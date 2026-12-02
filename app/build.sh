@@ -3,8 +3,11 @@
 #
 # usage: ./app/build.sh [--dirty]
 #
+#   0. app/auth.config.json (the sign-in settings: clientId, clientSecret, domains; git-ignored, sample: app/auth.config.sample.json)
+#      exists and passes the app's own check (auth.loadConfig), else it stops (checked after the Apple Silicon and node_modules
+#      checks, before the working tree of 1.)
 #   1. the working tree has no uncommitted change to a file git keeps (else it stops; --dirty builds it, "-dirty" in the
-#      version); files git does not keep never go in the app, so they do not count
+#      version); files git does not keep do not count (none goes in the app but the sign-in settings of 0.)
 #   2. the version: <YYYYMMDD>-<git short hash>[-dirty], written to app/version.json (the window's About and APP_VERSION)
 #   3. the Python of app/python.lock (python-build-standalone), downloaded once into app/build/cache/, its sha256 checked
 #   4. requirements.txt into that Python from PyPI, binary wheels only (a package with no arm64 wheel stops the build), every
@@ -12,7 +15,8 @@
 #      pip given none of this Mac's pip settings (no PIP_* variable, no pip.conf)
 #   5. the sources the app's server runs, from what git keeps (SOURCES below), into app/build/package/studio
 #   6. no bytecode (__pycache__, .pyc) in either
-#   7. electron-builder: the arm64 .app (app/electron-builder.yml), python/ and studio/ as its extra resources
+#   7. electron-builder: the arm64 .app (app/electron-builder.yml, with the sign-in settings app/auth.config.json), python/ and
+#      studio/ as its extra resources
 #   8. every Mach-O in its Python signed ad hoc, then the app (no Developer ID: the first open needs 그래도 열기 in the system settings)
 #   9. the .dmg (the app and a link to Applications) in dist/, then app/verify.sh on the app
 #
@@ -42,6 +46,11 @@ die() { echo "build: $*" >&2; exit 1; }
 
 [ "$(uname -m)" = arm64 ] || die "Apple Silicon에서 빌드합니다 (지금: $(uname -m))"
 [ -x "$APPDIR/node_modules/.bin/electron-builder" ] || die "app/node_modules가 없습니다: cd app && npm install"
+# (the sign-in settings go into the app, which asks for the sign-in at every start: git does not keep them, so a build without
+# them stops here. Their content is never printed: the secret is in it)
+[ -f "$APPDIR/auth.config.json" ] || die "app/auth.config.json이 없습니다 (로그인 설정: docs/studio-app.md 「로그인 설정」)"
+(cd "$APPDIR" && node -e "require('./auth').loadConfig('auth.config.json')") >/dev/null 2>&1 \
+  || die "app/auth.config.json이 올바르지 않습니다 (clientId · clientSecret · domains)"
 
 # ---------------------------------------------------------------- 1. the working tree, 2. the version
 step "작업 트리"

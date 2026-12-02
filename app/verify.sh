@@ -177,6 +177,32 @@ else
   fail "the bundle changed after the server ran: $out"
 fi
 
+# (f) the sign-in: the files it needs are inside app.asar (the names only: the settings file holds the company's secret and
+# is never read here)
+echo "-- login"
+asar_files=$(py - "$RES/app.asar" <<'EOF' 2>&1
+import json, struct, sys
+with open(sys.argv[1], "rb") as f:
+    head = f.read(16)
+    header = json.loads(f.read(struct.unpack("<I", head[12:16])[0]))
+def walk(node, prefix):
+    for name, entry in node.get("files", {}).items():
+        path = f"{prefix}{name}"
+        if "files" not in entry:
+            print(path)
+        walk(entry, path + "/")
+walk(header, "")
+EOF
+)
+login_missing=0
+for name in auth.js gate.js auth.config.json pages/login.html; do
+  if ! grep -qxF "$name" <<<"$asar_files"; then
+    fail "app.asar has no $name"
+    login_missing=1
+  fi
+done
+[ "$login_missing" -eq 0 ] && pass "app.asar has auth.js gate.js auth.config.json pages/login.html"
+
 # (e) the size
 echo "-- size"
 echo "  app        $(du -sh "$APP" | cut -f1)"

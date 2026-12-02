@@ -1,0 +1,5 @@
+{
+  "clientId": "<번호>.apps.googleusercontent.com",
+  "clientSecret": "<구글 클라이언트 비밀>",
+  "domains": ["example.com"]
+}
