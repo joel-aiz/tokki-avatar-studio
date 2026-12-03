@@ -34,8 +34,9 @@
   header #info { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
   .layout { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; padding: 20px; max-width: 1400px; margin: 0 auto; }
   @media (max-width: 760px) { .layout { grid-template-columns: 1fr; padding: 16px; } }
-  .preview-col { position: sticky; top: 16px; align-self: start; display: flex; flex-direction: column; gap: 12px; }
-  @media (max-width: 760px) { .preview-col { position: static; } }
+  .preview-col { position: sticky; top: 16px; align-self: start; display: flex; flex-direction: column; gap: 12px;
+                 max-height: calc(100vh - 32px); overflow-y: auto; }
+  @media (max-width: 760px) { .preview-col { position: static; max-height: none; overflow-y: visible; } }
 
   /* the stack of the parts: each .part is a player over the whole canvas (545 x 763); the DOM order is the stack, bottom to top */
   #stage { position: relative; isolation: isolate; width: 100%; aspect-ratio: 545 / 763; border-radius: 16px; overflow: hidden;
@@ -54,6 +55,20 @@
   #note { white-space: pre-line; color: var(--warn); font-size: 13px; overflow-wrap: anywhere; }
   #note:empty { display: none; }
 
+  /* the layers of the combination under the preview: the table scrolls inside the panel, and the column (sticky) inside the window */
+  #layers-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  #layers-panel h2 { font-size: 13px; margin: 0 0 4px; }
+  #layers-summary { font-size: 13px; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
+  #layers-scroll { max-height: 220px; overflow: auto; }
+  #layers { width: 100%; border-collapse: collapse; font-size: 12px; }
+  #layers th { text-align: left; color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel); }
+  #layers th, #layers td { padding: 2px 8px 2px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #layers td:first-child, #layers th:first-child { overflow-wrap: anywhere; }
+  #layers td.item { overflow-wrap: anywhere; color: var(--muted); }
+  #layers .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding-right: 0; }
+  #layers th.num { padding-left: 8px; }
+  #layers-note { color: var(--muted); font-size: 11.5px; margin: 6px 0 0; }
+
   #tabs, #subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   #subtabs:empty { display: none; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; margin-bottom: 12px; }
@@ -67,6 +82,8 @@
   .thumb, .none-thumb { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; border-radius: 8px; background: var(--chip); }
   .none-thumb { display: grid; place-items: center; font-size: 11px; color: var(--muted); }
   .name { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+  .size { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .size:empty { display: none; }
   .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 99px; margin-top: 3px; border: 1px solid currentColor; }
   .badge.off { color: var(--warn); }
   .badge.mark { color: var(--new); margin-left: 3px; }
@@ -86,6 +103,17 @@
       <button type="button" id="play">정지</button>
     </div>
     <div id="note"></div>
+    <section id="layers-panel" aria-labelledby="layers-title">
+      <h2 id="layers-title">레이어 구성</h2>
+      <div id="layers-summary"></div>
+      <div id="layers-scroll">
+        <table id="layers">
+          <thead><tr><th>레이어</th><th>아이템</th><th class="num">band</th><th class="num">용량</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="layers-note">위쪽 레이어부터 보입니다. 용량은 파츠마다 따로 받는 .lottie 파일의 크기(압축된 크기)이고, 전체는 그 합입니다.</p>
+    </section>
   </div>
   <main>
     <nav id="tabs"></nav>

@@ -98,7 +98,7 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 
 ## 5. release.json
 
-고정본 카탈로그로 만든 예(줄여 적음):
+고정본 카탈로그로 만든 예(줄여 적음. `bytes`의 숫자는 모양을 보이려고 적은 값이다):
 
 ```json
 {
@@ -112,14 +112,14 @@ output/<YYYY-MM-DD_NN>/lottie-release/
   {"slot": "hair", "item": "hair028", "status": "ok", "reason": null, "marks": [],
    "parts": {"celebrate": [
      {"layerKey": "back_hair", "band": 0, "z": 0, "kind": "layer",
-      "visibleWhen": {"noneSelectedHasTag": ["covers:back_hair"]}, "file": "lottie/celebrate/hair/hair028/back_hair.lottie"},
+      "visibleWhen": {"noneSelectedHasTag": ["covers:back_hair"]}, "file": "lottie/celebrate/hair/hair028/back_hair.lottie", "bytes": 2417},
      {"layerKey": "core_hair", "band": 540, "z": 5400, "kind": "layer",
-      "visibleWhen": {"anySelectedHasTag": ["covers:front_hair"]}, "file": "lottie/celebrate/hair/hair028/core_hair.lottie"}
+      "visibleWhen": {"anySelectedHasTag": ["covers:front_hair"]}, "file": "lottie/celebrate/hair/hair028/core_hair.lottie", "bytes": 3105}
    ]}},
   {"slot": "faceexpression", "item": "faceexpression001-01", "status": "ok", "reason": null, "marks": [],
    "parts": {"celebrate": [
      {"layerKey": "effect", "band": -1, "z": -10, "kind": "effect", "visibleWhen": null,
-      "file": "lottie/celebrate/faceexpression/faceexpression001-01/effect.-1.lottie"}
+      "file": "lottie/celebrate/faceexpression/faceexpression001-01/effect.-1.lottie", "bytes": 1288}
    ]}},
   {"slot": "spitem", "item": "spitem001", "status": "unsupported",
    "reason": "모션 타입이 사람이 아닌 아이템입니다(동물 옷 · 통형 · 다리 고정 · 스페셜템)", "marks": [], "parts": {}}
@@ -144,6 +144,7 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 | 파츠 `kind` | `layer`(카탈로그 레이어) 또는 `effect`(표정 아이템의 효과) |
 | 파츠 `visibleWhen` | 보이는 조건. 파츠의 선언값, 없으면 카탈로그의 `layerVisibilityDefaults[layerKey]`, 둘 다 없거나 효과면 `null`. 카탈로그와 같은 모양이다(`anySelectedHasTag`: 입은 아이템 중 그 태그를 가진 것이 하나라도 있어야 보인다, `noneSelectedHasTag`: 하나도 없어야 보인다) |
 | 파츠 `file` | 폴더 안 상대 경로 |
+| 파츠 `bytes` | 그 `.lottie` 파일이 디스크에서 차지하는 크기(바이트, 정수). 서비스가 받는 압축된 크기다. 보기 페이지가 보인다(8절). 이 필드를 더하기 전에 만든 폴더의 목록에는 없다(`format`은 1 그대로이고 필드만 더했다. 읽는 쪽은 없을 수 있다고 본다) |
 
 아이템 `status`(여러 개에 걸리면 앞의 것이 이긴다: `unsupported` > `failed` > `stale` > `ok`):
 
@@ -183,7 +184,12 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 
 폴더의 `index.html`을 더블클릭해 연다(`file://`). 맥의 기본 브라우저로 열리는데, 시험은 Chrome에서만 열어 봤다(`tests/viewer_release_page.js`: node + Chrome). 서버도 네트워크도 쓰지 않는다. 외부 주소(CDN 포함)를 부르지 않고, 데이터는 스크립트 파일(`data/*.js`)에 있다. 보기 전용이고 기본색만 보인다.
 
-- 화면: 위에 카탈로그 버전 · 만든 때 · 모션(프레임 수, fps) · 해시. 왼쪽에 무대(545:763)와 모션 선택(`#motion`) · 「정지/재생」(`#play`), 오른쪽에 탭 · 슬롯 · 아이템 격자. 아이템 그림은 `thumbs/`다.
+- 화면: 위에 카탈로그 버전 · 만든 때 · 모션(프레임 수, fps) · 해시. 왼쪽에 무대(545:763)와 모션 선택(`#motion`) · 「정지/재생」(`#play`) · 「레이어 구성」(아래), 오른쪽에 탭 · 슬롯 · 아이템 격자. 아이템 그림은 `thumbs/`다.
+- **용량 표시**(목록의 파츠 `bytes`, 5절): 단위는 Finder와 같은 10진수다(1 KB = 1000 B, KB는 소수 한 자리, MB는 두 자리).
+  - 무대 아래 「레이어 구성」: 지금 입은 조합이 그리는 파츠를 위쪽 레이어부터 한 줄씩(레이어 · 아이템 · `band` · 용량) 보이고, 위에 「레이어 N개 · 전체 용량 X」를 보인다. 전체는 그린 파츠의 `.lottie` 용량의 합이다
+    (파츠마다 따로 받는 파일이라 하나의 파일 크기가 아니다). 줄에 마우스를 올리면 파츠 키와 `z`가 보인다. 아이템을 고르거나 모션을 바꾸면 따라 바뀐다.
+  - 아이템 버튼: 이름 아래에 그 아이템의 파츠 용량 합(고른 모션 기준)이고, title에 파츠마다 한 줄(`<layerKey> <용량>`)이 있다. 그리지 않는 아이템(미지원 · 생성 못 함 · 낡음)은 용량을 보이지 않는다.
+  - `bytes`가 없는 목록(이 필드를 더하기 전에 만든 폴더)은 줄의 용량이 「—」, 위의 줄이 「용량 정보 없음」이고 버튼에는 용량이 없다. 레이어 구성은 그대로 보인다. 용량이 필요하면 그 모션을 새 폴더로 다시 릴리즈한다.
 - 아이템 고르기는 스튜디오 편집 화면과 같은 규칙이다(셋업 ↔ 부분 의상, 스페셜템 ↔ 의상 등). 코드를 따로 두지 않고 스튜디오의 `catalog/studio/avatar-core.js`를 폴더에 그대로 복사해 쓴다.
   규칙으로 잠긴 아이템은 「잠김」으로 흐려지고, 상태가 `ok`가 아닌 아이템(미지원 · 생성 못 함 · 조각이 없거나 낡음)은 비활성이며 뱃지와 title에 이유가 보인다. 「신규」 · 「다시 맞춰야 함」 뱃지도 보인다.
 - 서비스가 레이어마다 뷰를 겹치는 방식(설계 문서)에 맞춰 그린다: 보이는 파츠마다 lottie-web 플레이어(SVG)를 하나씩 `band` 순서로 겹친다. 효과 파츠는 그 표정 아이템을 입었을 때 그린다. 같은 `band`의 파츠는 목록 순서다.
@@ -191,7 +197,7 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 - **주소로 상태를 연다**: `index.html#s=<선택 JSON의 base64url>&m=<모션>`.
   `s`는 슬롯 → 아이템 id(비운 슬롯은 `null`)의 JSON을 UTF-8로 base64url(`+`→`-`, `/`→`_`, 끝의 `=` 제거)한 것이다. 아이템을 고를 때마다 주소가 바뀌므로(`history.replaceState`; `file://`가 거절하면 갱신하지 않는다) 주소를 복사하면 같은 조합이 열린다.
   읽을 수 없는 `s`는 기본 선택, 모르는 슬롯 · 아이템은 버리고 나머지를 유지(`sanitizeSelection`), 릴리즈에 없는 `m`은 첫 모션이다. 목록에 없거나 `ok`가 아닌 아이템이 주소에 있어도 그리지 않고 「그리지 않은 아이템: …」을 보인다.
-- 시험이 쓰는 DOM 표식: `#stage[data-ready="0|1"]`(1이면 그렸다), `#stage > .part[data-part="<슬롯>/<아이템>/<파일 이름에서 .lottie를 뺀 것>"]`(아래에서 위 순서), `button.item[data-slot][data-item]`, `button.none[data-slot]`, `#motion`, `#info`, `#note`.
+- 시험이 쓰는 DOM 표식: `#stage[data-ready="0|1"]`(1이면 그렸다), `#stage > .part[data-part="<슬롯>/<아이템>/<파일 이름에서 .lottie를 뺀 것>"]`(아래에서 위 순서), `button.item[data-slot][data-item]`(안의 `.size`: 용량), `button.none[data-slot]`, `#motion`, `#info`, `#note`, `#layers-summary[data-count][data-total]`, `#layers tbody tr[data-part][data-bytes]`(위쪽 레이어부터).
 - 웹의 lottie-web은 모든 플레이어를 한 루프로 돌려서, 파츠 사이 어긋남이 앱과 같지 않다. 앱에서의 동기는 따로 확인해야 한다.
 
 ## 9. 서비스가 하는 일

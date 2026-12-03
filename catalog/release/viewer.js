@@ -11,7 +11,9 @@
 // loaded as it is picked.
 //
 // The start state is the page address: #s=<base64url JSON of the selection>&m=<motion>. #stage holds a .part for every part
-// drawn, bottom to top (data-part: its key), and says it has drawn with data-ready="1".
+// drawn, bottom to top (data-part: its key), and says it has drawn with data-ready="1". Under the preview the layers of the
+// combination are listed, the top one first, with the size of each part's .lottie file ("bytes" in the list) and the total
+// (renderLayers); an item's button shows the size of its parts in the motion.
 "use strict";
 
 (() => {
@@ -22,6 +24,13 @@
   const recordOf = new Map(items.map((r) => [`${r.slot}/${r.item}`, r]));
   const motionNames = RELEASE.motions.map((m) => m.name);
   const STATUS_TEXT = { unsupported: "미지원", failed: "생성 못 함", stale: "조각이 없거나 낡음" };
+
+  // A part's size is the .lottie file's bytes the list holds ("bytes"; null in a list made before it was written). Shown as
+  // Finder counts: decimal units (1 KB = 1000 bytes), one decimal for KB, two for MB.
+  const NO_SIZE = "—";
+  const bytesOf = (part) => (Number.isInteger(part.bytes) && part.bytes >= 0 ? part.bytes : null);
+  const sizeText = (n) => (n < 1000 ? `${n} B` : n < 999950 ? `${(n / 1000).toFixed(1)} KB` : `${(n / 1e6).toFixed(2)} MB`);
+  const sum = (numbers) => numbers.reduce((a, b) => a + b, 0);
 
   // a motion's parts file: data/parts-<motion>.js, the name written as lottie_release writes a folder's (a character a file name could mind: "_")
   const partsFile = (name) => `data/parts-${name.replace(/[^A-Za-z0-9_.-]/g, "_")}.js`;
@@ -55,7 +64,10 @@
       for (const part of record.parts[name] || []) {
         const shown = part.kind === "effect" ? !!face && record.slot === FACE && record.item === face
           : wanted.has(`${record.slot}/${record.item}/${part.layerKey}`);
-        if (shown) out.push({ key: keyOf(record, part), band: part.band });
+        if (shown) {
+          out.push({ key: keyOf(record, part), band: part.band, z: part.z, slot: record.slot, item: record.item,
+                     layerKey: part.layerKey, bytes: bytesOf(part) });
+        }
       }
     }
     return out.sort((a, b) => a.band - b.band);  // (a stable sort)
@@ -110,6 +122,35 @@
     return missing;
   }
 
+  // the layers of the combination under the preview, the top one first: layer, item, band and the size of each part, and the
+  // number of layers and the total above. A list that has no sizes (made before they were written) shows "—" and no total.
+  // The test's marks: #layers-summary[data-count][data-total], #layers tbody tr[data-part][data-bytes].
+  function renderLayers(parts) {
+    const known = parts.every((p) => p.bytes !== null);
+    const total = known ? sum(parts.map((p) => p.bytes)) : null;
+    const summary = $("layers-summary");
+    summary.dataset.count = String(parts.length);
+    if (total === null) delete summary.dataset.total; else summary.dataset.total = String(total);
+    summary.textContent = !parts.length ? "레이어 없음"
+      : `레이어 ${parts.length}개 · ${total === null ? "용량 정보 없음" : `전체 용량 ${sizeText(total)}`}`;
+    $("layers-scroll").hidden = $("layers-note").hidden = !parts.length;
+    document.querySelector("#layers tbody").replaceChildren(...[...parts].reverse().map((p) => {
+      const tr = document.createElement("tr");
+      tr.dataset.part = p.key;
+      if (p.bytes !== null) tr.dataset.bytes = String(p.bytes);
+      tr.title = `${p.key} · z ${p.z}`;
+      const cells = [[p.layerKey, ""], [p.slot === "base" ? "기본 몸" : `${p.slot}/${p.item}`, "item"], [String(p.band), "num"],
+                     [p.bytes === null ? NO_SIZE : sizeText(p.bytes), "num"]];
+      for (const [text, className] of cells) {
+        const td = document.createElement("td");
+        if (className) td.className = className;
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      return tr;
+    }));
+  }
+
   let drawing = 0;  // (the draw asked for last wins: a motion's parts may arrive after another pick)
   async function render(keepFrame) {
     const mine = ++drawing, name = motion;
@@ -123,6 +164,7 @@
     if (mine !== drawing) return;
     const resolved = resolveAvatar(selection);
     const parts = visibleParts(name, resolved);
+    renderLayers(parts);  // (the list's own parts: it shows what the combination is made of whether or not the data came)
     if (data) {
       const missing = drawStage(parts, data, frame);
       if (missing.length) {
@@ -183,6 +225,9 @@
     name.className = "name";
     name.textContent = item.id;
     b.appendChild(name);
+    const size = document.createElement("div");  // (the size of the item's parts in the motion: refreshItems writes it)
+    size.className = "size";
+    b.appendChild(size);
     const badges = [...(record.status === "ok" ? [] : [[STATUS_TEXT[record.status] || record.status, "off"]]),
                     ...(record.marks || []).map((m) => [m, "mark"])];
     for (const [text, kind] of badges) {
@@ -244,13 +289,19 @@
     for (const [key, section] of sections) section.hidden = key !== leaf.slotKey;
   }
 
-  // the state of every button: the item worn, the rule that locks it (disableState: the studio's), the list's word on it
+  // the state of every button: the item worn, the rule that locks it (disableState: the studio's), the list's word on it, and the
+  // size of its parts in the motion (the total on the button; the title has a line for each part. None for an item the page does
+  // not draw, or when the list has no sizes)
   function refreshItems() {
     const locks = disableState(selection);
     for (const b of document.querySelectorAll("#slots button.item")) {
-      const { slot, item } = b.dataset, why = whyNot(recordOf.get(`${slot}/${item}`)), locked = isDisabled(locks, slot, item);
+      const { slot, item } = b.dataset, record = recordOf.get(`${slot}/${item}`), why = whyNot(record), locked = isDisabled(locks, slot, item);
+      const parts = record && record.status === "ok" ? record.parts[motion] || [] : [];
+      const sizes = parts.map(bytesOf);
+      b.querySelector(".size").textContent = parts.length && sizes.every((s) => s !== null) ? sizeText(sum(sizes)) : "";
       b.disabled = !!why || locked;
-      b.title = why || (locked ? "규칙으로 잠겼습니다: 지금 입은 아이템과 함께 쓸 수 없습니다" : item);
+      b.title = why || (locked ? "규칙으로 잠겼습니다: 지금 입은 아이템과 함께 쓸 수 없습니다"
+        : [item, ...parts.map((p, i) => `${p.layerKey} ${sizes[i] === null ? NO_SIZE : sizeText(sizes[i])}`)].join("\n"));
       b.classList.toggle("selected", selectedItemId(slot, selection) === item);
       b.classList.toggle("locked", locked && !why);
       b.classList.toggle("off", !!why);

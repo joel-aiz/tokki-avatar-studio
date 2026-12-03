@@ -451,6 +451,7 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
     precedence. ValueError (Korean), before anything is written, when a motion cannot be released (check_motions: a
     line for each) or is not in the store, or an item is not in the catalog; ValueError when the folder cannot be made
     or written, and no release.json then; ReleaseMismatch when the pieces hold what the check says a motion cannot.
+    Each part of the list carries "bytes": the size of its .lottie file on disk (what the service downloads; the page shows it).
     release.json is written last, under a temporary name and moved into place. out_dir must not hold a release.json
     already: that is a ValueError (a new folder is needed) before anything is written or deleted, because the new
     files would overwrite the ones the old list points at, and a run that stops halfway would leave that list.
@@ -521,11 +522,12 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
             for part, name in zip(parts, _part_files(parts)):
                 rel = Path("lottie", _safe_name(motion), _safe_name(slot), _safe_name(item), name)
                 try:
-                    total_bytes += write_dotlottie(out_dir / rel, part.lottie)
+                    size = write_dotlottie(out_dir / rel, part.lottie)
                 except OSError as err:
                     raise _cannot_write(out_dir / rel, err) from err
+                total_bytes += size
                 listed.append({"layerKey": part.layer_key, "band": part.band, "z": part.z, "kind": part.kind,
-                               "visibleWhen": part.visible_when, "file": rel.as_posix()})
+                               "visibleWhen": part.visible_when, "file": rel.as_posix(), "bytes": size})
                 in_page.append((f"{slot}/{item}/{Path(name).stem}", part.lottie))  # (the page's key: the file's name without .lottie)
             try:
                 parts_files[motion].add(in_page)

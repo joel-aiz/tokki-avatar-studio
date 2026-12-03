@@ -405,7 +405,7 @@ def test_build_release_writes_files_and_a_list(store, catalog, tmp_path):
                 counts[p["layerKey"]] = counts.get(p["layerKey"], 0) + 1
             for p in plist:
                 parts += 1
-                assert set(p) == {"layerKey", "band", "z", "kind", "visibleWhen", "file"}
+                assert set(p) == {"layerKey", "band", "z", "kind", "visibleWhen", "file", "bytes"}
                 assert p["z"] == round(p["band"] * 10) and isinstance(p["z"], int)
                 if p["kind"] == "effect":
                     assert p["layerKey"] == "effect" and p["visibleWhen"] is None
@@ -416,6 +416,8 @@ def test_build_release_writes_files_and_a_list(store, catalog, tmp_path):
                     assert p["visibleWhen"] == (declared or catalog.visibility_defaults.get(p["layerKey"]))
                 name = p["layerKey"] if counts[p["layerKey"]] == 1 else f"{p['layerKey']}.{band_text(p['band'])}"
                 assert p["file"] == f"lottie/{motion}/{it['slot']}/{it['item']}/{name}.lottie"
+                # the size of the .lottie file as it is on disk (what the service downloads), an int
+                assert isinstance(p["bytes"], int) and p["bytes"] == (tmp_path / p["file"]).stat().st_size > 0
     files = listed_files(listing)
     assert len(set(files)) == len(files) == parts
     assert all((tmp_path / f).is_file() for f in files)
@@ -973,3 +975,94 @@ def test_a_bad_address_does_not_break_the_page(page_release):
     # a motion that is not in the release: the first one
     other = open_page(out, None, "no_such_motion")
     assert other["errors"] == [] and other["motion"] == first and other["layers"] == default["layers"]
+
+
+# ---------------------------------------------------------------- the sizes the page shows
+SIZE_TEXT = re.compile(r"(\d+(?:\.\d+)?) (B|KB|MB)\b")
+
+
+def size_matches(text, size):
+    """Whether a size the page shows (「12.3 KB」: decimal units, as Finder counts, one decimal for KB and two for MB) is the
+    byte count `size` to the digit it shows."""
+    got = SIZE_TEXT.search(text)
+    if not got:
+        return False
+    unit, half = {"B": (1, 0), "KB": (1000, 50), "MB": (1_000_000, 5000)}[got.group(2)]
+    return abs(float(got.group(1)) * unit - size) <= half + 1e-6
+
+
+@needs_chrome
+def test_the_page_lists_the_layers_of_the_combination_with_the_size_of_each_and_the_total(page_release):
+    out, _ = page_release
+    listing = listing_of(out)
+    for motion in ("celebrate", "smile"):
+        shown = open_page(out, SELECTIONS["outfit"], motion)
+        assert shown["errors"] == [], motion
+        parts = {part_key(it["slot"], it["item"], p["file"]): p
+                 for it in listing["items"] for p in it["parts"].get(motion, [])}
+        rows = shown["layerRows"]
+        assert rows and [r["part"] for r in rows] == list(reversed(shown["layers"])), motion  # (the top layer first)
+        for r in rows:  # (layer, item, band, size)
+            part = parts[r["part"]]
+            assert r["cells"][0] == part["layerKey"] and r["cells"][2] == f"{part['band']:g}", r
+            assert int(r["bytes"]) == part["bytes"] and size_matches(r["cells"][3], part["bytes"]), r
+        total = sum(parts[key]["bytes"] for key in shown["layers"])
+        summary = shown["layerSummary"]
+        assert (summary["count"], int(summary["total"])) == (str(len(rows)), total), summary
+        assert f"{len(rows)}개" in summary["text"] and size_matches(summary["text"], total), summary
+    # a pick changes the list and the total
+    first = open_page(out, SELECTIONS["outfit"], "celebrate")
+    picked = open_page(out, SELECTIONS["outfit"], "celebrate", [["setup", "setup001"]])
+    assert [r["part"] for r in picked["layerRows"]] == list(reversed(picked["layers"]))
+    assert picked["layerRows"] != first["layerRows"] and picked["layerSummary"]["total"] != first["layerSummary"]["total"]
+    # nothing is a number to make up for: every size on the page is a part's bytes (an emptied slot has no rows)
+    emptied = open_page(out, SELECTIONS["outfit"], "celebrate", [["facedeco", None]])
+    assert not [r for r in emptied["layerRows"] if r["part"].startswith("facedeco/")] and emptied["errors"] == []
+
+
+@needs_chrome
+def test_an_item_button_shows_the_size_of_its_parts_and_its_title_lists_them(page_release):
+    out, _ = page_release
+    listing = listing_of(out)
+    for motion in ("celebrate", "smile"):
+        shown = open_page(out, SELECTIONS["outfit"], motion)
+        assert shown["errors"] == []
+        sizes, titles = shown["itemSizes"], shown["itemTitles"]
+        assert sizes
+        for it in listing["items"]:
+            key = f"{it['slot']}/{it['item']}"
+            if key not in sizes:  # (the base has no button)
+                continue
+            parts = it["parts"].get(motion, []) if it["status"] == "ok" else []
+            if not parts:
+                assert sizes[key] == "", (motion, key)  # (an item the page does not draw shows no size)
+                continue
+            assert size_matches(sizes[key], sum(p["bytes"] for p in parts)), (motion, key, sizes[key])
+            if key in shown["disabledItems"]:
+                continue  # (the title of a locked item is the rule's words)
+            lines = titles[key].split("\n")
+            assert lines[0] == it["item"] and len(lines) == len(parts) + 1, (motion, key, titles[key])
+            for line, part in zip(lines[1:], parts):  # (a line for each part, in the list's order)
+                assert line.startswith(part["layerKey"]) and size_matches(line, part["bytes"]), (motion, key, line)
+
+
+@needs_chrome
+def test_a_folder_made_before_the_sizes_were_listed_shows_no_size_and_says_so(page_release, tmp_path):
+    out, _ = page_release
+    folder = tmp_path / "release"
+    shutil.copytree(out, folder)
+    path, head = folder / "data" / "release.js", "window.RELEASE = "
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(head) and text.endswith(";\n")
+    listing = json.loads(text[len(head):-2])
+    for it in listing["items"]:
+        for plist in it["parts"].values():
+            for p in plist:
+                del p["bytes"]
+    path.write_text(head + json.dumps(listing, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
+    shown = open_page(folder, SELECTIONS["outfit"], "celebrate")
+    assert shown["errors"] == [] and shown["layers"]
+    assert [r["cells"][3] for r in shown["layerRows"]] == ["—"] * len(shown["layerRows"])
+    assert shown["layerSummary"]["total"] is None and "용량 정보 없음" in shown["layerSummary"]["text"]
+    assert set(shown["itemSizes"].values()) == {""}
+    assert [r["part"] for r in shown["layerRows"]] == list(reversed(shown["layers"]))  # (the layers are listed all the same)

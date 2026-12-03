@@ -7,6 +7,11 @@
 //   info              the text of the header (#info: the catalog version, when it was made, the motion's hash)
 //   motion            the motion the picker (#motion) shows
 //   noneSlots         the slots that have a 없음 button (button.none): the ones that can be emptied (not the required ones)
+//   layerRows         the rows of the layer table under the preview (#layers tbody tr), top layer first: {part: data-part,
+//                     bytes: data-bytes or null, cells: the text of each cell: layer, item, band, size}
+//   layerSummary      {text, count, total}: the line above the table (#layers-summary) and its data-count / data-total (null: not there)
+//   itemSizes         {"slot/item": the text of the size on each item button (button.item .size; "" when it shows none)}
+//   itemTitles        {"slot/item": the title of each item button}
 //   errors            the page's errors: an exception, a console error, a request that failed (a file that is not there)
 // The page says it has drawn the selection with #stage[data-ready="1"] (it is "0" while a motion's parts are being loaded).
 // The start state is the page address: #s=<base64url JSON of the selection>&m=<motion> (an empty selection: the page's default;
@@ -50,6 +55,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         disabledItems: disabled.map(key),
         disabledTitles: Object.fromEntries(disabled.map((b) => [key(b), b.title])),
         noneSlots: [...document.querySelectorAll('button.none[data-slot]')].map((b) => b.dataset.slot),
+        layerRows: [...document.querySelectorAll('#layers tbody tr')].map((tr) => ({
+          part: tr.dataset.part, bytes: tr.dataset.bytes ?? null, cells: [...tr.children].map((td) => td.textContent.trim()) })),
+        layerSummary: (() => {
+          const s = document.querySelector('#layers-summary');
+          return { text: s.textContent.trim(), count: s.dataset.count ?? null, total: s.dataset.total ?? null };
+        })(),
+        itemSizes: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')]
+          .map((b) => [key(b), b.querySelector('.size')?.textContent ?? ''])),
+        itemTitles: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')].map((b) => [key(b), b.title])),
         info: document.querySelector('#info').textContent,
         motion: document.querySelector('#motion').value,
       };
