@@ -490,7 +490,7 @@ def test_build_release_writes_files_and_a_list(store, catalog, tmp_path):
         want = manifest["motions"][m["name"]]
         assert (m["frames"], m["fps"], m["hash"]) == (want["frames"], want["fps"], want["motionHash"])
         assert m["hairVersion"] == manifest["hairVersion"] and m["hairSettings"] == manifest["hairSettings"]
-    assert [(it["slot"], it["item"]) for it in listing["items"]] == items
+    assert [(it["slot"], it["item"]) for it in listing["items"]] == [release._face_target(catalog, *i) for i in items]  # (a face: its group)
     parts = 0
     for it in listing["items"]:
         assert (it["status"], it["reason"], it["marks"]) == ("ok", None, []), it["item"]
@@ -508,11 +508,11 @@ def test_build_release_writes_files_and_a_list(store, catalog, tmp_path):
                     assert p["layerKey"] == "effect" and p["visibleWhen"] is None
                 else:
                     declared = next((l.get("visibleWhen") for l in (catalog.raw["base"]["layers"] if it["slot"] == "base"
-                                                                    else catalog.item(it["slot"], it["item"])["layers"])
+                                                                    else catalog.item(it["slot"], it.get("source", it["item"]))["layers"])
                                      if l["layerKey"] == p["layerKey"]), None)
                     assert p["visibleWhen"] == (declared or catalog.visibility_defaults.get(p["layerKey"]))
                 name = p["layerKey"] if counts[p["layerKey"]] == 1 else f"{p['layerKey']}.{band_text(p['band'])}"
-                assert p["file"] == f"lottie/{motion}/{it['slot']}/{it['item']}/{name}.lottie"
+                assert p["file"] == f"lottie/{motion}/{it['slot']}/{it.get('ids', {}).get(motion, it['item'])}/{name}.lottie"
                 # the size of the .lottie file as it is on disk (what the service downloads), an int
                 assert isinstance(p["bytes"], int) and p["bytes"] == (tmp_path / p["file"]).stat().st_size > 0
     assert all(it["motionType"] == "human" and "variants" not in it for it in listing["items"])  # (no item of another type: no version)
@@ -531,6 +531,54 @@ def test_build_release_writes_files_and_a_list(store, catalog, tmp_path):
     assert len(effects) > 1 and all(re.search(r"effect\.-?\d+(_\d+)?\.lottie$", p["file"]) for p in effects)
     assert summary == {"motions": ["smile", "celebrate"], "items": len(items), "parts": parts,
                        "bytes": sum((tmp_path / f).stat().st_size for f in files), "unsupported": [], "failed": []}
+
+
+def face_groups(catalog):
+    """[(group, the item its face is made of)] of the catalog's faces: the group's defaultItemId, else its first item."""
+    slot = catalog.slots["faceexpression"]
+    ids = [i["id"] for i in slot["items"]]
+    return [(g, spec["defaultItemId"] if spec.get("defaultItemId") in ids
+             else next(i["id"] for i in slot["items"] if i.get("group") == g)) for g, spec in slot["itemGroups"].items()]
+
+
+def test_a_release_looks_at_one_face_a_group(catalog):
+    faces = [item for slot, item in release._targets(catalog) if slot == "faceexpression"]
+    assert faces == [g for g, _ in face_groups(catalog)] and len(faces) == 4
+
+
+def test_a_face_is_one_item_a_group_with_an_id_a_motion(store, catalog, tmp_path):
+    """The faces of a group look alike (one drawing, the motion acts the expression): the list has one item for the group, made
+    of its default item, and its id in a motion is <group>-<motion>. Faces passed by their catalog ids are their group."""
+    manifest = catalog_rig.load_manifest()
+    face = SELECTIONS["outfit"]["faceexpression"]
+    group = catalog.item("faceexpression", face)["group"]
+    source = dict(face_groups(catalog))[group]
+    sibling = next(i["id"] for i in catalog.slots["faceexpression"]["items"] if i["group"] == group and i["id"] != face)
+    items = outfit_items(catalog) + [("faceexpression", sibling)]
+    release.build_release(catalog, ["smile", "celebrate"], tmp_path, items=items)
+    listing = listing_of(tmp_path)
+    faces = [it for it in listing["items"] if it["slot"] == "faceexpression"]
+    assert [(it["item"], it["group"], it["source"]) for it in faces] == [(group, group, source)]
+    rec = faces[0]
+    assert rec["ids"] == {"smile": f"{group}-smile", "celebrate": f"{group}-celebrate"}
+    for motion in ("smile", "celebrate"):
+        made = release.item_parts(catalog, manifest, "faceexpression", source, motion)
+        assert [p["layerKey"] for p in rec["parts"][motion]] == [p.layer_key for p in made]
+        data = parts_of(tmp_path, motion)
+        for entry, part in zip(rec["parts"][motion], made):
+            assert entry["file"].startswith(f"lottie/{motion}/faceexpression/{group}-{motion}/")
+            assert animation_of(tmp_path / entry["file"]) == part.lottie
+            assert data[part_key("faceexpression", f"{group}-{motion}", entry["file"])] == part.lottie
+    assert not any(it["slot"] == "faceexpression" and it["item"] in (face, sibling) for it in listing["items"])
+
+
+def test_a_motion_name_with_a_dash_is_refused_before_writing(store, catalog, tmp_path, monkeypatch):
+    """A face's id is <group>-<motion> and the service reads the group before the last "-": a motion named with one would not be."""
+    monkeypatch.setattr(release, "check_motions", lambda names: {"ok": list(names), "blocked": {}, "unsupported": {}, "unknown": []})
+    monkeypatch.setattr(release, "refusal", lambda names, verdict: "")
+    with pytest.raises(ValueError, match="얼굴 id"):
+        release.build_release(catalog, ["smile-2"], tmp_path / "out", items=outfit_items(catalog))
+    assert not (tmp_path / "out").exists()
 
 
 def test_a_written_file_is_the_part(store, catalog, tmp_path):
@@ -565,7 +613,7 @@ def test_build_release_lists_the_types_and_the_parts_of_each_type(typed_store, c
         own_files = {p["file"] for p in it["parts"]["wave"]}
         for vtype, plist in versions.items():
             seen.add(vtype)
-            want = release.item_parts(catalog, manifest, slot, item, "wave", vtype)
+            want = release.item_parts(catalog, manifest, slot, it.get("source", item), "wave", vtype)
             assert [(p["layerKey"], p["band"]) for p in plist] == [(p.layer_key, p.band) for p in want], (slot, item, vtype)
             for entry, part in zip(plist, want):
                 assert animation_of(tmp_path / entry["file"]) == json.loads(json.dumps(part.lottie)), (slot, item, vtype)
@@ -709,8 +757,9 @@ def test_unsupported_items_are_listed_with_their_reason(store, catalog, tmp_path
     assert release.unsupported_items(catalog) == []
     assert targets[0] == ("base", "-") and ("hair", "hair028") in targets and ("top", "top002") in targets
     assert ("hair", "hair001") not in targets
+    sources = dict(face_groups(catalog)).values()  # (the faces: the one each group is made of, what the pieces are made for)
     asset_items = [(slot, i["id"]) for slot, spec in catalog.slots.items() if catalog.kind(slot) == "asset" and slot != "emoji"
-                   for i in spec["items"]]
+                   for i in spec["items"] if slot != "faceexpression" or i["id"] in sources]
     assert sorted(release.release_items(catalog)) == sorted(asset_items + [("base", "-")])  # (no emoji, no palette)
     assert all(release.item_supported(doubled, *t) == (True, None) for t in targets)
     out = tmp_path / "out"
@@ -791,7 +840,7 @@ def test_without_items_a_release_goes_over_every_item_of_the_catalog(store, cata
     summary = release.build_release(doubled, ["smile"], tmp_path)
     listing = listing_of(tmp_path)
     unsupported = {(u["slot"], u["item"]) for u in release.unsupported_items(doubled)}
-    wanted = release.release_items(doubled) + sorted(unsupported)
+    wanted = [release._face_target(doubled, *i) for i in release.release_items(doubled)] + sorted(unsupported)  # (a face: its group)
     assert sorted((it["slot"], it["item"]) for it in listing["items"]) == sorted(wanted)
     assert unsupported and {(u["slot"], u["item"]) for u in summary["unsupported"]} == unsupported
     by_status = {}
@@ -905,6 +954,11 @@ def global_of(folder, name, line):
     return json.loads(got[len(prefix):-1])
 
 
+def listed_name(record, motion):
+    """The name an item's parts have in the motion's folder and page key: a face group's id in the motion, else the item."""
+    return record.get("ids", {}).get(motion, record["item"])
+
+
 def listed_parts(listing, motion):
     """Every part of every item in the motion, the type versions' too: [(item's record, the part's entry)]."""
     out = []
@@ -929,7 +983,7 @@ def test_the_folder_holds_the_page_and_the_data_it_reads(page_release, catalog):
     assert json.loads(text[len("window.RELEASE = "):-2]) == listing
     # the parts, a file a motion: the Lottie of every listed part, under <slot>/<item>/<file stem>
     for motion in ("celebrate", "smile"):
-        listed = {part_key(it["slot"], it["item"], p["file"]): p["file"] for it, p in listed_parts(listing, motion)}
+        listed = {part_key(it["slot"], listed_name(it, motion), p["file"]): p["file"] for it, p in listed_parts(listing, motion)}
         got = parts_of(out, motion)
         assert got.keys() == listed.keys() and len(listed) > 12
         for key, file in listed.items():
@@ -942,7 +996,7 @@ def test_the_folder_holds_the_page_and_the_data_it_reads(page_release, catalog):
     assert sorted(l["layerKey"] for l in layers) == ["back_hair", "core_hair", "front_hair"]  # (hair028's second front_hair, fixed)
     assert global_of(out, "AVATAR_FILES", 3) == {}
     thumbs = global_of(out, "AVATAR_THUMBS", 2)
-    listed_items = {f"{it['slot']}/{it['item']}" for it in listing["items"]}
+    listed_items = {f"{it['slot']}/{it.get('source', it['item'])}" for it in listing["items"]}  # (a face group: its source's picture)
     assert thumbs and set(thumbs) <= listed_items and "spitem/spitem001" in listed_items
     for key, rel in thumbs.items():
         assert re.fullmatch(r"thumbs/[A-Za-z0-9_./-]+\.png", rel) and not rel.startswith("/"), rel
@@ -1011,16 +1065,19 @@ def test_the_release_folder_opens_without_a_server_and_stacks_the_parts_by_band(
     expected, where = [], {}
     for it in listing["items"]:
         for p in it["parts"].get("celebrate", []):
-            key = part_key(it["slot"], it["item"], p["file"])
-            where[key] = (it["slot"], it["item"], p["layerKey"], p["band"])
-            if it["status"] == "ok" and ((it["slot"], it["item"], p["layerKey"]) in wanted
-                                         or (p["kind"] == "effect" and (it["slot"], it["item"]) == (FACE, face))):
+            key = part_key(it["slot"], listed_name(it, "celebrate"), p["file"])
+            source = it.get("source", it["item"])  # (a face group: the catalog face it is made of)
+            where[key] = (it["slot"], source, p["layerKey"], p["band"])
+            if it["status"] == "ok" and ((it["slot"], source, p["layerKey"]) in wanted
+                                         or (p["kind"] == "effect" and (it["slot"], source) == (FACE, face))):
                 expected.append((p["band"], key))
     assert shown["layers"] == [key for _, key in sorted(expected, key=lambda e: e[0])]  # (by band; equal ones in the list's order)
     bands = [where[key][3] for key in shown["layers"]]
     assert bands == sorted(bands) and len(set(shown["layers"])) == len(shown["layers"]) > 12
     effects = [key for key in shown["layers"] if where[key][2] == "effect"]
-    assert len(effects) > 1 and all(key.startswith(f"{FACE}/{face}/effect.") for key in effects)  # (the face's effects, parts of their own)
+    face_name = listed_name(entry_of(listing, FACE, catalog.item(FACE, face)["group"]), "celebrate")
+    assert face_name == f"{catalog.item(FACE, face)['group']}-celebrate"
+    assert len(effects) > 1 and all(key.startswith(f"{FACE}/{face_name}/effect.") for key in effects)  # (the face's effects, parts of their own)
     # the same parts the stack of the pieces says (the Python twin of the studio's rules)
     manifest = catalog_rig.load_manifest()
     assert {where[key] for key in shown["layers"]} == {(p.slot, p.item, p.layer_key, p.band)
@@ -1162,13 +1219,33 @@ def size_matches(text, size):
 
 
 @needs_chrome
+def test_the_face_picker_lists_one_button_an_impression_and_draws_its_face(page_release, catalog):
+    """The faces are one a group: the picker has a button for each group the list has (its source face, named 인상 N), and the
+    face drawn is the group's, named <group>-<motion>, whichever face of the group the address holds."""
+    out, _ = page_release
+    listing = listing_of(out)
+    face = SELECTIONS["outfit"]["faceexpression"]
+    group = catalog.item(FACE, face)["group"]
+    sibling = next(i["id"] for i in catalog.slots[FACE]["items"] if i["group"] == group and i["id"] != face)
+    faces = [it for it in listing["items"] if it["slot"] == FACE]
+    labels = {g: spec["label"] for g, spec in catalog.slots[FACE]["itemGroups"].items()}
+    for selection in (SELECTIONS["outfit"], {**SELECTIONS["outfit"], FACE: sibling}):
+        shown = open_page(out, selection, "celebrate")
+        assert shown["errors"] == []
+        buttons = {k: v for k, v in shown["itemNames"].items() if k.startswith(f"{FACE}/")}
+        assert buttons == {f"{FACE}/{it['source']}": labels[it["group"]] for it in faces}
+        assert shown["selectedItems"][FACE] == f"{FACE}/{face}"  # (the group's button, whichever face of it is worn)
+        assert any(key.startswith(f"{FACE}/{group}-celebrate/") for key in shown["layers"])
+
+
+@needs_chrome
 def test_the_page_lists_the_layers_of_the_combination_with_the_size_of_each_and_the_total(page_release):
     out, _ = page_release
     listing = listing_of(out)
     for motion in ("celebrate", "smile"):
         shown = open_page(out, SELECTIONS["outfit"], motion)
         assert shown["errors"] == [], motion
-        parts = {part_key(it["slot"], it["item"], p["file"]): p
+        parts = {part_key(it["slot"], listed_name(it, motion), p["file"]): p
                  for it in listing["items"] for p in it["parts"].get(motion, [])}
         rows = shown["layerRows"]
         assert rows and [r["part"] for r in rows] == list(reversed(shown["layers"])), motion  # (the top layer first)
@@ -1200,7 +1277,7 @@ def test_an_item_button_shows_the_size_of_its_parts_and_its_title_lists_them(pag
         sizes, titles = shown["itemSizes"], shown["itemTitles"]
         assert sizes
         for it in listing["items"]:
-            key = f"{it['slot']}/{it['item']}"
+            key = f"{it['slot']}/{it.get('source', it['item'])}"  # (a face group's button is its source face)
             if key not in sizes:  # (the base has no button)
                 continue
             parts = it["parts"].get(motion, []) if it["status"] == "ok" else []
@@ -1211,7 +1288,7 @@ def test_an_item_button_shows_the_size_of_its_parts_and_its_title_lists_them(pag
             if key in shown["disabledItems"]:
                 continue  # (the title of a locked item is the rule's words)
             lines = titles[key].split("\n")
-            assert lines[0] == it["item"] and len(lines) == len(parts) + 1, (motion, key, titles[key])
+            assert lines[0] == listed_name(it, motion) and len(lines) == len(parts) + 1, (motion, key, titles[key])
             for line, part in zip(lines[1:], parts):  # (a line for each part, in the list's order)
                 assert line.startswith(part["layerKey"]) and size_matches(line, part["bytes"]), (motion, key, line)
 
@@ -1244,8 +1321,8 @@ def test_the_page_draws_a_typed_combination_with_the_parts_of_its_type(page_rele
     out, _ = page_release
     listing = listing_of(out)
     manifest = catalog_rig.load_manifest()
-    records = {(it["slot"], it["item"]): it for it in listing["items"]}
-    sizes = {part_key(it["slot"], it["item"], p["file"]): p["bytes"] for it, p in listed_parts(listing, motion)}
+    records = {(it["slot"], it.get("source", it["item"])): it for it in listing["items"]}
+    sizes = {part_key(it["slot"], listed_name(it, motion), p["file"]): p["bytes"] for it, p in listed_parts(listing, motion)}
     for kind in TYPED_ITEMS:
         selection = typed_selection(kind)
         shown = open_page(out, selection, motion)
@@ -1256,7 +1333,7 @@ def test_the_page_draws_a_typed_combination_with_the_parts_of_its_type(page_rele
             it = records[(p.slot, p.item)]
             plist = ((it.get("variants") or {}).get(motion) or {}).get(kind) or it["parts"][motion]
             entry = next(e for e in plist if (e["layerKey"], e["band"]) == (p.layer_key, p.band))
-            want.append(part_key(p.slot, p.item, entry["file"]))
+            want.append(part_key(p.slot, listed_name(it, motion), entry["file"]))
         assert sorted(shown["layers"]) == sorted(want), (kind, motion)
         assert int(shown["layerSummary"]["total"]) == sum(sizes[k] for k in shown["layers"]), (kind, motion)  # (the types' sizes)
         if motion == "celebrate" and kind != "legfix":  # (the arms turn: what hangs from them is not the person's)

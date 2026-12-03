@@ -68,6 +68,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         itemSizes: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')]
           .map((b) => [key(b), b.querySelector('.size')?.textContent ?? ''])),
         itemTitles: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')].map((b) => [key(b), b.title])),
+        itemNames: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')]
+          .map((b) => [key(b), b.querySelector('.name')?.textContent ?? ''])),
+        selectedItems: Object.fromEntries([...document.querySelectorAll('button.item.selected[data-slot][data-item]')]
+          .map((b) => [b.dataset.slot, key(b)])),
         badges: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')]
           .map((b) => [key(b), [...b.querySelectorAll('.badge')].map((x) => x.textContent)])),
         note: document.querySelector('#note').textContent,

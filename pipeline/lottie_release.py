@@ -98,6 +98,7 @@ UNSUPPORTED_SLOT = "이모지 · 팔레트는 파츠로 내지 않습니다"
 UNSUPPORTED_DUPLICATE_LAYERS = "같은 레이어 키의 레이어가 둘인 아이템입니다"
 EFFECT_KEY = "effect"  # the layerKey of the effects the pipeline draws (fragments' meta): not a catalog layer
 BASE_SLOT = "base"
+FACE_SLOT = catalog_rig.FACE_SLOT  # its items are listed as their groups (face_groups), one face a group and a motion
 # The motion types an item can bring to a combination, the one the combination moves by first: a special item's (spitem: one
 # at a time), else an animal suit's, else the legs-still outfit's (motion_types.type_of_selection's order). The page and the
 # service pick a combination's type with it (the list's "typePriority"), "human" when no item brings one.
@@ -142,7 +143,7 @@ def item_type(catalog, slot, item):
     """The motion type the item brings to a combination (motion_types.type_of_selection of the item worn alone): "human",
     or the type of a special item (tub, animal, cat), of an animal suit (suit), of an outfit drawn with too many points to
     move with the legs (legfix)."""
-    return motion_types.type_of_selection(catalog, {slot: item})[0]
+    return motion_types.type_of_selection(catalog, {slot: _source(catalog, slot, item)})[0]
 
 
 def rank_of(motion_type):
@@ -163,6 +164,7 @@ def item_supported(catalog, slot, item):
     other items have the parts of that type's version beside theirs (item_parts' motion_type, the list's "variants")."""
     if slot == "emoji" or catalog.kind(slot) == "palette":
         return False, UNSUPPORTED_SLOT
+    item = _source(catalog, slot, item)  # (a face group: its face's)
     if slot != BASE_SLOT and catalog.item(slot, item) is None:
         raise ValueError(f"모르는 아이템입니다: {slot}/{item}")
     keys = [layer["layerKey"] for layer in _catalog_layers(catalog, slot, item)]
@@ -297,19 +299,58 @@ def write_dotlottie(path, lottie):
     return path.stat().st_size
 
 
+def face_groups(catalog):
+    """[(group, the item its parts are made of)] of the face slot's item groups (인상 1 to 4), in the catalog's order: the
+    group's defaultItemId when the slot has it, else the group's first item. The faces of a group are one drawing (the
+    motion acts the expression: the -02 to -06 drawings are only in their .lottie), so a release makes one face a group."""
+    spec = catalog.slots.get(FACE_SLOT) or {}
+    items = spec.get("items", [])
+    ids = {i["id"] for i in items}
+    out = []
+    for group, g in (spec.get("itemGroups") or {}).items():
+        members = [i["id"] for i in items if i.get("group") == group]
+        source = g.get("defaultItemId") if g.get("defaultItemId") in ids else (members[0] if members else None)
+        if source:
+            out.append((group, source))
+    return out
+
+
+def face_id(group, motion):
+    """The id of a group's face in a motion: <group>-<motion> (faceexpression001-wave). The service reads the group as what
+    comes before the last "-" of an id, as it does of the catalog's (faceexpression001-04)."""
+    return f"{group}-{motion}"
+
+
+def _face_target(catalog, slot, item):
+    """(slot, item) as the release lists it: a face of a group is the group, anything else itself."""
+    if slot == FACE_SLOT:
+        found = catalog.item(slot, item)
+        if found and found.get("group") in dict(face_groups(catalog)):
+            return slot, found["group"]
+    return slot, item
+
+
+def _source(catalog, slot, item):
+    """The catalog item a listed item is made of: a face group's (face_groups), else the item."""
+    if slot == FACE_SLOT:
+        return dict(face_groups(catalog)).get(item, item)
+    return item
+
+
 def _targets(catalog):
     """(slot, item) of everything a release looks at: the base, and every item of an asset slot (not the emoji: those
-    and the palettes are no parts), in the catalog's order."""
+    and the palettes are no parts), in the catalog's order; the faces as their groups (face_groups), one each."""
     out = [(BASE_SLOT, "-")]
     for slot, spec in catalog.slots.items():
         if catalog.kind(slot) == "asset" and slot != "emoji":
-            out += [(slot, it["id"]) for it in spec.get("items", [])]
+            out += list(dict.fromkeys(_face_target(catalog, slot, it["id"]) for it in spec.get("items", [])))
     return out
 
 
 def release_items(catalog):
-    """[(slot, item)] the release makes parts of: the base and every item item_supported accepts."""
-    return [t for t in _targets(catalog) if item_supported(catalog, *t)[0]]
+    """[(slot, item)] the release makes parts of: the base and every item item_supported accepts, as catalog items (what the
+    pieces are made for and what build_release's items take): a face group is the face it is made of (face_groups)."""
+    return [(slot, _source(catalog, slot, item)) for slot, item in _targets(catalog) if item_supported(catalog, slot, item)[0]]
 
 
 def unsupported_items(catalog):
@@ -459,7 +500,7 @@ def _thumbnails(catalog, records):
     """{"slot/item": the item's thumbnail: its most filled-in layer PNG (tools/build_catalog_viewer.item_thumbnails)} of the items
     the list has, as paths in the catalog's folder."""
     import build_catalog_viewer  # (here, not above: it imports the modules that import this one. tools/ is on the path since catalog_store)
-    listed = {(r["slot"], r["item"]) for r in records}
+    listed = {(r["slot"], r.get("source", r["item"])) for r in records}  # (a face group shows its source's picture)
     pared = {"slots": {slot: {"items": [i for i in spec.get("items", []) if (slot, i["id"]) in listed]}
                        for slot, spec in catalog.raw.get("slots", {}).items()}}
     return build_catalog_viewer.item_thumbnails(pared, catalog.dir)
@@ -545,6 +586,9 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
     refused = refusal(names, check_motions(names))
     if refused:
         raise ValueError(refused)
+    dashed = [n for n in names if "-" in n]
+    if dashed:
+        raise ValueError(f"모션 이름에 '-'가 있어 얼굴 id(<인상>-<모션>)를 만들 수 없습니다: {', '.join(dashed)}")
     out_dir = Path(out_dir)
     try:
         has_list = (out_dir / "release.json").exists()
@@ -562,11 +606,16 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
         raise ValueError(f"조각 저장소에 없는 모션입니다. 먼저 생성하세요: {', '.join(absent)}")
     marks = marks or {}
     records = []
-    for slot, item in dict.fromkeys(_targets(catalog) if items is None else (tuple(i) for i in items)):
+    groups = dict(face_groups(catalog))
+    for slot, item in dict.fromkeys(_targets(catalog) if items is None else (_face_target(catalog, *i) for i in items)):
         ok, why = item_supported(catalog, slot, item)  # (ValueError for an item that is not in the catalog)
-        records.append({"slot": slot, "item": item, "status": "ok" if ok else "unsupported", "reason": why,
-                        "motionType": item_type(catalog, slot, item), "marks": list(marks.get(f"{slot}/{item}", [])),
-                        "parts": {}})
+        rec = {"slot": slot, "item": item, "status": "ok" if ok else "unsupported", "reason": why,
+               "motionType": item_type(catalog, slot, item), "marks": list(marks.get(f"{slot}/{item}", [])), "parts": {}}
+        if slot == FACE_SLOT and item in groups:  # (one face a group: made of its source, named <group>-<motion>)
+            members = [i["id"] for i in catalog.slots[slot]["items"] if i.get("group") == item]
+            rec.update(group=item, source=groups[item], ids={n: face_id(item, n) for n in names},
+                       marks=list(dict.fromkeys(m for i in members for m in marks.get(f"{slot}/{i}", []))))
+        records.append(rec)
     try:
         (out_dir / "lottie").mkdir(parents=True, exist_ok=True)
         (out_dir / "data").mkdir(exist_ok=True)
@@ -579,23 +628,24 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
     report(0, len(todo), f"{len(todo)}개 아이템 조립")
     failed, total_parts, total_bytes = [], 0, 0
     for done, rec in enumerate(todo, 1):
-        slot, item = rec["slot"], rec["item"]
+        slot, item = rec["slot"], rec.get("source", rec["item"])  # (a face group: made of its source item)
         errors, other = [], False
         for motion in names:
             try:
                 parts = item_parts(catalog, manifest, slot, item, motion)
             except StalePieces as err:
-                failed.append({"slot": slot, "item": item, "motion": motion, "error": str(err)})
+                failed.append({"slot": slot, "item": rec["item"], "motion": motion, "error": str(err)})
                 errors.append(str(err))
                 continue
             except Exception as err:  # noqa: BLE001 - one item and motion failing must not stop the others
                 text = f"{type(err).__name__}: {err}"
-                failed.append({"slot": slot, "item": item, "motion": motion, "error": text})
+                failed.append({"slot": slot, "item": rec["item"], "motion": motion, "error": text})
                 errors.append(f"{slot}/{item}: {motion} {text}")
                 other = True
                 continue
             _check_arm_copies(catalog, slot, item, motion, parts)  # (after the try: this stops the release)
-            listed, in_page, size = _write_parts(out_dir, motion, slot, item, parts, _part_files(parts))
+            named = rec["ids"][motion] if "ids" in rec else item  # (the folder and the page's key: a face's id in the motion)
+            listed, in_page, size = _write_parts(out_dir, motion, slot, named, parts, _part_files(parts))
             total_bytes += size
             versions = {}  # the item's parts as the other motion types move it (only where they differ from its own)
             known = {(p.layer_key, p.band): [(p.lottie, entry, True)] for p, entry in zip(parts, listed)}
@@ -603,10 +653,10 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
                 try:
                     parts_of_type = item_parts(catalog, manifest, slot, item, motion, vtype)
                 except StalePieces as err:
-                    failed.append({"slot": slot, "item": item, "motion": motion, "error": f"{vtype}: {err}"})
+                    failed.append({"slot": slot, "item": rec["item"], "motion": motion, "error": f"{vtype}: {err}"})
                     versions[vtype] = None  # (the page says the combination cannot be drawn: it has no parts of that type)
                     continue
-                version = _write_variant(out_dir, motion, slot, item, parts, known, parts_of_type, vtype)
+                version = _write_variant(out_dir, motion, slot, named, parts, known, parts_of_type, vtype)
                 if version is not None:
                     versions[vtype] = version[0]
                     in_page += version[1]
@@ -623,7 +673,7 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
         if errors:
             rec["status"] = "failed" if other else "stale"
             rec["reason"] = "; ".join(dict.fromkeys(errors))
-        report(done, len(todo), f"{slot}/{item}")
+        report(done, len(todo), f"{rec['slot']}/{rec['item']}")
     listing = {"format": RELEASE_FORMAT, "catalogVersion": catalog.version, "typePriority": list(TYPE_PRIORITY),
                "typeLabels": {t: motion_types.TYPES[t] for t in TYPE_PRIORITY},
                "builtAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),

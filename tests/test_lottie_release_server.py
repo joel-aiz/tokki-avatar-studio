@@ -252,7 +252,7 @@ def test_release_runs_and_writes_a_folder(server, first_release, outfit_items, c
     assert out.resolve().is_relative_to((server.root / "output").resolve())
     listing = json.loads((out / "release.json").read_text(encoding="utf-8"))
     assert [m["name"] for m in listing["motions"]] == ["smile"]
-    assert {(r["slot"], r["item"]) for r in listing["items"]} == set(outfit_items)
+    assert {(r["slot"], r["item"]) for r in listing["items"]} == {release._face_target(catalog, *i) for i in outfit_items}  # (a face: its group)
     files = sorted((out / "lottie" / "smile").rglob("*.lottie"))
     assert files
     listed = {p["file"] for r in listing["items"] for p in r["parts"].get("smile", [])}

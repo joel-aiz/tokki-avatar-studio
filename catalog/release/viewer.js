@@ -27,6 +27,12 @@
   const THUMBS = window.AVATAR_THUMBS || {};
   const items = RELEASE.items;  // the list's items, in its order
   const recordOf = new Map(items.map((r) => [`${r.slot}/${r.item}`, r]));
+  // A face of an impression is listed once, as its group ("group", made of its "source" item, named "ids"[motion] = <group>-<motion>):
+  // every face of the group finds that record, and the picker shows the group's source alone.
+  const faceGroup = new Map((slots[FACE] ? slots[FACE].items : []).map((i) => [i.id, i.group]));
+  const recordFor = (slot, itemId) => (slot === FACE && recordOf.get(`${FACE}/${faceGroup.get(itemId)}`)) || recordOf.get(`${slot}/${itemId}`);
+  const listedItem = (slot, itemId) => { const r = itemId === undefined ? null : recordFor(slot, itemId); return r ? r.item : itemId; };
+  const nameIn = (record, name) => (record.ids && record.ids[name]) || record.item;  // (an item's name in the motion's files)
   const motionNames = RELEASE.motions.map((m) => m.name);
   const STATUS_TEXT = { unsupported: "미지원", failed: "생성 못 함", stale: "조각이 없거나 낡음" };
   const TYPE_PRIORITY = RELEASE.typePriority || [];
@@ -44,7 +50,7 @@
   // a motion's parts file: data/parts-<motion>.js, the name written as lottie_release writes a folder's (a character a file name could mind: "_")
   const partsFile = (name) => `data/parts-${name.replace(/[^A-Za-z0-9_.-]/g, "_")}.js`;
   const stemOf = (file) => file.slice(file.lastIndexOf("/") + 1).replace(/\.lottie$/, "");
-  const keyOf = (record, part) => `${record.slot}/${record.item}/${stemOf(part.file)}`;
+  const keyOf = (record, part, name) => `${record.slot}/${nameIn(record, name)}/${stemOf(part.file)}`;
   // why an item cannot be drawn (null: it can): the list's status of it. A part of an item that is not "ok" is not drawn
   const whyNot = (record) => (!record ? "이 릴리즈에 없는 아이템입니다"
     : record.status === "ok" ? null : `${STATUS_TEXT[record.status] || record.status}${record.reason ? `: ${record.reason}` : ""}`);
@@ -76,8 +82,8 @@
   // The parts the selection shows in the motion, bottom to top: the list's parts of the (slot, item, layerKey) that resolveAvatar
   // says are visible, and the effects of the face expression worn; by band, the ones of a band in the list's order.
   function visibleParts(name, resolved, type) {
-    const wanted = new Set(resolved.parts.map((p) => `${p.slotKey}/${p.itemId}/${p.layerKey}`));
-    const face = selectedItemId(FACE, selection);
+    const wanted = new Set(resolved.parts.map((p) => `${p.slotKey}/${listedItem(p.slotKey, p.itemId)}/${p.layerKey}`));
+    const face = listedItem(FACE, selectedItemId(FACE, selection));
     const out = [];
     for (const record of items) {
       if (record.status !== "ok") continue;
@@ -85,7 +91,7 @@
         const shown = part.kind === "effect" ? !!face && record.slot === FACE && record.item === face
           : wanted.has(`${record.slot}/${record.item}/${part.layerKey}`);
         if (shown) {
-          out.push({ key: keyOf(record, part), band: part.band, z: part.z, slot: record.slot, item: record.item,
+          out.push({ key: keyOf(record, part, name), band: part.band, z: part.z, slot: record.slot, item: nameIn(record, name),
                      layerKey: part.layerKey, bytes: bytesOf(part) });
         }
       }
@@ -95,8 +101,8 @@
   // the items worn that the stage cannot draw: not in the list, or not "ok" there, or with no parts of the combination's type
   function undrawable(resolved, name, type) {
     const out = [];
-    for (const key of new Set(resolved.parts.map((p) => `${p.slotKey}/${p.itemId}`))) {
-      const record = recordOf.get(key), why = whyNot(record);
+    for (const [key, record] of new Map(resolved.parts.map((p) => [`${p.slotKey}/${p.itemId}`, recordFor(p.slotKey, p.itemId)]))) {
+      const why = whyNot(record);
       if (why) out.push(`${key} (${why})`);
       else if (partsOf(record, name, type) === null) out.push(`${key} (${typeLabel(type)} 조합의 파츠를 만들지 못했습니다)`);
     }
@@ -206,7 +212,7 @@
   }
 
   // ---------------------------------------------------------------- the picker: tabs, and the items of every slot (built once)
-  const listed = (slotKey) => slots[slotKey].items.filter((i) => recordOf.has(`${slotKey}/${i.id}`));
+  const listed = (slotKey) => slots[slotKey].items.filter((i) => { const r = recordFor(slotKey, i.id); return r && (!r.source || r.source === i.id); });
   const isLeaf = (t) => t.slotKey && slots[t.slotKey] && slots[t.slotKey].kind === "asset" && t.slotKey !== "emoji" && listed(t.slotKey).length > 0;
   const leavesOf = (tab) => (tab.children.length ? tab.children : [tab]).filter(isLeaf);
   const tabs = catalog.tabs.filter((t) => leavesOf(t).length);
@@ -227,7 +233,7 @@
     return b;
   };
   const cell = (slotKey, item) => {
-    const record = recordOf.get(`${slotKey}/${item.id}`);
+    const record = recordFor(slotKey, item.id);
     const b = document.createElement("button");
     b.type = "button";
     b.className = "item";
@@ -246,7 +252,8 @@
     }
     const name = document.createElement("div");
     name.className = "name";
-    name.textContent = item.id;
+    const group = record.group && (slots[slotKey].itemGroups || []).find((g) => g.id === record.group);
+    name.textContent = group ? group.label : item.id;  // (a face group: 인상 N; its id in the motion is the button's title)
     b.appendChild(name);
     const size = document.createElement("div");  // (the size of the item's parts in the motion: refreshItems writes it)
     size.className = "size";
@@ -287,7 +294,9 @@
     const groups = [...slot.itemGroups.map((g) => ({ label: g.label, items: members.filter((i) => i.group === g.id) })),
                     { label: "기타", items: members.filter((i) => !groupIds.has(i.group)) }].filter((g) => g.items.length);
     if (!slot.required) section.appendChild(grid([noneCell(slotKey)]));
-    if (groups.length === 1 && groups[0].label === "기타") {  // (a slot with no groups: one grid)
+    if (members.every((i) => recordFor(slotKey, i.id).group)) {  // (the faces: one button an impression, in a row)
+      section.appendChild(grid(members.map((i) => cell(slotKey, i))));
+    } else if (groups.length === 1 && groups[0].label === "기타") {  // (a slot with no groups: one grid)
       section.appendChild(grid(groups[0].items.map((i) => cell(slotKey, i))));
     } else {
       for (const g of groups) {
@@ -319,14 +328,14 @@
   function refreshItems() {
     const locks = disableState(selection);
     for (const b of document.querySelectorAll("#slots button.item")) {
-      const { slot, item } = b.dataset, record = recordOf.get(`${slot}/${item}`), why = whyNot(record), locked = isDisabled(locks, slot, item);
+      const { slot, item } = b.dataset, record = recordFor(slot, item), why = whyNot(record), locked = isDisabled(locks, slot, item);
       const parts = record && record.status === "ok" ? record.parts[motion] || [] : [];
       const sizes = parts.map(bytesOf);
       b.querySelector(".size").textContent = parts.length && sizes.every((s) => s !== null) ? sizeText(sum(sizes)) : "";
       b.disabled = !!why || locked;
       b.title = why || (locked ? "규칙으로 잠겼습니다: 지금 입은 아이템과 함께 쓸 수 없습니다"
-        : [item, ...parts.map((p, i) => `${p.layerKey} ${sizes[i] === null ? NO_SIZE : sizeText(sizes[i])}`)].join("\n"));
-      b.classList.toggle("selected", selectedItemId(slot, selection) === item);
+        : [record ? nameIn(record, motion) : item, ...parts.map((p, i) => `${p.layerKey} ${sizes[i] === null ? NO_SIZE : sizeText(sizes[i])}`)].join("\n"));
+      b.classList.toggle("selected", listedItem(slot, selectedItemId(slot, selection)) === listedItem(slot, item));
       b.classList.toggle("locked", locked && !why);
       b.classList.toggle("off", !!why);
     }
