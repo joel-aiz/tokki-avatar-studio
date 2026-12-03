@@ -785,6 +785,14 @@ def test_marks_from_the_caller_are_written_to_the_list(store, catalog, tmp_path)
     assert marks["hair/hair001"] == ["신규"]  # (the caller's own lists are not changed)
 
 
+def test_a_face_group_carries_the_marks_of_all_its_members(store, catalog, tmp_path):
+    group, _ = face_groups(catalog)[0]
+    marks = {f"faceexpression/{group}-03": ["신규"], f"faceexpression/{group}-05": ["다시 맞춰야 함", "신규"]}
+    release.build_release(catalog, ["smile"], tmp_path, items=[("base", "-"), ("faceexpression", f"{group}-01")],
+                          marks=marks)
+    assert entry_of(listing_of(tmp_path), "faceexpression", group)["marks"] == ["신규", "다시 맞춰야 함"]
+
+
 def test_progress_counts_the_items(store, catalog, tmp_path):
     seen = []
     items = [("base", "-"), ("hair", "hair001"), ("top", "top002")]
