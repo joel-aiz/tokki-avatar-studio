@@ -25,6 +25,7 @@ npm test           # lib.js · auth.js · gate.js의 시험 (node:test)
 ```
 ./app/build.sh            # → dist/Avatar Studio-<YYYYMMDD>-<git 짧은 해시>.dmg (커밋하지 않은 변경이 있으면 멈춤)
 ./app/build.sh --dirty    # 변경이 있어도 빌드, 버전 끝에 -dirty
+./app/build.sh --no-login # 구글 로그인을 묻지 않는 앱(회사 안 시험용), 버전 끝에 -nologin
 ./app/verify.sh "app/build/electron/mac-arm64/Avatar Studio.app"   # 서명 · 패키지 · 서버 · 들어가면 안 되는 것 · 로그인 파일 · 크기 (build.sh가 마지막에 돌림)
 ```
 
@@ -32,6 +33,8 @@ npm test           # lib.js · auth.js · gate.js의 시험 (node:test)
   `requirements.txt`를 PyPI에서 arm64 휠로만 설치한다. 휠이 없는 패키지가 있으면 빌드가 멈춘다.
 - 빌드에는 로그인 설정 `app/auth.config.json`이 있어야 한다(`{clientId, clientSecret, domains}`, 견본은 `app/auth.config.sample.json`, git 제외). 없거나 `auth.loadConfig`로
   읽히지 않으면 `build.sh`가 작업 트리 확인보다 먼저 멈춘다. 내용은 출력하지 않는다. 설정은 `electron-builder.yml`의 `files`로 `app.asar`에 들어간다. 설정 · 흐름 · 한계는 `docs/studio-app.md` 17절이다.
+- `--no-login`으로 빌드하면 로그인 설정이 없어도 되고 앱에도 넣지 않는다. 그 앱은 구글 로그인을 묻지 않아서 `.dmg`를 받은 누구나 쓸 수 있다. 버전(정보 창과 `.dmg` 이름)에 `-nologin`이 붙는다.
+  회사에 나누어 줄 앱은 이 옵션 없이 만든다(17절).
 - 빌드할 때마다 인터넷이 필요하다. pip가 매번 PyPI에 묻는다. 저장해 두는 것은 Python 압축 파일(`app/build/cache/`)뿐이다.
 - 패키지 버전은 `python-constraints.txt`로 고정한다(`pip install -c`). `requirements.txt`가 끌어오는 패키지까지 마지막으로 확인한 앱의 버전이다.
   pip는 이 맥의 설정을 읽지 않는다(`PIP_*` 환경 변수 · `pip.conf` 없이, PyPI만).
@@ -54,6 +57,7 @@ npm test           # lib.js · auth.js · gate.js의 시험 (node:test)
 | `pages/starting.html` · `pages/stopped.html` | 「스튜디오를 켜는 중…」, 「스튜디오 서버가 멈췄습니다」(로그 경로 · 다시 시작) |
 | `pages/login.html` | 로그인 화면(「구글로 로그인」, 인터넷이 없을 때 「다시 시도」). 주소의 `reason` · `error` · `offline`은 문구를 고르는 키로만 쓴다 |
 | `auth.config.json` · `auth.config.sample.json` | 로그인 설정 `{clientId, clientSecret, domains}`(저장소에는 없음, `.gitignore`: 구글 클라이언트 비밀이 들어 있다)와 그 견본. 빌드가 앱에 넣는다 |
+| `build-flags.json` | 빌드가 매번 쓴다(저장소에는 없음, `.gitignore`): `{"login": true}`, `--no-login`이면 `{"login": false}`. 패키지된 앱은 이 파일이 정확히 `login: false`일 때만 로그인을 묻지 않는다(`auth.loginRequired`) |
 | `build.sh` · `verify.sh` · `electron-builder.yml` · `python.lock` · `python-constraints.txt` | .dmg 빌드, 만든 앱 확인, electron-builder 설정(서명 끔, 문서 폴더 권한 문구), 앱의 Python 주소와 sha256, 앱의 Python 패키지 버전 |
 | `version.json` | 빌드가 쓴다(저장소에는 없음, `.gitignore`): `{"version": "<YYYYMMDD>-<git 짧은 해시>"}`. 「Avatar Studio 정보」와 서버의 `APP_VERSION`이 읽는다. 개발 실행은 `dev` |
 
@@ -61,7 +65,7 @@ npm test           # lib.js · auth.js · gate.js의 시험 (node:test)
 
 - 앱은 하나만 뜬다. 두 번째로 열면 첫 창이 앞으로 온다.
 - 시작 순서: 창 → 로그인 확인 → 서버. 패키지된 앱은 저장한 구글 로그인을 확인한 뒤에만 서버를 켠다. 확인이 안 되면 로그인 화면(`pages/login.html`)을 보인다.
-  설정 파일이 읽히지 않으면 서버를 켜지 않고 멈춤 화면을 보인다. 개발 실행은 `AVATAR_APP_LOGIN=1`일 때만 로그인을 묻고, 패키지된 앱에는 끄는 방법이 없다(`auth.loginRequired`).
+  설정 파일이 읽히지 않으면 서버를 켜지 않고 멈춤 화면을 보인다. 개발 실행은 `AVATAR_APP_LOGIN=1`일 때만 로그인을 묻는다. 패키지된 앱은 `--no-login`으로 만든 앱(앱 안의 `build-flags.json`이 `login: false`)만 로그인을 묻지 않고, 환경 변수로는 끌 수 없다(`auth.loginRequired`).
   로그인 흐름 · 한계 · 설정 파일은 `docs/studio-app.md` 17절이다.
 - 메뉴 「Avatar Studio」 → 「로그아웃」(로그인을 묻는 실행에만 있다): 서버를 끝내고 저장한 로그인을 지우고 로그인 화면을 보인다. 켜는 중 · 로그인 중 · 다시 시작 중 · 로그아웃 중에는 아무 일도 하지 않는다.
 - 로그인 · 로그아웃의 결과 코드는 `server.log`에 `[auth <시각>] …`로 남는다. 토큰 · 이메일 · 오류 문장은 남기지 않는다.

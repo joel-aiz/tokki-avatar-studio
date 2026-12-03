@@ -1,5 +1,6 @@
 'use strict';
-// The Google sign-in's plain functions: the settings file, whether the app asks for a sign-in, the ID token check, the
+// The Google sign-in's plain functions: the settings file, whether the app asks for a sign-in (and the build flags that
+// can turn it off in a build made with --no-login), the ID token check, the
 // requests to Google (the login in the browser, the check of a saved sign-in), the saved sign-in (an encrypted file) and the
 // check of it when the app starts.
 // No Electron in here: `node --test` loads this file (test/auth.test.js).
@@ -75,9 +76,25 @@ function loadConfig(file) {
   };
 }
 
-/** Whether the app asks for a sign-in: always when packaged (nothing turns it off), in a dev run only with AVATAR_APP_LOGIN=1. */
-function loginRequired(packaged, env) {
-  return packaged || env.AVATAR_APP_LOGIN === '1';
+/**
+ * Whether the app asks for a sign-in. A packaged app asks unless the build flags (`readBuildFlags`, written by
+ * `build.sh --no-login` into the app) say exactly `login: false`: no environment variable and no other flags value turns it
+ * off, so a missing, broken or odd flags file keeps the sign-in. A dev run asks only with AVATAR_APP_LOGIN=1 and ignores
+ * the flags.
+ */
+function loginRequired(packaged, env, buildFlags) {
+  if (!packaged) return env.AVATAR_APP_LOGIN === '1';
+  return !(buildFlags !== null && typeof buildFlags === 'object' && !Array.isArray(buildFlags) && buildFlags.login === false);
+}
+
+/** The build flags file (JSON object, `{"login": false}` in a build made with `--no-login`); null when it cannot be read or is no JSON object. */
+function readBuildFlags(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return typeof data === 'object' && data !== null && !Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 const ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
@@ -467,6 +484,6 @@ async function startupCheck({ config, store, fetch, now, endpoints = GOOGLE, log
 }
 
 module.exports = {
-  OFFLINE_GRACE_MS, REQUEST_TIMEOUT_MS, GOOGLE, AuthError, loadConfig, loginRequired, checkIdToken,
+  OFFLINE_GRACE_MS, REQUEST_TIMEOUT_MS, GOOGLE, AuthError, loadConfig, loginRequired, readBuildFlags, checkIdToken,
   createPkce, loginUrl, loginWithBrowser, refreshLogin, createStore, startupCheck,
 };

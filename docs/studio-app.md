@@ -170,11 +170,13 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 (cd app && npm install)          # 처음 한 번
 ./app/build.sh                   # → dist/Avatar Studio-<YYYYMMDD>-<git 짧은 해시>.dmg
 ./app/build.sh --dirty           # 커밋하지 않은 변경이 있어도 빌드, 버전 끝에 -dirty
+./app/build.sh --no-login        # 구글 로그인을 묻지 않는 앱(회사 안 시험용), 버전 끝에 -nologin (17절)
 ./app/verify.sh "app/build/electron/mac-arm64/Avatar Studio.app"   # 만든 앱 확인 (build.sh가 마지막에 돌린다)
 (cd app && npm test)             # lib.js · auth.js · gate.js 시험 (node:test)
 ```
 
 - **빌드에는 로그인 설정 `app/auth.config.json`이 있어야 한다**(git에 없다, 17절). 없거나 올바르지 않으면 `build.sh`가 작업 트리 확인보다 먼저 멈춘다. 설정은 앱 묶음(`app.asar`)에 들어간다.
+  `--no-login`으로 빌드하면 이 설정이 필요 없고 앱에도 들어가지 않는다.
 
 - Node: 이 맥의 24(`~/.nvm`)로 확인했다. 최소 버전은 확인하지 않았다. Node와 Electron(45.4.1) · electron-builder(26.18.0, `app/package.json`에 고정)는
   **빌드하는 맥에만** 필요하다.
@@ -184,10 +186,10 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
   pip 설정(`PIP_*` 환경 변수, `pip.conf`)을 읽지 않는다. 버전을 바꾸는 법은 `app/README.md` 「빌드」에 있다.
 - 처음 내보낼 때 맥이 보이는 문서 폴더 권한 문구는 `app/electron-builder.yml`의 `mac.extendInfo`(`NSDocumentsFolderUsageDescription`)다. 빌드가 `Info.plist`에 이 값이
   있는지 본다.
-- 앱 버전은 `<YYYYMMDD>-<git 짧은 해시>`이고 `app/version.json`에 쓴다(git 제외). git이 추적하는 파일에 커밋하지 않은 변경이 있으면 빌드가 멈춘다.
+- 앱 버전은 `<YYYYMMDD>-<git 짧은 해시>`(끝에 `-dirty`, `-nologin`이 붙을 수 있다)이고 `app/version.json`에 쓴다(git 제외). git이 추적하는 파일에 커밋하지 않은 변경이 있으면 빌드가 멈춘다.
 - `verify.sh`는 서명, 앱 Python의 패키지 import, 앱의 서버가 임시 데이터 폴더에서 `/viewer.html` · `/app-mode.js` · `/api/catalogs`에 답하는지, 묶음에 들어가면 안 되는 것
   (`.env.local`, `catalogs/`, `build/`, `user_motions/`, `sets/`, `output/`, `__pycache__`, `node_modules`)이 없는지, 로그인에 필요한 파일(`auth.js` · `gate.js` · `auth.config.json` ·
-  `pages/login.html`)이 `app.asar`에 있는지(이름만 보고 설정 파일의 내용은 읽지 않는다), 크기를 본다.
+  `pages/login.html`)이 `app.asar`에 있는지(이름만 보고 설정 파일의 내용은 읽지 않는다), 로그인 표시(`build-flags.json`)가 버전과 맞는지, 크기를 본다.
 - 서명은 ad-hoc(`codesign -s -`)이다. 받는 맥이 처음 열 때 막히는 것은 의도된 동작이고 1~3절에서 안내한다.
 
 ### 13. 앱에 넣는 소스
@@ -296,10 +298,22 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 **개발 실행**
 
 - `npm start`는 로그인 없이 켠다. 로그인을 보려면 `AVATAR_APP_LOGIN=1 npm start`로 켠다(`app/auth.config.json`이 있어야 한다).
-- 패키지된 앱에는 로그인을 끄는 방법이 없다.
+- 패키지된 앱은 환경 변수나 설정으로 로그인을 끌 수 없다. 끄는 길은 `--no-login` 빌드 하나다(아래).
+
+**로그인 없는 빌드 (`./app/build.sh --no-login`)**
+
+구글 값이 아직 없을 때 회사 안에서 앱의 다른 기능을 시험하려고 만드는 빌드다. **그 `.dmg`를 받은 사람은 누구나 설치해 쓸 수 있다**(이 로그인이 막으려던 것이 막히지 않는다). 회사에 나누어 줄 앱은 이 옵션 없이 만든다.
+
+- 앱 안의 `build-flags.json`이 `{"login": false}`일 때만 앱이 로그인을 묻지 않는다. 빌드는 매번 이 파일을 새로 쓴다(`--no-login`이 아니면 `{"login": true}`). 앱은 이 파일이 없거나 읽히지 않거나 `login`이
+  `false`가 아니면 로그인을 묻는다(`auth.loginRequired`, `auth.readBuildFlags`). 개발 실행은 이 파일을 읽지 않는다.
+- 그 앱은 로그인 설정을 담지 않는다. `app/auth.config.json`이 있어도 넣지 않는다(`build.sh`가 `files`에서 그 줄을 뺀 `build/electron-builder.no-login.yml`로 만든다). 메뉴의 「로그아웃」도 없다.
+- 버전(정보 창, `.dmg` 이름)이 `-nologin`으로 끝난다(예: `20261202-0fbbdb7-nologin`). 로그인 있는 앱과 헷갈리지 않게 하려는 표시다.
+- 로그인 없는 앱에서 로그인 있는 앱으로 바꿔 설치하면 로그인을 처음부터 한다. 로그인 없는 앱은 저장한 로그인을 읽지도 지우지도 않는다.
+- 앱 파일을 고쳐 이 표시를 바꾸는 것은 로그인 있는 앱의 파일을 고치는 것과 같은 한계다(위 「한계」).
 
 **빌드와 확인이 보는 것**
 
-- `build.sh`는 작업 트리 확인보다 먼저 `app/auth.config.json`이 있고 `auth.loadConfig`로 읽히는지 본다. 아니면 멈춘다(설정 값은 출력하지 않는다).
-- `verify.sh`의 `-- login` 구간은 `app.asar`에 `auth.js` · `gate.js` · `auth.config.json` · `pages/login.html`이 있는지 파일 이름만 본다. 로그인을 넣기 전에 만든 앱은 이 구간에서 실패한다.
+- `build.sh`는 작업 트리 확인보다 먼저 `app/auth.config.json`이 있고 `auth.loadConfig`로 읽히는지 본다. 아니면 멈춘다(설정 값은 출력하지 않는다). `--no-login`이면 보지 않는다.
+- `verify.sh`의 `-- login` 구간은 `app.asar`의 `build-flags.json`이 `{"login": true}` 또는 `{"login": false}`인지, 버전의 `-nologin`과 맞는지, `auth.js` · `gate.js` · `pages/login.html`이 있는지, `auth.config.json`이
+  로그인 있는 앱에는 있고 `-nologin` 앱에는 없는지를 파일 이름과 표시 파일만으로 본다(설정 파일의 내용은 읽지 않는다). 로그인을 넣기 전에 만든 앱은 이 구간에서 실패한다.
 - 시험은 16절이다.

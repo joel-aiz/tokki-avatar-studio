@@ -14,7 +14,11 @@ const auth = require('./auth');
 const { createGate } = require('./gate');
 
 const DEV = !app.isPackaged;  // `npm start` runs from the repository's .venv and sources, the .dmg's app from its own copy
-const LOGIN = auth.loginRequired(app.isPackaged, process.env);  // a packaged app always asks for the sign-in; a dev run only with AVATAR_APP_LOGIN=1
+// a packaged app asks for the sign-in unless its build flags (build-flags.json inside the app, written by `build.sh --no-login`)
+// say login is false; no environment variable turns it off. A dev run asks only with AVATAR_APP_LOGIN=1.
+const LOGIN = auth.loginRequired(
+  app.isPackaged, process.env, app.isPackaged ? auth.readBuildFlags(path.join(__dirname, 'build-flags.json')) : null,
+);
 const REPO = path.resolve(__dirname, '..');
 const HOME = os.homedir();
 const PAGES = path.join(__dirname, 'pages');

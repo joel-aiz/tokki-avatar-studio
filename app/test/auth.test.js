@@ -96,6 +96,29 @@ test('loginRequired: a packaged app always asks, a dev run only when AVATAR_APP_
   assert.equal(auth.loginRequired(false, { AVATAR_APP_LOGIN: '0' }), false);
 });
 
+test('loginRequired: a packaged app is without the sign-in only when its build flags say login is false', () => {
+  assert.equal(auth.loginRequired(true, {}, { login: false }), false);
+  assert.equal(auth.loginRequired(true, { AVATAR_APP_LOGIN: '1' }, { login: false }), false);
+  assert.equal(auth.loginRequired(true, {}, { login: true }), true);
+  // anything but exactly `login: false` keeps the sign-in: a missing, broken or odd flags file never turns it off
+  for (const flags of [undefined, null, {}, [], 'false', 0, false, { login: 'false' }, { login: 0 }, { login: null }, { login: [false] }, { Login: false }]) {
+    assert.equal(auth.loginRequired(true, {}, flags), true, `flags ${JSON.stringify(flags)}`);
+  }
+  // a dev run goes by AVATAR_APP_LOGIN alone: the build flags are not read there
+  assert.equal(auth.loginRequired(false, {}, { login: true }), false);
+  assert.equal(auth.loginRequired(false, { AVATAR_APP_LOGIN: '1' }, { login: false }), true);
+});
+
+test('readBuildFlags: the JSON object of the flags file, null for a missing, unreadable or odd one', () => {
+  assert.deepEqual(auth.readBuildFlags(tempFile('{"login": false}')), { login: false });
+  assert.deepEqual(auth.readBuildFlags(tempFile('{"login": true}\n')), { login: true });
+  assert.equal(auth.readBuildFlags(path.join(os.tmpdir(), 'avatar-auth-no-such-folder', 'build-flags.json')), null);
+  assert.equal(auth.readBuildFlags(fs.mkdtempSync(path.join(os.tmpdir(), 'avatar-auth-'))), null);  // a folder
+  for (const text of ['', 'not json', '{"login": false', '[]', '[{"login": false}]', 'null', 'false', '"login"', '7']) {
+    assert.equal(auth.readBuildFlags(tempFile(text)), null, `file ${JSON.stringify(text)}`);
+  }
+});
+
 const NOW = Date.UTC(2026, 11, 1, 9, 0, 0);
 const CLIENT_ID = 'id.apps.googleusercontent.com';
 const baseClaims = () => ({

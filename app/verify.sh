@@ -74,7 +74,7 @@ with open(sys.argv[1], "rb") as f:
     print(json.loads(f.read(entry["size"]))["version"])
 EOF
 )
-if [[ "$VERSION" =~ ^[0-9]{8}-[0-9a-f]{7,}(-dirty)?$ ]]; then
+if [[ "$VERSION" =~ ^[0-9]{8}-[0-9a-f]{7,}(-dirty)?(-nologin)?$ ]]; then
   pass "version $VERSION (app.asar/version.json)"
 else
   fail "no version in app.asar/version.json: '$VERSION'"
@@ -177,14 +177,23 @@ else
   fail "the bundle changed after the server ran: $out"
 fi
 
-# (f) the sign-in: the files it needs are inside app.asar (the names only: the settings file holds the company's secret and
-# is never read here)
+# (f) the sign-in: the build flags say whether the app asks for it ({"login": true}, or {"login": false} in a --no-login build,
+# whose version ends in -nologin), and the files it needs are inside app.asar (the names only: the settings file holds the
+# company's secret and is never read here; a --no-login build must not have it)
 echo "-- login"
-asar_files=$(py - "$RES/app.asar" <<'EOF' 2>&1
+asar_info=$(py - "$RES/app.asar" <<'EOF' 2>&1
 import json, struct, sys
 with open(sys.argv[1], "rb") as f:
     head = f.read(16)
-    header = json.loads(f.read(struct.unpack("<I", head[12:16])[0]))
+    size = struct.unpack("<I", head[4:8])[0]          # the header's pickle
+    length = struct.unpack("<I", head[12:16])[0]      # its JSON string
+    header = json.loads(f.read(length))
+    entry = header.get("files", {}).get("build-flags.json")
+    flags = ""
+    if entry is not None and "files" not in entry:
+        f.seek(8 + size + int(entry["offset"]))
+        flags = f.read(int(entry["size"])).decode("utf-8", "replace").strip()
+print("flags " + flags.replace("\n", " "))
 def walk(node, prefix):
     for name, entry in node.get("files", {}).items():
         path = f"{prefix}{name}"
@@ -194,14 +203,35 @@ def walk(node, prefix):
 walk(header, "")
 EOF
 )
-login_missing=0
-for name in auth.js gate.js auth.config.json pages/login.html; do
-  if ! grep -qxF "$name" <<<"$asar_files"; then
-    fail "app.asar has no $name"
-    login_missing=1
+flags=$(sed -n 's/^flags //p' <<<"$asar_info")
+asar_files=$(grep -v '^flags ' <<<"$asar_info")
+case "$flags" in
+  '{"login": true}') login_mode=login ;;
+  '{"login": false}') login_mode=nologin ;;
+  *) login_mode=; fail "app.asar/build-flags.json is missing or is not {\"login\": true} or {\"login\": false}: '$flags'" ;;
+esac
+if [ -n "$login_mode" ]; then
+  version_mode=login
+  [[ "$VERSION" == *-nologin ]] && version_mode=nologin
+  if [ "$login_mode" = "$version_mode" ]; then
+    pass "build flags $flags (version $VERSION)"
+  else
+    fail "build flags $flags do not go with the version '$VERSION' (-nologin goes with {\"login\": false})"
   fi
-done
-[ "$login_missing" -eq 0 ] && pass "app.asar has auth.js gate.js auth.config.json pages/login.html"
+  login_missing=0
+  for name in auth.js gate.js pages/login.html; do
+    if ! grep -qxF "$name" <<<"$asar_files"; then
+      fail "app.asar has no $name"
+      login_missing=1
+    fi
+  done
+  if [ "$login_mode" = login ]; then
+    grep -qxF auth.config.json <<<"$asar_files" || { fail "app.asar has no auth.config.json"; login_missing=1; }
+  else
+    grep -qxF auth.config.json <<<"$asar_files" && { fail "a --no-login build has the sign-in settings auth.config.json in app.asar"; login_missing=1; }
+  fi
+  [ "$login_missing" -eq 0 ] && pass "app.asar has auth.js gate.js pages/login.html$([ "$login_mode" = login ] && echo ' auth.config.json' || echo ' and no auth.config.json')"
+fi
 
 # (e) the size
 echo "-- size"

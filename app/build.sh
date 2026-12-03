@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Builds the Mac app (Apple Silicon, macOS 14+): dist/Avatar Studio-<YYYYMMDD>-<git short hash>.dmg.
 #
-# usage: ./app/build.sh [--dirty]
+# usage: ./app/build.sh [--dirty] [--no-login]
+#
+#   --no-login  the app asks for no Google sign-in (for tests inside the company: anyone who gets that .dmg can use it).
+#               Its version ends in -nologin (the window's About, the .dmg's name), app/auth.config.json is neither needed
+#               nor put in it, and app/build-flags.json says {"login": false}, which is the only thing that turns the
+#               sign-in off in a packaged app (auth.loginRequired). Without it the flags file says {"login": true}.
 #
 #   0. app/auth.config.json (the sign-in settings: clientId, clientSecret, domains; git-ignored, sample: app/auth.config.sample.json)
 #      exists and passes the app's own check (auth.loadConfig), else it stops (checked after the Apple Silicon and node_modules
-#      checks, before the working tree of 1.)
+#      checks, before the working tree of 1.). Not checked with --no-login
 #   1. the working tree has no uncommitted change to a file git keeps (else it stops; --dirty builds it, "-dirty" in the
 #      version); files git does not keep do not count (none goes in the app but the sign-in settings of 0.)
 #   2. the version: <YYYYMMDD>-<git short hash>[-dirty], written to app/version.json (the window's About and APP_VERSION)
@@ -15,8 +20,9 @@
 #      pip given none of this Mac's pip settings (no PIP_* variable, no pip.conf)
 #   5. the sources the app's server runs, from what git keeps (SOURCES below), into app/build/package/studio
 #   6. no bytecode (__pycache__, .pyc) in either
-#   7. electron-builder: the arm64 .app (app/electron-builder.yml, with the sign-in settings app/auth.config.json), python/ and
-#      studio/ as its extra resources
+#   7. electron-builder: the arm64 .app (app/electron-builder.yml, with the sign-in settings app/auth.config.json and the flags
+#      app/build-flags.json; with --no-login a copy of that config without the settings line), python/ and studio/ as its
+#      extra resources
 #   8. every Mach-O in its Python signed ad hoc, then the app (no Developer ID: the first open needs 그래도 열기 in the system settings)
 #   9. the .dmg (the app and a link to Applications) in dist/, then app/verify.sh on the app
 #
@@ -25,10 +31,12 @@
 set -euo pipefail
 
 DIRTY=0
+LOGIN=1
 for arg in "$@"; do
   case "$arg" in
     --dirty) DIRTY=1 ;;
-    *) echo "usage: $0 [--dirty]" >&2; exit 2 ;;
+    --no-login) LOGIN=0 ;;
+    *) echo "usage: $0 [--dirty] [--no-login]" >&2; exit 2 ;;
   esac
 done
 
@@ -47,10 +55,13 @@ die() { echo "build: $*" >&2; exit 1; }
 [ "$(uname -m)" = arm64 ] || die "Apple Silicon에서 빌드합니다 (지금: $(uname -m))"
 [ -x "$APPDIR/node_modules/.bin/electron-builder" ] || die "app/node_modules가 없습니다: cd app && npm install"
 # (the sign-in settings go into the app, which asks for the sign-in at every start: git does not keep them, so a build without
-# them stops here. Their content is never printed: the secret is in it)
-[ -f "$APPDIR/auth.config.json" ] || die "app/auth.config.json이 없습니다 (로그인 설정: docs/studio-app.md 「로그인 설정」)"
-(cd "$APPDIR" && node -e "require('./auth').loadConfig('auth.config.json')") >/dev/null 2>&1 \
-  || die "app/auth.config.json이 올바르지 않습니다 (clientId · clientSecret · domains)"
+# them stops here. Their content is never printed: the secret is in it. A --no-login build asks for no sign-in and has
+# none of it)
+if [ "$LOGIN" = 1 ]; then
+  [ -f "$APPDIR/auth.config.json" ] || die "app/auth.config.json이 없습니다 (로그인 설정: docs/studio-app.md 「로그인 설정」, 로그인 없이 만들려면 --no-login)"
+  (cd "$APPDIR" && node -e "require('./auth').loadConfig('auth.config.json')") >/dev/null 2>&1 \
+    || die "app/auth.config.json이 올바르지 않습니다 (clientId · clientSecret · domains)"
+fi
 
 # ---------------------------------------------------------------- 1. the working tree, 2. the version
 step "작업 트리"
@@ -61,8 +72,17 @@ if [ -n "$changed" ]; then
 fi
 VERSION="$(date +%Y%m%d)-$(git rev-parse --short HEAD)"
 [ -n "$changed" ] && VERSION="$VERSION-dirty"
+# (a build without the sign-in says so in its version, the window's About and the .dmg's name: it must not pass for the company's)
+[ "$LOGIN" = 0 ] && VERSION="$VERSION-nologin"
 echo "version $VERSION"
 printf '{"version": "%s"}\n' "$VERSION" >"$APPDIR/version.json"
+# The build flags the app reads (auth.readBuildFlags): written on every build, so one build's flag never stays for the next.
+# A packaged app is without the sign-in only when this file says login false.
+if [ "$LOGIN" = 1 ]; then
+  printf '{"login": true}\n' >"$APPDIR/build-flags.json"
+else
+  printf '{"login": false}\n' >"$APPDIR/build-flags.json"
+fi
 
 # ---------------------------------------------------------------- 3. the Python
 step "Python (app/python.lock)"
@@ -149,7 +169,18 @@ find "$WORK" -name '*.pyc' -type f -delete
 step "electron-builder (arm64 .app)"
 OUT="$APPDIR/build/electron"
 rm -rf "$OUT"
-(cd "$APPDIR" && ./node_modules/.bin/electron-builder --mac dir --arm64 --config electron-builder.yml --publish never)
+BUILDER_CONFIG=electron-builder.yml
+if [ "$LOGIN" = 0 ]; then
+  # (a --no-login build has no sign-in settings in it, even when app/auth.config.json is there: the same config without
+  # that one files line. electron-builder reads its paths from the app folder it is run in, not from the config's)
+  BUILDER_CONFIG=build/electron-builder.no-login.yml
+  mkdir -p "$APPDIR/build"
+  grep -vxF '  - auth.config.json' "$APPDIR/electron-builder.yml" >"$APPDIR/$BUILDER_CONFIG"
+  ! grep -qxF '  - auth.config.json' "$APPDIR/$BUILDER_CONFIG" || die "$BUILDER_CONFIG still lists auth.config.json"
+  grep -qxF '  - build-flags.json' "$APPDIR/$BUILDER_CONFIG" || die "$BUILDER_CONFIG does not list build-flags.json"
+  cmp -s "$APPDIR/electron-builder.yml" "$APPDIR/$BUILDER_CONFIG" && die "$BUILDER_CONFIG is the same as electron-builder.yml"
+fi
+(cd "$APPDIR" && ./node_modules/.bin/electron-builder --mac dir --arm64 --config "$BUILDER_CONFIG" --publish never)
 BUNDLE="$OUT/mac-arm64/Avatar Studio.app"
 [ -d "$BUNDLE" ] || die "$BUNDLE가 없습니다"
 RES="$BUNDLE/Contents/Resources"

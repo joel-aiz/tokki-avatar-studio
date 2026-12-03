@@ -18,7 +18,10 @@ files:
   - preload.js
   - pages/**
   - version.json
-  # the sign-in settings (git does not keep them: build.sh stops without them); main.js reads them from inside app.asar
+  # the build flags (build.sh writes them on every build: {"login": false} only with --no-login); main.js reads them from inside app.asar
+  - build-flags.json
+  # the sign-in settings (git does not keep them: build.sh stops without them); main.js reads them from inside app.asar.
+  # A --no-login build runs a copy of this file without this line (build.sh), so the settings are not in that app
   - auth.config.json
 # what the window runs the studio server with (lib.pythonCommand): the Python with its packages, the sources
 extraResources:
