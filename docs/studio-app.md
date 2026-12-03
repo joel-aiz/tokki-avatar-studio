@@ -58,7 +58,10 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
 - 카탈로그를 전환하면 서버가 스스로 다시 켜지고 화면이 새로 읽힌다. 창은 그대로다.
 - 「Lottie 내보내기」 · GIF는 `~/Documents/Avatar Studio/Exports/<날짜_NN>/`에 쓴다. 저장하면 「Lottie를 저장했습니다」 같은 알림 막대가 뜨고,
   그 막대(「클릭하면 Finder에서 엽니다」)를 누르면 Finder가 그 파일을 보여 준다.
-- 처음 내보낼 때(Lottie · GIF · 작업 내보내기) 맥이 Avatar Studio의 문서 폴더 접근을 묻는다. 허용한다. 허용하지 않았으면 내보내기가 「내보내기 폴더(…)에 쓸 수
+- 「Lottie 릴리즈」(모션 탭 「선택」 바)도 앱에서 쓴다. 파이썬만 쓰고 Node나 Chrome이 필요 없어서 앱 모드에서 막지 않는다. 같은 내보내기 폴더에 `<날짜_NN>/lottie-release/`
+  (모든 아이템의 파츠 Lottie · `release.json` · 보기 페이지)를 쓰고, 알림 막대는 `<날짜_NN>` 폴더를 연다. 몇 분 걸린다. 사용법과 한계는 `docs/lottie-release.md`다.
+  앱을 빌드해 실제로 돌려 본 적은 없다(엔드포인트가 앱 모드에서 열려 있다는 시험만 있다).
+- 처음 내보낼 때(Lottie · GIF · Lottie 릴리즈 · 작업 내보내기) 맥이 Avatar Studio의 문서 폴더 접근을 묻는다. 허용한다. 허용하지 않았으면 내보내기가 「내보내기 폴더(…)에 쓸 수
   없습니다」로 멈춘다. 그때는 「시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더」에서 Avatar Studio의 「문서 폴더」를 켠다.
 - 세트 파일 내보내기처럼 브라우저가 내려받던 것은 저장 창이 뜬다.
 - 바깥 주소의 링크는 기본 브라우저로 열린다. 앱 창에는 스튜디오만 보인다.
@@ -89,7 +92,7 @@ xattr -dr com.apple.quarantine "/Applications/Avatar Studio.app"
 | `electron/` | 앱 창(Electron)이 스스로 쓰는 파일. 작업이 아니다 |
 | `electron/auth.json` | 로그인 기억. 구글 로그인 토큰(refresh token) · 이메일 · 마지막으로 구글에 확인한 시각을 묶어 맥 키체인의 키로 암호화한 파일이다(`safeStorage`). 지우면 다음에 열 때 다시 로그인한다 |
 
-내보내기 폴더에는 `<날짜_NN>/`(Lottie · GIF)과 `work-<날짜_NN>.zip`(8절)이 쌓인다. 로그는 10 MB를 넘으면 앱을 켤 때 `server.log.1`로 넘어가고
+내보내기 폴더에는 `<날짜_NN>/`(Lottie · GIF, 릴리즈는 그 안의 `lottie-release/`)과 `work-<날짜_NN>.zip`(8절)이 쌓인다. 로그는 10 MB를 넘으면 앱을 켤 때 `server.log.1`로 넘어가고
 새 `server.log`가 시작된다. 앱은 자기 묶음(`Avatar Studio.app`) 안에는 아무것도 쓰지 않는다.
 
 ### 6. 새 버전 설치
@@ -203,6 +206,10 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
 | `catalog/`(스튜디오 화면 · 스크립트 · 설정) | `engine/`, `tests/`, `docs/`, `training/`, `parts/`, `reference/`, `sets/`, `app/`, 저장소의 스크립트와 문서 |
 
 - 새 파일은 git에 추가하고(`git add` 뒤 커밋) 빌드해야 앱에 들어간다. 추적하지 않는 새 파일은 빌드가 멈추지 않고 그냥 빠진다(작업 트리 검사가 추적하는 파일만 보기 때문이다). 앱에서 import 오류가 나면 이것부터 본다.
+- Lottie 릴리즈(`docs/lottie-release.md`)가 더한 `pipeline/lottie_release.py` · `catalog/release/` · `catalog/studio/avatar-core.js`는 `keep`의 `pipeline/*` · `catalog/*`에 이미 걸려서 `build.sh`를
+  고칠 필요가 없다(릴리즈 보기 페이지가 복사하는 `catalog/vendor/lottie.min.js`도 같다). **이 파일들을 커밋하기 전에 만든 앱에는 없다.** `tools/studio_server.py`가 시작할 때 `lottie_release`를 import하고
+  `catalog/studio/boot.js`가 `avatar-core.js`를 불러오므로, 두 파일이 빠진 앱은 서버가 켜지지 않거나 스튜디오 화면이 뜨지 않을 것이다(읽어서 짐작한 것이고 그렇게 만든 앱으로 확인하지는 않았다).
+  `--dirty`로 빌드해도 같다(`git ls-files`만 담는다). 이 파일들을 서버 · 화면 변경과 한 번에 커밋한 뒤 빌드한다.
 - 서버가 `tools/` 하위 폴더의 파일을 부르게 되면 `build.sh`의 `keep`에 더해야 한다.
 - Python과 패키지는 `requirements.txt`를 arm64 휠로만 설치한다. 휠이 없는 패키지가 있으면 빌드가 멈춘다.
 - 앱의 서버가 부를 수 있는 Node · Chrome(puppeteer) · `llama-server` · Rust 엔진은 앱에 없다. 앱에 남는 탭의 흐름은 이것을 부르지 않아야 한다. 창을 그리는

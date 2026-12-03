@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lottie 릴리즈 보기</title>
+<!--
+  The page of a Lottie release folder (pipeline/lottie_release.py puts it there, with the files it reads): pick the items of a
+  combination and a released motion; every part is a Lottie of its own, played in a lottie-web player and stacked by its band,
+  as the service stacks them. Open this file as it is (file://): no server, no network. View only.
+
+  Scripts, in this order: data/catalog.js (the catalog, the thumbnails), avatar-core.js (the studio's selection and rules, the
+  same file), vendor/lottie.min.js, data/release.js (release.json), viewer.js (the page; it loads data/parts-<motion>.js as a
+  motion is picked). The page source is catalog/release/, copied into the folder by build_release.
+-->
+<style>
+  :root {
+    --bg: #f5f5f3; --panel: #ffffff; --fg: #1f1f22; --muted: #74747c; --line: #e4e4e0;
+    --accent: #3b6ff5; --accent-soft: #e6edff; --chip: #efefec; --lock: rgba(245, 245, 243, .72);
+    --warn: #c2410c; --new: #2e8b57;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17171a; --panel: #212125; --fg: #ececf0; --muted: #9a9aa3; --line: #34343a;
+      --accent: #7c9cff; --accent-soft: #28324d; --chip: #2c2c31; --lock: rgba(23, 23, 26, .72);
+      --warn: #f59e62; --new: #6fcf97;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header #info { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .layout { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; padding: 20px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; padding: 16px; } }
+  .preview-col { position: sticky; top: 16px; align-self: start; display: flex; flex-direction: column; gap: 12px;
+                 max-height: calc(100vh - 32px); overflow-y: auto; }
+  @media (max-width: 760px) { .preview-col { position: static; max-height: none; overflow-y: visible; } }
+
+  /* the stack of the parts: each .part is a player over the whole canvas (545 x 763); the DOM order is the stack, bottom to top */
+  #stage { position: relative; isolation: isolate; width: 100%; aspect-ratio: 545 / 763; border-radius: 16px; overflow: hidden;
+           background: #fff; border: 1px solid var(--line); }
+  #stage > .part { position: absolute; inset: 0; }
+  #stage > .part > svg { width: 100%; height: 100%; display: block; }
+
+  .controls { display: flex; gap: 8px; align-items: center; }
+  .controls label { color: var(--muted); font-size: 13px; }
+  button, select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  button:disabled { cursor: not-allowed; }
+  #note { white-space: pre-line; color: var(--warn); font-size: 13px; overflow-wrap: anywhere; }
+  #note:empty { display: none; }
+
+  /* the layers of the combination under the preview: the table scrolls inside the panel, and the column (sticky) inside the window */
+  #layers-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  #layers-panel h2 { font-size: 13px; margin: 0 0 4px; }
+  #layers-summary { font-size: 13px; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
+  #layers-scroll { max-height: 220px; overflow: auto; }
+  #layers { width: 100%; border-collapse: collapse; font-size: 12px; }
+  #layers th { text-align: left; color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel); }
+  #layers th, #layers td { padding: 2px 8px 2px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #layers td:first-child, #layers th:first-child { overflow-wrap: anywhere; }
+  #layers td.item { overflow-wrap: anywhere; color: var(--muted); }
+  #layers .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding-right: 0; }
+  #layers th.num { padding-left: 8px; }
+  #layers-note { color: var(--muted); font-size: 11.5px; margin: 6px 0 0; }
+
+  #tabs, #subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  #subtabs:empty { display: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .slot h3 { font-size: 13px; margin: 16px 0 8px; color: var(--muted); font-weight: 600; }
+  button.item, button.none { position: relative; background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; padding: 6px; text-align: center; }
+  button.none { min-height: 64px; color: var(--muted); }
+  button.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  button.item:disabled { color: var(--muted); }
+  button.item.locked::after { content: "잠김"; position: absolute; inset: 0; border-radius: 10px; background: var(--lock); display: grid; place-items: center; font-size: 12px; color: var(--muted); }
+  button.item.off .thumb, button.item.off .none-thumb { opacity: .4; }
+  .thumb, .none-thumb { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; border-radius: 8px; background: var(--chip); }
+  .none-thumb { display: grid; place-items: center; font-size: 11px; color: var(--muted); }
+  .name { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+  .size { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .size:empty { display: none; }
+  .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 99px; margin-top: 3px; border: 1px solid currentColor; }
+  .badge.off { color: var(--warn); }
+  .badge.mark { color: var(--new); margin-left: 3px; }
+  .badge.type { color: var(--muted); margin-left: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lottie 릴리즈</h1>
+  <span id="info"></span>
+</header>
+<div class="layout">
+  <div class="preview-col">
+    <div id="stage" data-ready="0"></div>
+    <div class="controls">
+      <label for="motion">모션</label>
+      <select id="motion"></select>
+      <button type="button" id="play">정지</button>
+    </div>
+    <div id="note"></div>
+    <section id="layers-panel" aria-labelledby="layers-title">
+      <h2 id="layers-title">레이어 구성</h2>
+      <div id="layers-summary"></div>
+      <div id="layers-scroll">
+        <table id="layers">
+          <thead><tr><th>레이어</th><th>아이템</th><th class="num">band</th><th class="num">용량</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="layers-note">위쪽 레이어부터 보입니다. 용량은 파츠마다 따로 받는 .lottie 파일의 크기(압축된 크기)이고, 전체는 그 합입니다.</p>
+    </section>
+  </div>
+  <main>
+    <nav id="tabs"></nav>
+    <nav id="subtabs"></nav>
+    <div id="slots"></div>
+  </main>
+</div>
+<script src="data/catalog.js"></script>
+<script src="avatar-core.js"></script>
+<script src="vendor/lottie.min.js"></script>
+<script src="data/release.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

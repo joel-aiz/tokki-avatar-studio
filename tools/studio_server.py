@@ -221,6 +221,23 @@ API (JSON)
                               Lottie's frame rate (up to 50), looping for ever, on the preview's white, 400 px wide at most
                               (up to 300 frames); to share, with no motion in it (up to 64 MB of body; 400 in Korean for
                               a Lottie that cannot be a GIF)
+  POST /api/lottie-release/check {"motions": [name, ...]} -> {"ok": [name], "blocked": [{"motion", "reason"}],
+                              "unsupported": [{"motion", "reason"}], "items": n, "unsupportedItems": n, "toGenerate": n}:
+                              which motions a Lottie 릴리즈 can make (lottie_release.check_motions: the definitions' verdict
+                              alone; blocked: an arm comes in front of the body, unsupported: a designer's motion), how many
+                              items it makes parts of and lists as not released, and how many of the first have pieces to
+                              make (not current in the store: information for the confirmation, no verdict); 400 for a
+                              motion that is no motion's or a list that is none. JSON from this server's own page only, as
+                              모션 만들기's POSTs
+  POST /api/lottie-release    {"motions": [name, ...]} -> a job (as /api/jobs, action "release", on the general queue) that
+                              makes the motions' pieces for every item released (a generation: what is current is skipped,
+                              the ones that fail are the job's "failures" and the list's "stale" / "failed"; message
+                              「생성 n/m」) and then the folder (message 「조립 n/m」): its "result" {"path":
+                              "output/<YYYY-MM-DD_NN>/lottie-release", "folder": "output/<YYYY-MM-DD_NN>", "folderName",
+                              "summary": lottie_release.build_release's}, in a new dated folder each time (the one a
+                              release.json is in is never written again). 400 (in Korean, a line for each motion, no job
+                              made) when a motion is not "ok" in the check, 409 while a release is queued or running. The
+                              environment variable AVATAR_RELEASE_ITEMS ("slot/item,slot/item", tests only) limits the items
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
                               the avatar (as /api/rig: its items made first); {"base", "selection"} with no draft: the
                               base as it is (the maker plays the base chosen while no draft is shown)
@@ -282,7 +299,7 @@ badges on its cards (they need Node and Chrome, the model servers or the Rust bu
   /api/lab/*, /lab/*      모아보기 (POST /api/lab/joints/package, GET /lab/joints/)
 and a POST /api/jobs of a kind of job the page would queue only from them (APP_LEFT_OUT_ACTIONS: "check", "checkall",
 "package"). What the tabs that stay call is never refused: /api/jobs (generate, delete), /api/manifest, /api/sets,
-/api/motion-types, /api/rig*, /api/motion-*, /api/item-*, /api/user-motions*, /api/export/*, /api/catalogs*, /api/timing
+/api/motion-types, /api/rig*, /api/motion-*, /api/item-*, /api/user-motions*, /api/export/*, /api/lottie-release*, /api/catalogs*, /api/timing
 and the pages and files. Without AVATAR_APP nothing here is refused: the studio is as it was.
 """
 import argparse
@@ -329,6 +346,7 @@ import engine_package  # noqa: E402
 import face_channels  # noqa: E402
 import local_settings  # noqa: E402
 import lottie_compat  # noqa: E402
+import lottie_release  # noqa: E402
 import motion_ai  # noqa: E402
 import motion_brief  # noqa: E402
 import motion_data  # noqa: E402
@@ -1119,14 +1137,14 @@ MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
 DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
 NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions' answer for an id the trash has not got: sent as it is)
-# 모션 만들기's POSTs (and 내보내기's 「Finder에서 열기」: it runs a command on this Mac; 작업 내보내기 writes a file): JSON
-# only, and from this server's own page only (Handler.motion_post)
+# 모션 만들기's POSTs (and 내보내기's 「Finder에서 열기」: it runs a command on this Mac; 작업 내보내기 writes a file; Lottie 릴리즈
+# writes a folder of many files): JSON only, and from this server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
                 "/api/motion-plan", "/api/motion-create/revert", "/api/motion-create/face",
                 "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif",
                 "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
-                "/api/catalogs/delete")
+                "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -3735,7 +3753,8 @@ def worker(source=None):
             continue
         job.update(state="running", started=time.time(), message="시작")
         action = {"delete": "삭제", "create": "모션 만들기", "plan": "모션 연출안",
-                  "itemplan": "아이템 연출안", "catalog": "카탈로그 불러오기"}.get(job["action"], "생성")
+                  "itemplan": "아이템 연출안", "catalog": "카탈로그 불러오기",
+                  "release": "Lottie 릴리즈"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
         def progress(done, total, message):
@@ -3774,6 +3793,14 @@ def worker(source=None):
                 job["result"] = run_package(job, progress)
                 job.update(state="done", finished=time.time(), fraction=1, message="패키지 완료")
                 print(f"[job {job_id}] 패키지 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
+            if job["action"] == "release":
+                job["result"] = run_release(job, progress)
+                failed = {(f["slot"], f["item"]) for f in job["result"]["summary"]["failed"]}
+                job.update(state="done", finished=time.time(),
+                           message="완료" if not failed else f"완료 (생성 못 한 아이템 {len(failed)}개)")
+                print(f"[job {job_id}] Lottie 릴리즈 완료: 생성 못 한 아이템 {len(failed)}개 "
+                      f"({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             if job["action"] == "check":
                 job["result"] = run_check(job, progress)
@@ -4039,6 +4066,137 @@ def run_generate(job, progress):
     return failures
 
 
+# ---------------------------------------------------------------- Lottie 릴리즈: the parts of every item, for the service
+# (pipeline/lottie_release.py). POST /api/lottie-release/check answers on the spot; POST /api/lottie-release queues a job on
+# the general queue (action "release"): the pieces of the motions made for the items released (run_generate: what is
+# current is skipped), then the folder (build_release) in output/<YYYY-MM-DD_NN>/lottie-release. build_release refuses a
+# folder that has a release.json already, so every release makes a dated folder of its own (export_folder), never one named.
+RELEASE_DIR = "lottie-release"
+RELEASE_MARK_NEW, RELEASE_MARK_REALIGN = "신규", "다시 맞춰야 함"  # (the catalog diff's words, catalog_diff_info)
+release_lock = threading.Lock()  # a release asked for: checked against the one going and queued as one step
+
+
+def clean_release(body):
+    """The motion names of a POST /api/lottie-release(/check) body {"motions": [name, ...]}: one or more, each once, in the
+    form of a motion's name (MOTION_NAME). ValueError, Korean, for anything else. That the studio has a motion of that name
+    is lottie_release.check_motions' to say (it raises the same ValueError for one it has not)."""
+    names = body.get("motions") if isinstance(body, dict) else None
+    if not isinstance(names, list) or not names:
+        raise ValueError('motions: 릴리즈할 모션 이름의 목록이어야 합니다. 예: {"motions": ["smile"]}')
+    if not all(isinstance(name, str) and MOTION_NAME.fullmatch(name) for name in names):
+        raise ValueError("motions: 모션 이름(영문 · 숫자 · _ · -, 64자까지)이어야 합니다")
+    if len(set(names)) != len(names):
+        raise ValueError("motions: 같은 모션이 두 번 있습니다")
+    return names
+
+
+def release_scope(catalog):
+    """([(slot, item)] the pieces are made for, [(slot, item)] the folder lists or None for all of them): the items
+    lottie_release.release_items says (the folder lists the ones it does not release too, as unsupported). The environment
+    variable AVATAR_RELEASE_ITEMS is for the tests only (a release of every item takes minutes): "slot/item,slot/item", and
+    then only those items are made and listed."""
+    only = os.environ.get("AVATAR_RELEASE_ITEMS")
+    if not only:
+        return lottie_release.release_items(catalog), None
+    listed = [tuple(part.strip().partition("/")[::2]) for part in only.split(",") if part.strip()]
+    return [i for i in listed if lottie_release.item_supported(catalog, *i)[0]], listed
+
+
+def release_to_generate(catalog, make, names):
+    """How many of the items `make` (release_scope's: each counted once) have a piece to make for one of the motions
+    `names`: the store has none of the motion for the item, or one made from an older motion, hair setting or tail sway
+    (catalog_rig.is_current: the decision a generation skips what is current by, so this is what the release job would
+    make). Read-only and quick. What cannot be told counts as to be made, never an error: a manifest that cannot be read,
+    a store of an older format, a motion the manifest has no entry of."""
+    items = list(dict.fromkeys(make))
+    try:
+        manifest = catalog_rig.load_manifest()
+        shared = catalog_rig.shared_rigs(catalog)
+    except (OSError, ValueError):
+        return len(items)
+    return sum(1 for slot, item in items
+               if not all(catalog_rig.is_current(manifest, "/".join(catalog_rig.rig_source(shared, slot, item)), motion)
+                          for motion in names))
+
+
+def release_check(body):
+    """POST /api/lottie-release/check {"motions": [name, ...]} -> {"ok": [name], "blocked": [{"motion", "reason"}],
+    "unsupported": [{"motion", "reason"}], "items": how many items a release makes parts of, "unsupportedItems": how many
+    it lists as not released, "toGenerate": how many of the items it makes parts of it has pieces to make for first
+    (release_to_generate: for the person's confirmation, the minutes)}. The verdict is the motions' definitions' alone
+    (lottie_release.check_motions): what a Mac has made does not change it, "toGenerate" alone tells."""
+    names = clean_release(body)
+    verdict = lottie_release.check_motions(names)
+    catalog = Catalog()
+    make, listed = release_scope(catalog)
+    return {**verdict, "items": len(make),
+            "unsupportedItems": len(lottie_release.unsupported_items(catalog)) if listed is None else len(listed) - len(make),
+            "toGenerate": release_to_generate(catalog, make, names)}
+
+
+def start_release(body):
+    """POST /api/lottie-release {"motions": [name, ...]} -> (the job's summary, 202): a release job queued. ValueError (400),
+    Korean, with a line for each motion that cannot be released: then nothing is started (no motion goes on alone). 409 while
+    a release is queued or running (one at a time: both would make the same pieces)."""
+    names = clean_release(body)
+    refused = lottie_release.refusal(names, lottie_release.check_motions(names))
+    if refused:
+        raise ValueError(refused)
+    with release_lock:  # (the check and the queuing as one: two at once never both go)
+        with lock:
+            going = any(j["action"] == "release" and j["state"] in ("queued", "running") for j in jobs.values())
+        if going:
+            return {"error": "이미 Lottie 릴리즈를 만들고 있습니다. 끝난 뒤에 다시 해 주세요."}, HTTPStatus.CONFLICT
+        job = new_job([], names, False, f"Lottie 릴리즈: {len(names)}개 모션", "release")
+    return summary(job), HTTPStatus.ACCEPTED
+
+
+def release_marks():
+    """{"slot/item": ["신규" | "다시 맞춰야 함"]} for build_release: the items the catalog version in use added, and the ones
+    to look at again (catalog_diff_info: an item in both has both)."""
+    diff = catalog_diff_info()
+    marks = {}
+    for key in diff["added"]:
+        marks.setdefault(key, []).append(RELEASE_MARK_NEW)
+    for key in diff["realign"]:
+        marks.setdefault(key, []).append(RELEASE_MARK_REALIGN)
+    return marks
+
+
+def run_release(job, progress):
+    """A release job: the pieces of the job's motions made for the items released (as a generate job's: what is current is
+    skipped, one that cannot be made is in the job's "failures" and goes on), then the folder, in a new dated folder.
+    -> {"path": "output/<YYYY-MM-DD_NN>/lottie-release", "folder": "output/<YYYY-MM-DD_NN>" (what POST /api/export/reveal
+    opens), "folderName", "summary": build_release's}. The progress is 「생성 n/m」, then 「조립 n/m」. What stops the folder
+    (build_release's ValueError, a ReleaseMismatch: the check and the pieces disagree) fails the job in its own words, and the
+    folders made for it are not left empty."""
+    catalog = Catalog()
+    make, listed = release_scope(catalog)
+    job["items"] = [list(item) for item in make]
+    if make:
+        made = dict(job, force=False)  # (a copy of its own: run_generate writes its "timing")
+        job["failures"] = run_generate(made, lambda done, total, message: progress(done, total, f"생성 {done}/{total}"))
+        job["timing"] = made["timing"]
+    folder, began = None, time.time()
+    try:
+        folder = export_folder()  # (a new one each time: build_release refuses a folder that has its release.json)
+        built = lottie_release.build_release(
+            catalog, job["motions"], OUTPUT_DIR / folder / RELEASE_DIR, items=listed, marks=release_marks(),
+            progress=lambda done, total, message: progress(done, total, f"조립 {done}/{total}"))
+    except (ValueError, lottie_release.ReleaseMismatch) as e:
+        if folder:
+            release_dir = OUTPUT_DIR / folder / RELEASE_DIR
+            for empty in (release_dir / "lottie", release_dir, release_dir.parent):
+                try:
+                    empty.rmdir()  # (only when empty)
+                except OSError:
+                    pass
+        raise JobFailed(str(e)) from None
+    job.setdefault("timing", {})["assembled"] = round(time.time() - began, 2)
+    return {"path": f"{OUTPUT_DIR.name}/{folder}/{RELEASE_DIR}", "folder": f"{OUTPUT_DIR.name}/{folder}",
+            "folderName": folder, "summary": built}
+
+
 def served_inside(base, rel):
     """The file a request's path (rel, still %-quoted) names under base, when it stays there: a .., an absolute path
     (%2F..., a leading //) or a link out of base names base/__invalid__ instead (not found)."""
@@ -4293,14 +4451,15 @@ class Handler(SimpleHTTPRequestHandler):
     def motion_post(self):
         """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create and /api/motion-plan (jobs),
         /api/motion-create/preview, /api/motion-create/revert, /api/motion-create/face, /api/motion-create/import,
-        /api/motion-create/export-gif, /api/user-motions, /api/export/reveal, /api/export/work, /api/catalogs/* (catalog_post). They
+        /api/motion-create/export-gif, /api/user-motions, /api/export/reveal, /api/export/work, /api/catalogs/* (catalog_post),
+        /api/lottie-release/check and /api/lottie-release (release_check, start_release). They
         spend the team's key, delete a
         designer's motion, write .env.local and open the Finder, so a page of another site open in the browser must not reach them: 403
         for an Origin not this server's own (foreign_origin) and 415 for a body that is not said to be JSON (a
         cross-site POST of JSON needs a preflight, which this server never answers; a text/plain one needs none). 400
         with the reason in Korean for a request that is not one (the checks raise ValueError: the reason only in the
-        answer, never logged); 409 for a make or a plan while one of them is going; anything else, the preview's
-        composing too, 500 with its traceback printed."""
+        answer, never logged); 409 for a make or a plan while one of them is going, and for a release while one is going;
+        anything else, the preview's composing too, 500 with its traceback printed."""
         refused = self.foreign_origin()
         if refused:
             return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
@@ -4321,6 +4480,11 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if self.path in CATALOG_POSTS:
                 return self.catalog_post(body)
+            if self.path == "/api/lottie-release/check":
+                return self.send_json(release_check(body))
+            if self.path == "/api/lottie-release":
+                answer, status = start_release(body)
+                return self.send_json(answer, status)
             if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)
                     going = create_going()
