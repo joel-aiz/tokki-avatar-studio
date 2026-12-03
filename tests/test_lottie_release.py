@@ -141,12 +141,14 @@ def render(lottie, frames):
 
 def shown_parts(catalog, manifest, selection, motion):
     """The parts the selection shows, bottom to top: as compose_layers stacks the items (by band; of equal bands the
-    item worn first, and in an item the part drawn first, on top)."""
+    item worn first, and in an item the part drawn first, on top), every item's as the combination's motion type moves it."""
     visible = {(l.slot, l.item, l.layer_key) for l in catalog.layers(selection)}
     face = catalog.selected(FACE, selection)
     stack = []
-    for slot, item in catalog.selected_items(selection):
-        got = release.item_parts(catalog, manifest, slot, item, motion)
+    worn = catalog.selected_items(selection)
+    ctype = release.combination_type([release.item_type(catalog, s, i) for s, i in worn])  # (the type the combination moves by)
+    for slot, item in worn:
+        got = release.item_parts(catalog, manifest, slot, item, motion, None if ctype == "human" else ctype)
         assert [p.band for p in got] == sorted(p.band for p in got)  # (bottom to top)
         for part in reversed(got):  # (top first)
             if part.kind == "effect":
@@ -158,11 +160,8 @@ def shown_parts(catalog, manifest, selection, motion):
     return [s[2] for s in reversed(sorted(stack, key=lambda s: (-s[0], s[1])))]
 
 
-@pytest.mark.parametrize("motion", PART_MOTIONS)
-@pytest.mark.parametrize("set_name", PART_SETS)
-def test_item_parts_stack_like_the_merged_lottie(store, catalog, set_name, motion):
+def assert_stacks_like_the_merged_lottie(catalog, selection, motion, label):
     manifest = catalog_rig.load_manifest()
-    selection = SELECTIONS[set_name]
     merged, missing = catalog_rig.compose(catalog, selection, motion, manifest)
     assert merged is not None and not missing
     parts = shown_parts(catalog, manifest, selection, motion)
@@ -176,8 +175,99 @@ def test_item_parts_stack_like_the_merged_lottie(store, catalog, set_name, motio
             top = one[f]
             out = top if out is None else top + out * (1.0 - top[..., 3:4] / 255.0)
         diff = np.abs(want[f] - out).max(axis=2)
-        assert diff.max() <= 20 and (diff > 8).mean() <= 0.03, (set_name, motion, f, float(diff.max()),
+        assert diff.max() <= 20 and (diff > 8).mean() <= 0.03, (label, motion, f, float(diff.max()),
                                                                  float((diff > 8).mean()))
+
+
+@pytest.mark.parametrize("motion", PART_MOTIONS)
+@pytest.mark.parametrize("set_name", PART_SETS)
+def test_item_parts_stack_like_the_merged_lottie(store, catalog, set_name, motion):
+    assert_stacks_like_the_merged_lottie(catalog, SELECTIONS[set_name], motion, set_name)
+
+
+# an item of each motion type a release has (the tests' catalog: spitem001 a tub, spitem003 the cat, setup036 an animal suit,
+# bottom012 a knit skirt of too many points for the legs to move it), and the motions their pieces are made for
+TYPED_ITEMS = {"tub": ("spitem", "spitem001"), "cat": ("spitem", "spitem003"), "suit": ("setup", "setup036"),
+               "legfix": ("bottom", "bottom012")}
+TYPED_MOTIONS = ["smile", "wave", "celebrate"]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def cat_assigned():
+    """spitem003 moves as the cat, as the repository's catalog/motion_types.json says (the session's own assignment file is
+    empty: a special item without a type is a tub). Put back as it was after the module."""
+    path = motion_types.MOTION_TYPES
+    before = path.read_text() if path.exists() else None
+    motion_types.save({**motion_types.load(), "spitem003": "cat"})
+    yield
+    if before is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_text(before)
+
+
+@pytest.fixture(scope="module")
+def typed_store(store, catalog):
+    """The store of the module with the pieces of the four typed items made (for TYPED_MOTIONS)."""
+    _, failures = catalog_rig.generate(list(TYPED_ITEMS.values()), TYPED_MOTIONS, catalog=catalog)
+    assert not failures
+    return store
+
+
+def typed_selection(kind):
+    """The outfit set wearing the typed item of the kind (in place of what it wears in the item's slot)."""
+    slot, item = TYPED_ITEMS[kind]
+    return {**SELECTIONS["outfit"], slot: item}
+
+
+def test_the_typed_items_bring_the_motion_types_the_tests_name(catalog):
+    for kind, (slot, item) in TYPED_ITEMS.items():
+        assert release.item_type(catalog, slot, item) == kind, (slot, item)
+    for slot, item in (("hair", "hair001"), ("top", "top002"), ("base", "-"), ("bddeco", "item002")):
+        assert release.item_type(catalog, slot, item) == "human", (slot, item)
+
+
+def test_the_priority_of_the_types_is_the_pipelines_choice_of_a_combinations_type(catalog):
+    assert release.TYPE_PRIORITY == ("tub", "animal", "cat", "suit", "legfix")
+    assert set(release.TYPE_PRIORITY) == set(motion_types.TYPES) - {"human"}
+    assert release.combination_type([]) == "human" and release.combination_type(["human", "human"]) == "human"
+    kinds = list(TYPED_ITEMS)
+    seen = set()
+    for mask in range(1 << len(kinds)):
+        worn = [kinds[i] for i in range(len(kinds)) if mask >> i & 1]
+        if {"tub", "cat"} <= set(worn):
+            continue  # (one special item at a time: the slot holds one)
+        selection = dict(SELECTIONS["outfit"])
+        for kind in worn:
+            slot, item = TYPED_ITEMS[kind]
+            selection[slot] = item
+        want = motion_types.type_of_selection(catalog, selection)[0]
+        got = release.combination_type([release.item_type(catalog, s, i) for s, i in catalog.selected_items(selection)])
+        assert got == want, worn
+        seen.add(got)
+    assert seen == {"human", *TYPED_ITEMS}  # (every type wins somewhere)
+
+
+@pytest.mark.parametrize("motion", TYPED_MOTIONS)
+@pytest.mark.parametrize("kind", list(TYPED_ITEMS))
+def test_a_combination_wearing_a_typed_item_stacks_like_the_merged_lottie(typed_store, catalog, kind, motion):
+    """Every item's parts as the combination's type moves it (not as the person moves it) stack into the merged Lottie."""
+    assert_stacks_like_the_merged_lottie(catalog, typed_selection(kind), motion, kind)
+
+
+def test_the_parts_of_a_person_item_are_not_the_parts_it_has_in_a_typed_combination(typed_store, catalog):
+    """Why the list holds the type's parts beside the item's own: wave turns the arms, so what hangs from them moves as a
+    person's in one and stays with the body in the others."""
+    manifest = catalog_rig.load_manifest()
+    for kind in ("tub", "suit"):
+        differs = []
+        for slot, item in catalog.selected_items(SELECTIONS["outfit"]):
+            own = release.item_parts(catalog, manifest, slot, item, "wave")
+            typed = release.item_parts(catalog, manifest, slot, item, "wave", kind)
+            assert [(p.layer_key, p.band) for p in own] == [(p.layer_key, p.band) for p in typed] or kind == "suit"
+            if [p.lottie for p in own] != [p.lottie for p in typed]:
+                differs.append((slot, item))
+        assert differs, kind
 
 
 def test_hair028_is_three_parts_front_core_back(store, catalog):
@@ -285,16 +375,20 @@ def test_stale_pieces_raise(store, catalog):
     assert release.item_parts(catalog, manifest, "hair", "hair001", "smile")  # (the real one is current)
 
 
-def test_item_supported_refuses_special_suit_and_duplicate_layers(catalog):
-    special = catalog.slots["spitem"]["items"][0]["id"]
-    suit = sorted(motion_types.suits())[0]
+def with_doubled_layer(catalog, slot, item):
+    """A copy of the catalog in which the item has two catalog layers of one layerKey (the one it has first), and the copy."""
+    doubled = copy.deepcopy(catalog)
+    layers = doubled.item(slot, item)["layers"]
+    layers.append(copy.deepcopy(next(l for l in layers if (l.get("assets") or {}).get("svg"))))
+    return doubled
+
+
+def test_item_supported_refuses_only_the_emoji_the_palettes_and_doubled_layers(catalog):
     emoji = catalog.slots["emoji"]["items"][0]["id"]
     palette = catalog.slots["hair_palette"]["items"][0]["id"]
-    for slot, item in (("spitem", special), ("setup", suit), ("emoji", emoji), ("hair_palette", palette)):
+    for slot, item in (("emoji", emoji), ("hair_palette", palette)):
         ok, why = release.item_supported(catalog, slot, item)
         assert ok is False and isinstance(why, str) and why, (slot, item)
-    assert release.item_supported(catalog, "spitem", special)[1] == release.UNSUPPORTED_MOTION_TYPE
-    assert release.item_supported(catalog, "setup", suit)[1] == release.UNSUPPORTED_MOTION_TYPE
     assert release.item_supported(catalog, "emoji", emoji)[1] == release.UNSUPPORTED_SLOT
     assert release.item_supported(catalog, "hair_palette", palette)[1] == release.UNSUPPORTED_SLOT
     doubled = copy.deepcopy(catalog)
@@ -305,6 +399,9 @@ def test_item_supported_refuses_special_suit_and_duplicate_layers(catalog):
     assert release.item_supported(catalog, "top", "top002") == (True, None)
     assert release.item_supported(catalog, "hair", "hair028") == (True, None)  # (two front_hair before the fixes)
     assert release.item_supported(catalog, "base", "-") == (True, None)
+    # an item of another motion type is released: a special item, an animal suit, an outfit of too many points
+    for slot, item in TYPED_ITEMS.values():
+        assert release.item_supported(catalog, slot, item) == (True, None), (slot, item)
 
 
 # ---------------------------------------------------------------- the release folder (build_release)
@@ -418,6 +515,8 @@ def test_build_release_writes_files_and_a_list(store, catalog, tmp_path):
                 assert p["file"] == f"lottie/{motion}/{it['slot']}/{it['item']}/{name}.lottie"
                 # the size of the .lottie file as it is on disk (what the service downloads), an int
                 assert isinstance(p["bytes"], int) and p["bytes"] == (tmp_path / p["file"]).stat().st_size > 0
+    assert all(it["motionType"] == "human" and "variants" not in it for it in listing["items"])  # (no item of another type: no version)
+    assert listing["typePriority"] == list(release.TYPE_PRIORITY)
     files = listed_files(listing)
     assert len(set(files)) == len(files) == parts
     assert all((tmp_path / f).is_file() for f in files)
@@ -442,6 +541,67 @@ def test_a_written_file_is_the_part(store, catalog, tmp_path):
     for entry, part in zip(got, parts):
         assert animation_of(tmp_path / entry["file"]) == json.loads(json.dumps(part.lottie))
         assert animation_of(tmp_path / entry["file"])["op"] == catalog_rig.load_manifest()["motions"]["smile"]["frames"]
+
+
+def test_build_release_lists_the_types_and_the_parts_of_each_type(typed_store, catalog, tmp_path):
+    typed = list(TYPED_ITEMS.values())
+    summary = release.build_release(catalog, ["wave"], tmp_path, items=outfit_items(catalog) + typed)
+    listing = listing_of(tmp_path)
+    assert listing["typePriority"] == ["tub", "animal", "cat", "suit", "legfix"]
+    assert listing["typeLabels"] == {t: motion_types.TYPES[t] for t in listing["typePriority"]}
+    assert summary["unsupported"] == [] and summary["failed"] == []
+    got = {(it["slot"], it["item"]): it for it in listing["items"]}
+    manifest = catalog_rig.load_manifest()
+    for kind, (slot, item) in TYPED_ITEMS.items():  # (its own parts: as its own type moves it)
+        assert got[(slot, item)]["motionType"] == kind and got[(slot, item)]["status"] == "ok"
+        want = release.item_parts(catalog, manifest, slot, item, "wave")
+        assert [(p["layerKey"], p["band"]) for p in got[(slot, item)]["parts"]["wave"]] == [(p.layer_key, p.band) for p in want]
+    assert {it["motionType"] for key, it in got.items() if key not in typed} == {"human"}
+    seen = set()
+    for (slot, item), it in got.items():
+        versions = (it.get("variants") or {}).get("wave", {})
+        # a combination moves by the first type of the priority: an item has versions for the types that come before its own
+        assert set(versions) <= {t for t in TYPED_ITEMS if release.rank_of(t) < release.rank_of(it["motionType"])}, (slot, item)
+        own_files = {p["file"] for p in it["parts"]["wave"]}
+        for vtype, plist in versions.items():
+            seen.add(vtype)
+            want = release.item_parts(catalog, manifest, slot, item, "wave", vtype)
+            assert [(p["layerKey"], p["band"]) for p in plist] == [(p.layer_key, p.band) for p in want], (slot, item, vtype)
+            for entry, part in zip(plist, want):
+                assert animation_of(tmp_path / entry["file"]) == json.loads(json.dumps(part.lottie)), (slot, item, vtype)
+            assert any(e["file"] not in own_files for e in plist), (slot, item, vtype)  # (else there is no version)
+    assert "variants" not in got[("spitem", "spitem001")]  # (a tub's combinations all move as a tub)
+    assert {"tub", "suit"} <= seen
+    # one file for one Lottie: the same part of the same item is not written twice, for the person's and for the types'
+    files, groups = set(), {}
+    for it, entry in listed_parts(listing, "wave"):
+        files.add(entry["file"])
+        groups.setdefault((it["slot"], it["item"], entry["layerKey"], entry["band"]), set()).add(entry["file"])
+    for key, names in groups.items():
+        lotties = [json.dumps(animation_of(tmp_path / f), sort_keys=True) for f in sorted(names)]
+        assert len(set(lotties)) == len(lotties), key
+    found = {p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file() and p.relative_to(tmp_path).parts[0] == "lottie"}
+    assert found == files
+    assert summary["parts"] == len(files) and summary["bytes"] == sum((tmp_path / f).stat().st_size for f in files)
+    for it, entry in listed_parts(listing, "wave"):
+        assert entry["bytes"] == (tmp_path / entry["file"]).stat().st_size
+
+
+def test_a_type_that_cannot_be_made_is_null_in_the_list_and_reported(typed_store, catalog, tmp_path, monkeypatch):
+    real = release.item_parts
+
+    def parts(catalog_, manifest_, slot, item, motion, motion_type=None):
+        if (slot, item, motion_type) == ("top", "top002", "suit"):
+            raise release.StalePieces(slot, item, motion)
+        return real(catalog_, manifest_, slot, item, motion, motion_type)
+    monkeypatch.setattr(release, "item_parts", parts)
+    summary = release.build_release(catalog, ["wave"], tmp_path, items=[("base", "-"), ("top", "top002"), TYPED_ITEMS["suit"]])
+    listing = listing_of(tmp_path)
+    top = entry_of(listing, "top", "top002")
+    assert top["status"] == "ok" and top["parts"]["wave"] and top["variants"]["wave"] == {"suit": None}
+    assert [(f["slot"], f["item"], f["motion"]) for f in summary["failed"]] == [("top", "top002", "wave")]
+    assert summary["failed"][0]["error"].startswith("suit: ")
+    assert entry_of(listing, "base", "-")["status"] == "ok"
 
 
 def test_a_blocked_or_unsupported_motion_stops_before_writing(catalog, tmp_path, monkeypatch):
@@ -541,31 +701,27 @@ def test_a_failure_beats_stale_and_ok_in_the_item_status(store, catalog, tmp_pat
 
 
 def test_unsupported_items_are_listed_with_their_reason(store, catalog, tmp_path):
-    special = catalog.slots["spitem"]["items"][0]["id"]
-    suit = sorted(motion_types.suits())[0]
-    targets, unsupported = release.release_items(catalog), release.unsupported_items(catalog)
-    reasons = {(u["slot"], u["item"]): u["reason"] for u in unsupported}
-    assert all(set(u) == {"slot", "item", "reason"} for u in unsupported)
-    assert reasons[("spitem", special)] == release.UNSUPPORTED_MOTION_TYPE
-    assert reasons[("setup", suit)] == release.UNSUPPORTED_MOTION_TYPE
+    """What is refused now: an item with two catalog layers of one layerKey. (The special items, the suits and the outfits of
+    too many points are released: test_build_release_lists_the_types_and_the_parts_of_each_type.)"""
+    doubled = with_doubled_layer(catalog, "hair", "hair001")
+    targets, unsupported = release.release_items(doubled), release.unsupported_items(doubled)
+    assert unsupported == [{"slot": "hair", "item": "hair001", "reason": release.UNSUPPORTED_DUPLICATE_LAYERS}]
+    assert release.unsupported_items(catalog) == []
     assert targets[0] == ("base", "-") and ("hair", "hair028") in targets and ("top", "top002") in targets
-    assert not set(targets) & set(reasons)
+    assert ("hair", "hair001") not in targets
     asset_items = [(slot, i["id"]) for slot, spec in catalog.slots.items() if catalog.kind(slot) == "asset" and slot != "emoji"
                    for i in spec["items"]]
-    assert sorted(targets + list(reasons)) == sorted(asset_items + [("base", "-")])  # (no emoji, no palette)
-    assert all(release.item_supported(catalog, *t) == (True, None) for t in targets)
+    assert sorted(release.release_items(catalog)) == sorted(asset_items + [("base", "-")])  # (no emoji, no palette)
+    assert all(release.item_supported(doubled, *t) == (True, None) for t in targets)
     out = tmp_path / "out"
-    summary = release.build_release(catalog, ["smile"], out, items=[("base", "-"), ("spitem", special), ("setup", suit)])
-    assert summary["unsupported"] == [{"slot": "spitem", "item": special, "reason": release.UNSUPPORTED_MOTION_TYPE},
-                                      {"slot": "setup", "item": suit, "reason": release.UNSUPPORTED_MOTION_TYPE}]
+    summary = release.build_release(doubled, ["smile"], out, items=[("base", "-"), ("hair", "hair001")])
+    assert summary["unsupported"] == [{"slot": "hair", "item": "hair001", "reason": release.UNSUPPORTED_DUPLICATE_LAYERS}]
     assert summary["failed"] == [] and summary["items"] == 1
-    listing = listing_of(out)
-    for slot, item in (("spitem", special), ("setup", suit)):
-        entry = entry_of(listing, slot, item)
-        assert (entry["status"], entry["reason"], entry["parts"], entry["marks"]) == (
-            "unsupported", release.UNSUPPORTED_MOTION_TYPE, {}, [])
-        assert not (out / "lottie" / "smile" / slot / item).exists()
-    assert entry_of(listing, "base", "-")["status"] == "ok"
+    entry = entry_of(listing_of(out), "hair", "hair001")
+    assert (entry["status"], entry["reason"], entry["parts"], entry["marks"]) == (
+        "unsupported", release.UNSUPPORTED_DUPLICATE_LAYERS, {}, [])
+    assert not (out / "lottie" / "smile" / "hair" / "hair001").exists()
+    assert entry_of(listing_of(out), "base", "-")["status"] == "ok"
 
 
 def test_marks_from_the_caller_are_written_to_the_list(store, catalog, tmp_path):
@@ -631,10 +787,11 @@ def test_an_unwritable_output_folder_is_a_korean_error_and_leaves_no_list(store,
 
 
 def test_without_items_a_release_goes_over_every_item_of_the_catalog(store, catalog, tmp_path):
-    summary = release.build_release(catalog, ["smile"], tmp_path)
+    doubled = with_doubled_layer(catalog, "hair", "hair001")  # (the one item a release refuses)
+    summary = release.build_release(doubled, ["smile"], tmp_path)
     listing = listing_of(tmp_path)
-    unsupported = {(u["slot"], u["item"]) for u in release.unsupported_items(catalog)}
-    wanted = release.release_items(catalog) + sorted(unsupported)
+    unsupported = {(u["slot"], u["item"]) for u in release.unsupported_items(doubled)}
+    wanted = release.release_items(doubled) + sorted(unsupported)
     assert sorted((it["slot"], it["item"]) for it in listing["items"]) == sorted(wanted)
     assert unsupported and {(u["slot"], u["item"]) for u in summary["unsupported"]} == unsupported
     by_status = {}
@@ -698,19 +855,23 @@ STALE_ITEM = ("headitem", "headitem003")
 
 
 @pytest.fixture(scope="module")
-def page_release(store, catalog, tmp_path_factory):
-    """A release folder (celebrate and smile) of the outfit's items and four more: hair028 (a rule of a test locks it), setup001
-    (worn instead of the top, the bottom, the shoes and the socks), a special item (unsupported) and STALE_ITEM (its smile
-    pieces are not current: it has the celebrate parts and is listed "stale"). -> (folder, the special item's id)."""
-    special = catalog.slots["spitem"]["items"][0]["id"]
+def page_release(typed_store, catalog, tmp_path_factory):
+    """A release folder (celebrate and smile) of the outfit's items and these: hair028 (a rule of a test locks it), setup001
+    (worn instead of the top, the bottom, the shoes and the socks), the four typed items, a hair with two catalog layers of
+    one layerKey (unsupported: the catalog it is built from has the doubled layer) and STALE_ITEM (its smile pieces are not
+    current: it has the celebrate parts and is listed "stale"). -> (folder, the unsupported hair's id)."""
+    used = {"hair001", "hair028"}
+    hair = next(i["id"] for i in catalog.slots["hair"]["items"]
+                if i["id"] not in used and any((l.get("assets") or {}).get("svg") for l in i["layers"]))
+    doubled = with_doubled_layer(catalog, "hair", hair)
     manifest = copy.deepcopy(catalog_rig.load_manifest())
     manifest["items"]["/".join(STALE_ITEM)]["motions"]["smile"]["motionHash"] = "not-the-motion"
     out = tmp_path_factory.mktemp("page_release")
-    summary = release.build_release(catalog, ["celebrate", "smile"], out, manifest=manifest, items=outfit_items(catalog) + [
-        ("hair", "hair028"), ("setup", "setup001"), ("spitem", special), STALE_ITEM])
+    summary = release.build_release(doubled, ["celebrate", "smile"], out, manifest=manifest, items=outfit_items(catalog) + [
+        ("hair", "hair028"), ("setup", "setup001"), *TYPED_ITEMS.values(), ("hair", hair), STALE_ITEM])
     assert [(f["slot"], f["item"], f["motion"]) for f in summary["failed"]] == [(*STALE_ITEM, "smile")]
-    assert [u["item"] for u in summary["unsupported"]] == [special]
-    return out, special
+    assert [u["item"] for u in summary["unsupported"]] == [hair]
+    return out, hair
 
 
 def open_page(folder, selection, motion, clicks=()):
@@ -744,8 +905,18 @@ def global_of(folder, name, line):
     return json.loads(got[len(prefix):-1])
 
 
+def listed_parts(listing, motion):
+    """Every part of every item in the motion, the type versions' too: [(item's record, the part's entry)]."""
+    out = []
+    for it in listing["items"]:
+        out += [(it, p) for p in it["parts"].get(motion, [])]
+        for plist in (it.get("variants", {}).get(motion) or {}).values():
+            out += [(it, p) for p in plist or []]
+    return out
+
+
 def test_the_folder_holds_the_page_and_the_data_it_reads(page_release, catalog):
-    out, special = page_release
+    out, _ = page_release
     listing = listing_of(out)
     others = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file() and p.relative_to(out).parts[0] not in ("lottie", "thumbs")}
     assert others == {"release.json"} | page_files(["celebrate", "smile"])
@@ -758,8 +929,7 @@ def test_the_folder_holds_the_page_and_the_data_it_reads(page_release, catalog):
     assert json.loads(text[len("window.RELEASE = "):-2]) == listing
     # the parts, a file a motion: the Lottie of every listed part, under <slot>/<item>/<file stem>
     for motion in ("celebrate", "smile"):
-        listed = {part_key(it["slot"], it["item"], p["file"]): p["file"]
-                  for it in listing["items"] for p in it["parts"].get(motion, [])}
+        listed = {part_key(it["slot"], it["item"], p["file"]): p["file"] for it, p in listed_parts(listing, motion)}
         got = parts_of(out, motion)
         assert got.keys() == listed.keys() and len(listed) > 12
         for key, file in listed.items():
@@ -773,7 +943,7 @@ def test_the_folder_holds_the_page_and_the_data_it_reads(page_release, catalog):
     assert global_of(out, "AVATAR_FILES", 3) == {}
     thumbs = global_of(out, "AVATAR_THUMBS", 2)
     listed_items = {f"{it['slot']}/{it['item']}" for it in listing["items"]}
-    assert thumbs and set(thumbs) <= listed_items and f"spitem/{special}" in listed_items
+    assert thumbs and set(thumbs) <= listed_items and "spitem/spitem001" in listed_items
     for key, rel in thumbs.items():
         assert re.fullmatch(r"thumbs/[A-Za-z0-9_./-]+\.png", rel) and not rel.startswith("/"), rel
         slot, item = key.split("/")
@@ -867,18 +1037,18 @@ def test_the_release_folder_opens_without_a_server_and_stacks_the_parts_by_band(
 
 @needs_chrome
 def test_the_page_disables_unsupported_items(page_release, catalog):
-    out, special = page_release
-    entry = entry_of(listing_of(out), "spitem", special)
-    assert (entry["status"], entry["reason"]) == ("unsupported", release.UNSUPPORTED_MOTION_TYPE)
+    out, hair = page_release
+    entry = entry_of(listing_of(out), "hair", hair)
+    assert (entry["status"], entry["reason"]) == ("unsupported", release.UNSUPPORTED_DUPLICATE_LAYERS)
     shown = open_page(out, SELECTIONS["outfit"], "celebrate")
     assert shown["errors"] == []
-    assert f"spitem/{special}" in shown["disabledItems"]
-    assert release.UNSUPPORTED_MOTION_TYPE in shown["disabledTitles"][f"spitem/{special}"]  # (the title says why)
-    for slot, item in outfit_items(catalog):  # (what is worn, and made, can be picked)
+    assert f"hair/{hair}" in shown["disabledItems"]
+    assert release.UNSUPPORTED_DUPLICATE_LAYERS in shown["disabledTitles"][f"hair/{hair}"]  # (the title says why)
+    for slot, item in outfit_items(catalog) + list(TYPED_ITEMS.values()):  # (what is worn, and made, can be picked)
         assert f"{slot}/{item}" not in shown["disabledItems"]
     # an address that names it does not draw it
-    named = open_page(out, {**SELECTIONS["outfit"], "spitem": special}, "celebrate")
-    assert named["errors"] == [] and not [k for k in named["layers"] if k.startswith("spitem/")]
+    named = open_page(out, {**SELECTIONS["outfit"], "hair": hair}, "celebrate")
+    assert named["errors"] == [] and not [k for k in named["layers"] if k.startswith(f"hair/{hair}/")]
     assert named["layers"], "the rest is drawn"
 
 
@@ -1066,3 +1236,103 @@ def test_a_folder_made_before_the_sizes_were_listed_shows_no_size_and_says_so(pa
     assert shown["layerSummary"]["total"] is None and "용량 정보 없음" in shown["layerSummary"]["text"]
     assert set(shown["itemSizes"].values()) == {""}
     assert [r["part"] for r in shown["layerRows"]] == list(reversed(shown["layers"]))  # (the layers are listed all the same)
+
+
+@needs_chrome
+@pytest.mark.parametrize("motion", ["celebrate", "smile"])
+def test_the_page_draws_a_typed_combination_with_the_parts_of_its_type(page_release, catalog, motion):
+    out, _ = page_release
+    listing = listing_of(out)
+    manifest = catalog_rig.load_manifest()
+    records = {(it["slot"], it["item"]): it for it in listing["items"]}
+    sizes = {part_key(it["slot"], it["item"], p["file"]): p["bytes"] for it, p in listed_parts(listing, motion)}
+    for kind in TYPED_ITEMS:
+        selection = typed_selection(kind)
+        shown = open_page(out, selection, motion)
+        assert shown["errors"] == [] and shown["externalRequests"] == 0, (kind, motion)
+        assert shown["layerSummary"]["type"] == kind and shown["note"] == "", (kind, motion)
+        want = []
+        for p in shown_parts(catalog, manifest, selection, motion):  # (the Python twin: the list's parts of the type)
+            it = records[(p.slot, p.item)]
+            plist = ((it.get("variants") or {}).get(motion) or {}).get(kind) or it["parts"][motion]
+            entry = next(e for e in plist if (e["layerKey"], e["band"]) == (p.layer_key, p.band))
+            want.append(part_key(p.slot, p.item, entry["file"]))
+        assert sorted(shown["layers"]) == sorted(want), (kind, motion)
+        assert int(shown["layerSummary"]["total"]) == sum(sizes[k] for k in shown["layers"]), (kind, motion)  # (the types' sizes)
+        if motion == "celebrate" and kind != "legfix":  # (the arms turn: what hangs from them is not the person's)
+            assert [k for k in shown["layers"] if "@" in k], kind
+
+
+@needs_chrome
+def test_the_page_moves_a_combination_by_the_first_type_of_the_priority(page_release):
+    out, _ = page_release
+    plain = open_page(out, SELECTIONS["outfit"], "celebrate")
+    assert plain["layerSummary"]["type"] == "human" and not [k for k in plain["layers"] if "@" in k]
+    assert "모션 타입" not in plain["layerSummary"]["text"]
+    suit_and_legs = open_page(out, {**SELECTIONS["outfit"], "setup": "setup036", "bottom": "bottom012"}, "celebrate")
+    assert suit_and_legs["layerSummary"]["type"] == "suit"
+    everything = open_page(out, {**typed_selection("tub"), "setup": "setup036", "bottom": "bottom012"}, "celebrate")
+    assert everything["layerSummary"]["type"] == "tub"
+    # picking a special item changes the type (the studio's rules may take other items off as it is worn: they stay off), and
+    # taking it off puts the person's parts back
+    worn = open_page(out, SELECTIONS["outfit"], "celebrate", [["spitem", "spitem001"]])
+    assert worn["errors"] == [] and worn["layerSummary"]["type"] == "tub" and worn["layers"] != plain["layers"]
+    assert "모션 타입 통형" in worn["layerSummary"]["text"]
+    off = open_page(out, SELECTIONS["outfit"], "celebrate", [["spitem", "spitem001"], ["spitem", None]])
+    assert off["errors"] == [] and off["layerSummary"]["type"] == "human" and off["layers"]
+    assert not [k for k in off["layers"] if "@" in k or k.startswith("spitem/")]
+
+
+@needs_chrome
+def test_a_typed_items_button_says_its_motion_type(page_release):
+    out, _ = page_release
+    listing = listing_of(out)
+    shown = open_page(out, SELECTIONS["outfit"], "celebrate")
+    for kind, (slot, item) in TYPED_ITEMS.items():
+        assert shown["badges"][f"{slot}/{item}"] == [listing["typeLabels"][kind]], kind
+    labelled = {k for k, v in shown["badges"].items() if set(v) & set(listing["typeLabels"].values())}
+    assert labelled == {f"{s}/{i}" for s, i in TYPED_ITEMS.values()}
+
+
+def release_js_listing(folder):
+    path, head = folder / "data" / "release.js", "window.RELEASE = "
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(head) and text.endswith(";\n")
+    return path, head, json.loads(text[len(head):-2])
+
+
+def write_release_js(path, head, listing):
+    path.write_text(head + json.dumps(listing, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
+
+
+@needs_chrome
+def test_a_type_the_list_could_not_make_is_not_drawn_and_the_page_says_so(page_release, tmp_path):
+    out, _ = page_release
+    folder = tmp_path / "release"
+    shutil.copytree(out, folder)
+    path, head, listing = release_js_listing(folder)
+    held = SELECTIONS["outfit"]["bddeco"]
+    target = next(it for it in listing["items"] if (it["slot"], it["item"]) == ("bddeco", held))
+    target.setdefault("variants", {}).setdefault("celebrate", {})["tub"] = None
+    write_release_js(path, head, listing)
+    shown = open_page(folder, typed_selection("tub"), "celebrate")
+    assert shown["errors"] == [] and shown["layers"]
+    assert f"bddeco/{held}" in shown["note"] and "만들지 못했습니다" in shown["note"]
+    assert not [k for k in shown["layers"] if k.startswith(f"bddeco/{held}/")]
+
+
+@needs_chrome
+def test_a_folder_made_before_the_types_were_listed_draws_every_item_as_a_persons(page_release, tmp_path):
+    out, _ = page_release
+    folder = tmp_path / "release"
+    shutil.copytree(out, folder)
+    path, head, listing = release_js_listing(folder)
+    for key in ("typePriority", "typeLabels"):
+        del listing[key]
+    for it in listing["items"]:
+        del it["motionType"]
+        it.pop("variants", None)
+    write_release_js(path, head, listing)
+    shown = open_page(folder, typed_selection("tub"), "celebrate")
+    assert shown["errors"] == [] and shown["layers"] and shown["layerSummary"]["type"] == "human"
+    assert not [k for k in shown["layers"] if "@" in k]

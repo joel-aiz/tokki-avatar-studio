@@ -71,11 +71,30 @@
 
 | 이유(`reason`) | 어떤 아이템 |
 |---|---|
-| 모션 타입이 사람이 아닌 아이템입니다(동물 옷 · 통형 · 다리 고정 · 스페셜템) | `motion_types.type_of_selection`이 `human`이 아닌 아이템 |
 | 같은 레이어 키의 레이어가 둘인 아이템입니다 | `catalog/fixes.json`을 적용한 뒤에도 그림이 있는 같은 `layerKey` 레이어가 둘인 아이템(한 파츠로 묶으면 두 그림이 함께 그려진다) |
 | 이모지 · 팔레트는 파츠로 내지 않습니다 | 이모지와 팔레트 슬롯. 대상 목록(`_targets`)에 들지 않아 보통 목록에 나오지 않는다 |
 
-고정본 카탈로그 0.52.5(`tests/fixtures/catalog`)에서 센 값: 대상 396(기본 몸 1 + 아이템 395), 릴리즈 386, 미지원 10(모두 모션 타입). 레이어 중복은 0개다. 이 맥의 카탈로그는 다를 수 있다.
+고정본 카탈로그 0.52.5(`tests/fixtures/catalog`)에서 센 값: 대상 396(기본 몸 1 + 아이템 395), 릴리즈 396, 미지원 0. 레이어 중복은 0개다. 이 맥의 카탈로그는 다를 수 있다.
+모션 타입이 사람이 아닌 아이템 10개(스페셜템 3 · 동물 옷 6 · 꼭짓점 많은 하의 1)는 처음에는 미지원이었고 지금은 릴리즈한다(3.3절).
+
+### 3.3 모션 타입이 사람이 아닌 아이템
+
+스페셜템 · 동물 옷 · 꼭짓점 많은 옷은 조합 전체가 **그 타입의 모션**으로 움직인다(`pipeline/motion_types.py`). 입은 아이템 중 이런 것이 있으면 모든 아이템이 사람의 모션이 아니라 그 타입의 변형(뼈 트랙만 다르다)을 따른다.
+그래서 사람 아이템의 파츠도 조합의 타입에 따라 달라지고(`wave`에서 팔에 매달린 것이 사람형에서는 팔을 따라 움직이고 통형에서는 몸에 붙어 있다), 목록은 사람 아이템에게 타입별 파츠를 따로 준다.
+
+| 타입 | 어떤 아이템 | 조합에서 |
+|---|---|---|
+| `tub`(통형) | 스페셜템 `spitem001` · `spitem002` | 몸이 한 덩어리로 움직이고 팔 · 다리가 없다 |
+| `animal`(동물형) | (배정된 스페셜템이 없다) | 꼬리가 따로 있는 한 덩어리 |
+| `cat`(고양이) | `spitem003` | 앞발 · 다리가 사람의 팔 · 다리처럼 움직인다 |
+| `suit`(동물 옷) | `setup036`~`setup041` | 팔은 고정, 다리는 움직인다 |
+| `legfix`(다리 고정) | `bottom012`(꼭짓점이 `regions.HEAVY_POINTS`보다 많은 하의) | 다리는 고정, 팔은 움직인다 |
+
+- **조합의 타입**: 입은 아이템의 타입 중 `TYPE_PRIORITY`(`tub` > `animal` > `cat` > `suit` > `legfix`)에서 먼저 나오는 것. 없으면 `human`이다. 파이프라인의 `motion_types.type_of_selection`과 같은 선택이다(스페셜템이 먼저, 그다음 동물 옷, 그다음 다리 고정). 목록이 `typePriority`로 순서를 주고, 아이템마다 `motionType`을 준다.
+- **아이템의 `parts`**는 그 아이템 자신의 타입으로 움직인 파츠다(사람 아이템은 사람형). **`variants`**는 다른 타입의 조합에서 쓸 파츠이고, 그 아이템이 입혀질 수 있는 타입만 있다(사람 아이템은 목록의 모든 타입, 동물 옷은 스페셜템의 타입, 스페셜템은 없다).
+  타입 파츠가 사람형과 그림이 같으면 `variants`에 적지 않고(`parts`를 쓴다), 같은 파츠는 같은 파일을 가리킨다. 다른 파츠만 `<layerKey>@<타입>.lottie`로 새로 쓴다(`tub`과 `cat`이 같으면 한 파일을 함께 쓴다). 그래서 용량은 조금만 는다(5절).
+- 시험: 타입 아이템 10개 × 릴리즈할 수 있는 모션 35개(350 조합: 대표 입은 모습 + 그 아이템)에서 타입 파츠를 쌓은 그림이 합친 Lottie와 최대 20/255, 8 넘는 픽셀 3% 이하 안이다(최악 12.4/255: `disgust` · `scared`의 효과 겹침, 10절). 저장소에는 아이템 4개(타입마다 하나) × 모션 3개를 고정하는 시험이 있다(13절).
+- 타입 조합에서 쓸 파츠를 만들지 못한 모션 · 타입은 `variants[모션][타입]`이 `null`이다. 그 조합은 그릴 수 없다는 뜻이고 요약의 `failed`에도 적힌다(보기 페이지는 「<타입> 조합의 파츠를 만들지 못했습니다」를 보인다).
 
 ## 4. 폴더와 파일
 
@@ -104,25 +123,34 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 {
  "format": 1,
  "catalogVersion": "0.52.5",
+ "typePriority": ["tub", "animal", "cat", "suit", "legfix"],
+ "typeLabels": {"tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "동물 옷(팔 고정)", "legfix": "꼭짓점 많은 옷(다리 고정)"},
  "builtAt": "2026-12-02T12:28:04+00:00",
  "motions": [
   {"name": "celebrate", "frames": 90, "fps": 30, "hash": "ce2363a26008b16f", "hairVersion": 1, "hairSettings": {}}
  ],
  "items": [
-  {"slot": "hair", "item": "hair028", "status": "ok", "reason": null, "marks": [],
+  {"slot": "hair", "item": "hair028", "status": "ok", "reason": null, "motionType": "human", "marks": [],
    "parts": {"celebrate": [
      {"layerKey": "back_hair", "band": 0, "z": 0, "kind": "layer",
       "visibleWhen": {"noneSelectedHasTag": ["covers:back_hair"]}, "file": "lottie/celebrate/hair/hair028/back_hair.lottie", "bytes": 2417},
      {"layerKey": "core_hair", "band": 540, "z": 5400, "kind": "layer",
       "visibleWhen": {"anySelectedHasTag": ["covers:front_hair"]}, "file": "lottie/celebrate/hair/hair028/core_hair.lottie", "bytes": 3105}
-   ]}},
-  {"slot": "faceexpression", "item": "faceexpression001-01", "status": "ok", "reason": null, "marks": [],
+   ]},
+   "variants": {"celebrate": {
+     "tub": [
+      {"layerKey": "back_hair", "band": 0, "z": 0, "kind": "layer",
+       "visibleWhen": {"noneSelectedHasTag": ["covers:back_hair"]}, "file": "lottie/celebrate/hair/hair028/back_hair.lottie", "bytes": 2417},
+      {"layerKey": "core_hair", "band": 540, "z": 5400, "kind": "layer",
+       "visibleWhen": {"anySelectedHasTag": ["covers:front_hair"]}, "file": "lottie/celebrate/hair/hair028/core_hair@tub.lottie", "bytes": 3090}
+     ]}}},
+  {"slot": "faceexpression", "item": "faceexpression001-01", "status": "ok", "reason": null, "motionType": "human", "marks": [],
    "parts": {"celebrate": [
      {"layerKey": "effect", "band": -1, "z": -10, "kind": "effect", "visibleWhen": null,
       "file": "lottie/celebrate/faceexpression/faceexpression001-01/effect.-1.lottie", "bytes": 1288}
    ]}},
-  {"slot": "spitem", "item": "spitem001", "status": "unsupported",
-   "reason": "모션 타입이 사람이 아닌 아이템입니다(동물 옷 · 통형 · 다리 고정 · 스페셜템)", "marks": [], "parts": {}}
+  {"slot": "spitem", "item": "spitem001", "status": "ok", "reason": null, "motionType": "tub", "marks": [],
+   "parts": {"celebrate": ["..."]}}
  ]
 }
 ```
@@ -133,18 +161,22 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 | `catalogVersion` | 릴리즈를 만든 카탈로그 버전 |
 | `builtAt` | 만든 때(UTC, 초 단위 ISO 8601) |
 | `motions[]` | 릴리즈한 모션, 고른 순서. `name`, `frames`, `fps`, `hash`(그 모션을 만든 조각에 적힌 해시. 모션이 바뀌면 달라진다), `hairVersion` · `hairSettings`(만들 때의 헤어 휨 설정. 모션마다 같은 값이 반복된다) |
+| `typePriority` | 조합이 움직이는 타입을 고르는 순서(3.3절): 입은 아이템의 `motionType` 중 여기서 먼저 나오는 것. 없으면 `human` |
+| `typeLabels` | 타입의 이름(보기 페이지의 뱃지 · 안내용) |
 | `items[]` | 대상 아이템: 기본 몸(`base/-`) 먼저, 이어서 카탈로그의 슬롯 · 아이템 순서. 미지원 아이템도 들어 있다 |
+| `items[].motionType` | 그 아이템이 조합에 가져오는 타입: `human`(사람) 또는 `tub` · `animal` · `cat` · `suit` · `legfix` |
 | `items[].status` | `ok` · `unsupported` · `stale` · `failed`(아래) |
 | `items[].reason` | `ok`가 아니면 이유 |
 | `items[].marks` | 카탈로그 비교(`catalog_diff_info`)에 걸린 표식: 「신규」(이 버전에서 새로 생긴 아이템), 「다시 맞춰야 함」(그림이 바뀌었는데 설정이 있는 아이템). 둘 다일 수 있다. 시험 용도라서 이런 아이템도 뺀 것이 아니라 넣는다 |
-| `items[].parts` | `{모션: [파츠]}`. 파츠가 없는 아이템은 `{}` |
+| `items[].parts` | `{모션: [파츠]}`: 그 아이템 자신의 타입으로 움직인 파츠. 파츠가 없는 아이템은 `{}` |
+| `items[].variants` | `{모션: {타입: [파츠] 또는 null}}`: 다른 타입의 조합에서 쓸 파츠(3.3절). 타입 파츠가 `parts`와 같은 아이템 · 모션 · 타입은 없다(`parts`를 쓴다). 타입 아이템이 없는 릴리즈에는 필드 자체가 없다. `null`은 만들지 못했다는 뜻 |
 | 파츠 `layerKey` | 카탈로그 레이어 키(`catalog/fixes.json` 적용 후). 효과는 `effect` |
 | 파츠 `band` | 겹침 위치. 소수일 수 있다(6절) |
 | 파츠 `z` | `round(band × 10)`인 정수(6절) |
 | 파츠 `kind` | `layer`(카탈로그 레이어) 또는 `effect`(표정 아이템의 효과) |
 | 파츠 `visibleWhen` | 보이는 조건. 파츠의 선언값, 없으면 카탈로그의 `layerVisibilityDefaults[layerKey]`, 둘 다 없거나 효과면 `null`. 카탈로그와 같은 모양이다(`anySelectedHasTag`: 입은 아이템 중 그 태그를 가진 것이 하나라도 있어야 보인다, `noneSelectedHasTag`: 하나도 없어야 보인다) |
 | 파츠 `file` | 폴더 안 상대 경로 |
-| 파츠 `bytes` | 그 `.lottie` 파일이 디스크에서 차지하는 크기(바이트, 정수). 서비스가 받는 압축된 크기다. 보기 페이지가 보인다(8절). 이 필드를 더하기 전에 만든 폴더의 목록에는 없다(`format`은 1 그대로이고 필드만 더했다. 읽는 쪽은 없을 수 있다고 본다) |
+| 파츠 `bytes` | 그 `.lottie` 파일이 디스크에서 차지하는 크기(바이트, 정수). 서비스가 받는 압축된 크기다. 보기 페이지가 보인다(8절). 이 필드를 더하기 전에 만든 폴더의 목록에는 없다(`format`은 1 그대로이고 필드만 더했다. 읽는 쪽은 없을 수 있다고 본다). `typePriority` · `typeLabels` · `motionType` · `variants`도 필드만 더한 것이라 없는 목록(타입 아이템을 넣기 전에 만든 폴더)은 모든 아이템을 사람형으로 읽는다 |
 
 아이템 `status`(여러 개에 걸리면 앞의 것이 이긴다: `unsupported` > `failed` > `stale` > `ok`):
 
@@ -192,12 +224,15 @@ output/<YYYY-MM-DD_NN>/lottie-release/
   - `bytes`가 없는 목록(이 필드를 더하기 전에 만든 폴더)은 줄의 용량이 「—」, 위의 줄이 「용량 정보 없음」이고 버튼에는 용량이 없다. 레이어 구성은 그대로 보인다. 용량이 필요하면 그 모션을 새 폴더로 다시 릴리즈한다.
 - 아이템 고르기는 스튜디오 편집 화면과 같은 규칙이다(셋업 ↔ 부분 의상, 스페셜템 ↔ 의상 등). 코드를 따로 두지 않고 스튜디오의 `catalog/studio/avatar-core.js`를 폴더에 그대로 복사해 쓴다.
   규칙으로 잠긴 아이템은 「잠김」으로 흐려지고, 상태가 `ok`가 아닌 아이템(미지원 · 생성 못 함 · 조각이 없거나 낡음)은 비활성이며 뱃지와 title에 이유가 보인다. 「신규」 · 「다시 맞춰야 함」 뱃지도 보인다.
+  모션 타입이 사람이 아닌 아이템에는 타입 이름 뱃지(`typeLabels`)가 붙는다.
+- **모션 타입**: 입은 아이템 중 타입이 있는 것이 있으면 조합의 타입을 `typePriority`로 정하고(3.3절), 모든 아이템의 파츠를 그 타입의 것(`variants`, 없으면 `parts`)으로 그린다. 「레이어 구성」 위 줄에 「모션 타입 <이름>」이 붙고 용량도 그 타입 파츠의 합이다.
+  그 타입 파츠가 `null`인 아이템은 그리지 않고 「그리지 않은 아이템」 아래에 이유를 적는다. 타입을 쓰기 전에 만든 목록은 모든 아이템이 사람형이다.
 - 서비스가 레이어마다 뷰를 겹치는 방식(설계 문서)에 맞춰 그린다: 보이는 파츠마다 lottie-web 플레이어(SVG)를 하나씩 `band` 순서로 겹친다. 효과 파츠는 그 표정 아이템을 입었을 때 그린다. 같은 `band`의 파츠는 목록 순서다.
   한 번에 한 모션의 파츠 데이터만 메모리에 두고, 모션을 고를 때 `data/parts-<모션>.js`를 읽는다.
 - **주소로 상태를 연다**: `index.html#s=<선택 JSON의 base64url>&m=<모션>`.
   `s`는 슬롯 → 아이템 id(비운 슬롯은 `null`)의 JSON을 UTF-8로 base64url(`+`→`-`, `/`→`_`, 끝의 `=` 제거)한 것이다. 아이템을 고를 때마다 주소가 바뀌므로(`history.replaceState`; `file://`가 거절하면 갱신하지 않는다) 주소를 복사하면 같은 조합이 열린다.
   읽을 수 없는 `s`는 기본 선택, 모르는 슬롯 · 아이템은 버리고 나머지를 유지(`sanitizeSelection`), 릴리즈에 없는 `m`은 첫 모션이다. 목록에 없거나 `ok`가 아닌 아이템이 주소에 있어도 그리지 않고 「그리지 않은 아이템: …」을 보인다.
-- 시험이 쓰는 DOM 표식: `#stage[data-ready="0|1"]`(1이면 그렸다), `#stage > .part[data-part="<슬롯>/<아이템>/<파일 이름에서 .lottie를 뺀 것>"]`(아래에서 위 순서), `button.item[data-slot][data-item]`(안의 `.size`: 용량), `button.none[data-slot]`, `#motion`, `#info`, `#note`, `#layers-summary[data-count][data-total]`, `#layers tbody tr[data-part][data-bytes]`(위쪽 레이어부터).
+- 시험이 쓰는 DOM 표식: `#stage[data-ready="0|1"]`(1이면 그렸다), `#stage > .part[data-part="<슬롯>/<아이템>/<파일 이름에서 .lottie를 뺀 것>"]`(아래에서 위 순서), `button.item[data-slot][data-item]`(안의 `.size`: 용량), `button.none[data-slot]`, `#motion`, `#info`, `#note`, `#layers-summary[data-count][data-total][data-motion-type]`, `#layers tbody tr[data-part][data-bytes]`(위쪽 레이어부터).
 - 웹의 lottie-web은 모든 플레이어를 한 루프로 돌려서, 파츠 사이 어긋남이 앱과 같지 않다. 앱에서의 동기는 따로 확인해야 한다.
 
 ## 9. 서비스가 하는 일
@@ -208,7 +243,8 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 릴리즈 목록이 하는 일은 파츠마다 겹침 위치와 보이는 조건과 파일을 주는 것이다. 서비스가 쓰려면 다음을 한다(서비스 팀의 일이며 이 저장소는 만들지 않는다):
 
 1. `release.json`의 `motions[]`에서 모션을 고르고, 입은 아이템(기본 몸 `base/-` 포함)마다 `items[]`에서 `slot` · `item`으로 찾는다.
-2. `status`가 `ok`인 아이템의 `parts[모션]`을 쓴다. 그 밖의 아이템(`unsupported` · `stale` · `failed`)은 그 모션의 파츠가 없다. 그때 무엇을 그릴지는 정하지 않았다.
+2. 입은 아이템의 `motionType`과 `typePriority`로 조합의 타입을 정한다(3.3절: 먼저 나오는 타입, 없으면 `human`). `status`가 `ok`인 아이템마다 조합의 타입이 `human`이면 `parts[모션]`을, 아니면 `variants[모션][타입]`을(없으면 `parts[모션]`을) 쓴다.
+   `variants[모션][타입]`이 `null`이면 그 조합은 그릴 수 없다. 그 밖의 아이템(`unsupported` · `stale` · `failed`)은 그 모션의 파츠가 없다. 그때 무엇을 그릴지는 정하지 않았다.
 3. 파츠마다 `visibleWhen`을 입은 아이템들의 태그에 견줘 보일지 정한다(5절). 목록의 `visibleWhen`은 카탈로그의 `visibleWhen`과 같은 모양이다(서비스가 레이어에 쓰는 계산을 그대로 쓸 수 있는지는 확인하지 않았다).
    효과(`kind: "effect"`)는 `visibleWhen`이 없고, 그 표정 아이템을 입었을 때 보인다. 아이템이 규칙으로 빠지는 것(`rules`의 `unset`)은 카탈로그대로 먼저 정한다(보기 페이지는 `avatar-core.js`의 `resolveAvatar`가 한다).
 4. 보이는 파츠를 `band` 오름차순(또는 `z`)으로 쌓는다. 서비스 카탈로그의 `layerBands`에 없는 `band`(효과, 628.5 · 629의 손에 든 아이템)도 목록이 위치를 주므로 쌓을 수 있다.
@@ -240,6 +276,9 @@ output/<YYYY-MM-DD_NN>/lottie-release/
     (헤어 4 · 상의 8 · 하의 5 · 모자 5, 얼굴 · 머리 · 손에 든 아이템 일부)으로 쟀다. `wave` · `think` · `thanks`는 헤어 × 상의 × 하의 × 모자 80조합씩(최대 약 10/255),
     `celebrate` · `scared` · `disgust` · `cry` · `angry` · `surprised` · `hop` · `wave`는 얼굴 · 머리 · 손에 든 아이템 52조합(최대 10~19/255), `idle`도 쟀다. 전체 최악이 19.4/255, 2.5%(`scared`)다.
     이 값들은 이 문서를 쓰면서 다시 재지 않았다(구현 기록).
+- **모션 타입이 사람이 아닌 아이템**(3.3절): ① 타입 아이템 10개 × 모션 35개 = 350 조합(대표 입은 모습 `outfit` + 그 아이템)에서 타입 파츠를 쌓은 그림이 합친 Lottie와 기준 안이다. 이 맥에서 잰 최악은 12.4/255(`disgust` + `spitem001`), 실패 0.
+  ② 이 맥에서 `idle`을 실제로 릴리즈한 폴더의 `.lottie`를 `release.json`대로 골라(조합의 타입에 따라 `variants` 또는 `parts`) 쌓고, 대표 입은 모습에 모든 아이템을 하나씩 바꿔 끼운 조합(타입마다 355~392개)과 합친 Lottie를 비교했다.
+  최악은 `tub` 8.0/255 · `cat` 9.1 · `suit` 9.1 · `legfix` 11.3, 8을 넘는 픽셀 0.00%, 비교하지 못한 조합 0(`idle`만 잼. 위 ①이 다른 모션을 본다. 저장소에는 남기지 않았다).
 - 몸 앞 팔 사본(`think` · `thanks`), 위의 모든 효과 `band`, 손에 든 아이템의 `band`도 파츠가 조각에 적힌 `band`를 지키면 같은 기준 안에서 쌓인다(설계 문서: `think` · `thanks`는 최대 차이 약 10/255).
   그래서 목록이 카탈로그의 `layerBands`가 아니라 파츠마다 `band`를 준다.
 - 보기 페이지가 Chrome에서 `file://`로 열리고 외부 요청이 0이다. 시험은 스크린샷 없이 DOM(그려진 파츠의 순서, 버튼의 상태, 주소)만 본다. 배치와 모양은 시험으로 확인하지 못한다.
@@ -248,6 +287,9 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 - 작은 폴더의 크기(고정본 카탈로그로 기본 몸 · `hair028` · `top002` · `faceexpression001-01`을 `smile` · `celebrate`로 만든 것. `spitem001`은 미지원이라 목록에만 있다): `.lottie`는 `smile` 30,537바이트 · `celebrate` 106,096바이트,
   같은 모션의 `data/parts-<모션>.js`는 161,767 · 988,229바이트(5.3배 · 9.3배).
 
+- **타입 아이템을 넣은 `idle` 릴리즈**(이 맥, 실제 카탈로그 0.52.5, 보기 페이지 포함): 아이템 396개 전부 `ok`, `.lottie` 489개 합계 1,802,176바이트(1.80 MB). 이전(타입 아이템 없이) 441개 1.50 MB에서 타입 아이템 자신의 파츠 10개(142 KB)와
+  타입 파츠 38개(159 KB: `tub` 32개 아이템 · `cat` 32개 · `suit` 33개 아이템에 타입 파츠가 있고, `tub`과 `cat`은 같은 파일을 함께 쓴다. `legfix`는 `idle`에서 다리가 움직이지 않아 0)가 더해졌다. `release.json` 201 KB, `data/parts-idle.js` 13.5 MB, `thumbs/` 3.8 MB, 폴더 19.9 MB.
+  타입 파츠는 팔 · 다리가 움직이는 모션에서 더 많다(`wave`: 아이템 47개에 타입마다 약 180 KB).
 - **최종 검토에서 잰 크기와 시간**(최종 검토자가 이 맥에서 잼. 이 맥의 **현재 조각만** 썼고 생성 단계는 돌리지 않았다. 전체 릴리즈가 아니다): `build_release`를 릴리즈 대상 386개 아이템으로 `talk`와 `celebrate`에 돌렸다.
   - 시간 5.6초, 최대 메모리 124 MB. 파츠 171개(`talk` 80개 아이템, `celebrate` 45개 아이템: 이 맥에서 그 모션의 조각이 현재인 아이템만 파츠가 만들어졌다. 나머지는 조각이 없거나 낡아 목록에 `stale`로 적힌다).
   - 폴더 16.7 MB: `.lottie` 합계 1.17 MB, `data/parts-talk.js` 4.2 MB, `data/parts-celebrate.js` 6.8 MB, `thumbs/` 3.8 MB(386개 전부), `release.json` 147 KB.
@@ -261,7 +303,8 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 - **안드로이드.** `LayerComposer`는 iOS 코드의 주석에만 있고 안드로이드 코드는 보지 않았다.
 - **전체 카탈로그(약 395개 아이템) 릴리즈를 끝까지 돌린 것.** 위 크기와 시험의 아이템 몇 개만 만들어 봤고, 현재 조각만으로 조립한 시간과 크기를 쟀을 뿐이다. 생성 시간은 작업 기록의 아이템당 1~2초(모든 모션 기준)로 짐작하면 10분 안팎이지만 이는 추정이고 전체를 돌려 재지 않았다.
   **전체 릴리즈의 폴더 크기도 위 비례 추정뿐이다.** `data/parts-<모션>.js`가 `.lottie`의 5~9배이므로 전체 릴리즈는 클 수 있다. 아주 큰 모션에서는 브라우저의 문자열 한도(V8)에 걸릴 위험이 있다(확인하지 않았다).
-- 모션 타입 변형 아이템(동물 옷 · 통형 · 다리 고정 · 스페셜템)과 디자이너 모션의 파츠(미지원이라 만들지 않는다).
+- 디자이너 모션의 파츠(미지원이라 만들지 않는다).
+- 모션 타입 아이템의 파츠를 서비스 앱에서 재생하는 것. 타입 조합의 합친 그림과 같다는 것만 확인했다.
 - 겹침 측정의 범위는 위 두 가지뿐이다. 신발 · 양말의 모든 종류와 아이템 전체는 하지 않았다.
 
 ## 12. 나중에 넓힐 것
@@ -269,7 +312,6 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 기록이며 약속이 아니다.
 
 - **디자이너 모션**(`u_*`). 릴리즈 대상이 맞고 나중에 구현하기로 했다. 코드 모션과 달리 편집 층의 새 그림 · `drop`을 읽어야 막힘을 판정할 수 있다. `CLAUDE.md`가 시험 · 도구가 `user_motions/`를 보지 않게 하라고 한다(`tests/conftest.py`가 `AVATAR_USER_MOTIONS_DIR`을 빈 임시 폴더로 둔다).
-- **모션 타입이 `human`이 아닌 아이템.** 이 아이템의 모션은 타입별 변형(`motion_types`)이라 사람형과 같은 파츠 나누기가 맞는지 시험하지 않았다.
 - **몸 앞으로 오는 팔**(`think` · `thanks`). 목록의 `band`대로 쌓으면 맞는다는 측정이 있다(11절). 풀려면 `lottie_release.motion_status`의 막는 판정, `_check_arm_copies`(어긋남 감지),
   그 시험(`test_the_code_motions_that_bring_an_arm_in_front_are_blocked`, `test_a_mismatch_between_the_check_and_the_pieces_stops_the_release`)을 함께 고친다.
 - **전체 릴리즈를 한 번 끝까지 돌려** 시간과 폴더 크기를 재는 것. 크면 `.lottie`와 `data/parts-<모션>.js` 두 벌을 줄이는 방법은 정하지 않았다.
@@ -282,6 +324,7 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 |---|---|
 | 막는 모션 | `motions.ARM_FRONT_TRACKS`의 트랙 이름. 판정(`lottie_release.motion_status`)이 정의를 읽으므로 새 팔 모션은 자동으로 막힌다 |
 | 미지원 아이템 | `lottie_release.item_supported`와 `UNSUPPORTED_*` 문구 |
+| 모션 타입 · 타입 파츠 | `lottie_release`의 `TYPE_PRIORITY` · `item_type` · `combination_type` · `item_parts(motion_type=)` · `_variant_types` · `_write_variant`. 보기 페이지는 `viewer.js`의 `combinationType` · `partsOf`. 타입을 더하거나 순서를 바꾸면 `motion_types.type_of_selection`과 같은지 `test_the_priority_of_the_types_is_the_pipelines_choice_of_a_combinations_type`가 본다 |
 | 파츠 나누기 · `band` | `lottie_release.item_parts`(`catalog_rig.compose`의 쌓는 방식을 아이템 하나씩 되풀이한다) |
 | 파일 이름 · `.lottie` | `_part_files` · `_band_text` · `_safe_name` · `animation_id` · `write_dotlottie` |
 | 목록의 모양 | `build_release`의 `listing`. 모양을 바꾸면 `RELEASE_FORMAT`을 올릴지 정하고 이 문서 5절과 시험을 함께 고친다 |
@@ -307,7 +350,7 @@ output/<YYYY-MM-DD_NN>/lottie-release/
 
 | 시험 | 보는 것 |
 |---|---|
-| `tests/test_lottie_release.py`(58) | 모션 판정, 파츠 나누기(`hair028` · 효과 · 손에 든 아이템 · 색 그룹 · 뼈), 합친 Lottie와의 픽셀 비교(20/255 · 3%), `.lottie` 구조, `build_release`(목록 · 상태 · 표식 · 폴더 거절 · 쓰기 오류), 폴더 안의 페이지와 데이터, 페이지 동작(Chrome) |
+| `tests/test_lottie_release.py`(84) | 모션 판정, 파츠 나누기(`hair028` · 효과 · 손에 든 아이템 · 색 그룹 · 뼈), 합친 Lottie와의 픽셀 비교(20/255 · 3%: 사람 조합과 타입 아이템 4개 × 모션 3개), 조합의 타입 선택, `.lottie` 구조, `build_release`(목록 · 상태 · 표식 · 타입 파츠 · 폴더 거절 · 쓰기 오류), 폴더 안의 페이지와 데이터, 페이지 동작(Chrome: 타입 조합 그리기 · 우선순위 · 뱃지 · 만들지 못한 타입 · 옛 목록) |
 | `tests/test_lottie_release_server.py`(18) | `/api/lottie-release/check`(`toGenerate`: 현재 조각 · 빠진 조각 · 한 번만 세기 · 공유 리그 · 읽지 못하는 목록) · `/api/lottie-release`(거절 문장, 작업, 새 날짜 폴더, 409, Origin · JSON 검사, 쓸 수 없는 폴더, 표식, 앱 모드에서 열려 있음) |
 | `tests/test_viewer_release.py`(15) | 모션 탭 선택 바의 단추 · 안내 상자(막힘, 단계별 실패 문장, 토스트가 사라진 뒤에도 남음) · 확인 창(생성이 필요한 아이템 수) · 안내바 · 저장 뒤 화면 오류(Chrome, `tests/viewer_release.js`) |
 | `tests/test_viewer.py`의 `test_the_selection_core_gives_the_results_it_gave_before_it_moved` | 공용 코어의 결과가 코어를 `avatar.js`에서 옮기기 전과 같다(특성 시험: `tests/viewer_core.js`가 만든 `tests/fixtures/viewer_core_expected.json`과 비교) |

@@ -14,6 +14,11 @@
 // drawn, bottom to top (data-part: its key), and says it has drawn with data-ready="1". Under the preview the layers of the
 // combination are listed, the top one first, with the size of each part's .lottie file ("bytes" in the list) and the total
 // (renderLayers); an item's button shows the size of its parts in the motion.
+//
+// An item of a motion type other than the person's (a special item, an animal suit, an outfit of too many points) moves the whole
+// combination its way: the list says the type of each item ("motionType") and in what order they win ("typePriority": the first
+// any worn item has, "human" when none). An item has the parts of the type's version of the motion beside its own ("variants":
+// {motion: {type: [parts]}}, only where they differ from "parts"; null: the list could not make them): the page draws those.
 "use strict";
 
 (() => {
@@ -24,6 +29,10 @@
   const recordOf = new Map(items.map((r) => [`${r.slot}/${r.item}`, r]));
   const motionNames = RELEASE.motions.map((m) => m.name);
   const STATUS_TEXT = { unsupported: "미지원", failed: "생성 못 함", stale: "조각이 없거나 낡음" };
+  const TYPE_PRIORITY = RELEASE.typePriority || [];
+  const TYPE_LABELS = RELEASE.typeLabels || {};
+  const typeOf = (record) => record.motionType || "human";  // (a list made before the types were written: all are the person's)
+  const typeLabel = (type) => TYPE_LABELS[type] || type;
 
   // A part's size is the .lottie file's bytes the list holds ("bytes"; null in a list made before it was written). Shown as
   // Finder counts: decimal units (1 KB = 1000 bytes), one decimal for KB, two for MB.
@@ -53,15 +62,26 @@
   let playing = true;
 
   // ---------------------------------------------------------------- what is drawn
+  // The motion type the selection moves by: of the items worn that bring one, the first of the list's typePriority ("human": none).
+  function combinationType(sel) {
+    const worn = new Set(items.filter((r) => typeOf(r) !== "human" && selectedItemId(r.slot, sel) === r.item).map(typeOf));
+    return TYPE_PRIORITY.find((t) => worn.has(t)) || "human";
+  }
+  // The parts of an item in the motion for a combination type: the list's variants of that type when the item has some, else its own
+  // parts (its version for the type is the same). null: the list says the type's parts could not be made.
+  function partsOf(record, name, type) {
+    const versions = (record.variants || {})[name] || {};
+    return type !== "human" && Object.hasOwn(versions, type) ? versions[type] : (record.parts[name] || []);
+  }
   // The parts the selection shows in the motion, bottom to top: the list's parts of the (slot, item, layerKey) that resolveAvatar
   // says are visible, and the effects of the face expression worn; by band, the ones of a band in the list's order.
-  function visibleParts(name, resolved) {
+  function visibleParts(name, resolved, type) {
     const wanted = new Set(resolved.parts.map((p) => `${p.slotKey}/${p.itemId}/${p.layerKey}`));
     const face = selectedItemId(FACE, selection);
     const out = [];
     for (const record of items) {
       if (record.status !== "ok") continue;
-      for (const part of record.parts[name] || []) {
+      for (const part of partsOf(record, name, type) || []) {
         const shown = part.kind === "effect" ? !!face && record.slot === FACE && record.item === face
           : wanted.has(`${record.slot}/${record.item}/${part.layerKey}`);
         if (shown) {
@@ -72,12 +92,13 @@
     }
     return out.sort((a, b) => a.band - b.band);  // (a stable sort)
   }
-  // the items worn that the stage cannot draw: not in the list, or not "ok" there
-  function undrawable(resolved) {
+  // the items worn that the stage cannot draw: not in the list, or not "ok" there, or with no parts of the combination's type
+  function undrawable(resolved, name, type) {
     const out = [];
     for (const key of new Set(resolved.parts.map((p) => `${p.slotKey}/${p.itemId}`))) {
-      const why = whyNot(recordOf.get(key));
+      const record = recordOf.get(key), why = whyNot(record);
       if (why) out.push(`${key} (${why})`);
+      else if (partsOf(record, name, type) === null) out.push(`${key} (${typeLabel(type)} 조합의 파츠를 만들지 못했습니다)`);
     }
     return out;
   }
@@ -124,15 +145,17 @@
 
   // the layers of the combination under the preview, the top one first: layer, item, band and the size of each part, and the
   // number of layers and the total above. A list that has no sizes (made before they were written) shows "—" and no total.
-  // The test's marks: #layers-summary[data-count][data-total], #layers tbody tr[data-part][data-bytes].
-  function renderLayers(parts) {
+  // The test's marks: #layers-summary[data-count][data-total][data-motion-type], #layers tbody tr[data-part][data-bytes].
+  function renderLayers(parts, type) {
     const known = parts.every((p) => p.bytes !== null);
     const total = known ? sum(parts.map((p) => p.bytes)) : null;
     const summary = $("layers-summary");
     summary.dataset.count = String(parts.length);
+    summary.dataset.motionType = type;
     if (total === null) delete summary.dataset.total; else summary.dataset.total = String(total);
     summary.textContent = !parts.length ? "레이어 없음"
-      : `레이어 ${parts.length}개 · ${total === null ? "용량 정보 없음" : `전체 용량 ${sizeText(total)}`}`;
+      : `레이어 ${parts.length}개 · ${total === null ? "용량 정보 없음" : `전체 용량 ${sizeText(total)}`}`
+        + (type === "human" ? "" : ` · 모션 타입 ${typeLabel(type)}`);
     $("layers-scroll").hidden = $("layers-note").hidden = !parts.length;
     document.querySelector("#layers tbody").replaceChildren(...[...parts].reverse().map((p) => {
       const tr = document.createElement("tr");
@@ -162,9 +185,9 @@
     let data = null;
     try { data = await loadMotion(name); } catch (err) { notes.push(err.message); }
     if (mine !== drawing) return;
-    const resolved = resolveAvatar(selection);
-    const parts = visibleParts(name, resolved);
-    renderLayers(parts);  // (the list's own parts: it shows what the combination is made of whether or not the data came)
+    const resolved = resolveAvatar(selection), type = combinationType(selection);
+    const parts = visibleParts(name, resolved, type);
+    renderLayers(parts, type);  // (the list's own parts: it shows what the combination is made of whether or not the data came)
     if (data) {
       const missing = drawStage(parts, data, frame);
       if (missing.length) {
@@ -175,7 +198,7 @@
     } else {
       clearStage();
     }
-    const left = undrawable(resolved);
+    const left = undrawable(resolved, name, type);
     if (left.length) notes.push(`그리지 않은 아이템: ${left.join(", ")}`);
     $("note").textContent = notes.join("\n");
     stage.style.background = resolved.background || "#ffffff";
@@ -229,6 +252,7 @@
     size.className = "size";
     b.appendChild(size);
     const badges = [...(record.status === "ok" ? [] : [[STATUS_TEXT[record.status] || record.status, "off"]]),
+                    ...(typeOf(record) === "human" ? [] : [[typeLabel(typeOf(record)), "type"]]),
                     ...(record.marks || []).map((m) => [m, "mark"])];
     for (const [text, kind] of badges) {
       const badge = document.createElement("span");

@@ -95,10 +95,13 @@ def refusal(names, verdict):
 
 # ---------------------------------------------------------------- the parts of an item
 UNSUPPORTED_SLOT = "이모지 · 팔레트는 파츠로 내지 않습니다"
-UNSUPPORTED_MOTION_TYPE = "모션 타입이 사람이 아닌 아이템입니다(동물 옷 · 통형 · 다리 고정 · 스페셜템)"
 UNSUPPORTED_DUPLICATE_LAYERS = "같은 레이어 키의 레이어가 둘인 아이템입니다"
 EFFECT_KEY = "effect"  # the layerKey of the effects the pipeline draws (fragments' meta): not a catalog layer
 BASE_SLOT = "base"
+# The motion types an item can bring to a combination, the one the combination moves by first: a special item's (spitem: one
+# at a time), else an animal suit's, else the legs-still outfit's (motion_types.type_of_selection's order). The page and the
+# service pick a combination's type with it (the list's "typePriority"), "human" when no item brings one.
+TYPE_PRIORITY = ("tub", "animal", "cat", "suit", "legfix")
 
 
 @dataclass
@@ -135,16 +138,33 @@ def _catalog_layers(catalog, slot, item):
     return [layer for layer in specs if (layer.get("assets") or {}).get("svg")]
 
 
+def item_type(catalog, slot, item):
+    """The motion type the item brings to a combination (motion_types.type_of_selection of the item worn alone): "human",
+    or the type of a special item (tub, animal, cat), of an animal suit (suit), of an outfit drawn with too many points to
+    move with the legs (legfix)."""
+    return motion_types.type_of_selection(catalog, {slot: item})[0]
+
+
+def rank_of(motion_type):
+    """Where the type stands in TYPE_PRIORITY (0 moves a combination before any other); "human" is last."""
+    return TYPE_PRIORITY.index(motion_type) if motion_type in TYPE_PRIORITY else len(TYPE_PRIORITY)
+
+
+def combination_type(types):
+    """The motion type a combination moves by, from the types of the items it wears: the first of TYPE_PRIORITY that any
+    item has, else "human" (what motion_types.type_of_selection says of the selection)."""
+    return next((t for t in TYPE_PRIORITY if t in set(types)), "human")
+
+
 def item_supported(catalog, slot, item):
-    """(released?, why not or None) of one item: not the emoji and the palettes, not an item a motion type other than
-    the person's moves (worn over the default selection), not one with two catalog layers of one layerKey (one part
-    each key: both would be drawn as one)."""
+    """(released?, why not or None) of one item: not the emoji and the palettes, not one with two catalog layers of one
+    layerKey (one part each key: both would be drawn as one). An item of a motion type other than the person's (a special
+    item, an animal suit, an outfit of too many points) is released: its parts are made as that type moves, and the
+    other items have the parts of that type's version beside theirs (item_parts' motion_type, the list's "variants")."""
     if slot == "emoji" or catalog.kind(slot) == "palette":
         return False, UNSUPPORTED_SLOT
     if slot != BASE_SLOT and catalog.item(slot, item) is None:
         raise ValueError(f"모르는 아이템입니다: {slot}/{item}")
-    if motion_types.type_of_selection(catalog, {slot: item})[0] != "human":
-        return False, UNSUPPORTED_MOTION_TYPE
     keys = [layer["layerKey"] for layer in _catalog_layers(catalog, slot, item)]
     if len(keys) != len(set(keys)):
         return False, UNSUPPORTED_DUPLICATE_LAYERS
@@ -166,13 +186,15 @@ def _name_groups_by_id(items):
             _name_groups_by_id(it.get("it", []))
 
 
-def item_parts(catalog, manifest, slot, item, motion):
+def item_parts(catalog, manifest, slot, item, motion, motion_type=None):
     """The item's parts for the motion, bottom to top (by band; of equal bands the one compose_layers draws over the
-    other last), from its stored pieces. StalePieces when they are missing or not current."""
+    other last), from its stored pieces. motion_type: the type the combination moves by (default: the item's own, item_type):
+    the bone tracks are that type's version of the motion, and the item's fragments of it where it keeps some (the body,
+    and the outfits that go with the legs). StalePieces when the pieces, or the type's tracks, are missing or not current."""
     src = catalog_rig.rig_source(catalog_rig.shared_rigs(catalog), slot, item)
     key = "/".join(src)
     entry = (manifest.get("items") or {}).get(key)
-    motion_type = motion_types.type_of_selection(catalog, {slot: item})[0]
+    motion_type = item_type(catalog, slot, item) if motion_type is None else motion_type
     tracks_path = catalog_rig.variant_tracks_path(motion, motion_type)
     if not entry or not catalog_rig.is_current(manifest, key, motion) or not tracks_path.exists():
         raise StalePieces(slot, item, motion)
@@ -308,6 +330,52 @@ def _part_files(parts):
         count[p.layer_key] = count.get(p.layer_key, 0) + 1
     return [f"{_safe_name(p.layer_key)}.lottie" if count[p.layer_key] == 1
             else f"{_safe_name(p.layer_key)}.{_band_text(p.band)}.lottie" for p in parts]
+
+
+def _variant_types(own, present):
+    """The types of the release's items (present) whose version of an item's parts the page needs: a combination moves by
+    the type that comes first in TYPE_PRIORITY among its items', so an item of type `own` is worn in combinations of its own
+    type (its own parts) or of one that comes before it: a person's item in all of them, a suit's in the special items',
+    a special item's in none but its own."""
+    return [t for t in TYPE_PRIORITY if t in present and rank_of(t) < rank_of(own)]
+
+
+def _write_parts(out_dir, motion, slot, item, parts, names, suffix=""):
+    """Write the .lottie file of each part (the name of a file with `suffix` before its extension) and return
+    ([the list's entry of each], [(the page's key, Lottie) of each], the bytes written)."""
+    listed, in_page, total = [], [], 0
+    for part, name in zip(parts, names):
+        stem = Path(name).stem + suffix
+        rel = Path("lottie", _safe_name(motion), _safe_name(slot), _safe_name(item), f"{stem}.lottie")
+        try:
+            size = write_dotlottie(out_dir / rel, part.lottie)
+        except OSError as err:
+            raise _cannot_write(out_dir / rel, err) from err
+        total += size
+        listed.append({"layerKey": part.layer_key, "band": part.band, "z": part.z, "kind": part.kind,
+                       "visibleWhen": part.visible_when, "file": rel.as_posix(), "bytes": size})
+        in_page.append((f"{slot}/{item}/{stem}", part.lottie))  # (the page's key: the file's name without .lottie)
+    return listed, in_page, total
+
+
+def _write_variant(out_dir, motion, slot, item, own, known, parts, motion_type):
+    """The item's version of the motion for a combination type, beside its own parts: None when no part of it differs
+    from the own parts (the page then draws those), else ([the list's entry of each part], [(page key, Lottie) of the new
+    files], the bytes written). known: {(layerKey, band): [(Lottie, the list's entry, is it the item's own part)]} of the
+    files the item already has in the motion, which this adds the new ones to: a part that is the same Lottie as one of them
+    (the own part, or the same part of another type: tub and cat move every item but the cat's alike) is that file."""
+    found = [next(((e, mine) for lottie, e, mine in known.get((p.layer_key, p.band), []) if lottie == p.lottie), None)
+             for p in parts]
+    if len(parts) == len(own) and all(f is not None and f[1] for f in found):
+        return None
+    names = _part_files(parts)
+    fresh = [i for i, f in enumerate(found) if f is None]
+    written, in_page, total = _write_parts(out_dir, motion, slot, item, [parts[i] for i in fresh],
+                                           [names[i] for i in fresh], f"@{motion_type}")
+    entries = dict(zip(fresh, written))
+    for i, entry in entries.items():
+        known.setdefault((parts[i].layer_key, parts[i].band), []).append((parts[i].lottie, entry, False))
+    return [found[i][0] if found[i] is not None else entries[i] for i in range(len(parts))], in_page, total
 
 
 def _check_arm_copies(catalog, slot, item, motion, parts):
@@ -452,6 +520,13 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
     line for each) or is not in the store, or an item is not in the catalog; ValueError when the folder cannot be made
     or written, and no release.json then; ReleaseMismatch when the pieces hold what the check says a motion cannot.
     Each part of the list carries "bytes": the size of its .lottie file on disk (what the service downloads; the page shows it).
+    Each item carries "motionType": "human", or the type it brings to a combination (item_type), and the list "typePriority"
+    (TYPE_PRIORITY): a combination moves by the first of them that an item it wears has, "human" if none ("typeLabels": the
+    types' names for the page). An item's "parts" are
+    made as its own type moves it. When the release has items of other types, an item also has "variants":
+    {motion: {type: [parts]}}, its parts as a combination of that type moves it, listed only where they differ from "parts"
+    (a part that is the same Lottie is the same file, "bytes" counted once; the files of the others are named
+    <layerKey>@<type>.lottie). A type of a motion that could not be made is null there (the page cannot draw such a combination).
     release.json is written last, under a temporary name and moved into place. out_dir must not hold a release.json
     already: that is a ValueError (a new folder is needed) before anything is written or deleted, because the new
     files would overwrite the ones the old list points at, and a run that stops halfway would leave that list.
@@ -490,7 +565,8 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
     for slot, item in dict.fromkeys(_targets(catalog) if items is None else (tuple(i) for i in items)):
         ok, why = item_supported(catalog, slot, item)  # (ValueError for an item that is not in the catalog)
         records.append({"slot": slot, "item": item, "status": "ok" if ok else "unsupported", "reason": why,
-                        "marks": list(marks.get(f"{slot}/{item}", [])), "parts": {}})
+                        "motionType": item_type(catalog, slot, item), "marks": list(marks.get(f"{slot}/{item}", [])),
+                        "parts": {}})
     try:
         (out_dir / "lottie").mkdir(parents=True, exist_ok=True)
         (out_dir / "data").mkdir(exist_ok=True)
@@ -498,6 +574,7 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
     except OSError as err:
         raise _cannot_write(out_dir, err) from err
     todo = [r for r in records if r["status"] != "unsupported"]
+    present = {r["motionType"] for r in todo} - {"human"}  # the types the items built bring: a combination may move by any of them
     report = progress or (lambda done, total, message: None)
     report(0, len(todo), f"{len(todo)}개 아이템 조립")
     failed, total_parts, total_bytes = [], 0, 0
@@ -518,28 +595,37 @@ def build_release(catalog, motions, out_dir, *, items=None, marks=None, progress
                 other = True
                 continue
             _check_arm_copies(catalog, slot, item, motion, parts)  # (after the try: this stops the release)
-            listed, in_page = [], []
-            for part, name in zip(parts, _part_files(parts)):
-                rel = Path("lottie", _safe_name(motion), _safe_name(slot), _safe_name(item), name)
+            listed, in_page, size = _write_parts(out_dir, motion, slot, item, parts, _part_files(parts))
+            total_bytes += size
+            versions = {}  # the item's parts as the other motion types move it (only where they differ from its own)
+            known = {(p.layer_key, p.band): [(p.lottie, entry, True)] for p, entry in zip(parts, listed)}
+            for vtype in _variant_types(rec["motionType"], present):
                 try:
-                    size = write_dotlottie(out_dir / rel, part.lottie)
-                except OSError as err:
-                    raise _cannot_write(out_dir / rel, err) from err
-                total_bytes += size
-                listed.append({"layerKey": part.layer_key, "band": part.band, "z": part.z, "kind": part.kind,
-                               "visibleWhen": part.visible_when, "file": rel.as_posix(), "bytes": size})
-                in_page.append((f"{slot}/{item}/{Path(name).stem}", part.lottie))  # (the page's key: the file's name without .lottie)
+                    parts_of_type = item_parts(catalog, manifest, slot, item, motion, vtype)
+                except StalePieces as err:
+                    failed.append({"slot": slot, "item": item, "motion": motion, "error": f"{vtype}: {err}"})
+                    versions[vtype] = None  # (the page says the combination cannot be drawn: it has no parts of that type)
+                    continue
+                version = _write_variant(out_dir, motion, slot, item, parts, known, parts_of_type, vtype)
+                if version is not None:
+                    versions[vtype] = version[0]
+                    in_page += version[1]
+                    total_parts += len(version[1])  # (the files it wrote: a part that is the item's own is counted once)
+                    total_bytes += version[2]
             try:
                 parts_files[motion].add(in_page)
             except OSError as err:
                 raise _cannot_write(parts_files[motion].path, err) from err
             total_parts += len(listed)
             rec["parts"][motion] = listed
+            if versions:
+                rec.setdefault("variants", {})[motion] = versions
         if errors:
             rec["status"] = "failed" if other else "stale"
             rec["reason"] = "; ".join(dict.fromkeys(errors))
         report(done, len(todo), f"{slot}/{item}")
-    listing = {"format": RELEASE_FORMAT, "catalogVersion": catalog.version,
+    listing = {"format": RELEASE_FORMAT, "catalogVersion": catalog.version, "typePriority": list(TYPE_PRIORITY),
+               "typeLabels": {t: motion_types.TYPES[t] for t in TYPE_PRIORITY},
                "builtAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "motions": [{"name": n, "frames": made[n]["frames"], "fps": made[n]["fps"], "hash": made[n]["motionHash"],
                             "hairVersion": manifest.get("hairVersion"), "hairSettings": manifest.get("hairSettings") or {}}

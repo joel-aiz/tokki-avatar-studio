@@ -9,9 +9,12 @@
 //   noneSlots         the slots that have a 없음 button (button.none): the ones that can be emptied (not the required ones)
 //   layerRows         the rows of the layer table under the preview (#layers tbody tr), top layer first: {part: data-part,
 //                     bytes: data-bytes or null, cells: the text of each cell: layer, item, band, size}
-//   layerSummary      {text, count, total}: the line above the table (#layers-summary) and its data-count / data-total (null: not there)
+//   layerSummary      {text, count, total, type}: the line above the table (#layers-summary) and its data-count / data-total /
+//                     data-motion-type (null: not there; the type the combination moves by: "human" or a release's type)
 //   itemSizes         {"slot/item": the text of the size on each item button (button.item .size; "" when it shows none)}
 //   itemTitles        {"slot/item": the title of each item button}
+//   badges            {"slot/item": the text of each badge on the item's button (button.item .badge): the status, the motion type, the marks}
+//   note              the text under the preview (#note: what the page could not draw, and why)
 //   errors            the page's errors: an exception, a console error, a request that failed (a file that is not there)
 // The page says it has drawn the selection with #stage[data-ready="1"] (it is "0" while a motion's parts are being loaded).
 // The start state is the page address: #s=<base64url JSON of the selection>&m=<motion> (an empty selection: the page's default;
@@ -59,11 +62,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
           part: tr.dataset.part, bytes: tr.dataset.bytes ?? null, cells: [...tr.children].map((td) => td.textContent.trim()) })),
         layerSummary: (() => {
           const s = document.querySelector('#layers-summary');
-          return { text: s.textContent.trim(), count: s.dataset.count ?? null, total: s.dataset.total ?? null };
+          return { text: s.textContent.trim(), count: s.dataset.count ?? null, total: s.dataset.total ?? null,
+                   type: s.dataset.motionType ?? null };
         })(),
         itemSizes: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')]
           .map((b) => [key(b), b.querySelector('.size')?.textContent ?? ''])),
         itemTitles: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')].map((b) => [key(b), b.title])),
+        badges: Object.fromEntries([...document.querySelectorAll('button.item[data-slot][data-item]')]
+          .map((b) => [key(b), [...b.querySelectorAll('.badge')].map((x) => x.textContent)])),
+        note: document.querySelector('#note').textContent,
         info: document.querySelector('#info').textContent,
         motion: document.querySelector('#motion').value,
       };

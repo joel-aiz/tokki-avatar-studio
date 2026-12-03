@@ -30,7 +30,7 @@ CHECK, START = "/api/lottie-release/check", "/api/lottie-release"
 # (the page the studio is opened on is one avatar, the face2 set: a release is of every item, whatever this avatar wears)
 PAGE_SELECTION = SELECTIONS["face2"]
 RELEASED = "outfit"  # (the set whose items the server releases here: a handful, not the 395 of a real release)
-ANIMAL_SUIT = ("setup", "setup036")  # (and one item it only lists as not released: an animal suit has its own kind of motion)
+EMOJI_SLOT = "emoji"  # (and one item it only lists as not released: the emoji are no parts)
 UNMADE_HAIR = ("hair", "hair002")  # (an item the module's store has made nothing of: a release has pieces to make for it)
 # the toasts that say to read the note (the reason stays in the note: a toast is gone in 1.8 s)
 FAILED_TOAST = "Lottie 릴리즈를 하지 못했습니다. 이유는 위 안내를 보세요"
@@ -64,7 +64,7 @@ def user_motions_folder(root):
 @pytest.fixture(scope="module")
 def served(store, catalog, tmp_path_factory):  # noqa: F811
     root = tmp_path_factory.mktemp("release_page")
-    items = [*catalog.selected_items(SELECTIONS[RELEASED]), ANIMAL_SUIT]
+    items = [*catalog.selected_items(SELECTIONS[RELEASED]), (EMOJI_SLOT, catalog.slots[EMOJI_SLOT]["items"][0]["id"])]
     env = {"AVATAR_OUTPUT_DIR": str(root / "output"), "AVATAR_REVEAL_LOG": str(root / "reveal.jsonl"),
            "AVATAR_USER_MOTIONS_DIR": str(user_motions_folder(root)),
            "AVATAR_RELEASE_ITEMS": ",".join(f"{slot}/{item}" for slot, item in items)}
@@ -154,7 +154,7 @@ def test_a_possible_motion_is_released_and_the_notice_says_where(served):
     assert made["toGenerate"] == 0, made
     assert "모션 1개" in ask and f"모든 아이템 {made['items']}개(이 중 생성이 필요한 아이템 0개)" in ask, ask
     assert "생성은 필요 없고 목록과 파일만 만듭니다" in ask and "몇 분" not in ask, ask
-    assert made["unsupportedItems"] == 1, made  # (the animal suit: listed, not made)
+    assert made["unsupportedItems"] == 1, made  # (the emoji: listed, not made)
     assert f"릴리즈하지 않는 아이템 1개는 목록에 적기만 합니다" in ask, ask
     # the button: shut while it goes, saying the server's own words of how far it is (never a bar that goes back to 0)
     going = [step for step in shown["trail"] if step["text"].startswith("Lottie 릴리즈 중 · ")]
@@ -172,7 +172,7 @@ def test_a_possible_motion_is_released_and_the_notice_says_where(served):
     folder = served.root / notice["path"]
     listing = json.loads((folder / "lottie-release" / "release.json").read_text(encoding="utf-8"))
     assert [m["name"] for m in listing["motions"]] == ["smile"]
-    assert {r["item"]: r["status"] for r in listing["items"]}["setup036"] == "unsupported"  # (listed, as the confirmation said)
+    assert {r["slot"]: r["status"] for r in listing["items"]}[EMOJI_SLOT] == "unsupported"  # (listed, as the confirmation said)
     assert shown["note"]["hidden"] is True and not shown["toast"].startswith("Lottie 릴리즈를 하지 못했습니다")
     # pressed, the notice has the server open that folder (the one POST api/export/reveal takes), the bar goes
     assert shown["revealed"] == {"status": 200, "bars": 0}, shown["revealed"]
