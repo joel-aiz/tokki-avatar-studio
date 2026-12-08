@@ -1298,7 +1298,7 @@ def perform(body):
             motion, perf = acting.performance_motion(script, motion_type=mtype)
         with stage("compose"):
             lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
-                                                       acting_state["rigs"])
+                                                       acting_state["rigs"], acting=True)
     finally:
         acting_lock.release()
     said = [{**line, **({"label": script["lines"][line["line"]]["label"]}  # (what the model said of it: model_lines)
@@ -3780,7 +3780,7 @@ def prepare_chat(body):
         motions = acting.chat_motions({"lines": [{"who": "me", "text": "음"}]})
         for who, (motion, _) in motions.items():
             _, got = catalog_rig.live_compose(catalog, avatars[who], motion, acting_state["head_box"],
-                                              acting_state["rigs"])
+                                              acting_state["rigs"], acting=True)
             missing += [m for m in got if m not in missing]
     return {"made": ["/".join(i) for i in made], "missing": missing}
 
@@ -3926,7 +3926,7 @@ def chat(body):
                 start = chat_interrupt.clip_start(at, chat_interrupt.LEAD)
         for who, (motion, perf) in motions.items():
             lottie, missing = catalog_rig.live_compose(catalog, avatars[who], motion, acting_state["head_box"],
-                                                       acting_state["rigs"])
+                                                       acting_state["rigs"], acting=True)
             out[who] = {"lottie": lottie, "missing": missing}
             out["duration"] = perf.duration if at is None else (start + motion.frames) / motion.fps
             for line in perf.lines:  # each line as its speaker acted it (the times are the same on both sides)

@@ -273,10 +273,10 @@ def cached(parts, find):
 _RIGS = {}  # live_compose's rigs, kept for the process (rigging a combination took longer than its acting)
 
 
-def _live(catalog, selection, motion):
+def _live(catalog, selection, motion, acting=False):
     import catalog_rig
     lottie, missing = catalog_rig.live_compose(catalog, selection, motion, catalog_rig.reference_head_box(catalog),
-                                               _RIGS)
+                                               _RIGS, acting=acting)
     return lottie
 
 
@@ -344,7 +344,7 @@ def check_acting(selection, script, progress=None):
         progress(0, 3, "연기 만들기")
     mtype, _, _ = motion_types.type_of_selection(catalog, selection)
     motion, perf = acting.performance_motion(script, motion_type=mtype)
-    lottie = _live(catalog, selection, motion)
+    lottie = _live(catalog, selection, motion, acting=True)  # (the hair without its wind, as the acting tab)
     if progress:
         progress(1, 3, f"{lottie['op']}프레임 그리기")
     fps = lottie["fr"]

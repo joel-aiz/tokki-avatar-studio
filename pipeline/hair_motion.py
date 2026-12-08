@@ -14,7 +14,8 @@ is the tests' settings and the seed a Mac's first load copies (editing it does n
   {"hair017": {"front": {"follow": "normal", "wind": null}, "back": {"follow": "strong", "wind": "weak"}}}
 read only through load() (overridden(): a preview's settings not saved). with_hair() makes a copy of the rig and the
 motion it is given; catalog_rig calls it where it bakes, composes live and previews a hair, never in item_rig (what
-the engine bundle reads: the engine does not bend hair yet).
+the engine bundle's items: the engine bends it from hair/<item>.json, engine_bundle.hair_pack). In acting (the acting
+and chat tabs, the acting check: catalog_rig.live_compose(acting=True)) the wind is not blown.
 """
 import contextlib
 import contextvars
@@ -365,12 +366,19 @@ def _weights(base, mid, tip, root, hang):
     return weights
 
 
-def with_hair(rig, owned, motion, settings):
-    """(rig, motion) with the hair's ends bending: for each part of `owned` ({part name: (layer key, band)}) that is a
-    hair layer hanging far enough, whose part (front / back) of `settings` moves, a copy of the rig with its two bones
-    and its skin, and a copy of the motion with their tracks (worked out from the motion given). The rig and the
-    motion given, themselves, when nothing bends. Neither is changed."""
+def _settings(settings, wind):
+    """The settings cleaned, with every part's wind taken out when `wind` is false (acting: the hair follows only)."""
     settings = clean_settings(settings)
+    if not wind:
+        for part in settings.values():
+            part["wind"] = None
+    return settings
+
+
+def chains_of(rig, owned, settings, wind=True):
+    """[(rig part, "front" | "back", span)] of the parts of `owned` ({part name: (layer key, band)}) that are hair
+    layers hanging far enough whose part of `settings` moves (without wind when `wind` is false), in the rig's order."""
+    settings = _settings(settings, wind)
     chains = []
     for part in rig.parts:
         name = part["name"]
@@ -382,6 +390,17 @@ def with_hair(rig, owned, motion, settings):
         sp = span(owned[name][0], _rig_points(part))
         if sp is not None:
             chains.append((part, which, sp))
+    return chains
+
+
+def with_hair(rig, owned, motion, settings, wind=True):
+    """(rig, motion) with the hair's ends bending: for each part of `owned` ({part name: (layer key, band)}) that is a
+    hair layer hanging far enough, whose part (front / back) of `settings` moves, a copy of the rig with its two bones
+    and its skin, and a copy of the motion with their tracks (worked out from the motion given). The rig and the
+    motion given, themselves, when nothing bends. Neither is changed. `wind` false (acting): the settings' wind is not
+    blown, the hair only follows the head."""
+    settings = _settings(settings, wind)
+    chains = chains_of(rig, owned, settings)
     if not chains:
         return rig, motion
     new = copy.copy(rig)

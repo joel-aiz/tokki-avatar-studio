@@ -744,11 +744,12 @@ def is_live(entry, src, legs=False, tracks=()):
         (legs and src[0] in LIMB_SLOTS) or any(t in tracks for t in entry.get("held") or ())
 
 
-def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True, only=None):
+def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True, only=None, acting=False):
     """Stack a selection moving by a motion made on the spot (the actor's, pipeline/acting.py), not stored.
     rigs: {(slot, item): item_rig(...)} kept between calls (rigging is the slow part). A hair is rigged for it whenever
     its settings bend it (hair_motion: before it is made again with them too). `only` (a (slot, item) source): that
-    item alone, the others left out and not said missing.
+    item alone, the others left out and not said missing. `acting` (the acting and chat tabs, the acting check): the
+    hair follows the head without its wind, as the engine plays a plan.
     Returns (lottie or None, missing: items without a stored static fragment: generate them first)."""
     manifest = manifest or load_manifest()
     legs = any(b in motion.bones for b in LEG_BONES)
@@ -772,7 +773,7 @@ def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade
         rig, owned = drawn_rig(src[0], rig, owned, motion)  # (a copy: the kept rig stays as it is)
         baked = accessories.with_tail_sway(motion) if "tailsway" in accessories.load().get(src[1], {}) else motion
         if hair is not None:
-            rig, baked = hair_motion.with_hair(rig, owned, baked, hair)  # (copies too)
+            rig, baked = hair_motion.with_hair(rig, owned, baked, hair, wind=not acting)  # (copies too)
         names = motion_layers(rig, baked, owned, static)
         if not names:
             return static, None
