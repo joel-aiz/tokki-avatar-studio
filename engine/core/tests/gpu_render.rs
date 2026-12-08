@@ -76,6 +76,40 @@ fn every_pose_draws_on_the_gpu_what_it_draws_on_the_cpu() {
     assert!(worst_cpu.0 < MAX_OFF_CPU, "cpu: worst {:.5} at {}", worst_cpu.0, worst_cpu.1);
 }
 
+/// The fixed motions' picked frames (motions/picks.json) on the GPU: as the prototype draws them, and as the CPU does.
+#[test]
+fn the_motion_picks_draw_on_the_gpu_what_they_draw_on_the_cpu() {
+    let Some(gpu) = gpu() else { return };
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let picks: serde_json::Value = serde_json::from_slice(&std::fs::read(common::out_dir().join("motions/picks.json")).unwrap()).unwrap();
+    let (mut worst_ref, mut worst_cpu, mut n) = ((0.0, String::new()), (0.0, String::new()), 0usize);
+    for pick in picks.as_array().unwrap() {
+        let (motion, id, frame) = (pick["motion"].as_str().unwrap(), pick["combo"].as_str().unwrap(), pick["frame"].as_u64().unwrap());
+        let combo = common::combo(id);
+        let mut engine = AvatarEngine::new(&bundle, &selection(&combo)).unwrap();
+        engine.play_motion(motion, 0.0, 0.0).unwrap();
+        engine.seek(frame as f64 / 30.0);
+        let [w, h] = [545u32, 763u32];
+        let cpu = engine.render(w, h).to_vec();
+        let rgba = gpu.read(&engine.shapes(w, h), w, h).unwrap();
+        let name = format!("motion__{motion}__{id}__{frame}");
+        let reference = tiny_skia::Pixmap::load_png(common::out_dir().join(format!("refs/{name}.png"))).unwrap();
+        let o = off(&rgba, &reference, background(&combo));
+        let (c, _) = apart(&rgba, &cpu);
+        n += 1;
+        if o > worst_ref.0 {
+            worst_ref = (o, name.clone());
+        }
+        if c > worst_cpu.0 {
+            worst_cpu = (c, name);
+        }
+    }
+    println!("{n} motion frames: worst against the reference {:.5} at {}; against the cpu {:.5} at {}", worst_ref.0, worst_ref.1, worst_cpu.0, worst_cpu.1);
+    assert!(n >= 12, "only {n} motion frames");
+    assert!(worst_ref.0 < MAX_OFF, "reference: worst {:.5} at {}", worst_ref.0, worst_ref.1);
+    assert!(worst_cpu.0 < MAX_OFF_CPU, "cpu: worst {:.5} at {}", worst_cpu.0, worst_cpu.1);
+}
+
 #[test]
 fn a_transparent_frame_is_premultiplied_as_the_cpus() {
     let Some(gpu) = gpu() else { return };

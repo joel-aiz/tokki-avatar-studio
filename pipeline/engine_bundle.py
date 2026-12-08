@@ -562,7 +562,12 @@ def reference_frames(perf, motion_type, fps=30):
     engine's control format. Left out (they are rest): a bone [0, 0, 0, 1, 1], a morph of 0, a tint of 0; opacity is
     always written (its rest is the part's own)."""
     import acting
-    m = acting._motion(perf, "reference", fps, motion_type)
+    return motion_frames(acting._motion(perf, "reference", fps, motion_type))
+
+
+def motion_frames(m):
+    """[{bones, morphs, opacity, tints}] of every frame 0..frames of a motion, from its tracks, in the engine's control
+    format; what is at rest left out as reference_frames says."""
     n = m.frames
     bones = {}
     for b, bm in m.bones.items():
@@ -582,6 +587,36 @@ def reference_frames(perf, motion_type, fps=30):
             "opacity": {p: v[k] for p, v in opacity.items()},
             "tints": {role: [color, v[k]] for role, (color, v) in tints.items() if v[k]}})
     return frames
+
+
+MOTION_PICK_COMBOS = ("basic", "coat")  # the combinations the motions' pictures are compared on
+
+
+def motion_fixtures(out, motions=STAGE1_MOTIONS):
+    """The fixed motions' references (out/motions/): <name>__<type>.frames.json, every frame of the motion's version
+    for the motion type from its tracks (motion_frames: not from the clip the bundle has), and picks.json
+    (motion_picks)."""
+    out = Path(out)
+    for name in motions:
+        m = code_motion(name)
+        for t in motion_types.TYPES:
+            _write(out / "motions" / f"{name}__{t}.frames.json",
+                   {"fps": MOTION_FPS, "frames": motion_frames(motion_types.variant(m, t))})
+    return motion_picks(out, motions)
+
+
+def motion_picks(out, motions=STAGE1_MOTIONS):
+    """[{"motion", "combo", "frame"}] of the frames the engine's pictures of the motions are compared at (written to
+    out/motions/picks.json): on each of MOTION_PICK_COMBOS, the first frame, the middle of the face span and the last."""
+    picks = []
+    for name in motions:
+        m = code_motion(name)
+        on, off = m.face_span or (0, m.frames)
+        for combo in MOTION_PICK_COMBOS:
+            for frame in sorted({0, int(on + off) // 2, m.frames}):
+                picks.append({"motion": name, "combo": combo, "frame": frame})
+    _write(Path(out) / "motions" / "picks.json", picks)
+    return picks
 
 
 def curve_cases(seed=11):
@@ -1984,6 +2019,7 @@ def write_fixtures(catalog, out):
     _write(out / "tables.json", rig_package.channel_tables())  # (the prototype, catalog/rig_engine.js, draws with these)
     _write(out / "face_cases.json", face_cases())
     acting_fixtures(out, catalog)
+    motion_fixtures(out)
     planner_fixtures(out)
     judge_fixtures(out)
 

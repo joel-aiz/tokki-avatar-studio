@@ -184,6 +184,66 @@ fn a_format_3_engine_has_no_motions() {
     assert!(e.play_motion("smile", 0.0, 0.0).is_err());
 }
 
+/// The pipeline's frames of a motion for a motion type (motions/<name>__<type>.frames.json: a bone at rest, a shape
+/// at 0 and a tint at 0 left out; every opacity written), made from the motion's tracks, not from the clip.
+fn reference(name: &str, motion_type: &str) -> Vec<serde_json::Value> {
+    let path = common::out_dir().join(format!("motions/{name}__{motion_type}.frames.json"));
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(v["fps"], 30);
+    v["frames"].as_array().unwrap().clone()
+}
+
+#[test]
+fn every_frame_of_the_stage1_motions_is_the_pipelines() {
+    let b = bundle();
+    let (mut values, mut worst, mut at) = (0usize, 0.0f64, String::new());
+    for (extra, motion_type) in [(vec![], "human"), (vec![("spitem", "spitem003")], "cat")] {
+        let mut e = engine(&b, &extra);
+        for name in ["smile", "cry", "angry"] {
+            e.play_motion(name, 0.0, 0.0).unwrap();
+            for (k, want) in reference(name, motion_type).iter().enumerate() {
+                e.seek(k as f64 / 30.0);
+                let c = e.controls();
+                let label = format!("{name}/{motion_type} frame {k}");
+                let mut check = |what: String, got: f64, want: f64| {
+                    let d = (got - want).abs();
+                    assert!(d < 1e-4, "{label} {what}: {got} want {want}");
+                    values += 1;
+                    if d > worst {
+                        worst = d;
+                        at = format!("{label} {what}");
+                    }
+                };
+                let want_bones = want["bones"].as_object().unwrap();
+                for (bone, v) in c.bones.iter().filter(|(n, _)| !n.starts_with("acc_")) {
+                    let w = want_bones.get(bone).map_or([0.0, 0.0, 0.0, 1.0, 1.0], |w| std::array::from_fn(|n| w[n].as_f64().unwrap()));
+                    for n in 0..5 {
+                        check(format!("bone {bone}[{n}]"), f64::from(v[n]), w[n]);
+                    }
+                }
+                for bone in want_bones.keys() {
+                    assert!(c.bones.contains_key(bone), "{label}: bone {bone} not moved");
+                }
+                for (part, w) in want["opacity"].as_object().unwrap() {
+                    check(format!("opacity {part}"), f64::from(c.opacity.get(part).copied().unwrap_or(f32::NAN)), w.as_f64().unwrap());
+                }
+                for (part, targets) in want["morphs"].as_object().unwrap() {
+                    for (t, w) in targets.as_object().unwrap() {
+                        let got = c.morphs.get(part).and_then(|m| m.get(t)).copied().unwrap_or(0.0);
+                        check(format!("morph {part}.{t}"), f64::from(got), w.as_f64().unwrap());
+                    }
+                }
+                for (role, w) in want["tints"].as_object().unwrap() {
+                    let got = c.tints.get(role).map_or(0.0, |(_, a)| *a);
+                    check(format!("tint {role}"), f64::from(got), w[1].as_f64().unwrap());
+                }
+            }
+        }
+    }
+    println!("{values} values: worst {worst:.6} at {at}");
+    assert!(values > 1000, "only {values} values compared");
+}
+
 #[test]
 fn the_engine_lists_the_bundles_motions() {
     let b = bundle();
