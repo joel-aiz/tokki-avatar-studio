@@ -20,6 +20,7 @@ pub mod gpu;
 pub mod judge;
 pub mod line;
 pub mod mood;
+mod motion;
 pub mod mouth;
 mod pose;
 pub mod performance;

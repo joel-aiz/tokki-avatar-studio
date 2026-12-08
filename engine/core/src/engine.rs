@@ -1,12 +1,13 @@
 use crate::accessory::{self, SceneAccessories};
 use crate::assemble::{assemble, Scene};
-use crate::bundle::{Bundle, Shared};
+use crate::bundle::{Bundle, MotionClips, Shared};
 use crate::body::{self, Breath};
 use crate::controls::{channels_of, controls, mix, Controls};
+use crate::motion;
 use crate::performance::Performance;
 use crate::pose::{clean_fore, clean_leg, ease, Pose};
 use crate::EngineError;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,24 +24,33 @@ pub struct AvatarEngine {
     /// the background is left clear (an app draws the avatar over its own screen)
     transparent: bool,
     playing: Option<Playing>,
+    /// the bundle's fixed motions (shared with it: the Arcs are cloned, not the clips)
+    motions: HashMap<String, Arc<MotionClips>>,
     /// the items' secondary motions this avatar has (accessory.rs)
     accessories: SceneAccessories,
     /// s the dials have been followed for (`tick`): the secondary motions' clock while no plan plays
     clock: f64,
 }
 
-/// A performance being played: the plan, its prepared breath and the moment shown (on the app's clock: the plan's own
-/// time is that minus its origin).
+/// What is being played and the moment shown (on the app's clock): a performance (its own time is that minus its
+/// origin) or a fixed motion (its frame is that minus its start, times its fps). One or the other: the engine never
+/// plays both at once.
 struct Playing {
-    plan: Arc<Performance>,
-    breath: Breath,
+    what: Source,
     now: f64,
-    /// the plan this one took over from, still shown in part while the blend lasts
+    /// what this took over from (a plan or a motion), still shown in part while the blend lasts
     swap: Option<Swap>,
 }
 
-/// A plan taken over from `old` at the moment `at` of the app's clock, blended in over `len` seconds. `old` may be
-/// blending itself (a second swap while the first one runs): what is on the screen goes on from where it is.
+enum Source {
+    /// a performance and its prepared breath
+    Plan { plan: Arc<Performance>, breath: Breath },
+    /// a fixed motion (motion.rs) started at `at` of the app's clock
+    Motion { clips: Arc<MotionClips>, at: f64 },
+}
+
+/// A plan or motion taken over from `old` at the moment `at` of the app's clock, blended in over `len` seconds. `old`
+/// may be blending itself (a second swap while the first one runs): what is on the screen goes on from where it is.
 struct Swap {
     old: Box<Playing>,
     at: f64,
@@ -48,10 +58,14 @@ struct Swap {
 }
 
 impl Playing {
-    /// The controls of this plan, and of those it is blending from, at a moment of the app's clock.
+    /// The controls of this plan or motion, and of those it is blending from, at a moment of the app's clock. The
+    /// dials (`added`) add to a plan's channels; a motion is played as it is.
     fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, now: f64) -> Controls {
-        let own = body::controls_at(shared, &self.plan, &self.breath, now - self.plan.origin(), motion_type, added)
-            .unwrap_or_else(|_| controls(shared, &Pose::default())); // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+        let own = match &self.what {
+            Source::Plan { plan, breath } => body::controls_at(shared, plan, breath, now - plan.origin(), motion_type, added)
+                .unwrap_or_else(|_| controls(shared, &Pose::default())), // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+            Source::Motion { clips, at } => motion::controls_at(clips, motion_type, (now - at) * clips.fps),
+        };
         let Some(swap) = &self.swap else { return own };
         let k = (now - swap.at) / swap.len;
         if k >= 1.0 {
@@ -94,7 +108,8 @@ impl AvatarEngine {
         let scene = assemble(bundle, selection);
         let accessories = SceneAccessories::new(&bundle.shared.accessories, &scene);
         Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene, target: Pose::default(), pose: Pose::default(),
-                          follow: 0.06, pixmap: None, transparent: false, playing: None, accessories, clock: 0.0 })
+                          follow: 0.06, pixmap: None, transparent: false, playing: None,
+                          motions: bundle.motions.clone(), accessories, clock: 0.0 })
     }
 
     /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
@@ -155,9 +170,48 @@ impl AvatarEngine {
     pub fn play(&mut self, performance: Arc<Performance>) -> Result<(), EngineError> {
         let breath = self.prepared(&performance)?;
         let now = performance.origin();
-        self.playing = Some(Playing { plan: performance, breath, now, swap: None });
+        self.playing = Some(Playing { what: Source::Plan { plan: performance, breath }, now, swap: None });
         Ok(())
     }
+
+    /// Plays a fixed motion of the bundle whole, from the moment `at` of the app's clock (as a plan's origin): the
+    /// clip of this avatar's motion type, frame by frame, at rest on its last frame after its end. It stops a plan or
+    /// motion playing; with a `blend` above 0 the avatar goes from what was shown at `at` to the motion over that many
+    /// seconds, as `play_blended` mixes. A name the bundle has not, a moment that is no time, or a blend `play_blended`
+    /// refuses is an error, and what was playing (or not) stays as it was.
+    pub fn play_motion(&mut self, name: &str, at: f64, blend: f64) -> Result<(), EngineError> {
+        if !(0.0..=MAX_BLEND).contains(&blend) {
+            return Err(EngineError::Input(format!("a blend is 0 to {MAX_BLEND} seconds")));
+        }
+        if !at.is_finite() {
+            return Err(EngineError::Input("a motion starts at a moment of the clock".into()));
+        }
+        let clips = self.motions.get(name).cloned()
+            .ok_or_else(|| EngineError::Input(format!("no motion {name:?} in the bundle")))?;
+        let what = Source::Motion { clips, at };
+        let swap = match self.playing.take() {
+            Some(mut old) if blend > 0.0 => {
+                old.now = at;
+                old.settle(at);
+                Some(Swap { old: Box::new(old), at, len: blend })
+            }
+            _ => None,
+        };
+        let mut new = Playing { what, now: at, swap };
+        new.cap(MAX_DEPTH);
+        self.playing = Some(new);
+        Ok(())
+    }
+
+    /// The names of the fixed motions this engine can play (its bundle's), sorted.
+    pub fn motion_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.motions.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// A fixed motion's length in seconds (its last frame's moment), or None for a name the bundle has not.
+    pub fn motion_duration(&self, name: &str) -> Option<f64> { self.motions.get(name).map(|m| motion::duration(m)) }
 
     /// Takes up a new plan at the moment being played (the plan's own time at that moment of the app's clock, through
     /// its origin), and shows the avatar going from the old plan's controls to the new one's over `blend` seconds of the
@@ -176,7 +230,8 @@ impl AvatarEngine {
         if let Some(mut old) = self.playing.take() {
             let now = old.now;
             old.settle(now); // (blends over by the last moment sought are let go of first)
-            let mut new = Playing { plan: performance, breath, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend }) };
+            let mut new = Playing { what: Source::Plan { plan: performance, breath }, now,
+                                    swap: Some(Swap { old: Box::new(old), at: now, len: blend }) };
             new.cap(MAX_DEPTH);
             self.playing = Some(new);
         }
@@ -198,15 +253,23 @@ impl AvatarEngine {
     /// made there still has a moment to blend from. A plan blended from is let go of once the blend is over.
     pub fn seek(&mut self, seconds: f64) {
         if let Some(p) = &mut self.playing {
-            p.now = if seconds.is_finite() { seconds } else { p.plan.origin() };
+            let start = match &p.what { Source::Plan { plan, .. } => plan.origin(), Source::Motion { at, .. } => *at };
+            p.now = if seconds.is_finite() { seconds } else { start };
             p.settle(p.now);
         }
     }
 
-    /// Stops the performance: the avatar is drawn from the dials again.
+    /// Stops the performance or motion: the avatar is drawn from the dials again.
     pub fn stop(&mut self) { self.playing = None; }
 
-    pub fn playing(&self) -> bool { self.playing.is_some() }
+    /// A plan is playing until stopped; a motion until the moment sought is past its end (it is then held at rest).
+    pub fn playing(&self) -> bool {
+        match &self.playing {
+            None => false,
+            Some(Playing { what: Source::Plan { .. }, .. }) => true,
+            Some(p @ Playing { what: Source::Motion { clips, at }, .. }) => p.now - at < motion::duration(clips),
+        }
+    }
 
     /// The rig controls of the shown pose, or of the performance's moment when one plays (the face, feeling and look
     /// dials add to the plan's; the arms and legs of the dials are not added), the items' secondary motions on them:
@@ -223,8 +286,14 @@ impl AvatarEngine {
         let added = channels_of(&self.shared, &self.pose);
         let mut c = p.controls_at(&self.shared, &self.scene.motion_type, &added, p.now);
         if !self.accessories.is_empty() {
-            let origin = p.plan.origin();
-            let once = accessory::once_start(&p.plan, p.now - origin, accessory::once_length(acc, fps)).map(|s| s + origin);
+            // (what is done once: from the avatar's last line in a plan, from its start in a motion, as the studio does)
+            let once = match &p.what {
+                Source::Plan { plan, .. } => {
+                    let origin = plan.origin();
+                    accessory::once_start(plan, p.now - origin, accessory::once_length(acc, fps)).map(|s| s + origin)
+                }
+                Source::Motion { at, .. } => Some(*at),
+            };
             accessory::apply(acc, &self.accessories, &mut c, p.now, fps, once);
         }
         c
