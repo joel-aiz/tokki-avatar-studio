@@ -408,5 +408,44 @@ const draw = (engines, t) => {
   check(st.freed.perf === st.made.perf && st.freed.plans === st.made.plans && st.freed.chat === st.made.chat, `at the end: made ${JSON.stringify(st.made)}, freed ${JSON.stringify(st.freed)}`);
   console.log(`failure paths ok: made ${JSON.stringify(st.made)}, all freed once`);
 }
+// 4. 「모션 그대로」: a fixed motion of the bundle played as it is by one avatar, then back to waiting on the chat's plan
+{
+  const engines = newEngines();
+  const names = JSON.parse(engines.me.motionNamesJson());
+  check(names.includes('smile') && names.includes('cry') && names.includes('angry'), `the bundle's motions are ${names}`);
+  check(engines.me.motionDuration('nope') === -1, 'an unknown motion has a length');
+  let threw = null;
+  try { engines.me.playMotion('nope', 0, 0.2); } catch (e) { threw = e; }
+  check(threw && threw.name === 'Refused', 'an unknown motion did not throw Refused');
+  const logs = [];
+  const session = new ChatSession({ makeChat: (atOnce, seed) => Chat.with(bundle, undefined, atOnce, seed), engines, log: (l) => logs.push(l) });
+  session.newChat(true);
+  const tick = (dt) => { session.advance(dt); draw(engines, session.now); session.frameDone(2, dt); };
+  for (let i = 0; i < 10; i++) tick(0.1);
+  check(session.fixedMotions().includes('smile'), 'the session lists no fixed motion');
+  const len = session.playFixed(true, 'smile');
+  check(Math.abs(len - engines.me.motionDuration('smile')) < 1e-9 && len > 0, `the motion lasts ${len} s`);
+  check(engines.me.playing() && session.fixed?.key === 'me', 'the motion is not playing');
+  // the 30 s re-plan does not cut the motion of the avatar playing it (it is made to fall in the motion)
+  session.lastPlanAt = session.now - 29.5;
+  let cutShort = false;
+  for (let t = 0; t < len - 0.15; t += 0.1) { tick(0.1); if (session.fixed === null) cutShort = true; }
+  check(!cutShort && session.fixed?.key === 'me', 'the motion ended before its length');
+  check(logs.some((l) => l.includes('(re-plan,')) && !logs.some((l) => l.startsWith('fixed motion cut')), 'no re-plan fell in the motion, or it cut it');
+  for (let i = 0; i < 5; i++) tick(0.1);
+  check(session.fixed === null && engines.me.playing(), 'after the motion the avatar is not back on a plan');
+  check(logs.some((l) => l.startsWith('fixed motion smile')) && logs.some((l) => l.startsWith('fixed motion done')), 'the motion is not logged');
+  check(notBackground(engines.me), 'after the motion: the frame is only the background');
+  // a message while a motion plays: the acting takes over (never both at once)
+  session.playFixed(false, 'cry');
+  tick(0.1);
+  session.say(false, '안녕!');
+  check(session.fixed === null, 'a message did not end the fixed motion');
+  let unknown = null;
+  try { session.playFixed(true, 'nope'); } catch (e) { unknown = e; }
+  check(unknown && isRefused(unknown) && session.fixed === null, 'an unknown motion changed the session');
+  session.dispose();
+  console.log(`fixed motion ok: smile ${len.toFixed(2)} s, then waiting`);
+}
 console.log(`frame time: ${(drawMs / drawn).toFixed(1)} ms mean for seek + render of both avatars (${drawn} frames, ${W}x${H}; printed, never checked)`);
 console.log('ok');
