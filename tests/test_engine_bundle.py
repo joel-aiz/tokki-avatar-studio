@@ -20,7 +20,7 @@ def bundle(tmp_path_factory):
 
 def test_the_bundle_has_a_file_per_item_and_the_shared_data(bundle):
     cat, out, manifest = bundle
-    assert manifest["formatVersion"] == engine_bundle.FORMAT_VERSION == 3
+    assert manifest["formatVersion"] == engine_bundle.FORMAT_VERSION == 4
     for key in ("base/-", "faceexpression/faceexpression001-01", "hair/hair001", "top/top003", "bottom/bottom001"):
         source = manifest["aliases"].get(key, key)
         entry = manifest["items"][source]
@@ -800,3 +800,49 @@ def test_a_sentence_read_alone_in_v6_takes_its_gesture_from_the_answer_alone(jud
     assert threat["label"]["beats"][0]["cue"] == "fist" and threat["line"]["beats"][0]["cue"] == "none"
     looked = cases["v6 looked away"]
     assert looked["label"]["beats"][0]["cue"] == "look_away" and looked["line"]["beats"][0]["cue"] == "look_away"
+
+
+# ---------------------------------------------------------------- the fixed motions (format 4: motions/<name>.json)
+def test_a_motion_clip_is_the_motion_sampled_a_frame_for_every_motion_type():
+    import motion_types
+    m = engine_bundle.code_motion("smile")
+    got = engine_bundle.motion_clips(m)
+    assert got["name"] == "smile" and got["fps"] == 30 and got["frames"] == m.frames + 1
+    assert got["faceSpan"] == ([float(v) for v in m.face_span] if m.face_span else None)
+    assert set(got["types"]) == set(motion_types.TYPES)
+    assert len(got["clips"]) == len({json.dumps(c, sort_keys=True) for c in got["clips"]})  # (each distinct clip once)
+    frames = range(m.frames + 1)
+    for t, i in got["types"].items():
+        v = motion_types.variant(m, t)
+        clip = got["clips"][i]
+        assert set(clip["bones"]) == set(v.bones)
+        for b, bm in v.bones.items():
+            assert clip["bones"][b] == [engine_bundle._bone_value(bm, f) for f in frames], (t, b)
+        for p, tr in v.opacity.items():
+            assert clip["opacity"][p] == [engine_bundle._r5(tr.value(f)) for f in frames], (t, p)
+        for p, ts in v.morphs.items():
+            assert clip["morphs"][p] == {k: [engine_bundle._r5(tr.value(f)) for f in frames] for k, tr in ts.items()}
+        for role, (color, tr) in v.tints.items():
+            assert clip["tints"][role] == [color, [engine_bundle._r5(tr.value(f)) for f in frames]]
+
+
+def test_an_unknown_code_motion_is_a_key_error():
+    with pytest.raises(KeyError):
+        engine_bundle.code_motion("no_such_motion")
+
+
+def test_the_bundle_keeps_its_old_files_byte_for_byte_with_the_motions(tmp_path):
+    cat = Catalog()
+    keys = [f"{s}/{i}" for s, i in cat.selected_items(BASIC)]
+    engine_bundle.write_bundle(cat, keys, tmp_path / "a")
+    engine_bundle.write_bundle(cat, keys, tmp_path / "b", motions=engine_bundle.STAGE1_MOTIONS)
+    old = ["shared.json", "catalog.json"] + [p.relative_to(tmp_path / "a").as_posix()
+                                             for p in (tmp_path / "a" / "items").rglob("*.json")]
+    for f in old:
+        assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes(), f
+    man = json.loads((tmp_path / "b" / "manifest.json").read_text())
+    assert man["formatVersion"] == 4 and set(man["motions"]) == {"smile", "cry", "angry"}
+    entry = man["motions"]["smile"]
+    clip = json.loads((tmp_path / "b" / entry["file"]).read_text())
+    assert entry["file"] == "motions/smile.json" and entry["source"] == "code" and entry["frames"] == clip["frames"]
+    assert json.loads((tmp_path / "a" / "manifest.json").read_text())["motions"] == {}

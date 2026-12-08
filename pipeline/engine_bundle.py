@@ -10,6 +10,8 @@ sources.json: what all of it was made from, so that references older than a rule
 usage: .venv/bin/python pipeline/engine_bundle.py                    (the test bundle and references: engine/fixtures/out)
        .venv/bin/python pipeline/engine_bundle.py --all              (every item: build/engine_bundle)
        .venv/bin/python pipeline/engine_bundle.py --items top/top003 hair/hair001 [--out DIR]
+       ... --all/--items [--motions NAME ...]   (the code's motions written whole: motions/<name>.json; default
+                                                 STAGE1_MOTIONS, none with a bare --motions)
 """
 import argparse
 import copy
@@ -26,7 +28,7 @@ import rig_package
 from catalog_model import Catalog
 
 ROOT = Path(__file__).resolve().parent.parent
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4  # 4: the fixed motions (motions/<name>.json, manifest "motions"); 3 is read by the engine too
 COMBOS = ROOT / "catalog" / "check_combos.json"
 COMBO_IDS = ("basic", "coat", "gloves", "sleeveless")
 # the poses the reference renderer draws (the ones tests/test_viewer.py checks the prototype against the pipeline with)
@@ -391,6 +393,49 @@ def _whole_face_clip(name, motion_type):
             "opacity": {p: [_r5(float(tr.value(f))) for f in frames] for p, tr in face["opacity"].items()}}
 
 
+# ---------------------------------------------------------------- the fixed motions (format 4: motions/<name>.json)
+STAGE1_MOTIONS = ("smile", "cry", "angry")  # the motions the bundle carries for now (stage 1 of the engine's motions)
+MOTION_FPS = 30
+
+
+def code_motion(name):
+    """The code's motion of this name (motions.ALL); KeyError for a name it has not."""
+    for make in motion_defs.ALL:
+        m = make()
+        if m.name == name:
+            return m
+    raise KeyError(name)
+
+
+def _motion_clip(m):
+    """A motion's tracks, every frame 0..frames, in the engine's control format: bones [tx, ty, rotate, sx, sy],
+    shapes, opacities, tints [color, values]. Only the names it has a track of."""
+    frames = range(m.frames + 1)
+    return {"bones": {b: [_bone_value(bm, f) for f in frames] for b, bm in sorted(m.bones.items())},
+            "morphs": {p: {t: [_r5(tr.value(f)) for f in frames] for t, tr in sorted(ts.items())}
+                       for p, ts in sorted(m.morphs.items())},
+            "opacity": {p: [_r5(tr.value(f)) for f in frames] for p, tr in sorted(m.opacity.items())},
+            "tints": {r: [color, [_r5(tr.value(f)) for f in frames]] for r, (color, tr) in sorted(m.tints.items())}}
+
+
+def motion_clips(motion):
+    """A fixed motion as the engine plays it whole (AvatarEngine::play_motion): its version for every motion type
+    (motion_types.variant) a frame at a time, each distinct clip once ("types": type -> its clip's index), and its face
+    span. What the motion's definition went through is in it as it is (the joints' limits, the held items, the arms'
+    front copies); the items' secondary motions and the hair are not (the engine adds them, as the studio does)."""
+    if motion.fps != MOTION_FPS:
+        raise ValueError(f"{motion.name}: {motion.fps} fps (the engine's motions are {MOTION_FPS})")
+    clips, types = [], {}
+    for t in motion_types.TYPES:
+        clip = _motion_clip(motion_types.variant(motion, t))
+        if clip not in clips:
+            clips.append(clip)
+        types[t] = clips.index(clip)
+    return {"name": motion.name, "fps": MOTION_FPS, "frames": motion.frames + 1,
+            "faceSpan": [float(v) for v in motion.face_span] if motion.face_span else None,
+            "types": types, "clips": clips}
+
+
 def acting_data():
     """What the acting player of every avatar shares: the clips the performance plays (the gestures' for every motion
     type, filtered as Performance.bodies filters them; the comic marks'; the effects'), sampled at 30 fps, the body's
@@ -639,17 +684,23 @@ def all_keys(catalog):
                          if catalog.kind(slot) == "asset" and slot != "emoji" for item in spec.get("items", [])]
 
 
-def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None):
+def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None, motions=()):
     """Write the bundle of these items ("slot/item") into out; returns the manifest. An item drawn as an earlier one
     of its group (a face's colorings: catalog_rig.shared_rigs) is written once and aliased.
 
     An item that cannot be rigged stops the export, unless a list is given as failed: then (key, error) is added to
     it, the item left out (the engine draws the rest and names it missing) and the others written. each(key) is
-    called as an item is written."""
+    called as an item is written. motions: the names of the code's motions written whole (motion_clips) in
+    motions/<name>.json; the other files are the same with them or without."""
     out = Path(out)
     head_box = head_box or catalog_rig.reference_head_box(catalog)
     shared_rigs = catalog_rig.shared_rigs(catalog)
-    manifest = {"formatVersion": FORMAT_VERSION, "items": {}, "aliases": {}}
+    manifest = {"formatVersion": FORMAT_VERSION, "items": {}, "aliases": {}, "motions": {}}
+    for name in motions:
+        clip = motion_clips(code_motion(name))
+        file = f"motions/{name}.json"
+        manifest["motions"][name] = {"file": file, "sha256": _write(out / file, clip), "frames": clip["frames"],
+                                     "source": "code"}
     unriggable = set()
     for key in keys:
         source = shared_rigs.get(key, key)
@@ -1922,7 +1973,7 @@ def write_fixtures(catalog, out):
     out = Path(out)
     combos = fixture_combos(catalog)
     keys = sorted({f"{s}/{i}" for sel in combos.values() for s, i in catalog.selected_items(sel)} | set(ACCESSORY_ITEMS))
-    write_bundle(catalog, keys, out / "bundle")
+    write_bundle(catalog, keys, out / "bundle", motions=STAGE1_MOTIONS)
     manifest, shared, packs = load_bundle(out / "bundle")
     for cid, sel in combos.items():
         pkg = assemble(catalog, manifest, shared, packs, sel)
@@ -1990,7 +2041,7 @@ def bundle_size(out):
     return len(files), sum(p.stat().st_size for p in files), sum(len(gzip.compress(p.read_bytes())) for p in files)
 
 
-def export(catalog, keys, out):
+def export(catalog, keys, out, motions=STAGE1_MOTIONS):
     """Write the bundle of these items alone (no test references), saying how it went; returns the items that could
     not be rigged."""
     import time
@@ -1999,7 +2050,7 @@ def export(catalog, keys, out):
         print(f"  {len(seen) + 1}/{len(keys)} {key}  {time.time() - start:.0f}s", flush=True)
         seen.append(key)
     seen = []
-    manifest = write_bundle(catalog, keys, out, failed=failed, each=each)
+    manifest = write_bundle(catalog, keys, out, failed=failed, each=each, motions=motions)
     files, size, packed = bundle_size(out)
     print(f"bundle -> {out}: {len(manifest['items'])} items, {len(manifest['aliases'])} drawn as another, "
           f"{files} files, {size / 1e6:.1f} MB ({packed / 1e6:.1f} MB gzipped), {time.time() - start:.0f}s")
@@ -2013,6 +2064,8 @@ def main():
     ap.add_argument("--out", help="where to write (default: engine/fixtures/out, or build/engine_bundle with --all/--items)")
     ap.add_argument("--all", action="store_true", help="the bundle of every item of the catalog, without test references")
     ap.add_argument("--items", nargs="+", metavar="SLOT/ITEM", help="the bundle of these items (and the base) alone")
+    ap.add_argument("--motions", nargs="*", metavar="NAME", default=None,
+                    help=f"the code's motions written whole with --all/--items (default: {' '.join(STAGE1_MOTIONS)})")
     args = ap.parse_args()
     note_reads()
     catalog = Catalog()
@@ -2022,7 +2075,13 @@ def main():
         if unknown:
             ap.error(f"not in the catalog: {' '.join(unknown)}")
         keys = known if args.all else ["base/-"] + [k for k in args.items if k != "base/-"]
-        raise SystemExit(1 if export(catalog, keys, args.out or ROOT / "build" / "engine_bundle") else 0)
+        motions = STAGE1_MOTIONS if args.motions is None else tuple(args.motions)
+        try:
+            for name in motions:
+                code_motion(name)
+        except KeyError as e:
+            ap.error(f"not a motion of the code: {e.args[0]}")
+        raise SystemExit(1 if export(catalog, keys, args.out or ROOT / "build" / "engine_bundle", motions) else 0)
     out = args.out or ROOT / "engine" / "fixtures" / "out"
     write_fixtures(catalog, out)
     # (last: what the references above were made from, for the engine's test that they are not older than it)
