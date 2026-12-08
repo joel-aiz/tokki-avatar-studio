@@ -1025,3 +1025,61 @@ def test_the_motion_clips_carry_the_head_chain_on_the_spring_grid():
     head = clips["clips"][clips["types"]["human"]]["headChain"]["head"]
     want = hair_motion._sample(m.bones["head"].rotate, grid, 0.0)
     assert [v[2] for v in head] == [engine_bundle._r5(x) for x in want]
+
+
+def test_the_hair_values_are_the_with_hair_tracks(item_rigs):
+    import hair_motion
+    _, rig, _, owned = item_rigs("hair", "hair001")
+    smile = engine_bundle.code_motion("smile")
+    got = engine_bundle.hair_values(rig, owned, smile, hair_motion.DEFAULT)
+    _, moved = hair_motion.with_hair(rig, owned, smile, hair_motion.DEFAULT)
+    assert got["frames"] == smile.frames and set(got["layers"]) == {"front_hair", "core_hair", "back_hair"}
+    for layer, v in got["layers"].items():
+        for point in ("mid", "tip"):
+            track = moved.bones[f"{layer}_{point}"].translate
+            assert v[point] == [[round(float(x), 6) for x in track.value(f)] for f in range(smile.frames + 1)]
+            assert v[point][0] == [0.0, 0.0] and v[point][-1] == [0.0, 0.0]
+    assert max(abs(x) for v in got["layers"].values() for p in v["tip"] for x in p) > 0.5
+
+
+def test_the_acting_hair_values_have_no_wind(item_rigs):
+    import hair_motion
+    _, rig, _, owned = item_rigs("hair", "hair001")
+    smile = engine_bundle.code_motion("smile")
+    windy = {"front": {"follow": "normal", "wind": "strong"}, "back": {"follow": "normal", "wind": "strong"}}
+    assert engine_bundle.hair_values(rig, owned, smile, windy, wind=False) == \
+        engine_bundle.hair_values(rig, owned, smile, hair_motion.DEFAULT)
+    assert engine_bundle.hair_values(rig, owned, smile, windy) != engine_bundle.hair_values(rig, owned, smile, hair_motion.DEFAULT)
+
+
+def test_the_hair_package_swaps_the_bending_layers(tmp_path):
+    cat = Catalog()
+    keys = [f"{s}/{i}" for s, i in cat.selected_items(BASIC)]
+    engine_bundle.write_bundle(cat, keys, tmp_path, motions=())
+    manifest, shared, packs = engine_bundle.load_bundle(tmp_path)
+    hairs = engine_bundle.load_hair(tmp_path, manifest)
+    plain = engine_bundle.assemble(cat, manifest, shared, packs, BASIC)
+    bent = engine_bundle.assemble(cat, manifest, shared, packs, BASIC, hair=hairs)
+    order = lambda pkg: [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]]
+    assert order(bent) == order(plain)
+    hair_index = next(i for i, it in enumerate(bent["items"]) if it["slot"] == "hair")
+    shown = [l for l in bent["layers"] if l["itemIndex"] == hair_index and l["name"] in ("front_hair", "core_hair", "back_hair")]
+    assert shown and all(l["skinned"] for l in shown)
+    assert {"front_hair_mid", "back_hair_tip"} <= set(bent["items"][hair_index]["bones"])
+    assert not any(l.get("skinned") for l in plain["layers"] if l["itemIndex"] == hair_index)
+
+
+def test_the_hair_fixtures_and_picks(tmp_path):
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    (tmp_path / "acting").mkdir()
+    (tmp_path / "acting" / "picks.json").write_text(json.dumps(
+        [{"sample": "greeting", "who": "me", "combo": "basic", "frame": 30}]))
+    picks = engine_bundle.hair_fixtures(tmp_path, cat, combos, motions=("smile",))
+    smile = engine_bundle.code_motion("smile")
+    values = json.loads((tmp_path / "hair" / "motion__smile__basic.json").read_text())
+    frames = {p["frame"] for p in picks if p["kind"] == "motion" and p["combo"] == "basic"}
+    assert engine_bundle._most_bent(values) in frames and {0, smile.frames} <= frames
+    assert all(0 <= p["frame"] <= smile.frames for p in picks if p["kind"] == "motion")
+    assert {"kind": "acting", "sample": "greeting", "who": "me", "combo": "basic", "frame": 30} in picks
+    assert (tmp_path / "hair" / "acting__greeting__other.json").exists()

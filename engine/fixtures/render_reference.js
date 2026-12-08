@@ -28,6 +28,20 @@ const puppeteer = require('../../tools/node_modules/puppeteer-core');
     framesOf[key] = framesOf[key] || JSON.parse(fs.readFileSync(path.join(out, `motions/${motion}__${type}.frames.json`), 'utf8')).frames;
     return framesOf[key][frame];
   };
+  // the hair bent (hair/picks.json): the same frame controls with the hair's two bones a layer (hair/<case>.json: the
+  // mid bone's move, the tip's from the mid), drawn with the combination's hairPackage (its hair layers skinned)
+  const hairPicks = JSON.parse(fs.readFileSync(path.join(out, 'hair/picks.json'), 'utf8'));
+  const hairOf = {};
+  const hairAt = (name, frame) => {
+    hairOf[name] = hairOf[name] || JSON.parse(fs.readFileSync(path.join(out, `hair/${name}.json`), 'utf8'));
+    const bones = {};
+    for (const [layer, v] of Object.entries(hairOf[name].layers)) {
+      bones[`${layer}_mid`] = [v.mid[frame][0], v.mid[frame][1], 0, 1, 1];
+      bones[`${layer}_tip`] = [v.tip[frame][0], v.tip[frame][1], 0, 1, 1];
+    }
+    return bones;
+  };
+  const withHair = (controls, bones) => ({ ...controls, bones: { ...(controls.bones || {}), ...bones } });
   fs.mkdirSync(path.join(out, 'refs'), { recursive: true });
   const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
   try {
@@ -35,11 +49,36 @@ const puppeteer = require('../../tools/node_modules/puppeteer-core');
     await page.evaluate(engineSrc);
     for (const file of fs.readdirSync(path.join(out, 'combos'))) {
       const combo = file.replace(/\.json$/, '');
-      const { package: pkg, motionType } = JSON.parse(fs.readFileSync(path.join(out, 'combos', file), 'utf8'));
+      const { package: pkg, motionType, hairPackage } = JSON.parse(fs.readFileSync(path.join(out, 'combos', file), 'utf8'));
       const mine = picks.filter((p) => p.combo === combo)
         .map((p) => ({ name: `acting__${p.sample}__${p.who}__${p.frame}`, controls: frameAt(p.sample, p.who, p.frame) }))
         .concat(motionPicks.filter((p) => p.combo === combo)
           .map((p) => ({ name: `motion__${p.motion}__${combo}__${p.frame}`, controls: motionFrameAt(p.motion, motionType, p.frame), itemOpacity: p.itemOpacity })));
+      const bent = hairPicks.filter((p) => p.combo === combo).map((p) => p.kind === 'motion'
+        ? { name: `hair__motion__${p.motion}__${combo}__${p.frame}`,
+            controls: withHair(motionFrameAt(p.motion, motionType, p.frame), hairAt(`motion__${p.motion}__${combo}`, p.frame)) }
+        : { name: `hair__acting__${p.sample}__${p.who}__${combo}__${p.frame}`,
+            controls: withHair(frameAt(p.sample, p.who, p.frame), hairAt(`acting__${p.sample}__${p.who}`, p.frame)) });
+      if (bent.length && !hairPackage) throw new Error(`${combo}: hair picks without a hairPackage`);
+      if (bent.length) {
+        const shots = await page.evaluate((pkg, tables, bent) => {
+          const engine = new RigEngine(pkg, tables);
+          const canvas = document.createElement('canvas');
+          canvas.width = pkg.canvas[0]; canvas.height = pkg.canvas[1];
+          const ctx = canvas.getContext('2d');
+          const res = {};
+          for (const p of bent) {
+            const given = { bones: p.controls.bones || {}, morphs: p.controls.morphs || {}, opacity: p.controls.opacity || {}, tints: p.controls.tints || {} };
+            engine.controls = () => given;
+            engine.draw(ctx, canvas.width, canvas.height);
+            res[p.name] = canvas.toDataURL('image/png');
+          }
+          return res;
+        }, hairPackage, tables, bent);
+        for (const [name, png] of Object.entries(shots)) {
+          fs.writeFileSync(path.join(out, 'refs', `${name}.png`), Buffer.from(png.split(',')[1], 'base64'));
+        }
+      }
       const shots = await page.evaluate((pkg, tables, poses, mine) => {
         const engine = new RigEngine(pkg, tables);
         const canvas = document.createElement('canvas');

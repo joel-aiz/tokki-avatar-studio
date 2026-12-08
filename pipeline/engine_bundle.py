@@ -750,6 +750,79 @@ def motion_picks(out, motions=CODE_MOTIONS, fades=None):
     return picks
 
 
+HAIR_COMBOS = ("basic", "coat")  # the combinations whose hair's bend the engine is compared with
+HAIR_MOTIONS = ("smile", "cry", "angry")  # the motions it is compared on
+
+
+def _r6(v):
+    return round(float(v), 6)
+
+
+def hair_values(rig, owned, motion, settings, wind=True):
+    """{"frames": N, "layers": {layer: {"mid": [[x, y]] , "tip": [[x, y]]}}} of a hair bent over a motion: the tracks
+    with_hair adds, every frame 0..N (the tip's as its track has it: from the mid bone). No layers: nothing bends."""
+    _, moved = hair_motion.with_hair(rig, owned, motion, settings, wind=wind)
+    layers = {}
+    for name, bm in sorted(moved.bones.items()):
+        if name.endswith(("_mid", "_tip")) and name not in motion.bones:
+            layer, point = name.rsplit("_", 1)
+            layers.setdefault(layer, {})[point] = [[_r6(v[0]), _r6(v[1])] for _, v in bm.translate.keys]
+    return {"frames": motion.frames, "layers": layers}
+
+
+def _hair_rig(catalog, selection, head_box):
+    item = catalog.selected(hair_motion.HAIR_SLOT, selection)
+    if not item:
+        return None, None
+    _, rig, _, owned = catalog_rig.item_rig(catalog, hair_motion.HAIR_SLOT, item, head_box)
+    return item, (rig, owned)
+
+
+def _most_bent(values):
+    """The frame whose tip is furthest from rest, of all the layers (the tip's place: mid + tip)."""
+    best, at = -1.0, 0
+    for v in values["layers"].values():
+        for f, (m, t) in enumerate(zip(v["mid"], v["tip"])):
+            d = ((m[0] + t[0]) ** 2 + (m[1] + t[1]) ** 2) ** 0.5
+            if d > best:
+                best, at = d, f
+    return at
+
+
+def hair_fixtures(out, catalog, combos, motions=HAIR_MOTIONS, hair_combos=HAIR_COMBOS):
+    """The hair's bend the engine is compared with (out/hair/): motion__<motion>__<combo>.json (hair_values of the
+    combination's hair over the motion's version for its motion type, its wind as set), acting__<sample>__<who>.json
+    (the sample's acting on PICK_COMBOS[who], without wind: the acting tab's), and picks.json (hair_picks)."""
+    import acting
+    out = Path(out)
+    head_box = catalog_rig.reference_head_box(catalog)
+    picks = []
+    for cid in hair_combos:
+        item, rigged = _hair_rig(catalog, combos[cid], head_box)
+        mtype = motion_types.type_of_selection(catalog, combos[cid])[0]
+        settings = hair_motion.settings_for(item)
+        for name in motions:
+            m = code_motion(name)
+            values = hair_values(*rigged, motion_types.variant(m, mtype), settings)
+            _write(out / "hair" / f"motion__{name}__{cid}.json", values)
+            on, off = m.face_span or (0, m.frames)
+            for frame in sorted({0, int(on + off) // 2, _most_bent(values), m.frames}):
+                picks.append({"kind": "motion", "motion": name, "combo": cid, "frame": frame})
+    acted = json.loads((out / "acting" / "picks.json").read_text(encoding="utf-8"))
+    for sample in SAMPLES:
+        for who, perf in sample_performances(sample).items():
+            cid = PICK_COMBOS[who]
+            item, rigged = _hair_rig(catalog, combos[cid], head_box)
+            values = hair_values(*rigged, acting._motion(perf, "reference", 30, "human"), hair_motion.settings_for(item),
+                                 wind=False)
+            _write(out / "hair" / f"acting__{sample}__{who}.json", values)
+            if cid in hair_combos and values["layers"]:
+                picks += [{"kind": "acting", "sample": sample, "who": who, "combo": cid, "frame": p["frame"]}
+                          for p in acted if p["sample"] == sample and p["who"] == who]
+    _write(out / "hair" / "picks.json", picks)
+    return picks
+
+
 def curve_cases(seed=11):
     """[{"keys": [[t, v]], "at": [[t, v]]}]: Curves._at (a monotone cubic through the keys) on lines of keys, from half
     a second before the first key to half a second after the last, every 0.01 s."""
@@ -929,6 +1002,12 @@ def load_bundle(out):
     return manifest, shared, packs
 
 
+def load_hair(out, manifest):
+    """{item: hair_pack} of a written bundle's bending hairs."""
+    return {item: json.loads((Path(out) / entry["file"]).read_text(encoding="utf-8"))
+            for item, entry in manifest.get("hair", {}).items()}
+
+
 def motion_type(catalog, manifest, selection, shared):
     """motion_types.type_of_selection, from the items' own types in the manifest."""
     def own(slot):
@@ -944,9 +1023,11 @@ def motion_type(catalog, manifest, selection, shared):
     return "human"
 
 
-def assemble(catalog, manifest, shared, packs, selection):
+def assemble(catalog, manifest, shared, packs, selection, hair=None):
     """The rig package (format 1, as catalog/rig_engine.js reads it) of a selection from the bundle's items: what
-    rig_package.build makes, every item from its rig. The engine's assembly is tested against it."""
+    rig_package.build makes, every item from its rig. The engine's assembly is tested against it. hair ({item: its
+    hair_pack}): a bending hair's layers of the same names in place of its item pack's, and its two bones a layer
+    added to the item's bones (what the engine assembles from hair/<item>.json)."""
     from auto_rig import BROWS_PART, CHEEK_PART
     visible = {}
     for layer in catalog.layers(selection):
@@ -966,9 +1047,12 @@ def assemble(catalog, manifest, shared, packs, selection):
             roles, arms = pack["roles"], pack["arms"]
         effects = slot != face_slot or item == face
         shown = visible.get((slot, item), set())
-        kept = [copy.deepcopy(l) for l in pack["layers"] if (l["layerKey"] == "effect" and effects) or l["layerKey"] in shown]
+        bent = (hair or {}).get(manifest["aliases"].get(key, key).split("/", 1)[1]) if slot == hair_motion.HAIR_SLOT else None
+        swap = {l["name"]: l for l in bent["layers"]} if bent else {}
+        kept = [copy.deepcopy(swap.get(l["name"], l)) for l in pack["layers"]
+                if (l["layerKey"] == "effect" and effects) or l["layerKey"] in shown]
         index = len(items)
-        items.append({"slot": slot, "item": item, "bones": pack["bones"]})
+        items.append({"slot": slot, "item": item, "bones": {**pack["bones"], **bent["bones"]} if bent else pack["bones"]})
         for l in sorted(kept, key=lambda l: l["order"]):
             l["itemIndex"] = index
             stack.append((l["band"], len(stack), l))
@@ -2166,19 +2250,24 @@ def write_fixtures(catalog, out):
     keys = sorted({f"{s}/{i}" for sel in combos.values() for s, i in catalog.selected_items(sel)} | set(ACCESSORY_ITEMS))
     write_bundle(catalog, keys, out / "bundle", motions=CODE_MOTIONS)
     manifest, shared, packs = load_bundle(out / "bundle")
+    hairs = load_hair(out / "bundle", manifest)
     fades = {}
     for cid, sel in combos.items():
         pkg = assemble(catalog, manifest, shared, packs, sel)
         if cid in FADE_PICK_COMBOS:
             fades[cid] = fade_items(manifest, pkg)
+        bent = assemble(catalog, manifest, shared, packs, sel, hair=hairs)
         _write(out / "combos" / f"{cid}.json", {
             "selection": sel, "package": pkg, "missing": pkg["missing"], "motionType": pkg["motionType"],
-            "background": pkg["background"], "order": [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]]})
+            "background": pkg["background"], "order": [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]],
+            # (the hair bent: what the engine draws with the bundle's hair/; only when the combination's hair bends)
+            **({"hairPackage": bent} if bent != pkg else {})})
     _write(out / "poses.json", POSES)
     _write(out / "tables.json", rig_package.channel_tables())  # (the prototype, catalog/rig_engine.js, draws with these)
     _write(out / "face_cases.json", face_cases())
     acting_fixtures(out, catalog)
     motion_fixtures(out, fades=fades)
+    hair_fixtures(out, catalog, combos)
     planner_fixtures(out)
     judge_fixtures(out)
 
