@@ -70,10 +70,14 @@ pub struct MotionClips {
 }
 
 impl MotionClips {
-    /// What the engine needs of it: a frame or more, a positive fps, every type's clip there, every track `frames` long.
+    /// What the engine needs of it: a frame or more, a positive fps, a human clip (what a type the motion has not
+    /// plays), every type's clip there, every track `frames` long.
     pub fn check(&self) -> Result<(), String> {
         if self.frames == 0 || !(self.fps.is_finite() && self.fps > 0.0) {
             return Err(format!("{}: {} frames at {} fps", self.name, self.frames, self.fps));
+        }
+        if !self.types.contains_key("human") {
+            return Err(format!("{}: no human clip", self.name));
         }
         if let Some((t, i)) = self.types.iter().find(|(_, &i)| i >= self.clips.len()) {
             return Err(format!("{}: type {t} plays clip {i} of {}", self.name, self.clips.len()));

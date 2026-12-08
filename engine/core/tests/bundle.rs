@@ -73,6 +73,18 @@ fn a_motion_clip_of_the_wrong_length_is_refused() {
 }
 
 #[test]
+fn a_motion_without_the_human_clip_is_refused() {
+    // no clip at all: the engine would read clips[0] for every type and panic
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| { m["types"] = serde_json::json!({}); m["clips"] = serde_json::json!([]); });
+    assert!(is_format(Bundle::from_files(&files)));
+    // a type the motion has not plays the human clip, so it must be there
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| { m["types"].as_object_mut().unwrap().remove("human"); });
+    assert!(is_format(Bundle::from_files(&files)));
+}
+
+#[test]
 fn the_engines_of_a_bundle_share_its_data() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
     let selection = common::selection(&common::combo("basic"));

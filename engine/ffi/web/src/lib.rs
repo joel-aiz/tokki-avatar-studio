@@ -230,8 +230,8 @@ impl AvatarEngine {
     }
     /// Plays a fixed motion of the bundle as it is (the studio's motion tab), from `at` of the app's clock, blended in
     /// from what is on screen over `blend` seconds; it is held on its last frame after its end (`playing` is then
-    /// false). Throws "Refused" (nothing changes) for a name the bundle has not, an `at` that is no time or a `blend`
-    /// out of range.
+    /// false; the dials stay off until the page calls `playBlended`, `play` or `stop`, which it must then do). Throws
+    /// "Refused" (nothing changes) for a name the bundle has not, an `at` that is no time or a `blend` out of range.
     #[wasm_bindgen(js_name = playMotion)]
     pub fn play_motion(&mut self, name: &str, at: f64, blend: f64) -> Result<(), JsValue> {
         self.inner.play_motion(name, at, blend).map_err(err)
