@@ -4,7 +4,11 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-pub const FORMAT_VERSION: u32 = 3;
+/// The bundle format this engine writes against. 4 adds the fixed motions (manifest "motions", motions/<name>.json) to
+/// 3; the engine reads every format from OLDEST_FORMAT on (a format only adds fields: a field taken out or changed in
+/// meaning is a new format).
+pub const FORMAT_VERSION: u32 = 4;
+pub const OLDEST_FORMAT: u32 = 3;
 
 fn one() -> f32 { 1.0 }
 fn butt() -> String { "butt".into() }
@@ -17,6 +21,9 @@ pub struct Manifest {
     pub items: BTreeMap<String, ManifestItem>,
     #[serde(default)]
     pub aliases: BTreeMap<String, String>,
+    /// the fixed motions (format 4; none in a format 3 bundle)
+    #[serde(default)]
+    pub motions: BTreeMap<String, ManifestMotion>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -24,6 +31,64 @@ pub struct ManifestItem {
     pub file: String,
     #[serde(rename = "motionType", default)]
     pub motion_type: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestMotion {
+    pub file: String,
+    pub frames: usize,
+    /// "code" (motions.ALL) or "user" (a designer's)
+    #[serde(default)]
+    pub source: String,
+}
+
+/// A fixed motion's tracks for one motion type, a value a frame (engine_bundle.motion_clips): bones [tx, ty, rotate,
+/// sx, sy], shapes, opacities (0..100) and tints (color, amounts).
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct MotionClip {
+    #[serde(default)]
+    pub bones: BTreeMap<String, Vec<[f64; 5]>>,
+    #[serde(default)]
+    pub morphs: BTreeMap<String, BTreeMap<String, Vec<f64>>>,
+    #[serde(default)]
+    pub opacity: BTreeMap<String, Vec<f64>>,
+    #[serde(default)]
+    pub tints: BTreeMap<String, (String, Vec<f64>)>,
+}
+
+/// A fixed motion played whole (AvatarEngine::play_motion): its clips and, for every motion type, which one it plays.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MotionClips {
+    pub name: String,
+    pub fps: f64,
+    /// frames 0..frames-1 (a motion of N frames has N + 1 values)
+    pub frames: usize,
+    #[serde(rename = "faceSpan", default)]
+    pub face_span: Option<[f64; 2]>,
+    pub types: BTreeMap<String, usize>,
+    pub clips: Vec<MotionClip>,
+}
+
+impl MotionClips {
+    /// What the engine needs of it: a frame or more, a positive fps, every type's clip there, every track `frames` long.
+    pub fn check(&self) -> Result<(), String> {
+        if self.frames == 0 || !(self.fps.is_finite() && self.fps > 0.0) {
+            return Err(format!("{}: {} frames at {} fps", self.name, self.frames, self.fps));
+        }
+        if let Some((t, i)) = self.types.iter().find(|(_, &i)| i >= self.clips.len()) {
+            return Err(format!("{}: type {t} plays clip {i} of {}", self.name, self.clips.len()));
+        }
+        let n = self.frames;
+        for c in &self.clips {
+            let long = c.bones.values().all(|v| v.len() == n) && c.opacity.values().all(|v| v.len() == n)
+                && c.morphs.values().all(|ts| ts.values().all(|v| v.len() == n))
+                && c.tints.values().all(|(_, v)| v.len() == n);
+            if !long {
+                return Err(format!("{}: a track is not {n} frames long", self.name));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -648,6 +713,8 @@ pub struct Bundle {
     /// shared by the engines drawn from the bundle (they clone the Arc, not the data)
     pub shared: Arc<Shared>,
     pub packs: HashMap<String, ItemPack>,
+    /// the fixed motions (format 4: motions/<name>.json), by name
+    pub motions: HashMap<String, Arc<MotionClips>>,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(files: &HashMap<String, Vec<u8>>, name: &str) -> Result<T, EngineError> {
@@ -695,7 +762,7 @@ impl Bundle {
     pub fn from_files(files: &HashMap<String, Vec<u8>>) -> Result<Bundle, EngineError> {
         let head: serde_json::Value = parse(files, "manifest.json")?;
         let version = head.get("formatVersion").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-        if version != FORMAT_VERSION {
+        if !(OLDEST_FORMAT..=FORMAT_VERSION).contains(&version) {
             return Err(EngineError::UnsupportedVersion(version));
         }
         let manifest: Manifest = parse(files, "manifest.json")?;
@@ -716,7 +783,27 @@ impl Bundle {
         }
         let shared: Shared = parse(files, "shared.json")?;
         check_shared(&shared)?;
-        Ok(Bundle { catalog, shared: Arc::new(shared), manifest, packs })
+        let mut motions = HashMap::new();
+        for (name, entry) in &manifest.motions {
+            // (as an item: a motion whose file the bundle lacks is not loaded, one that is there must be read)
+            if !files.contains_key(&entry.file) {
+                continue;
+            }
+            let clips = parse::<MotionClips>(files, &entry.file)?;
+            clips.check().map_err(|m| format(format!("{}: {m}", entry.file)))?;
+            motions.insert(name.clone(), Arc::new(clips));
+        }
+        Ok(Bundle { catalog, shared: Arc::new(shared), manifest, packs, motions })
+    }
+
+    /// A fixed motion of the bundle, by its name (None: not in it, or its file was not given).
+    pub fn motion(&self, name: &str) -> Option<&Arc<MotionClips>> { self.motions.get(name) }
+
+    /// The names of the fixed motions the bundle has, sorted.
+    pub fn motion_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.motions.keys().cloned().collect();
+        names.sort();
+        names
     }
 
     /// The pack of an item ("slot/item"), through the aliases (a face coloring drawn as its source).

@@ -17,10 +17,59 @@ fn a_bundle_reads_its_items_and_follows_aliases() {
 fn another_format_version_is_refused() {
     let mut files = common::bundle_files();
     let mut manifest: serde_json::Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
-    manifest["formatVersion"] = 4.into();
+    manifest["formatVersion"] = 5.into();
     files.insert("manifest.json".into(), serde_json::to_vec(&manifest).unwrap());
-    assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(4))));
-    assert_eq!(FORMAT_VERSION, 3);
+    assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(5))));
+    manifest["formatVersion"] = 2.into();
+    files.insert("manifest.json".into(), serde_json::to_vec(&manifest).unwrap());
+    assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(2))));
+    assert_eq!(FORMAT_VERSION, 4);
+}
+
+#[test]
+fn a_format_4_bundle_has_its_motions() {
+    let files = common::bundle_files();
+    let bundle = Bundle::from_files(&files).unwrap();
+    assert_eq!(bundle.motion_names(), ["angry", "cry", "smile"]);
+    let manifest: serde_json::Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    let smile = bundle.motion("smile").expect("smile");
+    assert_eq!(smile.frames as u64, manifest["motions"]["smile"]["frames"].as_u64().unwrap());
+    assert_eq!(smile.types.len(), smile.types.values().count());
+    assert!(smile.types.values().all(|&i| i < smile.clips.len()));
+}
+
+#[test]
+fn a_format_3_bundle_is_still_read_without_motions() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "manifest.json", |m| {
+        m["formatVersion"] = 3.into();
+        m.as_object_mut().unwrap().remove("motions");
+    });
+    files.retain(|name, _| !name.starts_with("motions/"));
+    let bundle = Bundle::from_files(&files).expect("a format 3 bundle loads");
+    assert!(bundle.motion_names().is_empty() && bundle.motion("smile").is_none());
+}
+
+#[test]
+fn a_motion_whose_file_is_missing_is_left_out() {
+    let mut files = common::bundle_files();
+    files.remove("motions/cry.json");
+    let bundle = Bundle::from_files(&files).expect("the bundle loads");
+    assert_eq!(bundle.motion_names(), ["angry", "smile"]);
+}
+
+#[test]
+fn a_motion_clip_of_the_wrong_length_is_refused() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| {
+        let bones = m["clips"][0]["bones"].as_object_mut().unwrap();
+        let first = bones.keys().next().unwrap().clone();
+        bones[&first].as_array_mut().unwrap().pop();
+    });
+    assert!(is_format(Bundle::from_files(&files)));
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| { m["types"]["human"] = 99.into(); });
+    assert!(is_format(Bundle::from_files(&files)));
 }
 
 #[test]
