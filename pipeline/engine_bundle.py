@@ -435,14 +435,17 @@ def code_motion(name):
 
 
 HAIR_CHAIN = ("root", "head", "back_hair")  # the bones from the root to the ones a hair layer hangs on, of every hair
+HEAD_CHAIN_DIGITS = 7  # (head_chain's decimals)
 
 
 def head_chain(m):
     """{bone: [[tx, ty, rotate, sx, sy] at every time of hair_motion._grid(frames)]} of the bones of HAIR_CHAIN the
     motion has a track of: the head's motion the hair's spring reads, from the keys and their easing as Python reads
-    them (a frame's clip read in straight lines has no acceleration between frames)."""
+    them (a frame's clip read in straight lines has no acceleration between frames). To 7 decimals, not the clips' 5:
+    the spring reads a second difference over half a frame, which made the 5th decimal 1e-3 px of the hair's bend."""
     grid = hair_motion._grid(m.frames)
     out = {}
+    r7 = lambda v: round(float(v), HEAD_CHAIN_DIGITS)
     for b in HAIR_CHAIN:
         bm = m.bones.get(b)
         if bm is None:
@@ -450,7 +453,7 @@ def head_chain(m):
         t = hair_motion._sample(bm.translate, grid, (0.0, 0.0))
         r = hair_motion._sample(bm.rotate, grid, 0.0)
         s = hair_motion._sample(bm.scale, grid, (100.0, 100.0))
-        out[b] = [[_r5(t[k][0]), _r5(t[k][1]), _r5(r[k]), _r5(s[k][0] / 100), _r5(s[k][1] / 100)] for k in range(len(grid))]
+        out[b] = [[r7(t[k][0]), r7(t[k][1]), r7(r[k]), r7(s[k][0] / 100), r7(s[k][1] / 100)] for k in range(len(grid))]
     return out
 
 

@@ -1,6 +1,7 @@
 use crate::accessory::{self, SceneAccessories};
 use crate::assemble::{assemble, Scene};
-use crate::bundle::{Bundle, FaceFade, MotionClips, Shared};
+use crate::bundle::{Bundle, FaceFade, HairRules, MotionClips, Shared};
+use crate::hair::HairRun;
 use crate::body::{self, Breath};
 use crate::controls::{channels_of, controls, mix, Controls};
 use crate::motion;
@@ -32,6 +33,8 @@ pub struct AvatarEngine {
     clock: f64,
     /// the face items of this avatar and how they fade while a fixed motion's face is on (none: the bundle has no fade)
     faces: Option<Faces>,
+    /// the constants of the hair's spring when this avatar has a bending hair (hair.rs; none: its hair stands as drawn)
+    hair_rules: Option<Arc<HairRules>>,
 }
 
 /// The scene's face items (index, covers the eyes) and the bundle's fade.
@@ -71,6 +74,8 @@ struct Playing {
     now: f64,
     /// what this took over from (a plan or a motion), still shown in part while the blend lasts
     swap: Option<Swap>,
+    /// the bending hair over this plan or motion, worked out as far as the moment sought (none: no hair bends)
+    hair: Option<HairRun>,
 }
 
 enum Source {
@@ -101,6 +106,9 @@ impl Playing {
                 let mut c = motion::controls_at(clips, motion_type, frame);
                 if let Some(f) = faces {
                     f.apply(clips, frame, &mut c);
+                }
+                if let Some(h) = &self.hair {
+                    h.bones_at(frame, &mut c.bones);
                 }
                 c
             }
@@ -147,9 +155,10 @@ impl AvatarEngine {
         let scene = assemble(bundle, selection);
         let accessories = SceneAccessories::new(&bundle.shared.accessories, &scene);
         let faces = Faces::of(bundle, &scene);
+        let hair_rules = if scene.hair.is_empty() { None } else { bundle.manifest.hair_rules.clone().map(Arc::new) };
         Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene, target: Pose::default(), pose: Pose::default(),
                           follow: 0.06, pixmap: None, transparent: false, playing: None,
-                          motions: bundle.motions.clone(), accessories, clock: 0.0, faces })
+                          motions: bundle.motions.clone(), accessories, clock: 0.0, faces, hair_rules })
     }
 
     /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
@@ -210,7 +219,8 @@ impl AvatarEngine {
     pub fn play(&mut self, performance: Arc<Performance>) -> Result<(), EngineError> {
         let breath = self.prepared(&performance)?;
         let now = performance.origin();
-        self.playing = Some(Playing { what: Source::Plan { plan: performance, breath }, now, swap: None });
+        self.playing = Some(Playing { what: Source::Plan { plan: performance, breath }, now, swap: None, hair: None });
+        self.advance_hair();
         Ok(())
     }
 
@@ -228,6 +238,7 @@ impl AvatarEngine {
         }
         let clips = self.motions.get(name).cloned()
             .ok_or_else(|| EngineError::Input(format!("no motion {name:?} in the bundle")))?;
+        let hair = self.hair_rules.as_ref().map(|rules| HairRun::new(&self.scene.hair, rules, true, clips.frames.saturating_sub(1), 0, &|_| None));
         let what = Source::Motion { clips, at };
         let swap = match self.playing.take() {
             Some(mut old) if blend > 0.0 => {
@@ -237,9 +248,10 @@ impl AvatarEngine {
             }
             _ => None,
         };
-        let mut new = Playing { what, now: at, swap };
+        let mut new = Playing { what, now: at, swap, hair };
         new.cap(MAX_DEPTH);
         self.playing = Some(new);
+        self.advance_hair();
         Ok(())
     }
 
@@ -271,10 +283,11 @@ impl AvatarEngine {
             let now = old.now;
             old.settle(now); // (blends over by the last moment sought are let go of first)
             let mut new = Playing { what: Source::Plan { plan: performance, breath }, now,
-                                    swap: Some(Swap { old: Box::new(old), at: now, len: blend }) };
+                                    swap: Some(Swap { old: Box::new(old), at: now, len: blend }), hair: None };
             new.cap(MAX_DEPTH);
             self.playing = Some(new);
         }
+        self.advance_hair();
         Ok(())
     }
 
@@ -296,6 +309,23 @@ impl AvatarEngine {
             let start = match &p.what { Source::Plan { plan, .. } => plan.origin(), Source::Motion { at, .. } => *at };
             p.now = if seconds.is_finite() { seconds } else { start };
             p.settle(p.now);
+        }
+        self.advance_hair();
+    }
+
+    /// Works the bending hair of what plays (and of what it blends from) out as far as the moment sought.
+    fn advance_hair(&mut self) {
+        let (scene, motion_type) = (&self.scene, &self.scene.motion_type);
+        let mut at = self.playing.as_mut();
+        while let Some(p) = at {
+            let now = p.now;
+            if let (Some(h), Source::Motion { clips, at: start }) = (&mut p.hair, &p.what) {
+                let frame = ((now - start) * clips.fps).floor();
+                let frame = if frame.is_finite() { frame.max(0.0) as usize + 1 } else { 1 };
+                let clip = motion::clip(clips, motion_type);
+                h.advance(frame, scene, &|g, b| clip.head_chain.get(b).and_then(|v| v.get(g).copied()));
+            }
+            at = p.swap.as_mut().map(|s| { s.old.now = now; &mut *s.old });
         }
     }
 

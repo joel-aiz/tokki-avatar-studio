@@ -1024,7 +1024,7 @@ def test_the_motion_clips_carry_the_head_chain_on_the_spring_grid():
         assert all(len(v) == len(grid) == 4 * m.frames + 5 for v in c["headChain"].values())
     head = clips["clips"][clips["types"]["human"]]["headChain"]["head"]
     want = hair_motion._sample(m.bones["head"].rotate, grid, 0.0)
-    assert [v[2] for v in head] == [engine_bundle._r5(x) for x in want]
+    assert [v[2] for v in head] == [round(float(x), 7) for x in want]
 
 
 def test_the_hair_values_are_the_with_hair_tracks(item_rigs):

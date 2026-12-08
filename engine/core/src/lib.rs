@@ -15,6 +15,7 @@ mod engine;
 pub mod face;
 pub mod feeling;
 mod geom;
+pub mod hair;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod judge;
@@ -29,7 +30,7 @@ pub mod pyrandom;
 pub mod rules;
 pub mod text;
 
-pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
+pub use assemble::{assemble, Scene, SceneHair, SceneItem, SceneLayer};
 pub use bundle::*;
 pub use controls::Controls;
 pub use draw::{Frame, Line, Shape};
