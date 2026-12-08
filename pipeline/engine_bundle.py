@@ -342,6 +342,25 @@ def _gesture_clip(name, motion_type):
     return clip
 
 
+def gesture_of_clip(clip, name, frames):
+    """A fixed motion's clip (motion_clips(..)["clips"][i]) filtered by the gesture rules of `name` as _gesture_clip
+    filters the motion: what acting's clip of that gesture would be if it were taken from the motion clip."""
+    import acting
+    skip = acting.GESTURE_SKIP.get(name, set())
+    out = {"frames": frames,
+           "bones": {b: v for b, v in clip["bones"].items()
+                     if (acting.GESTURE_BONE.match(b) or acting.GESTURE_EFFECT.match(b)) and b not in skip},
+           "opacity": {}, "hidden": {}}
+    for part, v in clip["opacity"].items():
+        if part in skip:
+            continue
+        if acting.GESTURE_EFFECT.match(part):
+            out["opacity"][part] = v
+        elif part in acting.GESTURE_HIDES.get(name, ()):
+            out["hidden"][part] = v
+    return out
+
+
 def _mark_clip(name):
     import acting
     m, parts, f0, f1 = acting.mark_clip(name)

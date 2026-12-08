@@ -875,6 +875,34 @@ def test_the_motions_references_leave_the_acting_ones_as_they_are(tmp_path):
     assert len(frames["frames"]) == engine_bundle.code_motion("smile").frames + 1
 
 
+# the acting gestures whose clip is not what the rules filter out of the motion clip it comes from:
+# (gesture, motion type or "*", the first field apart). Not fixed here: the next stage sorts them out (the design, 6).
+GESTURES_APART = set()
+
+
+def test_the_acting_gestures_are_part_of_the_motion_clips():
+    import acting
+    import motion_types
+    apart, names = set(), engine_bundle._gesture_names()
+    assert len(names) >= 28  # (every gesture acting plays)
+    for name in names:
+        base = acting.gesture_motion(name).name
+        if base not in engine_bundle.CODE_MOTIONS:
+            apart.add((name, "*", "no code motion"))
+            continue
+        clips = engine_bundle.motion_clips(engine_bundle.code_motion(base))
+        for t in motion_types.TYPES:
+            want = engine_bundle._gesture_clip(name, t)
+            got = engine_bundle.gesture_of_clip(clips["clips"][clips["types"][t]], name, want["frames"])
+            if got == want:
+                continue
+            fields = ["frames"] if got["frames"] != want["frames"] else []
+            for kind in ("bones", "opacity", "hidden"):
+                fields += [f"{kind}:{k}" for k in sorted(set(got[kind]) | set(want[kind])) if got[kind].get(k) != want[kind].get(k)]
+            apart.add((name, t, fields[0]))
+    assert apart == GESTURES_APART
+
+
 def test_bundle_size_counts_a_folder_alone(tmp_path):
     cat = Catalog()
     engine_bundle.write_bundle(cat, ["base/-"], tmp_path, motions=("smile", "cry", "angry"))
