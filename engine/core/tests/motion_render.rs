@@ -31,7 +31,8 @@ fn the_motion_picks_are_drawn_as_the_prototype_draws_them() {
         }
     }
     println!("{n} pictures: worst {worst:.5} at {worst_at}");
-    assert_eq!(motions.into_iter().collect::<Vec<_>>(), ["angry", "cry", "smile"]);
+    let manifest: serde_json::Value = serde_json::from_slice(&common::bundle_files()["manifest.json"]).unwrap();
+    assert_eq!(motions.into_iter().collect::<Vec<_>>(), manifest["motions"].as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
     assert!(n >= 12, "only {n} pictures");
     assert!(worst < MAX_OFF, "worst {worst:.5} at {worst_at}");
 }

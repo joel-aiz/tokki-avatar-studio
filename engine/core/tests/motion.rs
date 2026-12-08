@@ -194,12 +194,13 @@ fn reference(name: &str, motion_type: &str) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn every_frame_of_the_stage1_motions_is_the_pipelines() {
+fn every_frame_of_the_motions_is_the_pipelines() {
     let b = bundle();
     let (mut values, mut worst, mut at) = (0usize, 0.0f64, String::new());
     for (extra, motion_type) in [(vec![], "human"), (vec![("spitem", "spitem003")], "cat")] {
         let mut e = engine(&b, &extra);
-        for name in ["smile", "cry", "angry"] {
+        for name in b.motion_names() {
+            let name = name.as_str();
             e.play_motion(name, 0.0, 0.0).unwrap();
             for (k, want) in reference(name, motion_type).iter().enumerate() {
                 e.seek(k as f64 / 30.0);
@@ -244,10 +245,61 @@ fn every_frame_of_the_stage1_motions_is_the_pipelines() {
     assert!(values > 1000, "only {values} values compared");
 }
 
+/// Every motion type's clip in the bundle (the engine plays the one of the avatar's type) against the pipeline's
+/// frames of that type: the types no test avatar has (tub, animal, suit, legfix) are checked here.
+#[test]
+fn every_clip_of_every_motion_type_is_the_pipelines() {
+    let b = bundle();
+    let mut values = 0usize;
+    for name in b.motion_names() {
+        let m = b.motion(&name).unwrap();
+        for (motion_type, &i) in &m.types {
+            let clip = &m.clips[i];
+            for (k, want) in reference(&name, motion_type).iter().enumerate() {
+                let label = format!("{name}/{motion_type} frame {k}");
+                let want_bones = want["bones"].as_object().unwrap();
+                for (bone, v) in &clip.bones {
+                    let w = want_bones.get(bone).map_or([0.0, 0.0, 0.0, 1.0, 1.0], |w| std::array::from_fn(|n| w[n].as_f64().unwrap()));
+                    for n in 0..5 {
+                        assert!((v[k][n] - w[n]).abs() < 1e-4, "{label} bone {bone}[{n}]: {} want {}", v[k][n], w[n]);
+                        values += 1;
+                    }
+                }
+                for bone in want_bones.keys() {
+                    assert!(clip.bones.contains_key(bone), "{label}: bone {bone} not in the clip");
+                }
+                for (part, w) in want["opacity"].as_object().unwrap() {
+                    let got = clip.opacity.get(part).map_or(f64::NAN, |v| v[k]);
+                    assert!((got - w.as_f64().unwrap()).abs() < 1e-4, "{label} opacity {part}: {got} want {w}");
+                    values += 1;
+                }
+                for (part, targets) in want["morphs"].as_object().unwrap() {
+                    for (t, w) in targets.as_object().unwrap() {
+                        let got = clip.morphs.get(part).and_then(|m| m.get(t)).map_or(0.0, |v| v[k]);
+                        assert!((got - w.as_f64().unwrap()).abs() < 1e-4, "{label} morph {part}.{t}: {got} want {w}");
+                        values += 1;
+                    }
+                }
+                for (role, w) in want["tints"].as_object().unwrap() {
+                    let got = clip.tints.get(role).map_or(0.0, |(_, v)| v[k]);
+                    assert!((got - w[1].as_f64().unwrap()).abs() < 1e-4, "{label} tint {role}: {got} want {w}");
+                    values += 1;
+                }
+            }
+        }
+    }
+    println!("{values} values of every motion type");
+    assert!(values > 100_000, "only {values} values compared");
+}
+
 #[test]
 fn the_engine_lists_the_bundles_motions() {
     let b = bundle();
     let e = engine(&b, &[]);
-    assert_eq!(e.motion_names(), ["angry", "cry", "smile"]);
+    let manifest: serde_json::Value = serde_json::from_slice(&common::bundle_files()["manifest.json"]).unwrap();
+    let mut listed: Vec<String> = manifest["motions"].as_object().unwrap().keys().cloned().collect();
+    listed.sort();
+    assert_eq!(e.motion_names(), listed);
+    assert_eq!(listed.len(), 37);
     assert_eq!(e.motion_duration("nope"), None);
 }

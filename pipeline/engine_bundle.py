@@ -11,7 +11,7 @@ usage: .venv/bin/python pipeline/engine_bundle.py                    (the test b
        .venv/bin/python pipeline/engine_bundle.py --all              (every item: build/engine_bundle)
        .venv/bin/python pipeline/engine_bundle.py --items top/top003 hair/hair001 [--out DIR]
        ... --all/--items [--motions NAME ...]   (the code's motions written whole: motions/<name>.json; default
-                                                 STAGE1_MOTIONS, none with a bare --motions)
+                                                 every code motion, none with a bare --motions)
 """
 import argparse
 import copy
@@ -394,17 +394,24 @@ def _whole_face_clip(name, motion_type):
 
 
 # ---------------------------------------------------------------- the fixed motions (format 4: motions/<name>.json)
-STAGE1_MOTIONS = ("smile", "cry", "angry")  # the motions the bundle carries for now (stage 1 of the engine's motions)
 MOTION_FPS = 30
+_CODE = {}  # name -> the code's motion, made once (code_motion)
+
+
+def _code_motions():
+    if not _CODE:
+        for make in motion_defs.ALL:
+            m = make()
+            _CODE[m.name] = m
+    return _CODE
+
+
+CODE_MOTIONS = tuple(make().name for make in motion_defs.ALL)  # the motions the bundle carries: every code motion
 
 
 def code_motion(name):
-    """The code's motion of this name (motions.ALL); KeyError for a name it has not."""
-    for make in motion_defs.ALL:
-        m = make()
-        if m.name == name:
-            return m
-    raise KeyError(name)
+    """The code's motion of this name (motions.ALL), made once and kept; KeyError for a name it has not."""
+    return _code_motions()[name]
 
 
 def _motion_clip(m):
@@ -592,7 +599,7 @@ def motion_frames(m):
 MOTION_PICK_COMBOS = ("basic", "coat")  # the combinations the motions' pictures are compared on
 
 
-def motion_fixtures(out, motions=STAGE1_MOTIONS):
+def motion_fixtures(out, motions=CODE_MOTIONS):
     """The fixed motions' references (out/motions/): <name>__<type>.frames.json, every frame of the motion's version
     for the motion type from its tracks (motion_frames: not from the clip the bundle has), and picks.json
     (motion_picks)."""
@@ -605,7 +612,7 @@ def motion_fixtures(out, motions=STAGE1_MOTIONS):
     return motion_picks(out, motions)
 
 
-def motion_picks(out, motions=STAGE1_MOTIONS):
+def motion_picks(out, motions=CODE_MOTIONS):
     """[{"motion", "combo", "frame"}] of the frames the engine's pictures of the motions are compared at (written to
     out/motions/picks.json): on each of MOTION_PICK_COMBOS, the first frame, the middle of the face span and the last."""
     picks = []
@@ -2008,7 +2015,7 @@ def write_fixtures(catalog, out):
     out = Path(out)
     combos = fixture_combos(catalog)
     keys = sorted({f"{s}/{i}" for sel in combos.values() for s, i in catalog.selected_items(sel)} | set(ACCESSORY_ITEMS))
-    write_bundle(catalog, keys, out / "bundle", motions=STAGE1_MOTIONS)
+    write_bundle(catalog, keys, out / "bundle", motions=CODE_MOTIONS)
     manifest, shared, packs = load_bundle(out / "bundle")
     for cid, sel in combos.items():
         pkg = assemble(catalog, manifest, shared, packs, sel)
@@ -2078,7 +2085,7 @@ def bundle_size(out, only=None):
     return len(files), sum(p.stat().st_size for p in files), sum(len(gzip.compress(p.read_bytes())) for p in files)
 
 
-def export(catalog, keys, out, motions=STAGE1_MOTIONS):
+def export(catalog, keys, out, motions=CODE_MOTIONS):
     """Write the bundle of these items alone (no test references), saying how it went; returns the items that could
     not be rigged."""
     import time
@@ -2104,7 +2111,7 @@ def main():
     ap.add_argument("--all", action="store_true", help="the bundle of every item of the catalog, without test references")
     ap.add_argument("--items", nargs="+", metavar="SLOT/ITEM", help="the bundle of these items (and the base) alone")
     ap.add_argument("--motions", nargs="*", metavar="NAME", default=None,
-                    help=f"the code's motions written whole with --all/--items (default: {' '.join(STAGE1_MOTIONS)})")
+                    help=f"the code's motions written whole with --all/--items (default: every code motion, {len(CODE_MOTIONS)})")
     args = ap.parse_args()
     note_reads()
     catalog = Catalog()
@@ -2114,7 +2121,7 @@ def main():
         if unknown:
             ap.error(f"not in the catalog: {' '.join(unknown)}")
         keys = known if args.all else ["base/-"] + [k for k in args.items if k != "base/-"]
-        motions = STAGE1_MOTIONS if args.motions is None else tuple(args.motions)
+        motions = CODE_MOTIONS if args.motions is None else tuple(args.motions)
         try:
             for name in motions:
                 code_motion(name)

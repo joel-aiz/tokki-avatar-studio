@@ -826,6 +826,15 @@ def test_a_motion_clip_is_the_motion_sampled_a_frame_for_every_motion_type():
             assert clip["tints"][role] == [color, [engine_bundle._r5(tr.value(f)) for f in frames]]
 
 
+def test_the_fixtures_carry_every_code_motion():
+    import motions
+    assert engine_bundle.CODE_MOTIONS == tuple(make().name for make in motions.ALL) and len(engine_bundle.CODE_MOTIONS) == 37
+
+
+def test_code_motion_is_made_once():
+    assert engine_bundle.code_motion("smile") is engine_bundle.code_motion("smile")
+
+
 def test_an_unknown_code_motion_is_a_key_error():
     with pytest.raises(KeyError):
         engine_bundle.code_motion("no_such_motion")
@@ -835,13 +844,15 @@ def test_the_bundle_keeps_its_old_files_byte_for_byte_with_the_motions(tmp_path)
     cat = Catalog()
     keys = [f"{s}/{i}" for s, i in cat.selected_items(BASIC)]
     engine_bundle.write_bundle(cat, keys, tmp_path / "a")
-    engine_bundle.write_bundle(cat, keys, tmp_path / "b", motions=engine_bundle.STAGE1_MOTIONS)
+    engine_bundle.write_bundle(cat, keys, tmp_path / "b", motions=engine_bundle.CODE_MOTIONS)
     old = ["shared.json", "catalog.json"] + [p.relative_to(tmp_path / "a").as_posix()
                                              for p in (tmp_path / "a" / "items").rglob("*.json")]
     for f in old:
         assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes(), f
     man = json.loads((tmp_path / "b" / "manifest.json").read_text())
-    assert man["formatVersion"] == 4 and set(man["motions"]) == {"smile", "cry", "angry"}
+    assert man["formatVersion"] == 4 and set(man["motions"]) == set(engine_bundle.CODE_MOTIONS)
+    for name, e in man["motions"].items():
+        assert e["frames"] == engine_bundle.code_motion(name).frames + 1, name
     entry = man["motions"]["smile"]
     clip = json.loads((tmp_path / "b" / entry["file"]).read_text())
     assert entry["file"] == "motions/smile.json" and entry["source"] == "code" and entry["frames"] == clip["frames"]
@@ -859,14 +870,14 @@ def test_the_motions_references_leave_the_acting_ones_as_they_are(tmp_path):
     after = {p.relative_to(tmp_path).as_posix(): json.loads(p.read_text())
              for sub in ("performances", "acting") for p in (tmp_path / sub).glob("*.json")}
     assert after == before and len(before) > 50
-    assert {p["motion"] for p in picks} == set(engine_bundle.STAGE1_MOTIONS)
+    assert {p["motion"] for p in picks} == set(engine_bundle.CODE_MOTIONS)
     frames = json.loads((tmp_path / "motions" / "smile__human.frames.json").read_text())
     assert len(frames["frames"]) == engine_bundle.code_motion("smile").frames + 1
 
 
 def test_bundle_size_counts_a_folder_alone(tmp_path):
     cat = Catalog()
-    engine_bundle.write_bundle(cat, ["base/-"], tmp_path, motions=engine_bundle.STAGE1_MOTIONS)
+    engine_bundle.write_bundle(cat, ["base/-"], tmp_path, motions=("smile", "cry", "angry"))
     files, size, packed = engine_bundle.bundle_size(tmp_path, "motions")
     assert files == 3 and 0 < packed < size
     assert engine_bundle.bundle_size(tmp_path)[0] > files

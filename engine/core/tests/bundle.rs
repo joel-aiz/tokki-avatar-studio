@@ -30,8 +30,10 @@ fn another_format_version_is_refused() {
 fn a_format_4_bundle_has_its_motions() {
     let files = common::bundle_files();
     let bundle = Bundle::from_files(&files).unwrap();
-    assert_eq!(bundle.motion_names(), ["angry", "cry", "smile"]);
     let manifest: serde_json::Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    let mut listed: Vec<String> = manifest["motions"].as_object().unwrap().keys().cloned().collect();
+    listed.sort();
+    assert_eq!(bundle.motion_names(), listed);
     let smile = bundle.motion("smile").expect("smile");
     assert_eq!(smile.frames as u64, manifest["motions"]["smile"]["frames"].as_u64().unwrap());
     assert_eq!(smile.types.len(), smile.types.values().count());
@@ -55,7 +57,8 @@ fn a_motion_whose_file_is_missing_is_left_out() {
     let mut files = common::bundle_files();
     files.remove("motions/cry.json");
     let bundle = Bundle::from_files(&files).expect("the bundle loads");
-    assert_eq!(bundle.motion_names(), ["angry", "smile"]);
+    let names = bundle.motion_names();
+    assert!(!names.iter().any(|n| n == "cry") && names.len() == 36, "{names:?}");
 }
 
 #[test]
