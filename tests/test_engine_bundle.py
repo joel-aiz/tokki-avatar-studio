@@ -846,3 +846,27 @@ def test_the_bundle_keeps_its_old_files_byte_for_byte_with_the_motions(tmp_path)
     clip = json.loads((tmp_path / "b" / entry["file"]).read_text())
     assert entry["file"] == "motions/smile.json" and entry["source"] == "code" and entry["frames"] == clip["frames"]
     assert json.loads((tmp_path / "a" / "manifest.json").read_text())["motions"] == {}
+
+
+def test_the_motions_references_leave_the_acting_ones_as_they_are(tmp_path):
+    """The motions' references are written beside the acting ones and change none of them (compared by their values:
+    the key order of these files differs from run to run, a set's order)."""
+    cat = Catalog()
+    engine_bundle.acting_fixtures(tmp_path, cat)
+    before = {p.relative_to(tmp_path).as_posix(): json.loads(p.read_text())
+              for sub in ("performances", "acting") for p in (tmp_path / sub).glob("*.json")}
+    picks = engine_bundle.motion_fixtures(tmp_path)
+    after = {p.relative_to(tmp_path).as_posix(): json.loads(p.read_text())
+             for sub in ("performances", "acting") for p in (tmp_path / sub).glob("*.json")}
+    assert after == before and len(before) > 50
+    assert {p["motion"] for p in picks} == set(engine_bundle.STAGE1_MOTIONS)
+    frames = json.loads((tmp_path / "motions" / "smile__human.frames.json").read_text())
+    assert len(frames["frames"]) == engine_bundle.code_motion("smile").frames + 1
+
+
+def test_bundle_size_counts_a_folder_alone(tmp_path):
+    cat = Catalog()
+    engine_bundle.write_bundle(cat, ["base/-"], tmp_path, motions=engine_bundle.STAGE1_MOTIONS)
+    files, size, packed = engine_bundle.bundle_size(tmp_path, "motions")
+    assert files == 3 and 0 < packed < size
+    assert engine_bundle.bundle_size(tmp_path)[0] > files

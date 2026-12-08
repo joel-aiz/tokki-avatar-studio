@@ -2070,10 +2070,11 @@ def source_hashes(out, root=ROOT):
     return dict(sorted(hashes.items()))
 
 
-def bundle_size(out):
-    """(files, bytes, bytes gzipped file by file) of a bundle: what an app holds and what it downloads."""
+def bundle_size(out, only=None):
+    """(files, bytes, bytes gzipped file by file) of a bundle: what an app holds and what it downloads. only: a folder
+    of it alone ("motions")."""
     import gzip
-    files = [p for p in Path(out).rglob("*.json")]
+    files = [p for p in (Path(out) / only if only else Path(out)).rglob("*.json")]
     return len(files), sum(p.stat().st_size for p in files), sum(len(gzip.compress(p.read_bytes())) for p in files)
 
 
@@ -2090,6 +2091,8 @@ def export(catalog, keys, out, motions=STAGE1_MOTIONS):
     files, size, packed = bundle_size(out)
     print(f"bundle -> {out}: {len(manifest['items'])} items, {len(manifest['aliases'])} drawn as another, "
           f"{files} files, {size / 1e6:.1f} MB ({packed / 1e6:.1f} MB gzipped), {time.time() - start:.0f}s")
+    m_files, m_size, m_packed = bundle_size(out, "motions")
+    print(f"  motions: {m_files}, {m_size / 1e6:.2f} MB ({m_packed / 1e6:.2f} MB gzipped)")
     for key, error in failed:
         print(f"  not rigged: {key}: {error}")
     return failed
