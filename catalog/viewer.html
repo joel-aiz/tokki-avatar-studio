@@ -466,6 +466,18 @@
   .no-catalog h1 { font-size: 20px; margin: 0; }
   .no-catalog p { margin: 0; color: var(--muted); line-height: 1.6; }
   .no-catalog .catalog-status { min-height: 1.6em; }
+  /* 작업 ▾ (work.js): at the header's end, its list opening leftward */
+  .work-menu { position: relative; }
+  .work-menu > button { padding: 3px 9px; font-size: 13px; }
+  .work-list { left: auto; right: 0; min-width: 300px; }
+  .work-recent-title { color: var(--muted); font-size: 12px; margin: 2px 6px 0; }
+  .work-recent { display: grid; gap: 2px; max-height: 40vh; overflow-y: auto; }
+  .work-recent-item { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+  .work-import-body { display: grid; gap: 8px; }
+  .work-import-group .note { font-size: 12.5px; }
+  .work-import-take { font-size: 13px; }
+  .work-import-warn { font-size: 12.5px; line-height: 1.5; }
+  .work-import-skips summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
   /* 설정 (settings.js): the AI connection of 모션 만들기 */
   .ask form.settings-form { width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
   .settings-form h2 { font-size: 15px; margin: 0; }
@@ -861,6 +873,9 @@
     <div class="mode-group"><span class="mode-group-label">출시</span>
       <button type="button" data-mode="check" aria-pressed="false">점검</button>
       <button type="button" data-mode="package" aria-pressed="false">패키지</button></div>
+    <div class="mode-group"><span class="mode-group-label">도구</span>
+      <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
+      <button type="button" data-mode="lab" aria-pressed="false">모아보기</button></div>
   </nav>
   <aside class="preview-col">
     <div class="current" id="current"></div>
@@ -1337,7 +1352,7 @@
         <button type="button" class="primary" id="btn-check-all">점검 실행</button>
       </div>
       <div class="note info" id="check-note">전체는 약 5분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 지난번과 같은 모션은 다시 그리지 않아 다음부터는 더 짧습니다. 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
-        모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 아바타 탭에서 생성).</div>
+        모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 아바타 모션 탭에서 생성).</div>
       <div class="progress warn" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
         <pre class="check-log" id="check-log"></pre></div>
       <!-- a run's results (기록: the latest, or one picked: the runs and the ones kept), what to show of it (보기)
@@ -1422,6 +1437,17 @@
     <b id="ask-yes-title"></b>
     <p id="ask-yes-text"></p>
     <div class="row"><button type="button" id="ask-yes-cancel">취소</button><button type="submit" class="primary" id="ask-yes-ok">확인</button></div>
+  </form>
+</div>
+<!-- 작업 가져오기 (work.js): what a work zip would bring in, asked before it is taken -->
+<div class="ask" id="work-import" role="dialog" aria-modal="true" aria-labelledby="work-import-title" hidden>
+  <form class="settings-form work-import-form" id="work-import-form">
+    <h2 id="work-import-title">작업 가져오기</h2>
+    <div class="note" id="work-import-meta"></div>
+    <div class="work-import-body" id="work-import-body"></div>
+    <div class="note">내 모션·세트는 지우거나 덮어쓰지 않습니다. 이름이 겹치면 사본으로 추가합니다.</div>
+    <div class="warn need-note" id="work-import-fail" hidden><span class="need-text"></span></div>
+    <div class="row"><button type="button" id="work-import-cancel">취소</button><button type="submit" class="primary" id="work-import-ok">가져오기</button></div>
   </form>
 </div>
 <!-- 설정 (settings.js): the AI connection of 모션 만들기, kept by the server in .env.local; the key never comes back -->

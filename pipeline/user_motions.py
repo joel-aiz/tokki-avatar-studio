@@ -237,19 +237,25 @@ def _check_graphics(motion, graphics):
         raise ValueError(f"모션의 그림에 없는 조각의 트랙이 있습니다: {', '.join(stray[:3])}")
 
 
-def import_(data):
-    """Keep a record that export gave (on this Mac or another) as a motion of its own and give its name: the
-    record's name when no motion has it, else name_2, name_3, ... (an import never replaces a motion). The graphics
-    of its motion must be clean (motion_graphics.check_defs) and the tracks of a graphic must belong to one it has."""
+def check_import(data):
+    """The Motion of a record import_ would keep, nothing written; ValueError (Korean) for one it would refuse."""
     if not isinstance(data, dict):
         raise ValueError("가져올 모션 파일이 아닙니다")
     _check_name(data.get("name"))
-    edit, request, base = data.get("edit", {}), data.get("request", ""), data.get("base")
-    _check_fields(data.get("label"), data.get("kind"), edit, request, base)
+    _check_fields(data.get("label"), data.get("kind"), data.get("edit", {}), data.get("request", ""), data.get("base"))
     if not isinstance(data.get("motion"), dict):
         raise ValueError("모션 데이터가 없습니다")
     motion = _motion_of(data)
     _check_graphics(motion, data["motion"].get("graphics"))
+    return motion
+
+
+def import_(data):
+    """Keep a record that export gave (on this Mac or another) as a motion of its own and give its name: the
+    record's name when no motion has it, else name_2, name_3, ... (an import never replaces a motion). The graphics
+    of its motion must be clean (motion_graphics.check_defs) and the tracks of a graphic must belong to one it has."""
+    motion = check_import(data)
+    edit, request, base = data.get("edit", {}), data.get("request", ""), data.get("base")
     name = _free_name(data["name"])
     save(name, data["label"], data["kind"], dataclasses.replace(motion, name=name), edit, request, base)
     return name

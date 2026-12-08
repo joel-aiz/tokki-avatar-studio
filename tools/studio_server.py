@@ -202,6 +202,18 @@ API (JSON)
                               the motions' pieces (rigged/) or the drafts (build/): what it reads is settings and motions
                               only. 400 in Korean for a file that cannot be read or written; JSON from this server's own
                               page only, as 모션 만들기's POSTs
+  POST /api/import/work/check {"zip": a work zip in base64} -> {"manifest": {"app", "made"}, "catalog": {"zip",
+                              "current", "same"}, "entries": [{"group": accessory|hair|type|motion|set, "key", "name",
+                              "state": new|same|differs|copy|skip, "note"}], "skipped": [names no work has]}: what
+                              작업 가져오기 would take (work_import_plan), nothing written. Item settings only from a zip
+                              made on the catalog version in use; 400 in Korean for a file that is no work zip
+  POST /api/import/work       {"zip", "take": [keys of "differs" pieces to take]} -> {"added": {group: n}, "renamed":
+                              [{"group", "from", "to"}], "job": the items rigged again or null, "plan"}: the new pieces
+                              and the copies (a motion or a set whose name is taken: u_x_2, id-2) written, the
+                              "differs" taken; nothing deleted or replaced but what was taken (work_import_apply).
+                              Both JSON from this server's own page only, as 모션 만들기's POSTs
+  GET  /api/export/recent     {"exports": [{"path", "kind": folder|work, "at"}]}: the newest 10 exports (dated folders
+                              and work zips), for 작업 ▾ (the path is what POST /api/export/reveal takes)
   POST /api/export/reveal     {"path": an export's "path" or "folder"} -> {"revealed": path}: that file shown selected in
                               the Finder (open -R), or that folder opened; only output/<YYYY-MM-DD_NN>, a <motion>.json /
                               .gif in it and output/work-<YYYY-MM-DD_NN>.zip, there (400 in Korean for any other path, one
@@ -286,7 +298,7 @@ API (JSON)
                               `window.AVATAR_APP = null;`: the page (catalog/viewer.html) reads it before its scripts
 
 The Mac app (AVATAR_APP=1, APP_MODE: read once, as the module is imported) leaves some features out: the 연기 group (액팅,
-채팅), the 출시 group (점검, 패키지), the 움직임 group's 모아보기 and the 점검 button of the 움직임 > 아바타 tab with the
+채팅), the 출시 group (점검, 패키지), the 도구 group's 모아보기 and the 점검 button of the 모션 > 아바타 모션 tab with the
 badges on its cards (they need Node and Chrome, the model servers or the Rust build). The page does not draw them
 (catalog/studio/main.js, checks.js) and app_blocked answers their requests, whatever the method, 404
 {"error": "앱에 없는 기능입니다"} before anything else is read (APP_LEFT_OUT):
@@ -299,15 +311,18 @@ badges on its cards (they need Node and Chrome, the model servers or the Rust bu
   /api/lab/*, /lab/*      모아보기 (POST /api/lab/joints/package, GET /lab/joints/)
 and a POST /api/jobs of a kind of job the page would queue only from them (APP_LEFT_OUT_ACTIONS: "check", "checkall",
 "package"). What the tabs that stay call is never refused: /api/jobs (generate, delete), /api/manifest, /api/sets,
-/api/motion-types, /api/rig*, /api/motion-*, /api/item-*, /api/user-motions*, /api/export/*, /api/lottie-release*, /api/catalogs*, /api/timing
+/api/motion-types, /api/rig*, /api/motion-*, /api/item-*, /api/user-motions*, /api/export/*, /api/import/work*, /api/lottie-release*, /api/catalogs*, /api/timing
 and the pages and files. Without AVATAR_APP nothing here is refused: the studio is as it was.
 """
 import argparse
+import base64
+import binascii
 import copy
 import dataclasses
 import datetime
 import errno
 import hashlib
+import io
 import json
 import math
 import os
@@ -757,6 +772,15 @@ def work_files(version):
     return [(name, path) for name, path in found if path.is_file()]
 
 
+def version_number(version):
+    """The catalog version (meta.json's "version", as the master catalog names it) of a version folder; "" when unknown."""
+    try:
+        number = json.loads((version / "meta.json").read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError, AttributeError):
+        number = None
+    return number if isinstance(number, str) else ""
+
+
 def work_zip_file(today=None):
     """(name, the file open for writing) of the day's next work zip: work-<YYYY-MM-DD>_01.zip, _02... Created, not
     checked for (export_folder's rule): two exports at once take two numbers. ValueError, Korean, when the day has 999,
@@ -792,13 +816,7 @@ def export_work(today=None):
             continue
         except OSError:
             raise ValueError(f"{name}을(를) 읽지 못했습니다") from None
-    catalog = None
-    if version is not None:
-        try:
-            number = json.loads((version / "meta.json").read_text(encoding="utf-8")).get("version")
-        except (OSError, ValueError, AttributeError):
-            number = None
-        catalog = {"name": version.name, "version": number if isinstance(number, str) else ""}
+    catalog = None if version is None else {"name": version.name, "version": version_number(version)}
     names = ["manifest.json", *contents]
     manifest = {"app": os.environ.get("APP_VERSION") or repository_commit(),
                 "made": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "catalog": catalog,
@@ -814,6 +832,298 @@ def export_work(today=None):
         raise ValueError(export_denied() if isinstance(e, PermissionError)
                          else f"{zip_name}을(를) {OUTPUT_DIR.name}에 쓰지 못했습니다") from None
     return {"path": f"{OUTPUT_DIR.name}/{zip_name}", "files": names}
+
+
+# ---------------------------------------------------------------- 작업 가져오기: another designer's work zip taken in
+# The zip 작업 내보내기 wrote (on this Mac or another), sent by the page as base64 in JSON. Asked first (check): what is in
+# it and how each piece stands against this studio's; then taken (apply) with the pieces the person chose. Nothing is
+# ever deleted, and a motion or a set is never replaced: one whose name is taken comes in as a copy (u_x_2, id-2). An item
+# setting both sides have and that differs stays as it is here unless the person chose the zip's. Item settings come in
+# only when the zip was made on the catalog version in use (they fit the drawings of that version). A piece that cannot
+# be taken (an item the catalog has not got, a motion this studio cannot read) is left out with its reason; a zip that
+# is none, or a file in it that is not JSON, refuses it all, nothing written.
+WORK_IMPORT_ZIP_MAX = 32 << 20     # the zip itself
+WORK_IMPORT_BODY_MAX = 44 << 20    # {"zip": its base64, "take": [...]}
+WORK_IMPORT_FILES_MAX = 2000       # files in it
+WORK_IMPORT_FILE_MAX = 16 << 20    # one file unpacked (a motion: USER_MOTION_BODY_MAX)
+WORK_IMPORT_TOTAL_MAX = 128 << 20  # all unpacked
+WORK_GROUPS = {"accessory": "악세사리·바디템 모션 설정", "hair": "헤어 모션 설정", "type": "스페셜 아이템 모션 타입",
+               "motion": "내가 만든 모션", "set": "세트"}
+WORK_NOT_ZIP = "작업 zip이 아닙니다. 「작업 내보내기」로 만든 work-날짜_번호.zip을 골라 주세요"
+
+
+def work_zip_of(body):
+    """The zip's bytes of a check's or an apply's body ({"zip": base64}); ValueError (Korean) otherwise."""
+    data = body.get("zip") if isinstance(body, dict) else None
+    if not isinstance(data, str) or not data:
+        raise ValueError("zip: 작업 zip 파일(base64)이 없습니다")
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (ValueError, binascii.Error):
+        raise ValueError(WORK_NOT_ZIP) from None
+    if len(raw) > WORK_IMPORT_ZIP_MAX:
+        raise ValueError(f"작업 zip이 너무 큽니다 ({WORK_IMPORT_ZIP_MAX >> 20} MB까지)")
+    return raw
+
+
+def read_work_zip(raw):
+    """What a work zip holds: {"manifest", "accessory", "hair", "types" (dicts or None), "reviewed" (["slot/item"]),
+    "motions" ({name: record}), "sets" ({id: record}), "skipped" (names in it that are no part of a work)}. Only the
+    names 작업 내보내기 writes are read (no path is ever made of a name); ValueError (Korean) for a file that is no zip
+    of a work, one too big, and a file in it that is not JSON."""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(raw))
+    except (zipfile.BadZipFile, ValueError):
+        raise ValueError(WORK_NOT_ZIP) from None
+    with z:
+        infos = [i for i in z.infolist() if not i.is_dir()]
+        if len(infos) > WORK_IMPORT_FILES_MAX:
+            raise ValueError(f"작업 zip에 파일이 너무 많습니다 ({WORK_IMPORT_FILES_MAX}개까지)")
+        if sum(i.file_size for i in infos) > WORK_IMPORT_TOTAL_MAX:
+            raise ValueError(f"작업 zip을 풀면 너무 큽니다 ({WORK_IMPORT_TOTAL_MAX >> 20} MB까지)")
+
+        def read(info):
+            if info.file_size > WORK_IMPORT_FILE_MAX:
+                raise ValueError(f"{info.filename[:80]}: 파일이 너무 큽니다 ({WORK_IMPORT_FILE_MAX >> 20} MB까지)")
+            try:
+                with z.open(info) as f:
+                    data = f.read(WORK_IMPORT_FILE_MAX + 1)  # (the size the zip says is not trusted)
+            except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, EOFError):
+                raise ValueError(f"{info.filename[:80]}을(를) 풀지 못했습니다") from None
+            if len(data) > WORK_IMPORT_FILE_MAX:
+                raise ValueError(f"{info.filename[:80]}: 파일이 너무 큽니다 ({WORK_IMPORT_FILE_MAX >> 20} MB까지)")
+            try:
+                return json.loads(data.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                raise ValueError(f"{info.filename[:80]}이(가) JSON이 아닙니다") from None
+
+        work = {"manifest": None, "accessory": None, "hair": None, "types": None, "reviewed": [], "motions": {},
+                "sets": {}, "skipped": []}
+        single = {"manifest.json": "manifest", "catalog/accessory_parts.json": "accessory",
+                  "catalog/hair_motion.json": "hair", "settings/motion_types.json": "types"}
+        for info in infos:
+            name = info.filename
+            folder, _, file = name.partition("/")
+            stem = file[:-5] if file.endswith(".json") else None
+            if name in single:
+                work[single[name]] = read(info)
+            elif name == f"catalog/{catalog_store.REVIEWED}":
+                items = read(info)
+                items = items.get("items") if isinstance(items, dict) else None
+                work["reviewed"] = [i for i in items if isinstance(i, str)] if isinstance(items, list) else []
+            elif folder == "user_motions" and stem and user_motions.is_user_name(stem):
+                work["motions"][stem] = read(info)
+            elif folder == "sets" and stem and SET_ID.fullmatch(stem):
+                work["sets"][stem] = read(info)
+            else:
+                work["skipped"].append(name[:120])
+    if not isinstance(work["manifest"], dict):
+        raise ValueError(WORK_NOT_ZIP)
+    for key in ("accessory", "hair", "types"):
+        if work[key] is not None and not isinstance(work[key], dict):
+            raise ValueError(f"{key}: 설정 파일이 JSON 객체가 아닙니다")
+    return work
+
+
+def work_entry(group, key, name, state, note=""):
+    """One piece of a work: its group (WORK_GROUPS), its key (what the person's choice names), its name, and its state:
+    "new" (this studio has none), "same" (this studio has it as it is), "differs" (an item setting both have, not the
+    same: taken only when chosen), "copy" (a motion or a set whose name is taken: comes in under another) or "skip"
+    (cannot be taken: the note says why)."""
+    return {"group": group, "key": key, "name": name, "state": state, "note": note}
+
+
+def work_import_plan(work):
+    """{"manifest", "catalog": {"zip", "current", "same"}, "entries": [work_entry], "skipped"}: a work zip's pieces
+    against this studio's (work_import_check's answer, and what work_import_apply takes from)."""
+    catalog = Catalog()
+    manifest = work["manifest"]
+    zip_catalog = manifest.get("catalog") if isinstance(manifest.get("catalog"), dict) else {}
+    zip_version = zip_catalog.get("version") if isinstance(zip_catalog.get("version"), str) else ""
+    active = catalog_store.active()
+    current = version_number(active) if active is not None and catalog_store.is_version(active) else ""
+    same_catalog = bool(zip_version) and zip_version == current
+    other_catalog = (f"카탈로그 버전이 달라 가져오지 않습니다 (zip {zip_version or '모름'}, 지금 {current or '모름'}). "
+                     "zip과 같은 버전으로 바꾼 뒤 다시 가져오세요")
+    entries = []
+
+    def settings(group, got, here, slot_of, check, same):
+        for item, value in (got or {}).items():
+            key = f"{group}/{item}"
+            if not same_catalog:
+                entries.append(work_entry(group, key, item, "skip", other_catalog))
+                continue
+            slot = slot_of(item)
+            if slot is None:
+                entries.append(work_entry(group, key, item, "skip", "이 카탈로그에 없는 아이템입니다"))
+                continue
+            problems = check(item, value)
+            if problems:
+                entries.append(work_entry(group, key, item, "skip", f"설정을 읽을 수 없습니다: {problems[0][:120]}"))
+                continue
+            state = "new" if item not in here else "same" if same(here[item], value) else "differs"
+            entries.append({**work_entry(group, key, item, state), "slot": slot})
+
+    accessory_slot = lambda item: next((s for s in ITEM_SLOTS if catalog.item(s, item)), None)  # noqa: E731
+    settings("accessory", work["accessory"], accessories.load(accessories.ACCESSORY_PARTS), accessory_slot,
+             lambda item, rules: accessories.errors({item: rules}, catalog) if isinstance(rules, dict) and rules
+             else ["설정이 비어 있습니다"], lambda a, b: a == b)
+
+    def hair_check(item, value):
+        try:
+            hair_motion.clean_settings(value)
+        except ValueError as e:
+            return [str(e)]
+        return []
+
+    def hair_same(a, b):
+        try:
+            return hair_motion.clean_settings(a) == hair_motion.clean_settings(b)
+        except ValueError:
+            return False
+    settings("hair", work["hair"], hair_motion.load(hair_motion.HAIR_MOTION),
+             lambda item: hair_motion.HAIR_SLOT if catalog.item(hair_motion.HAIR_SLOT, item) else None,
+             hair_check, hair_same)
+    types_here = motion_types.load()
+    for item, value in (work["types"] or {}).items():  # (the data folder's: not of a catalog version, but of its items)
+        key = f"type/{item}"
+        problems = motion_types.errors({item: value}, catalog)
+        if problems:
+            entries.append(work_entry("type", key, item, "skip", problems[0][:160]))
+        else:
+            state = "new" if item not in types_here else "same" if types_here[item] == value else "differs"
+            entries.append(work_entry("type", key, item, state))
+    for name, record in work["motions"].items():
+        key = f"motion/{name}"
+        label = record.get("label") if isinstance(record, dict) and isinstance(record.get("label"), str) else ""
+        shown = f"{label.strip()[:40]} ({name})" if label.strip() else name
+        try:
+            if not isinstance(record, dict) or record.get("name") != name:
+                raise ValueError("파일 이름과 모션 이름이 맞지 않습니다")
+            user_motions.check_import(record)
+        except ValueError as e:
+            entries.append(work_entry("motion", key, shown, "skip", f"모션을 읽을 수 없습니다: {str(e)[:120]}"))
+            continue
+        path = user_motions.USER_MOTIONS_DIR / f"{name}.json"
+        try:
+            here = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+        except (OSError, ValueError):
+            here = {}  # (a file of that name this studio cannot read: the zip's comes in beside it)
+        entries.append(work_entry("motion", key, shown, "new" if here is None else "same" if here == record else "copy"))
+    sets_here = {s["id"]: s for s in list_sets()}
+    for set_id, record in work["sets"].items():
+        key = f"set/{set_id}"
+        try:
+            clean = clean_set(set_id, record)
+        except ValueError as e:
+            entries.append(work_entry("set", key, set_id, "skip", f"세트를 읽을 수 없습니다: {str(e)[:120]}"))
+            continue
+        here = sets_here.get(set_id)
+        shown = f"{clean['name']} ({set_id})"
+        if here is None and (SETS_DIR / f"{set_id}.json").exists():
+            here = {}  # (a file this studio cannot read: not replaced)
+        entries.append(work_entry("set", key, shown, "new" if here is None else "same" if here == clean else "copy"))
+    return {"manifest": {"app": str(manifest.get("app") or "")[:40], "made": str(manifest.get("made") or "")[:40]},
+            "catalog": {"zip": zip_version, "current": current, "same": same_catalog},
+            "entries": entries, "skipped": work["skipped"][:50]}
+
+
+def work_import_check(body):
+    """POST /api/import/work/check {"zip": base64} -> work_import_plan's answer: nothing written."""
+    return work_import_plan(read_work_zip(work_zip_of(body)))
+
+
+def free_set_id(set_id):
+    """set_id, or set_id-2, set_id-3, ... (the first no set has), within SET_ID's length."""
+    n, candidate = 1, set_id
+    while (SETS_DIR / f"{candidate}.json").exists():
+        n += 1
+        suffix = f"-{n}"
+        candidate = set_id[:64 - len(suffix)] + suffix
+    return candidate
+
+
+def work_import_apply(body):
+    """POST /api/import/work {"zip": base64, "take": [the keys of "differs" pieces to take the zip's]} -> {"added":
+    {group: count}, "renamed": [{"group", "from", "to"}], "job" (the items whose settings came in rigged again, a
+    generate job as a save's; None for none), "plan" (work_import_plan's answer, read again now)}. The pieces new here
+    and the copies come in; "same" and "skip" do not; "differs" only when taken."""
+    take = body.get("take", []) if isinstance(body, dict) else []
+    if not isinstance(take, list) or not all(isinstance(k, str) for k in take):
+        raise ValueError("take: 가져올 항목의 키 목록이어야 합니다")
+    work = read_work_zip(work_zip_of(body))
+    plan = work_import_plan(work)
+    taken = [e for e in plan["entries"] if e["state"] in ("new", "copy") or (e["state"] == "differs" and e["key"] in take)]
+    added, renamed, items = {g: 0 for g in WORK_GROUPS}, [], []
+    reviewed = set(work["reviewed"])
+    picked = lambda group: [e for e in taken if e["group"] == group]  # noqa: E731
+    if picked("accessory") or picked("hair"):
+        with item_motion_lock:
+            if picked("accessory"):
+                config = accessories.load(accessories.ACCESSORY_PARTS)
+                for e in picked("accessory"):
+                    config[e["name"]] = work["accessory"][e["name"]]
+                write_accessory_parts(config)
+            for e in picked("hair"):
+                hair_motion.save_settings(e["name"], work["hair"][e["name"]])
+            for e in picked("accessory") + picked("hair"):
+                key = f"{e['slot']}/{e['name']}"
+                if key in reviewed:
+                    mark_item_reviewed(key)
+                items.append((e["slot"], e["name"]))
+                added[e["group"]] += 1
+    if picked("type"):
+        with motion_types_lock:
+            config = motion_types.load()
+            for e in picked("type"):
+                config[e["name"]] = work["types"][e["name"]]
+                added["type"] += 1
+            motion_types.save(config)
+    for e in picked("motion"):
+        name = e["key"].split("/", 1)[1]
+        got = user_motions.import_(work["motions"][name])
+        added["motion"] += 1
+        if got != name:
+            renamed.append({"group": "motion", "from": name, "to": got})
+    for e in picked("set"):
+        set_id = e["key"].split("/", 1)[1]
+        got = free_set_id(set_id)
+        save_set(got, {**work["sets"][set_id], "id": got})
+        added["set"] += 1
+        if got != set_id:
+            renamed.append({"group": "set", "from": set_id, "to": got})
+    job = new_job(items, None, True, f"작업 가져오기: 아이템 {len(items)}개") if items else None
+    return {"added": added, "renamed": renamed, "job": summary(job) if job else None,
+            "plan": work_import_plan(work)}
+
+
+# 내보내기: the exports there are, newest first (GET /api/export/recent), for 작업 ▾'s 「최근 내보낸 것」: the dated folders
+# (Lottie · GIF · Lottie 릴리즈) and the work zips, each by the path POST /api/export/reveal takes
+RECENT_EXPORTS = 10
+
+
+def recent_exports():
+    """{"exports": [{"path", "kind": "folder" | "work", "at": seconds}]}, RECENT_EXPORTS at most; none when the folder is
+    not there or cannot be read."""
+    found = []
+    try:
+        children = list(OUTPUT_DIR.iterdir()) if OUTPUT_DIR.is_dir() else []
+    except OSError:
+        children = []
+    for child in children:
+        if child.is_symlink():
+            continue
+        kind = "folder" if child.is_dir() and EXPORT_FOLDER.fullmatch(child.name) else \
+            "work" if child.is_file() and WORK_ZIP.fullmatch(child.name) else None
+        if kind is None:
+            continue
+        try:
+            at = child.stat().st_mtime
+        except OSError:
+            continue
+        found.append({"path": f"{OUTPUT_DIR.name}/{child.name}", "kind": kind, "at": at})
+    found.sort(key=lambda e: (e["at"], e["path"]), reverse=True)
+    return {"exports": found[:RECENT_EXPORTS]}
 
 
 # 내보내기's notice pressed: what was exported shown in the Finder (POST /api/export/reveal). Only what the exports write:
@@ -1144,7 +1454,8 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif",
                 "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
-                "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release")
+                "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/import/work/check",
+                "/api/import/work")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -4372,6 +4683,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(job) if job else self.send_json({"error": "no such job"}, HTTPStatus.NOT_FOUND)
         if path == "/api/sets":
             return self.send_json({"sets": list_sets()})
+        if path == "/api/export/recent":
+            return self.send_json(recent_exports())
         if path == "/api/chat/options":
             return self.send_json(chat_options())
         if path == "/api/motion-types":
@@ -4470,6 +4783,7 @@ class Handler(SimpleHTTPRequestHandler):
                  "/api/motion-create/import": CREATE_BODY_MAX,   # (a Lottie is often over 1 MB)
                  "/api/motion-create/export-gif": MAX_EXPORT,    # (the Lottie the Lottie export takes)
                  "/api/user-motions": USER_MOTION_BODY_MAX,
+                 "/api/import/work/check": WORK_IMPORT_BODY_MAX, "/api/import/work": WORK_IMPORT_BODY_MAX,
                  "/api/catalogs/load": CATALOG_BODY_MAX}.get(self.path, MAX_BODY)  # (a master catalog: 10 MB)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
@@ -4512,6 +4826,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
                        "/api/export/work": lambda body: export_work(),
+                       "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,
                        "/api/item-motion/item": item_motion_info, "/api/item-motion/preview": item_motion_preview,
                        "/api/item-motion/save": item_motion_save}[self.path]
                 return self.send_json(act(body))
