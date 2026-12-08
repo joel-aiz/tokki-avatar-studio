@@ -97,7 +97,7 @@ def test_an_item_that_cannot_be_rigged_is_reported_and_the_rest_written(tmp_path
 def test_the_test_combinations_include_a_face_coloring_sharing_its_rig():
     cat = Catalog()
     combos = engine_bundle.fixture_combos(cat)
-    assert set(combos) == {"basic", "coat", "gloves", "sleeveless", "coloring"}
+    assert set(combos) == {"basic", "coat", "gloves", "sleeveless", "coloring", "mask"}
     face = combos["coloring"]["faceexpression"]
     assert face != combos["basic"]["faceexpression"]
     assert catalog_rig.shared_rigs(cat)[f"faceexpression/{face}"] == f"faceexpression/{combos['basic']['faceexpression']}"
@@ -873,6 +873,54 @@ def test_the_motions_references_leave_the_acting_ones_as_they_are(tmp_path):
     assert {p["motion"] for p in picks} == set(engine_bundle.CODE_MOTIONS)
     frames = json.loads((tmp_path / "motions" / "smile__human.frames.json").read_text())
     assert len(frames["frames"]) == engine_bundle.code_motion("smile").frames + 1
+
+
+MASK = {**BASIC, "faceitem": "faceitem015"}  # (catalog/fixes.json: it covers the eyes)
+
+
+def _mask_bundle(tmp_path):
+    cat = Catalog()
+    keys = [f"{s}/{i}" for s, i in cat.selected_items(MASK)] + ["faceitem/faceitem001"]
+    manifest = engine_bundle.write_bundle(cat, keys, tmp_path / "b")
+    return cat, manifest
+
+
+def test_the_manifest_tells_the_face_items_and_their_fade(tmp_path):
+    import fragments
+    _, man = _mask_bundle(tmp_path)
+    assert man["items"]["faceitem/faceitem015"]["coversEyes"] is True
+    assert man["items"]["faceitem/faceitem001"]["coversEyes"] is False  # (glasses: dimmed less, as a face item)
+    assert all("coversEyes" not in e for k, e in man["items"].items() if not k.startswith("faceitem/"))
+    assert man["faceFade"] == {"slot": "faceitem", "eyeCover": fragments.EYE_COVER_FADE, "faceItem": fragments.FACE_ITEM_FADE}
+    assert json.loads((tmp_path / "b" / "manifest.json").read_text())["faceFade"] == man["faceFade"]
+
+
+def test_eye_cover_values_follow_the_fade_keys():
+    fade = {"opacity": 10, "frames": 6}
+    assert engine_bundle.eye_cover_values(None, 60, fade) is None
+    v = engine_bundle.eye_cover_values([10, 40], 60, fade)
+    assert len(v) == 61
+    assert v[:5] == [100] * 5 and v[10:41] == [10] * 31 and v[46:] == [100] * 15
+    assert abs(v[7] - 55) < 1e-9 and abs(v[43] - 55) < 1e-9
+    assert engine_bundle.eye_cover_values([0, 60], 60, fade) == [10] * 61
+
+
+def test_the_fade_picks_carry_the_face_items_opacity(tmp_path):
+    cat, man = _mask_bundle(tmp_path)
+    manifest, shared, packs = engine_bundle.load_bundle(tmp_path / "b")
+    pkg = engine_bundle.assemble(cat, manifest, shared, packs, MASK)
+    faces = engine_bundle.fade_items(manifest, pkg)
+    index = next(i for i, it in enumerate(pkg["items"]) if it["slot"] == "faceitem")
+    assert faces == {index: "eyeCover"}
+    picks = engine_bundle.motion_fixtures(tmp_path, ("smile", "idle"), {"mask": faces})
+    fade = json.loads((tmp_path / "motions" / "smile.fade.json").read_text())
+    assert json.loads((tmp_path / "motions" / "idle.fade.json").read_text()) == {"eyeCover": None, "faceItem": None}
+    masked = [p for p in picks if p["combo"] == "mask"]
+    assert masked and all(p["motion"] in engine_bundle.FADE_PICK_MOTIONS for p in masked)
+    for p in masked:
+        assert p["itemOpacity"] == {str(index): fade["eyeCover"][p["frame"]]}
+    assert any(p["itemOpacity"][str(index)] < 100 for p in masked) and any(p["itemOpacity"][str(index)] == 100 for p in masked)
+    assert all("itemOpacity" not in p for p in picks if p["combo"] in engine_bundle.MOTION_PICK_COMBOS)
 
 
 # the acting gestures whose clip is not what the rules filter out of the motion clip it comes from:

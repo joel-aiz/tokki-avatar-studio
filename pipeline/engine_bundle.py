@@ -616,24 +616,73 @@ def motion_frames(m):
 
 
 MOTION_PICK_COMBOS = ("basic", "coat")  # the combinations the motions' pictures are compared on
+FADE_PICK_MOTIONS = ("smile", "cry", "angry")  # the motions the face items' fade is drawn on
+FADE_PICK_COMBOS = ("gloves", "mask")  # (glasses: dimmed as a face item; a mask over the eyes: nearly gone)
 
 
-def motion_fixtures(out, motions=CODE_MOTIONS):
+def eye_cover_values(face_span, last, fade):
+    """The opacity of a face item fading by `fade` over a motion whose last frame is `last`, at every frame 0..last
+    (fragments.eye_cover_opacity's keys read in straight lines between them); None: no fade (no face span)."""
+    import fragments
+    prop = fragments.eye_cover_opacity(tuple(face_span) if face_span else None, last, fade)
+    if prop is None:
+        return None
+    if not prop["a"]:
+        return [prop["k"]] * (last + 1)
+    keys = [(k["t"], k["s"][0]) for k in prop["k"]]
+    out = []
+    for f in range(last + 1):
+        if f <= keys[0][0]:
+            out.append(keys[0][1])
+            continue
+        for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+            if t0 <= f <= t1:
+                out.append(v0 + (v1 - v0) * (f - t0) / (t1 - t0) if t1 > t0 else v1)
+                break
+        else:
+            out.append(keys[-1][1])
+    return out
+
+
+def motion_fade(m, manifest_fade=None):
+    """{"eyeCover": [...] or None, "faceItem": [...] or None}: a motion's fade of the face items, every frame."""
+    import fragments
+    fades = manifest_fade or {"eyeCover": fragments.EYE_COVER_FADE, "faceItem": fragments.FACE_ITEM_FADE}
+    return {k: eye_cover_values(m.face_span, m.frames, fades[k]) for k in ("eyeCover", "faceItem")}
+
+
+def fade_items(manifest, pkg):
+    """{item index: "eyeCover" | "faceItem"} of an assembled package's face items (the slot of the manifest's
+    faceFade), as the engine finds them."""
+    slot = manifest.get("faceFade", {}).get("slot")
+    out = {}
+    for i, it in enumerate(pkg["items"]):
+        if it["slot"] == slot:
+            key = f"{it['slot']}/{it['item']}"
+            entry = manifest["items"][manifest["aliases"].get(key, key)]
+            out[i] = "eyeCover" if entry.get("coversEyes") else "faceItem"
+    return out
+
+
+def motion_fixtures(out, motions=CODE_MOTIONS, fades=None):
     """The fixed motions' references (out/motions/): <name>__<type>.frames.json, every frame of the motion's version
-    for the motion type from its tracks (motion_frames: not from the clip the bundle has), and picks.json
-    (motion_picks)."""
+    for the motion type from its tracks (motion_frames: not from the clip the bundle has), <name>.fade.json (the face
+    items' fade: motion_fade) and picks.json (motion_picks; fades: {combo: fade_items} of FADE_PICK_COMBOS)."""
     out = Path(out)
     for name in motions:
         m = code_motion(name)
         for t in motion_types.TYPES:
             _write(out / "motions" / f"{name}__{t}.frames.json",
                    {"fps": MOTION_FPS, "frames": motion_frames(motion_types.variant(m, t))})
-    return motion_picks(out, motions)
+        _write(out / "motions" / f"{name}.fade.json", motion_fade(m))
+    return motion_picks(out, motions, fades)
 
 
-def motion_picks(out, motions=CODE_MOTIONS):
+def motion_picks(out, motions=CODE_MOTIONS, fades=None):
     """[{"motion", "combo", "frame"}] of the frames the engine's pictures of the motions are compared at (written to
-    out/motions/picks.json): on each of MOTION_PICK_COMBOS, the first frame, the middle of the face span and the last."""
+    out/motions/picks.json): on each of MOTION_PICK_COMBOS, the first frame, the middle of the face span and the last.
+    With fades ({combo: fade_items}), FADE_PICK_MOTIONS on those combinations too, also halfway into the fade, each
+    with "itemOpacity": {item index: the face item's opacity at that frame}."""
     picks = []
     for name in motions:
         m = code_motion(name)
@@ -641,6 +690,13 @@ def motion_picks(out, motions=CODE_MOTIONS):
         for combo in MOTION_PICK_COMBOS:
             for frame in sorted({0, int(on + off) // 2, m.frames}):
                 picks.append({"motion": name, "combo": combo, "frame": frame})
+        if name not in FADE_PICK_MOTIONS:
+            continue
+        fade = motion_fade(m)
+        for combo, items in (fades or {}).items():
+            for frame in sorted({0, max(0, int(on) - 3), int(on + off) // 2, m.frames}):
+                opacity = {str(i): fade[kind][frame] for i, kind in items.items() if fade[kind] is not None}
+                picks.append({"motion": name, "combo": combo, "frame": frame, "itemOpacity": opacity})
     _write(Path(out) / "motions" / "picks.json", picks)
     return picks
 
@@ -756,7 +812,12 @@ def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None, moti
     out = Path(out)
     head_box = head_box or catalog_rig.reference_head_box(catalog)
     shared_rigs = catalog_rig.shared_rigs(catalog)
-    manifest = {"formatVersion": FORMAT_VERSION, "items": {}, "aliases": {}, "motions": {}}
+    import fragments
+    manifest = {"formatVersion": FORMAT_VERSION, "items": {}, "aliases": {}, "motions": {},
+                # the face items give way while a fixed motion's face is on (fragments.eye_cover_opacity): one over the
+                # eyes ("coversEyes" of its item) nearly gone, the others dimmed
+                "faceFade": {"slot": catalog_rig.EYE_COVER_SLOT, "eyeCover": fragments.EYE_COVER_FADE,
+                             "faceItem": fragments.FACE_ITEM_FADE}}
     for name in motions:
         clip = motion_clips(code_motion(name))
         file = f"motions/{name}.json"
@@ -784,6 +845,9 @@ def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None, moti
             continue
         digest = _write(out / file, pack)
         manifest["items"][source] = {"file": file, "sha256": digest, "motionType": item_motion_type(catalog, slot, item)}
+        if slot == catalog_rig.EYE_COVER_SLOT:
+            scene = catalog_rig.item_rig(catalog, slot, item, head_box)[0]  # (the pack does not carry what it covers)
+            manifest["items"][source]["coversEyes"] = bool(catalog_rig.covers_eyes(scene, slot, item))
         if each:
             each(source)
     _write(out / "catalog.json", catalog.raw)  # (with catalog/fixes.json applied, as the pipeline reads it)
@@ -872,6 +936,7 @@ def fixture_combos(catalog):
     face = combos["basic"]["faceexpression"]
     alias = next(k for k, v in sorted(catalog_rig.shared_rigs(catalog).items()) if v == f"faceexpression/{face}")
     combos["coloring"] = {**combos["basic"], "faceexpression": alias.split("/", 1)[1]}
+    combos["mask"] = {**combos["basic"], "faceitem": "faceitem015"}  # (over the eyes: catalog/fixes.json coversEyes)
     return combos
 
 
@@ -2036,8 +2101,11 @@ def write_fixtures(catalog, out):
     keys = sorted({f"{s}/{i}" for sel in combos.values() for s, i in catalog.selected_items(sel)} | set(ACCESSORY_ITEMS))
     write_bundle(catalog, keys, out / "bundle", motions=CODE_MOTIONS)
     manifest, shared, packs = load_bundle(out / "bundle")
+    fades = {}
     for cid, sel in combos.items():
         pkg = assemble(catalog, manifest, shared, packs, sel)
+        if cid in FADE_PICK_COMBOS:
+            fades[cid] = fade_items(manifest, pkg)
         _write(out / "combos" / f"{cid}.json", {
             "selection": sel, "package": pkg, "missing": pkg["missing"], "motionType": pkg["motionType"],
             "background": pkg["background"], "order": [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]]})
@@ -2045,7 +2113,7 @@ def write_fixtures(catalog, out):
     _write(out / "tables.json", rig_package.channel_tables())  # (the prototype, catalog/rig_engine.js, draws with these)
     _write(out / "face_cases.json", face_cases())
     acting_fixtures(out, catalog)
-    motion_fixtures(out)
+    motion_fixtures(out, fades=fades)
     planner_fixtures(out)
     judge_fixtures(out)
 

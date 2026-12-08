@@ -39,7 +39,7 @@ const puppeteer = require('../../tools/node_modules/puppeteer-core');
       const mine = picks.filter((p) => p.combo === combo)
         .map((p) => ({ name: `acting__${p.sample}__${p.who}__${p.frame}`, controls: frameAt(p.sample, p.who, p.frame) }))
         .concat(motionPicks.filter((p) => p.combo === combo)
-          .map((p) => ({ name: `motion__${p.motion}__${combo}__${p.frame}`, controls: motionFrameAt(p.motion, motionType, p.frame) })));
+          .map((p) => ({ name: `motion__${p.motion}__${combo}__${p.frame}`, controls: motionFrameAt(p.motion, motionType, p.frame), itemOpacity: p.itemOpacity })));
       const shots = await page.evaluate((pkg, tables, poses, mine) => {
         const engine = new RigEngine(pkg, tables);
         const canvas = document.createElement('canvas');
@@ -53,6 +53,7 @@ const puppeteer = require('../../tools/node_modules/puppeteer-core');
         }
         for (const p of mine) {
           const given = { bones: p.controls.bones || {}, morphs: p.controls.morphs || {}, opacity: p.controls.opacity || {}, tints: p.controls.tints || {} };
+          if (p.itemOpacity) given.itemOpacity = p.itemOpacity; // (the face items' fade of a fade pick)
           engine.controls = () => given;
           engine.draw(ctx, canvas.width, canvas.height);
           res[p.name] = { png: canvas.toDataURL('image/png'), controls: given };
