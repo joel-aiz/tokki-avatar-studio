@@ -9,8 +9,8 @@
     편집         pick items by editor tab; the avatar on the left updates
     세트         저장한 세트: named combinations kept in sets/ (저장하기, set file export/import); pick one to load
                  랜덤으로 만들기: a grid of random avatars (chosen slots can stay as they are); pick one, save it as a set
-  The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (아바타, 헤어, 악세사리, 바디템, 리깅, 모아보기, 히스토리), 연기 (액팅, 채팅),
-  출시 (점검, 패키지).
+  The tabs are grouped by what they are for: 아바타 (편집, 세트), 모션 (아바타 모션), 아이템 모션 (헤어, 악세사리, 바디템),
+  기록 (히스토리), 연기 (액팅, 채팅), 출시 (점검, 패키지), 도구 (리깅, 모아보기: to look at how the rig moves).
   The current combination is also kept in the page address (#...), so a reload
   or a bookmark reopens it.
 
@@ -94,7 +94,7 @@
   .modes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: -6px; border-bottom: 1px solid var(--line); }
   .modes button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted); }
   .modes button[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--accent); background: none; }
-  /* the tabs in groups (아바타, 움직임, 연기, 출시): a small name, then its tabs; a line between groups */
+  /* the tabs in groups (아바타, 모션, 아이템 모션, 기록, 연기, 출시, 도구): a small name, then its tabs; a line between groups */
   .mode-group { display: flex; align-items: center; gap: 2px; }
   .mode-group + .mode-group { border-left: 1px solid var(--line); padding-left: 10px; margin-left: 8px; }
   .mode-group-label { font-size: 11.5px; color: var(--muted); padding: 0 4px; white-space: nowrap; }
@@ -828,7 +828,18 @@
 <header><h1>Avatar Studio</h1><span id="meta"></span>
   <div class="catalog-menu" id="catalog-menu"></div>
   <div class="header-end header-actions">
-    <button type="button" id="btn-export-work" title="세트, 내가 만든 모션, 아이템 모션 설정을 zip 하나로 묶어 내보내기 폴더에 두고 Finder에서 보여 줍니다. 개발자에게 보낼 때 씁니다">작업 내보내기</button>
+    <!-- 작업 ▾ (work.js): the designer's work out to others (작업 내보내기) and in from them (작업 가져오기), the exports made -->
+    <div class="work-menu" id="work-menu">
+      <button type="button" id="btn-work-menu" aria-expanded="false" aria-controls="work-list" title="작업 zip 내보내기 · 가져오기, 최근 내보낸 것">작업 ▾</button>
+      <div class="catalog-list work-list" id="work-list" hidden>
+        <button type="button" class="catalog-pick" id="btn-export-work" title="세트, 내가 만든 모션, 아이템 모션 설정을 zip 하나로 묶어 내보내기 폴더에 두고 Finder에서 보여 줍니다. 개발자나 다른 디자이너에게 보낼 때 씁니다">작업 내보내기</button>
+        <button type="button" class="catalog-pick" id="btn-import-work" title="다른 사람이 「작업 내보내기」로 만든 zip을 골라, 무엇이 들어올지 먼저 보고 가져옵니다. 내 것은 지우거나 덮어쓰지 않습니다(다른 설정은 고른 것만 바꿉니다)">작업 가져오기…</button>
+        <hr>
+        <div class="work-recent-title">최근 내보낸 것</div>
+        <div class="work-recent" id="work-recent"></div>
+      </div>
+      <input type="file" id="work-import-file" accept=".zip,application/zip" hidden>
+    </div>
     <button type="button" id="btn-settings" title="모션 만들기가 AI를 부르는 방식(API 키 / 이 맥의 Claude Code), 모델, 최대 토큰">설정</button></div></header>
 <main class="layout">
   <!-- the tabs over both columns: each tab's preview and panel under them -->
@@ -836,13 +847,13 @@
     <div class="mode-group"><span class="mode-group-label">아바타</span>
       <button type="button" data-mode="edit" aria-pressed="true">편집</button>
       <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button></div>
-    <div class="mode-group"><span class="mode-group-label">움직임</span>
-      <button type="button" data-mode="motion" aria-pressed="false">아바타</button>
+    <div class="mode-group"><span class="mode-group-label">모션</span>
+      <button type="button" data-mode="motion" aria-pressed="false">아바타 모션</button></div>
+    <div class="mode-group"><span class="mode-group-label">아이템 모션</span>
       <button type="button" data-mode="hairitems" aria-pressed="false">헤어</button>
       <button type="button" data-mode="accitems" aria-pressed="false">악세사리</button>
-      <button type="button" data-mode="bodyitems" aria-pressed="false">바디템</button>
-      <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
-      <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
+      <button type="button" data-mode="bodyitems" aria-pressed="false">바디템</button></div>
+    <div class="mode-group"><span class="mode-group-label">기록</span>
       <button type="button" data-mode="history" aria-pressed="false">히스토리</button></div>
     <div class="mode-group"><span class="mode-group-label">연기</span>
       <button type="button" data-mode="acting" aria-pressed="false">액팅</button>

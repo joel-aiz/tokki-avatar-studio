@@ -118,7 +118,7 @@ def test_the_history_tab_lists_a_row_a_work_and_unfolds_its_versions():
     assert items == [("1", f"v1 · {when(t, '%H:%M')} · 불꽃 &lt;b&gt;크게&lt;/b&gt;"),
                      ("2", f"v2 · {when(t + 60, '%H:%M')} · 더 천천히"), ("3", f"v3 · {when(t + 125, '%H:%M')} · 조금 작게")], items
     assert out["folded"] == html
-    assert out["empty"] == ("<li class=\"history-work empty\">히스토리가 없습니다. 아바타 탭의 &#39;+&#39;에서 모션을 만들면 "
+    assert out["empty"] == ("<li class=\"history-work empty\">히스토리가 없습니다. 아바타 모션 탭의 &#39;+&#39;에서 모션을 만들면 "
                             "여기에 모입니다</li>"), out["empty"]
     # (a list that cannot be read is said in the list too; a server started before the tab is asked to start again)
     assert out["old"] == ("<li class=\"history-work empty\">히스토리를 불러오지 못했습니다. 스튜디오 서버가 이 기능보다 "
@@ -167,18 +167,20 @@ def test_opening_a_work_puts_its_drafts_in_the_history_and_plays_the_one_picked(
     assert any(t.startswith("이 작업의 시안을 읽지 못했습니다") for t in out["toasts"]), out["toasts"]
 
 
-def test_the_history_tab_comes_after_the_joints_lab():
+def test_the_tabs_are_grouped_by_what_they_are_for():
     html = (ROOT / "catalog" / "viewer.html").read_text()
     modes = re.findall(r'<button type="button" data-mode="(\w+)"', html)
-    assert modes == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history", "acting",
-                     "chat", "check", "package"], modes
+    assert modes == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "history", "acting", "chat",
+                     "check", "package", "rig", "lab"], modes
+    groups = re.findall(r'<span class="mode-group-label">([^<]+)</span>', html)
+    assert groups == ["아바타", "모션", "아이템 모션", "기록", "연기", "출시", "도구"], groups
     assert '<button type="button" data-mode="history" aria-pressed="false">히스토리</button>' in html
     assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
     boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()  # (the scripts' order: boot.js puts them in)
     assert boot.index('"studio/brief.js"') < boot.index('"studio/history.js"') < boot.index('"studio/main.js"')
-    assert "움직임 (아바타, 헤어, 악세사리, 바디템, 리깅, 모아보기, 히스토리)" in html
-    # (the 움직임 group: 아바타 first, then the items' tabs as 편집 groups them)
-    for mode, label in (("motion", "아바타"), ("hairitems", "헤어"), ("accitems", "악세사리"), ("bodyitems", "바디템")):
+    assert "모션 (아바타 모션), 아이템 모션 (헤어, 악세사리, 바디템)" in html
+    # (아바타 모션, then the items' tabs as 편집 groups them)
+    for mode, label in (("motion", "아바타 모션"), ("hairitems", "헤어"), ("accitems", "악세사리"), ("bodyitems", "바디템")):
         assert f'<button type="button" data-mode="{mode}" aria-pressed="false">{label}</button>' in html
 
 

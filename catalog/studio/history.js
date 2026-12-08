@@ -3,7 +3,7 @@
 // declares at its top level the others use.
 "use strict";
 
-  // ---------------------------------------------------------------- 히스토리 (mode "history", the 움직임 group's)
+  // ---------------------------------------------------------------- 히스토리 (mode "history", the 기록 group's)
   // The drafts the server keeps (GET api/motion-drafts: the newest DRAFTS_KEPT), a row a work: a first draft and every
   // draft gone on from it (이어서 고치기, 되돌리기), the newest work first. A row says when its newest draft was made, the
   // base (or 처음부터), the first request, v1~vN, 「연출안」 when a draft of it was made from a plan and the name it was
@@ -35,7 +35,7 @@
     const start = request.length > HISTORY_MISSED_CHARS ? request.slice(0, HISTORY_MISSED_CHARS) + "…" : request;
     return `${historyWhen(d.created).time} 시안${start ? `(${start})` : ""}`;
   }
-  const HISTORY_EMPTY = "히스토리가 없습니다. 아바타 탭의 '+'에서 모션을 만들면 여기에 모입니다";
+  const HISTORY_EMPTY = "히스토리가 없습니다. 아바타 모션 탭의 '+'에서 모션을 만들면 여기에 모입니다";
   const HISTORY_LOADING = "히스토리를 읽는 중…";
   const HISTORY_FAILED = "히스토리를 불러오지 못했습니다";
   // (a server started before the history tab has no list: 404. It is started again to have one)

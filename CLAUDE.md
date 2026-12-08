@@ -64,7 +64,7 @@
 
 종류를 새로 만들거나 바꾸거나 지우면 가이드의 종류 표와 사례도 함께 고친다.
 
-스튜디오 「헤어」 · 「악세사리」 · 「바디템」 탭(움직임 묶음, `catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이
+스튜디오 「헤어」 · 「악세사리」 · 「바디템」 탭(아이템 모션 묶음, `catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이
 만들고, 지금 쓰는 카탈로그 버전 폴더의 `accessory_parts.json`(헤어는 `hair_motion.json`)을 읽고 쓴다(`catalogs/<버전>/`). git의 `catalog/accessory_parts.json` ·
 `catalog/hair_motion.json`은 시험의 설정, 맥에서 처음 카탈로그를 불러올 때 복사하는 시작 설정이다(`accessory_parts.json`은 엔진 기준 파일
 `engine/scripts/fixtures.sh`의 설정이기도 하다).
@@ -197,7 +197,7 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
   `item_marks`)도 기호 칸이 정한다: 그 기호가 기호 칸에 없으면 카드에 「기호 칸에서 고르지 않아 빠집니다」로 빠져 보이고 만들기도 뺀다(`held_to_mark`).
   그 항목의 ✕는 기호 칸을 비우고 되돌리기는 다시 고른다. 그래서 디자이너가 뺀 기호를 가져온 기호로 되살리지 않는다.
 - 「이어서 고치기」의 이전 시안은 서버에 저장된 시안의 정리된 편집 층뿐이다. 요청 본문이 준 편집 층은 읽지 않는다.
-- 히스토리 탭(움직임 묶음, 모아보기 뒤)은 서버가 남긴 시안(`build/motion_drafts`)과 아이템 버전(`build/item_drafts`)을 `from`으로 이은 작업 단위로 함께 보이고, 누르면
+- 히스토리 탭(기록 묶음)은 서버가 남긴 시안(`build/motion_drafts`)과 아이템 버전(`build/item_drafts`)을 `from`으로 이은 작업 단위로 함께 보이고, 누르면
   만들기 화면(아이템 작업은 아이템 편집 화면)의 이력에 그 작업을 연다. 두 저장소의 작업 묶기는 `studio_server.works_of` 한 곳이다.
   시안 하나의 결과는 만들기 · 되돌리기 · 다시 열기 모두 `studio_server.draft_result` 한 곳에서 만든다. 결과에 칸을 더하면 여기서 더한다.
 - 가져온 Lottie가 베이스가 되면 그 이름은 `import:<id>`다(`build/motion_imports/`, 최근 20개). 베이스를 이름으로 찾는 곳은 모두 `studio_server.base_motion` 한 곳을 거치고 `all_motions()`로 직접 찾지 않는다.

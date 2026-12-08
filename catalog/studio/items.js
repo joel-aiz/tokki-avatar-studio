@@ -2,7 +2,7 @@
 // One of the studio's scripts (catalog/viewer.html loads them in order): they share one scope, so what one
 // declares at its top level the others use (it is loaded after plan.js: planChoice, planSame, planClone; itemedit.js,
 // after it, is the item editor's screen: its tab, its preview's switch, leaving it).
-// Two tabs of the 움직임 group, after 아바타, as 편집 groups the items: 악세사리 (헤드웨어 · 헤드템 · 페이스템) and 바디템
+// Tabs of the 아이템 모션 group (after 헤어), as 편집 groups the items: 악세사리 (헤드웨어 · 헤드템 · 페이스템) and 바디템
 // (아이템 · 백아이템), one panel (#panel-items) with the slots of the tab open (ITEM_TABS). The list: the items of those
 // slots, those with a motion badged (모션), those the catalog version in use added badged 신규 (and filtered by 신규, shown
 // when something is new) and those to realign badged 다시 맞춰야 함 (manifest.catalog, api/manifest: its settings may not fit
