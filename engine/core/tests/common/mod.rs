@@ -8,8 +8,17 @@ pub fn out_dir() -> PathBuf {
     dir
 }
 
-/// Every file of the bundle, by its path in the bundle ("manifest.json", "items/top/top003.json", ...).
+/// The files of the bundle without its bending hairs (hair/): the hair stands as drawn, as the references made before
+/// the hair bent (the acting and the motions are compared with them, unchanged), by its path in the bundle
+/// ("manifest.json", "items/top/top003.json", ...).
 pub fn bundle_files() -> HashMap<String, Vec<u8>> {
+    let mut files = bundle_files_with_hair();
+    files.retain(|name, _| !name.starts_with("hair/"));
+    files
+}
+
+/// Every file of the bundle, its bending hairs too (the hair's own tests).
+pub fn bundle_files_with_hair() -> HashMap<String, Vec<u8>> {
     files_of(out_dir().join("bundle"))
 }
 

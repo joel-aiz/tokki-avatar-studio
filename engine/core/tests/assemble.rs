@@ -16,6 +16,37 @@ fn every_test_combination_stacks_as_the_python_assembly() {
     }
 }
 
+/// With the bundle's bending hairs, a combination stacks as the Python assembly with them (combos/<id>.json's
+/// hairPackage): the same layers in the same order, the hair's skinned to its two bones a layer.
+#[test]
+fn the_assembly_with_hair_is_the_pipelines() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let mut bent = 0;
+    for id in ["basic", "coat", "gloves", "sleeveless", "coloring", "mask"] {
+        let combo = common::combo(id);
+        let Some(want) = combo.get("hairPackage") else { continue };
+        let scene = assemble(&bundle, &selection(&combo));
+        let names: Vec<String> = want["layers"].as_array().unwrap().iter()
+            .map(|l| format!("{}:{}", l["itemIndex"], l["name"].as_str().unwrap())).collect();
+        assert_eq!(scene.order_names(), names, "{id}");
+        for (layer, w) in scene.layers.iter().zip(want["layers"].as_array().unwrap()) {
+            assert_eq!(layer.spec.skinned, w["skinned"].as_bool().unwrap_or(false), "{id} {}", layer.spec.name);
+            let skin: Vec<&str> = w["skinBones"].as_array().map(|a| a.iter().map(|b| b.as_str().unwrap()).collect()).unwrap_or_default();
+            assert_eq!(layer.spec.skin_bones.iter().map(String::as_str).collect::<Vec<_>>(), skin, "{id} {}", layer.spec.name);
+        }
+        for (item, w) in scene.items.iter().zip(want["items"].as_array().unwrap()) {
+            let mut got: Vec<&String> = item.bones.keys().collect();
+            let mut wb: Vec<String> = w["bones"].as_object().unwrap().keys().cloned().collect();
+            got.sort();
+            wb.sort();
+            assert_eq!(got.into_iter().cloned().collect::<Vec<_>>(), wb, "{id} {}", item.item);
+        }
+        assert!(!scene.hair.is_empty(), "{id}");
+        bent += 1;
+    }
+    assert!(bent >= 2, "only {bent} combinations with a bending hair");
+}
+
 #[test]
 fn the_palette_paints_the_paths_as_the_python_assembly() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();

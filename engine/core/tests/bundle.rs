@@ -298,3 +298,65 @@ fn face_data_the_rules_cannot_read_is_a_format_error() {
     });
     assert!(is_format(Bundle::from_files(&files)));
 }
+
+// ---------------------------------------------------------------- the bending hairs (hair/<item>.json)
+#[test]
+fn the_bundle_reads_the_bending_hairs() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    for item in ["hair001", "hair028"] {
+        let h = &bundle.hairs[item];
+        assert_eq!(h.item, item);
+        assert!(h.layers.iter().all(|l| l.skinned), "{item}");
+        assert!(h.chains.iter().any(|c| c.part == "front") && h.chains.iter().any(|c| c.part == "back"), "{item}");
+        assert!(bundle.manifest.hair_settings.contains_key(item), "{item}");
+    }
+    assert_eq!(bundle.manifest.hair_rules.as_ref().unwrap().STEP, 0.25);
+}
+
+#[test]
+fn a_hair_without_its_file_stands_as_drawn() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    assert!(!bundle.manifest.hair.is_empty() && bundle.hairs.is_empty());
+    let scene = avatar_engine::assemble(&bundle, &common::selection(&common::combo("basic")));
+    assert!(scene.hair.is_empty());
+    assert!(scene.layers.iter().filter(|l| l.spec.name.ends_with("_hair")).all(|l| !l.spec.skinned));
+}
+
+#[test]
+fn a_bundle_without_hair_bends_no_hair() {
+    let mut files = common::bundle_files_with_hair();
+    edit(&mut files, "manifest.json", |m| {
+        let m = m.as_object_mut().unwrap();
+        m.remove("hair");
+        m.remove("hairSettings");
+        m.remove("hairRules");
+    });
+    let bundle = Bundle::from_files(&files).unwrap();
+    assert!(bundle.hairs.is_empty());
+    let mut engine = AvatarEngine::new(&bundle, &common::selection(&common::combo("basic"))).unwrap();
+    engine.play_motion("smile", 0.0, 0.0).unwrap();
+    engine.seek(1.0);
+    assert!(!engine.controls().bones.keys().any(|b| b.ends_with("_mid") || b.ends_with("_tip")));
+}
+
+#[test]
+fn every_motion_clip_has_its_head_chain() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut moved = 0;
+    for (name, m) in &bundle.motions {
+        for c in &m.clips {
+            // (a clip that turns the head carries it; one that leaves it at rest has nothing to carry)
+            assert_eq!(c.head_chain.contains_key("head"), c.bones.contains_key("head"), "{name}");
+            assert!(c.head_chain.values().all(|v| v.len() == 4 * (m.frames - 1) + 5), "{name}");
+            moved += c.head_chain.len();
+        }
+    }
+    assert!(moved > 30, "{moved}");
+}
+
+#[test]
+fn a_head_chain_of_the_wrong_length_is_refused() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| { m["clips"][0]["headChain"]["head"].as_array_mut().unwrap().pop(); });
+    assert!(is_format(Bundle::from_files(&files)));
+}
