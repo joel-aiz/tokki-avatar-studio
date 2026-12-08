@@ -303,3 +303,89 @@ fn the_engine_lists_the_bundles_motions() {
     assert_eq!(listed.len(), 37);
     assert_eq!(e.motion_duration("nope"), None);
 }
+
+/// The face items' index in a test combination (the pipeline's assembly: the engine's is the same, acting_render) and
+/// whether it covers the eyes (the bundle's manifest).
+fn face_items(combo_id: &str) -> Vec<(usize, bool)> {
+    let combo = common::combo(combo_id);
+    let manifest: serde_json::Value = serde_json::from_slice(&common::bundle_files()["manifest.json"]).unwrap();
+    combo["package"]["items"].as_array().unwrap().iter().enumerate()
+        .filter(|(_, it)| it["slot"] == "faceitem")
+        .map(|(i, it)| (i, manifest["items"][format!("faceitem/{}", it["item"].as_str().unwrap())]["coversEyes"].as_bool().unwrap()))
+        .collect()
+}
+
+fn combo_engine(b: &Bundle, combo_id: &str) -> AvatarEngine {
+    AvatarEngine::new(b, &common::selection(&common::combo(combo_id))).unwrap()
+}
+
+fn fade_of(name: &str) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(common::out_dir().join(format!("motions/{name}.fade.json"))).unwrap()).unwrap()
+}
+
+#[test]
+fn the_face_items_fade_as_the_pipeline_says() {
+    let b = bundle();
+    let mut values = 0usize;
+    for combo_id in ["mask", "gloves"] {
+        let faces = face_items(combo_id);
+        assert_eq!(faces.len(), 1, "{combo_id}");
+        let (index, covers) = faces[0];
+        assert_eq!(covers, combo_id == "mask");
+        let mut e = combo_engine(&b, combo_id);
+        for name in b.motion_names() {
+            let fade = fade_of(&name);
+            let want = &fade[if covers { "eyeCover" } else { "faceItem" }];
+            e.play_motion(&name, 0.0, 0.0).unwrap();
+            for k in 0..b.motion(&name).unwrap().frames {
+                e.seek(k as f64 / 30.0);
+                let c = e.controls();
+                match want.as_array() {
+                    None => assert!(c.item_opacity.is_empty(), "{combo_id} {name} frame {k}: {:?}", c.item_opacity),
+                    Some(v) => {
+                        assert_eq!(c.item_opacity.keys().copied().collect::<Vec<_>>(), [index], "{combo_id} {name} frame {k}");
+                        let (got, w) = (f64::from(c.item_opacity[&index]), v[k].as_f64().unwrap());
+                        assert!((got - w).abs() < 1e-4, "{combo_id} {name} frame {k}: {got} want {w}");
+                        values += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(values > 2000, "only {values} values");
+}
+
+#[test]
+fn the_face_items_do_not_fade_while_acting() {
+    let b = bundle();
+    let mut e = combo_engine(&b, "mask");
+    let p = plan("greeting");
+    e.play(p.clone()).unwrap();
+    for k in 0..(p.duration() * 30.0) as usize {
+        e.seek(p.origin() + k as f64 / 30.0);
+        assert!(e.controls().item_opacity.is_empty(), "frame {k}");
+    }
+}
+
+#[test]
+fn the_fade_blends_back_into_acting() {
+    let b = bundle();
+    let mut e = combo_engine(&b, "mask");
+    let index = face_items("mask")[0].0;
+    let smile = b.motion("smile").unwrap();
+    let [on, off] = smile.face_span.unwrap();
+    let middle = ((on + off) / 2.0).floor() / 30.0;
+    e.play_motion("smile", 0.0, 0.0).unwrap();
+    e.seek(middle);
+    let low = e.controls().item_opacity[&index];
+    assert!(low < 50.0, "{low}");
+    e.play_blended(plan("greeting"), 0.5).unwrap();
+    let mut last = low;
+    for k in 1..=15 {
+        e.seek(middle + k as f64 / 30.0);
+        let v = e.controls().item_opacity.get(&index).copied().unwrap_or(100.0);
+        assert!(v >= last - 1e-4 && v - last <= 90.0 / 15.0 + 1e-3, "blend frame {k}: {last} -> {v}");
+        last = v;
+    }
+    assert!((last - 100.0).abs() < 1e-3, "{last}");
+}

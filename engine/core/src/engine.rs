@@ -1,6 +1,6 @@
 use crate::accessory::{self, SceneAccessories};
 use crate::assemble::{assemble, Scene};
-use crate::bundle::{Bundle, MotionClips, Shared};
+use crate::bundle::{Bundle, FaceFade, MotionClips, Shared};
 use crate::body::{self, Breath};
 use crate::controls::{channels_of, controls, mix, Controls};
 use crate::motion;
@@ -30,6 +30,37 @@ pub struct AvatarEngine {
     accessories: SceneAccessories,
     /// s the dials have been followed for (`tick`): the secondary motions' clock while no plan plays
     clock: f64,
+    /// the face items of this avatar and how they fade while a fixed motion's face is on (none: the bundle has no fade)
+    faces: Option<Faces>,
+}
+
+/// The scene's face items (index, covers the eyes) and the bundle's fade.
+struct Faces {
+    items: Vec<(usize, bool)>,
+    fade: FaceFade,
+}
+
+impl Faces {
+    fn of(bundle: &Bundle, scene: &Scene) -> Option<Faces> {
+        let fade = bundle.manifest.face_fade.clone()?;
+        let items: Vec<(usize, bool)> = scene.items.iter().enumerate().filter(|(_, it)| it.slot == fade.slot).map(|(i, it)| {
+            let key = format!("{}/{}", it.slot, it.item);
+            let key = bundle.manifest.aliases.get(&key).cloned().unwrap_or(key);
+            (i, bundle.manifest.items.get(&key).is_some_and(|m| m.covers_eyes))
+        }).collect();
+        if items.is_empty() { None } else { Some(Faces { items, fade }) }
+    }
+
+    /// The face items' opacity at a frame of a motion (motion::fade_at), into the controls.
+    fn apply(&self, clips: &MotionClips, frame: f64, c: &mut Controls) {
+        let last = clips.frames.saturating_sub(1) as f64;
+        for &(i, covers) in &self.items {
+            let fade = if covers { &self.fade.eye_cover } else { &self.fade.face_item };
+            if let Some(v) = motion::fade_at(clips.face_span, last, fade, frame) {
+                c.item_opacity.insert(i, v);
+            }
+        }
+    }
 }
 
 /// What is being played and the moment shown (on the app's clock): a performance (its own time is that minus its
@@ -60,11 +91,19 @@ struct Swap {
 impl Playing {
     /// The controls of this plan or motion, and of those it is blending from, at a moment of the app's clock. The
     /// dials (`added`) add to a plan's channels; a motion is played as it is.
-    fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, now: f64) -> Controls {
+    fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, faces: Option<&Faces>, now: f64) -> Controls {
         let own = match &self.what {
             Source::Plan { plan, breath } => body::controls_at(shared, plan, breath, now - plan.origin(), motion_type, added)
                 .unwrap_or_else(|_| controls(shared, &Pose::default())), // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
-            Source::Motion { clips, at } => motion::controls_at(clips, motion_type, (now - at) * clips.fps),
+            Source::Motion { clips, at } => {
+                // (the face items fade in a motion only, not in acting; a blend mixes the fade with the plan's 100)
+                let frame = (now - at) * clips.fps;
+                let mut c = motion::controls_at(clips, motion_type, frame);
+                if let Some(f) = faces {
+                    f.apply(clips, frame, &mut c);
+                }
+                c
+            }
         };
         let Some(swap) = &self.swap else { return own };
         let k = (now - swap.at) / swap.len;
@@ -73,7 +112,7 @@ impl Playing {
         }
         let k = if k > 0.0 { k } else { 0.0 }; // (a moment before the swap shows the old plan; NaN too)
         let rest = |part: &str| shared.rest_opacity(part);
-        mix(&swap.old.controls_at(shared, motion_type, added, now), &own, k, &rest)
+        mix(&swap.old.controls_at(shared, motion_type, added, faces, now), &own, k, &rest)
     }
 
     /// Drops the oldest plans blended from beyond `left` swaps deep (an app swapping again and again without a `seek`
@@ -107,9 +146,10 @@ impl AvatarEngine {
     pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
         let scene = assemble(bundle, selection);
         let accessories = SceneAccessories::new(&bundle.shared.accessories, &scene);
+        let faces = Faces::of(bundle, &scene);
         Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene, target: Pose::default(), pose: Pose::default(),
                           follow: 0.06, pixmap: None, transparent: false, playing: None,
-                          motions: bundle.motions.clone(), accessories, clock: 0.0 })
+                          motions: bundle.motions.clone(), accessories, clock: 0.0, faces })
     }
 
     /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
@@ -284,7 +324,7 @@ impl AvatarEngine {
             return c;
         };
         let added = channels_of(&self.shared, &self.pose);
-        let mut c = p.controls_at(&self.shared, &self.scene.motion_type, &added, p.now);
+        let mut c = p.controls_at(&self.shared, &self.scene.motion_type, &added, self.faces.as_ref(), p.now);
         if !self.accessories.is_empty() {
             // (what is done once: from the avatar's last line in a plan, from its start in a motion, as the studio does)
             let once = match &p.what {

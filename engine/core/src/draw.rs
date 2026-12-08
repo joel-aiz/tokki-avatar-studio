@@ -102,6 +102,8 @@ pub fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32, transp
         // (the parts on a bone of a secondary motion that fades: its opacity in place of the layer's, as the pipeline's
         // boneOpacity: fragments.compose_layers)
         let op = c.bone_opacity.get(&s.bone).copied().unwrap_or(op);
+        // (a face item fading while a fixed motion's face is on: its opacity in place of both, as the pipeline's)
+        let op = c.item_opacity.get(&l.item_index).copied().unwrap_or(op);
         if !(op > 0.5) {
             continue;
         }

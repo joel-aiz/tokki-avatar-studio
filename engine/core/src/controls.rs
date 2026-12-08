@@ -13,6 +13,9 @@ pub struct Controls {
     pub bone_opacity: HashMap<String, f32>,
     /// moves of one item's bones alone, on top of `bones` (by its index in the scene: a swaying tail's)
     pub item_bones: HashMap<usize, HashMap<String, [f32; 5]>>,
+    /// the opacity of every layer of one item (by its index in the scene), in place of the layer's and its bone's: a
+    /// face item fading while a fixed motion's face is on (the pipeline's fragments.compose_layers)
+    pub item_opacity: HashMap<usize, f32>,
 }
 
 const NO_MOVE: [f32; 5] = [0.0, 0.0, 0.0, 1.0, 1.0];
@@ -50,6 +53,11 @@ pub fn mix(a: &Controls, b: &Controls, k: f64, rest_opacity: &dyn Fn(&str) -> f3
     for bone in a.bone_opacity.keys().chain(b.bone_opacity.keys()) {
         let get = |c: &Controls| c.bone_opacity.get(bone).copied().unwrap_or(100.0);
         out.bone_opacity.insert(bone.clone(), lerp(get(a), get(b)));
+    }
+    // (an item at its own opacity, 100, where one frame does not fade it)
+    for item in a.item_opacity.keys().chain(b.item_opacity.keys()) {
+        let get = |c: &Controls| c.item_opacity.get(item).copied().unwrap_or(100.0);
+        out.item_opacity.insert(*item, lerp(get(a), get(b)));
     }
     for item in a.item_bones.keys().chain(b.item_bones.keys()) {
         let (xs, ys) = (a.item_bones.get(item), b.item_bones.get(item));

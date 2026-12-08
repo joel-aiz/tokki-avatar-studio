@@ -76,6 +76,17 @@ fn a_motion_clip_of_the_wrong_length_is_refused() {
 }
 
 #[test]
+fn a_bundle_without_face_fade_still_plays_motions() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "manifest.json", |m| { m.as_object_mut().unwrap().remove("faceFade"); });
+    let bundle = Bundle::from_files(&files).expect("a format 4 bundle of stage 1 loads");
+    let mut e = AvatarEngine::new(&bundle, &common::selection(&common::combo("mask"))).unwrap();
+    e.play_motion("smile", 0.0, 0.0).unwrap();
+    e.seek(1.0);
+    assert!(e.controls().item_opacity.is_empty());
+}
+
+#[test]
 fn a_motion_without_the_human_clip_is_refused() {
     // no clip at all: the engine would read clips[0] for every type and panic
     let mut files = common::bundle_files();

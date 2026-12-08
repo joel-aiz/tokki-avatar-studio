@@ -24,6 +24,28 @@ pub struct Manifest {
     /// the fixed motions (format 4; none in a format 3 bundle)
     #[serde(default)]
     pub motions: BTreeMap<String, ManifestMotion>,
+    /// how the face items fade while a fixed motion's face is on (none: they do not)
+    #[serde(rename = "faceFade", default)]
+    pub face_fade: Option<FaceFade>,
+}
+
+/// A face item's fade (fragments.EYE_COVER_FADE, FACE_ITEM_FADE): down to `opacity` over `frames` frames before the
+/// face span, back over as many after it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Fade {
+    pub opacity: f64,
+    pub frames: f64,
+}
+
+/// The face items of `slot` fade by `eye_cover` when their item covers the eyes (ManifestItem::covers_eyes), by
+/// `face_item` when not.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FaceFade {
+    pub slot: String,
+    #[serde(rename = "eyeCover")]
+    pub eye_cover: Fade,
+    #[serde(rename = "faceItem")]
+    pub face_item: Fade,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -31,6 +53,9 @@ pub struct ManifestItem {
     pub file: String,
     #[serde(rename = "motionType", default)]
     pub motion_type: Option<String>,
+    /// a face item that hides the eyes (it fades nearly away while a fixed motion's face is on)
+    #[serde(rename = "coversEyes", default)]
+    pub covers_eyes: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
