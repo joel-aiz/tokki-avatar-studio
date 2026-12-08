@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 
 import catalog_rig
+import hair_motion
 import joint_rules
 import motion_types
 import motions as motion_defs
@@ -433,15 +434,63 @@ def code_motion(name):
     return _code_motions()[name]
 
 
+HAIR_CHAIN = ("root", "head", "back_hair")  # the bones from the root to the ones a hair layer hangs on, of every hair
+
+
+def head_chain(m):
+    """{bone: [[tx, ty, rotate, sx, sy] at every time of hair_motion._grid(frames)]} of the bones of HAIR_CHAIN the
+    motion has a track of: the head's motion the hair's spring reads, from the keys and their easing as Python reads
+    them (a frame's clip read in straight lines has no acceleration between frames)."""
+    grid = hair_motion._grid(m.frames)
+    out = {}
+    for b in HAIR_CHAIN:
+        bm = m.bones.get(b)
+        if bm is None:
+            continue
+        t = hair_motion._sample(bm.translate, grid, (0.0, 0.0))
+        r = hair_motion._sample(bm.rotate, grid, 0.0)
+        s = hair_motion._sample(bm.scale, grid, (100.0, 100.0))
+        out[b] = [[_r5(t[k][0]), _r5(t[k][1]), _r5(r[k]), _r5(s[k][0] / 100), _r5(s[k][1] / 100)] for k in range(len(grid))]
+    return out
+
+
 def _motion_clip(m):
     """A motion's tracks, every frame 0..frames, in the engine's control format: bones [tx, ty, rotate, sx, sy],
-    shapes, opacities, tints [color, values]. Only the names it has a track of."""
+    shapes, opacities, tints [color, values]. Only the names it has a track of. And its head chain (head_chain)."""
     frames = range(m.frames + 1)
     return {"bones": {b: [_bone_value(bm, f) for f in frames] for b, bm in sorted(m.bones.items())},
             "morphs": {p: {t: [_r5(tr.value(f)) for f in frames] for t, tr in sorted(ts.items())}
                        for p, ts in sorted(m.morphs.items())},
             "opacity": {p: [_r5(tr.value(f)) for f in frames] for p, tr in sorted(m.opacity.items())},
-            "tints": {r: [color, [_r5(tr.value(f)) for f in frames]] for r, (color, tr) in sorted(m.tints.items())}}
+            "tints": {r: [color, [_r5(tr.value(f)) for f in frames]] for r, (color, tr) in sorted(m.tints.items())},
+            "headChain": head_chain(m)}
+
+
+HAIR_RULES = ("REACH", "LIFT", "SWING", "TIP_SLOWER", "DAMPING", "SETTLE", "STEP", "PROBE", "WIND_SPAN", "WIND_MOST",
+              "FLUTTER", "WIND_LIFT", "WIND_LAG", "FOLLOW_TIMES", "WIND_TIMES")
+
+
+def hair_rules():
+    """The constants the hair's spring and gust read (hair_motion), by their names: the engine's hair.rs."""
+    return {n: list(v) if isinstance(v, tuple) else v for n, v in ((n, getattr(hair_motion, n)) for n in HAIR_RULES)}
+
+
+def hair_pack(catalog, item, head_box):
+    """A bending hair as the engine reads it (hair/<item>.json), or None when nothing of it bends by its settings:
+    its bending layers skinned (rig_package._live_layers of with_hair's rig: the item pack's same layers, weighted to
+    the two bones it adds), those bones, and where each layer bends (hair_motion.chains_of)."""
+    from rig_model import Motion
+    _, rig, _, owned = catalog_rig.item_rig(catalog, hair_motion.HAIR_SLOT, item, head_box)
+    settings = hair_motion.settings_for(item)
+    chains = hair_motion.chains_of(rig, owned, settings)
+    if not chains:
+        return None
+    bent, _ = hair_motion.with_hair(rig, owned, Motion("rest", MOTION_FPS, 1), settings)
+    names = {p["name"] for p, _, _ in chains}
+    bones = {f"{n}_{k}": bent.bones[f"{n}_{k}"] for n in sorted(names) for k in ("mid", "tip")}
+    return {"item": item, "layers": [l for l in rig_package._live_layers(bent, owned) if l["name"] in names],
+            "bones": {n: {"pivot": [float(b.pivot[0]), float(b.pivot[1])], "parent": b.parent} for n, b in bones.items()},
+            "chains": [{"layer": p["name"], "part": which, "base": p["bone"], "span": sp} for p, which, sp in chains]}
 
 
 def motion_clips(motion):
@@ -801,14 +850,16 @@ def all_keys(catalog):
                          if catalog.kind(slot) == "asset" and slot != "emoji" for item in spec.get("items", [])]
 
 
-def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None, motions=()):
+def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None, motions=(), hair=True):
     """Write the bundle of these items ("slot/item") into out; returns the manifest. An item drawn as an earlier one
     of its group (a face's colorings: catalog_rig.shared_rigs) is written once and aliased.
 
     An item that cannot be rigged stops the export, unless a list is given as failed: then (key, error) is added to
     it, the item left out (the engine draws the rest and names it missing) and the others written. each(key) is
     called as an item is written. motions: the names of the code's motions written whole (motion_clips) in
-    motions/<name>.json; the other files are the same with them or without."""
+    motions/<name>.json; the other files are the same with them or without. hair: each hair item that bends by its
+    settings in hair/<item>.json (hair_pack) and the manifest's "hair", "hairSettings" and "hairRules"; the other
+    files are the same with it or without (the engine bends the hair from these alone)."""
     out = Path(out)
     head_box = head_box or catalog_rig.reference_head_box(catalog)
     shared_rigs = catalog_rig.shared_rigs(catalog)
@@ -848,8 +899,22 @@ def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None, moti
         if slot == catalog_rig.EYE_COVER_SLOT:
             scene = catalog_rig.item_rig(catalog, slot, item, head_box)[0]  # (the pack does not carry what it covers)
             manifest["items"][source]["coversEyes"] = bool(catalog_rig.covers_eyes(scene, slot, item))
+        if hair and slot == hair_motion.HAIR_SLOT:
+            try:
+                bending = hair_pack(catalog, item, head_box)
+            except Exception as e:  # (as an item that cannot be rigged: the hair then stands as drawn)
+                if failed is None:
+                    raise
+                failed.append((f"hair:{source}", f"{type(e).__name__}: {e}"))
+                bending = None
+            if bending is not None:
+                file = f"hair/{item.replace('/', '_')}.json"
+                manifest.setdefault("hair", {})[item] = {"file": file, "sha256": _write(out / file, bending)}
+                manifest.setdefault("hairSettings", {})[item] = hair_motion.settings_for(item)
         if each:
             each(source)
+    if manifest.get("hair"):
+        manifest["hairRules"] = hair_rules()
     _write(out / "catalog.json", catalog.raw)  # (with catalog/fixes.json applied, as the pipeline reads it)
     _write(out / "shared.json", shared_data())
     _write(out / "manifest.json", manifest)

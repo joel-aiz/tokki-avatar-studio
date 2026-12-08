@@ -957,3 +957,71 @@ def test_bundle_size_counts_a_folder_alone(tmp_path):
     files, size, packed = engine_bundle.bundle_size(tmp_path, "motions")
     assert files == 3 and 0 < packed < size
     assert engine_bundle.bundle_size(tmp_path)[0] > files
+
+
+# ---------------------------------------------------------------- the hair (the engine bends it: hair.rs)
+HAIR_RULES = ("REACH", "LIFT", "SWING", "TIP_SLOWER", "DAMPING", "SETTLE", "STEP", "PROBE", "WIND_SPAN", "WIND_MOST",
+              "FLUTTER", "WIND_LIFT", "WIND_LAG", "FOLLOW_TIMES", "WIND_TIMES")
+
+
+def test_the_hair_rules_carry_every_constant_the_spring_reads():
+    import hair_motion
+    rules = engine_bundle.hair_rules()
+    assert set(rules) == set(HAIR_RULES)
+    for name in HAIR_RULES:
+        v = getattr(hair_motion, name)
+        assert rules[name] == (list(v) if isinstance(v, tuple) else v), name
+    json.dumps(rules)
+
+
+def test_every_moving_hair_hangs_on_the_hair_chain(catalog, item_rigs):
+    import hair_motion
+    for item in hair_motion.moving_hairs(catalog):
+        _, rig, _, owned = item_rigs("hair", item)
+        for part, _, _ in hair_motion.chains_of(rig, owned, hair_motion.settings_for(item)):
+            assert {b.name for b in rig.chain(part["bone"])} <= set(engine_bundle.HAIR_CHAIN), (item, part["name"])
+
+
+def test_a_hair_pack_has_its_bending_layers_skinned(catalog, head_box, item_rigs):
+    import hair_motion
+    pack = engine_bundle.hair_pack(catalog, "hair001", head_box)
+    names = {l["name"] for l in pack["layers"]}
+    assert pack["item"] == "hair001" and names == {"front_hair", "core_hair", "back_hair"}
+    for l in pack["layers"]:
+        assert l["skinned"] and {f"{l['name']}_mid", f"{l['name']}_tip"} <= set(l["skinBones"]), l["name"]
+        assert pack["bones"][f"{l['name']}_tip"]["parent"] == f"{l['name']}_mid"
+    _, rig, _, owned = item_rigs("hair", "hair001")
+    want = {p["name"]: (which, p["bone"], sp) for p, which, sp in hair_motion.chains_of(rig, owned, hair_motion.DEFAULT)}
+    assert {c["layer"]: (c["part"], c["base"], c["span"]) for c in pack["chains"]} == want
+    assert pack["bones"]["back_hair_mid"]["parent"] == want["back_hair"][1]
+    assert engine_bundle.hair_pack(catalog, "hair032", head_box) is None  # (turned off in the tests' settings)
+
+
+def test_the_bundle_files_are_the_same_with_hair_or_without(tmp_path):
+    cat = Catalog()
+    keys = [f"{s}/{i}" for s, i in cat.selected_items(BASIC)]
+    with_hair = engine_bundle.write_bundle(cat, keys, tmp_path / "a", motions=("smile",))
+    without = engine_bundle.write_bundle(cat, keys, tmp_path / "b", motions=("smile",), hair=False)
+    files = lambda root: {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*.json")}
+    a, b = files(tmp_path / "a"), files(tmp_path / "b")
+    assert {k: v for k, v in a.items() if not k.startswith("hair/") and k != "manifest.json"} == \
+        {k: v for k, v in b.items() if k != "manifest.json"}
+    assert set(a) - set(b) == {"hair/hair001.json"}
+    assert with_hair["hair"]["hair/hair001".split("/")[1]]["file"] == "hair/hair001.json"
+    assert with_hair["hairSettings"] == {"hair001": engine_bundle.hair_motion.settings_for("hair001")}
+    assert with_hair["hairRules"] == engine_bundle.hair_rules()
+    assert not {"hair", "hairSettings", "hairRules"} & set(without)
+    assert {k: v for k, v in with_hair.items() if not k.startswith("hair")} == without
+
+
+def test_the_motion_clips_carry_the_head_chain_on_the_spring_grid():
+    import hair_motion
+    m = engine_bundle.code_motion("smile")
+    clips = engine_bundle.motion_clips(m)
+    grid = hair_motion._grid(m.frames)
+    for c in clips["clips"]:
+        assert set(c["headChain"]) <= set(engine_bundle.HAIR_CHAIN)
+        assert all(len(v) == len(grid) == 4 * m.frames + 5 for v in c["headChain"].values())
+    head = clips["clips"][clips["types"]["human"]]["headChain"]["head"]
+    want = hair_motion._sample(m.bones["head"].rotate, grid, 0.0)
+    assert [v[2] for v in head] == [engine_bundle._r5(x) for x in want]
