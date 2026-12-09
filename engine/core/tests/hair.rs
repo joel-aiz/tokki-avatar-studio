@@ -314,3 +314,35 @@ fn seeking_before_a_swap_holds_the_first_hair_frame() {
     assert!(!first.is_empty());
     assert_eq!(before, first);
 }
+
+/// How long the hair takes over a long plan the engine made (a chat's waiting plan, its idle presets), played on the
+/// basic combination: seeking to its end at once, and a frame at a time, with the bundle's hair and without it.
+/// `cargo test --release -p avatar-engine --test hair measure_the_hair_of_a_long_plan -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn measure_the_hair_of_a_long_plan() {
+    let with = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let without = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut chat = avatar_engine::chat::Chat::with(&without, None, true, 7).unwrap();
+    let (me, _) = chat.plans(0.0).unwrap();
+    let sel = selection(&common::combo("basic"));
+    let (origin, duration) = (me.origin(), me.duration());
+    let time = |bundle: &Bundle, step: bool| {
+        let mut e = AvatarEngine::new(bundle, &sel).unwrap();
+        e.play(me.clone()).unwrap();
+        let started = std::time::Instant::now();
+        if step {
+            for f in 0..=(duration * 30.0) as usize {
+                e.seek(origin + f as f64 / 30.0);
+            }
+        } else {
+            e.seek(origin + duration);
+        }
+        started.elapsed().as_secs_f64() * 1e3
+    };
+    let (once, once_plain) = (time(&with, false), time(&without, false));
+    let (step, step_plain) = (time(&with, true), time(&without, true));
+    println!("a plan of {duration:.0} s: to its end at once {once:.1} ms ({once_plain:.1} ms without hair), \
+              a frame at a time {step:.1} ms ({step_plain:.1} ms without hair): the hair {:.1} ms / {:.1} ms",
+             once - once_plain, step - step_plain);
+}
