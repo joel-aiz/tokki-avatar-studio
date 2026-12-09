@@ -137,3 +137,44 @@ fn a_size_the_gpu_cannot_draw_is_an_error_and_the_next_still_draws() {
     assert_eq!(gpu.read(&engine.shapes(8, 8), 8, 8).unwrap().len(), 8 * 8 * 4);
     assert!(gpu.failure().is_none());
 }
+
+/// The bending hair's picked frames (hair/picks.json) on the GPU: as the prototype draws them, and as the CPU does.
+#[test]
+fn every_hair_pick_draws_the_reference_on_the_gpu() {
+    let Some(gpu) = gpu() else { return };
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let picks: serde_json::Value = serde_json::from_slice(&std::fs::read(common::out_dir().join("hair/picks.json")).unwrap()).unwrap();
+    let (mut worst_ref, mut worst_cpu, mut n) = ((0.0, String::new()), (0.0, String::new()), 0usize);
+    for pick in picks.as_array().unwrap() {
+        let s = |k: &str| pick[k].as_str().unwrap();
+        let (id, frame) = (s("combo"), pick["frame"].as_u64().unwrap());
+        let combo = common::combo(id);
+        let mut engine = AvatarEngine::new(&bundle, &selection(&combo)).unwrap();
+        let name = if s("kind") == "motion" {
+            engine.play_motion(s("motion"), 0.0, 0.0).unwrap();
+            format!("hair__motion__{}__{id}__{frame}", s("motion"))
+        } else {
+            let bytes = std::fs::read(common::out_dir().join(format!("performances/{}__{}.json", s("sample"), s("who")))).unwrap();
+            engine.play(std::sync::Arc::new(avatar_engine::performance::Performance::from_json(&bytes).unwrap())).unwrap();
+            format!("hair__acting__{}__{}__{id}__{frame}", s("sample"), s("who"))
+        };
+        engine.seek(frame as f64 / 30.0);
+        let [w, h] = [545u32, 763u32];
+        let cpu = engine.render(w, h).to_vec();
+        let rgba = gpu.read(&engine.shapes(w, h), w, h).unwrap();
+        let reference = tiny_skia::Pixmap::load_png(common::out_dir().join(format!("refs/{name}.png"))).unwrap();
+        let o = off(&rgba, &reference, background(&combo));
+        let (c, _) = apart(&rgba, &cpu);
+        n += 1;
+        if o > worst_ref.0 {
+            worst_ref = (o, name.clone());
+        }
+        if c > worst_cpu.0 {
+            worst_cpu = (c, name);
+        }
+    }
+    println!("{n} hair frames: worst against the reference {:.5} at {}; against the cpu {:.5} at {}", worst_ref.0, worst_ref.1, worst_cpu.0, worst_cpu.1);
+    assert_eq!(n, picks.as_array().unwrap().len(), "pictures compared");
+    assert!(worst_ref.0 < MAX_OFF, "reference: worst {:.5} at {}", worst_ref.0, worst_ref.1);
+    assert!(worst_cpu.0 < MAX_OFF_CPU, "cpu: worst {:.5} at {}", worst_cpu.0, worst_cpu.1);
+}

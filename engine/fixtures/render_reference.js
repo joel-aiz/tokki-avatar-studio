@@ -42,6 +42,21 @@ const puppeteer = require('../../tools/node_modules/puppeteer-core');
     return bones;
   };
   const withHair = (controls, bones) => ({ ...controls, bones: { ...(controls.bones || {}), ...bones } });
+  // hair_sheet.html: each pick's reference (refs/) beside the engine's picture (native/, written by cargo test --test
+  // hair_render), a row a scene, its frames in order
+  const scenes = {};
+  for (const p of hairPicks) {
+    const scene = p.kind === 'motion' ? `모션 ${p.motion} · ${p.combo}` : `연기 ${p.sample} · ${p.who} · ${p.combo}`;
+    const name = p.kind === 'motion' ? `hair__motion__${p.motion}__${p.combo}__${p.frame}` : `hair__acting__${p.sample}__${p.who}__${p.combo}__${p.frame}`;
+    (scenes[scene] = scenes[scene] || []).push({ frame: p.frame, name });
+  }
+  const sheet = Object.entries(scenes).map(([scene, shots]) => `<h2>${scene}</h2><div class="row">${shots.sort((a, b) => a.frame - b.frame)
+    .map((s) => `<figure><div><img src="refs/${s.name}.png" title="기준(파이썬)"><img src="native/${s.name}.png" title="엔진"></div><figcaption>${s.frame}프레임 · 왼쪽 기준, 오른쪽 엔진</figcaption></figure>`).join('')}</div>`).join('\n');
+  fs.writeFileSync(path.join(out, 'hair_sheet.html'), `<!DOCTYPE html><meta charset="utf-8"><title>헤어: 기준과 엔진</title>
+<style>body{font:14px sans-serif;margin:16px}.row{display:flex;flex-wrap:wrap;gap:12px}figure{margin:0}img{width:180px;border:1px solid #ddd}figcaption{color:#555}</style>
+<h1>헤어: 기준(파이썬)과 엔진</h1><p>엔진 그림은 <code>cd engine &amp;&amp; cargo test --test hair_render</code>가 씁니다. 연기는 바람 없이 고개만 따릅니다.</p>
+${sheet}
+`);
   fs.mkdirSync(path.join(out, 'refs'), { recursive: true });
   const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
   try {
