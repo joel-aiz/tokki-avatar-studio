@@ -38,3 +38,7 @@ app/version.json
 app/build-flags.json
 app/auth.config.json
 dist/
+
+# SwiftPM reading the root Package.swift (the engine release for apps)
+/.build/
+/.swiftpm/

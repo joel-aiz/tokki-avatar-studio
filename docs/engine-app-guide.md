@@ -31,6 +31,34 @@
 
 Android는 `net.java.dev.jna:jna:5.15.0@aar` 의존성이 필요하다(예제 앱은 minSdk 24, compileSdk 34).
 
+### 1.1 릴리스로 받기 (엔진만)
+
+엔진(코드)은 버전을 붙인 릴리스로도 받는다. 패키지 폴더를 복사하지 않고 의존성 한 줄로 붙인다. 묶음은 릴리스에 없다: 엔진의
+묶음 형식 버전(릴리스의 `release.json`의 `formatVersion`)에 맞는 묶음을 따로 받는다.
+
+```swift
+// iOS (Tuist: NativeSPM.swift의 Package, 쓰는 타깃에 .package(product: "AvatarEngine"))
+Package.remote(url: "https://github.com/aiz-platform/tokki-avatar-studio", requirement: .exact("0.3.0"))
+```
+
+```kotlin
+// Android: 릴리스의 avatar-engine-maven-0.3.0.zip을 앱 저장소의 libs/에 풀고(libs/maven이 생긴다) 커밋한다.
+// settings.gradle.kts의 dependencyResolutionManagement.repositories
+maven(url = uri("libs/maven")) {
+    content { includeGroup("com.aiz.tokki") }
+}
+// 쓰는 모듈
+implementation("com.aiz.tokki:avatar-engine:0.3.0")   // jna는 함께 받아진다. R8 keep 규칙도 들어 있다
+```
+
+- 파일은 이 저장소의 GitHub Release(태그 = 버전)에 있다: iOS `AvatarFFI.xcframework.zip`(SwiftPM이 알아서 받는다),
+  Android `avatar-engine-maven-<버전>.zip`, 형식 버전 `release.json`. 새 버전은 zip을 같은 `libs/`에 풀면 버전 폴더가 더해진다.
+- Android가 Maven 폴더를 저장소에 들고 있는 것은 임시다. 엔진을 S3에 올릴 수 있게 되면 Maven 폴더를 S3에서 내주고, 앱은
+  `maven(url = ...)` 한 줄만 그 주소로 바꾸고 `libs/maven`을 지운다(의존성 줄은 그대로).
+
+- 버전은 늘 정확히 고정한다(`.exact`). 엔진과 묶음의 형식이 맞아야 하기 때문이다.
+- iOS와 Android는 같은 버전 번호가 같은 엔진이다.
+
 **엔진(코드)과 묶음(데이터)은 항상 같은 패키지의 것을 함께 쓴다.** 연기 규칙의 값이 묶음에 들어 있어서, 한쪽만 바꾸면 엔진이 묶음을 읽지
 못하거나(형식 오류) 연기가 달라진다.
 
@@ -623,6 +651,7 @@ try otherEngine.playBlended(performance: others, blend: 0.2)
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
+| 2026-12-09 · (이 커밋) | **엔진을 버전 릴리스로 받는다.** iOS는 이 저장소를 SwiftPM 패키지로(`.exact(버전)`), Android는 Release의 Maven 폴더 zip을 `libs/`에 풀어 `com.aiz.tokki:avatar-engine`(AAR)로 받는다(1.1). 엔진·묶음·API는 그대로다 | 로컬 경로나 복사한 `jniLibs`·`avatar_ffi.kt` 대신 1.1의 의존성 한 줄로 바꾼다. Android는 복사해 둔 `.so`·바인딩·jna 의존성을 지운다(겹치면 빌드가 실패한다) |
 | 2026-11-09 · `8511e26` | **쓴웃음의 한쪽 웃음이 웃음이 나오는 순간에만 짓는다.** 걱정·피곤함·슬픔 같은 얼굴에 웃음(`ㅎㅎ`·`ㅋㅋ`·`하하`)이 붙으면 입이 한쪽으로 웃던 것이 문장 내내 이어져, 위로하는 말("푹 자렴 ㅎㅎ")이 말하는 동안 삐뚤어져 보였다. 이제 웃음 글자가 나오는 순간부터 웃음이 이어지는 동안(최소 0.6초)만 한쪽으로 웃고 놓는다. 묶음의 연기 규칙에 `BITTER_HOLD`가 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못한다). 코드는 그대로다 |
 | 2026-11-09 · `1e39007` | **짧게 스치는 두려움이 파란 그림자를 번쩍이지 않는다.** 놀람·부끄러움을 유지하는 중에 두려움이 잠깐 스치면(`으악!`) 이마·눈 근처의 파란 그림자(무서움 그림자)가 3프레임 만에 40%까지 올랐다가 0.4초 안에 꺼지던 것이 없어졌다. 그림자는 두려움을 실제로 유지할 때만 나온다(피부색과 같은 규칙). 묶음의 얼굴 데이터에 `skinParts`가 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못한다). 코드는 그대로다 |
 | 2026-11-04 · `5e774be` | **`ActingModel`이 모델을 연 채로 어댑터를 바꿔 끼운다.** `replaceAdapters(_:_:)`가 베이스와 컨텍스트는 두고 올린 어댑터 목록을 새 목록으로 바꾼다. 빈 목록도 된다. 빠지는 어댑터는 메모리에서 풀고, 미리 읽어 둔 앞부분은 버린다. 두 번째 인자: `.keepShared`(기본)는 새 목록에도 있는 어댑터를 다시 읽지 않고 두고, `.readAll`은 모두 다시 읽는다. 실패하면 `adapterNotFound`·`adapterUnreadable`을 던지고 베이스만 남는다. `adapterCount`가 `nonisolated let`에서 actor 안의 값으로 바뀌었다. 엔진·묶음·다른 API는 그대로다. 맥 GPU에서 한 번 바꾸는 데 약 0.02초 걸렸다(아이폰은 재지 않음) | `ActingModel`만 바꾼다. `model.adapterCount`를 읽는 코드가 있으면 `await`를 붙인다. 어댑터를 둘 이상 올리면 판정·`prepare`에 반드시 세기를 준다(`nil`이면 모두 켜진다). 교체 방식은 3.13의 「교체」대로 `replaceAdapters([반응URL], .readAll)`를 부르고, 판정 상한 시간에 교체 시간도 넣는다 |
