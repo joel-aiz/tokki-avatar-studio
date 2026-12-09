@@ -12,7 +12,9 @@
 # The data bundle is not part of it: an app fetches the bundle of the engine's format version (printed at the end).
 set -euo pipefail
 VERSION="${1:-}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: $0 MAJOR.MINOR.PATCH" >&2; exit 2; }
+# a test release from a branch: MAJOR.MINOR.PATCH-test.N, a GitHub pre-release to delete after the test
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "usage: $0 MAJOR.MINOR.PATCH[-test.N]" >&2; exit 2; }
+PRE=""; [[ "$VERSION" == *-* ]] && PRE=" --prerelease"
 ENGINE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(dirname "$ENGINE")"
 cd "$ROOT"
@@ -53,6 +55,10 @@ release $VERSION (bundle formatVersion $FORMAT): $OUT
 1. push
    git push origin HEAD "$VERSION"
 2. GitHub Release (right after the push: until then the tag's Package.swift points at a missing zip)
-   gh release create "$VERSION" -R "$REPO" --title "Engine $VERSION" --notes "bundle formatVersion $FORMAT" \
+   gh release create "$VERSION" -R "$REPO"$PRE --title "Engine $VERSION" --notes "bundle formatVersion $FORMAT" \
      "$OUT/ios/AvatarFFI.xcframework.zip" "$OUT/avatar-engine-maven-$VERSION.zip" "$OUT/release.json"
 EOF
+if [ -n "$PRE" ]; then
+  echo "3. after the test (apps on this version stop building)"
+  echo "   gh release delete \"$VERSION\" -R \"$REPO\" --cleanup-tag --yes"
+fi
