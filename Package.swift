@@ -12,8 +12,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "avatar_ffiFFI",
-            url: "https://github.com/aiz-platform/tokki-avatar-studio/releases/download/0.0.0/AvatarFFI.xcframework.zip",
-            checksum: "0000000000000000000000000000000000000000000000000000000000000000"
+            url: "https://github.com/aiz-platform/tokki-avatar-studio/releases/download/0.1.0-test.1/AvatarFFI.xcframework.zip",
+            checksum: "afe2bf20e86e2039842fd3d7b56bef6f60123361347df78578b07ce4597b1503"
         ),
         // the GPU drawing (wgpu on Metal) needs these Apple frameworks
         .target(name: "AvatarEngine", dependencies: ["avatar_ffiFFI"], path: "engine/apple/Release/Sources/AvatarEngine",
