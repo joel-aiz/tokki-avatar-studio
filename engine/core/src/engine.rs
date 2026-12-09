@@ -180,13 +180,24 @@ fn advance_hair(p: &mut Playing, shared: &Shared, scene: &Scene, rules: Option<&
     let bones_of = |c: Controls| -> HashMap<String, [f64; 5]> {
         c.bones.into_iter().map(|(b, v)| (b, v.map(f64::from))).collect()
     };
-    let cache: std::cell::RefCell<HashMap<i64, HashMap<String, [f64; 5]>>> = Default::default();
-    // the controls shown at a moment of the app's clock (by a key of that moment), kept for the steps that read it again
-    let shown = |key: i64, t: f64, b: &str| -> [f64; 5] {
+    // the controls at a moment (by a key of that moment), kept for the steps that read it again: the last two (the
+    // steps go forward, reading a frame and the next), so that a long jump holds no more than a frame does
+    let cache: std::cell::RefCell<Vec<(i64, HashMap<String, [f64; 5]>)>> = Default::default();
+    let kept = |key: i64, make: &dyn Fn() -> Controls, b: &str| -> [f64; 5] {
         let mut cache = cache.borrow_mut();
-        let c = cache.entry(key).or_insert_with(|| bones_of(p.controls_at(shared, mt, &none, None, t)));
-        c.get(b).copied().unwrap_or(rest)
+        let i = match cache.iter().position(|(k, _)| *k == key) {
+            Some(i) => i,
+            None => {
+                if cache.len() == 2 {
+                    cache.remove(0);
+                }
+                cache.push((key, bones_of(make())));
+                cache.len() - 1
+            }
+        };
+        cache[i].1.get(b).copied().unwrap_or(rest)
     };
+    let shown = |key: i64, t: f64, b: &str| -> [f64; 5] { kept(key, &|| p.controls_at(shared, mt, &none, None, t), b) };
     let frames = run.frames();
     match &p.what {
         Source::Plan { plan, .. } => {
@@ -215,9 +226,7 @@ fn advance_hair(p: &mut Playing, shared: &Shared, scene: &Scene, rules: Option<&
                     return Some(own);
                 }
                 let k = if k > 0.0 { k } else { 0.0 };
-                let mut cache = cache.borrow_mut();
-                let c = cache.entry(g as i64).or_insert_with(|| bones_of(old.controls_at(shared, mt, &none, None, t)));
-                let o = c.get(b).copied().unwrap_or(rest);
+                let o = kept(g as i64, &|| old.controls_at(shared, mt, &none, None, t), b);
                 Some(std::array::from_fn(|j| o[j] + (own[j] - o[j]) * k))
             });
         }

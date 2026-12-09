@@ -83,6 +83,47 @@ pub struct HairRules {
     pub WIND_TIMES: BTreeMap<String, f64>,
 }
 
+impl HairRules {
+    /// The spring's steps a frame (1 / STEP) and the probe's (PROBE / STEP): whole numbers, as check() requires.
+    pub fn per(&self) -> usize { (1.0 / self.STEP).round() as usize }
+    pub fn half(&self) -> usize { (self.PROBE / self.STEP).round() as usize }
+
+    /// How many head values a motion of `frames` whole frames (0..frames) gives the spring: every step from -PROBE
+    /// to the end + PROBE.
+    pub fn grid_len(&self, frames: usize) -> usize { frames * self.per() + 2 * self.half() + 1 }
+
+    /// What the spring cannot run on: a step or probe that is no whole part of a frame (the grid is counted in
+    /// them), what divides being 0 or no number, a gust whose times do not go forward, a part without its numbers.
+    fn check(&self) -> Result<(), String> {
+        let whole = |v: f64| v.is_finite() && v >= 1.0 && (v - v.round()).abs() < 1e-9;
+        if !(self.STEP > 0.0 && whole(1.0 / self.STEP)) {
+            return Err(format!("hairRules: STEP {} is no whole part of a frame", self.STEP));
+        }
+        if !(self.PROBE > 0.0 && whole(self.PROBE / self.STEP)) {
+            return Err(format!("hairRules: PROBE {} is no whole number of steps", self.PROBE));
+        }
+        let positive = [("TIP_SLOWER", self.TIP_SLOWER), ("SETTLE", self.SETTLE), ("WIND_MOST", self.WIND_MOST), ("FLUTTER", self.FLUTTER[0])];
+        if let Some((name, v)) = positive.iter().find(|(_, v)| !(v.is_finite() && *v > 0.0)) {
+            return Err(format!("hairRules: {name} {v} is not above 0"));
+        }
+        let numbers = [self.DAMPING, self.LIFT[0], self.LIFT[1], self.FLUTTER[1], self.WIND_LIFT, self.WIND_LAG];
+        if !numbers.iter().chain(&self.WIND_SPAN).chain(self.FOLLOW_TIMES.values()).chain(self.WIND_TIMES.values()).all(|v| v.is_finite()) {
+            return Err("hairRules: a number that is none".into());
+        }
+        if !self.WIND_SPAN.windows(2).all(|w| w[0] < w[1]) {
+            return Err(format!("hairRules: the gust's times {:?} do not go forward", self.WIND_SPAN));
+        }
+        for part in ["front", "back"] {
+            let swing = self.SWING.get(part).copied().unwrap_or(f64::NAN);
+            let reach = self.REACH.get(part).copied().unwrap_or(f64::NAN);
+            if !(swing.is_finite() && swing > 0.0 && reach.is_finite()) {
+                return Err(format!("hairRules: the {part} hair's SWING or REACH is missing or not above 0"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Where a hair layer bends (hair_motion.span): its root line's y, its lowest y, its middle's x and what hangs.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 pub struct Span {
@@ -202,9 +243,17 @@ impl MotionClips {
             if !long {
                 return Err(format!("{}: a track is not {n} frames long", self.name));
             }
-            // (the head's motion the hair reads: every STEP (a quarter) of a frame from -PROBE to the end + PROBE)
-            if let Some((b, v)) = c.head_chain.iter().find(|(_, v)| v.len() != 4 * (n - 1) + 5) {
-                return Err(format!("{}: the head chain's {b} has {} values, not {}", self.name, v.len(), 4 * (n - 1) + 5));
+        }
+        Ok(())
+    }
+
+    /// The head's motion the hair reads: as many values as the rules' grid over the motion (every STEP of a frame
+    /// from -PROBE to the end + PROBE).
+    fn check_head_chain(&self, rules: &HairRules) -> Result<(), String> {
+        let want = rules.grid_len(self.frames - 1);
+        for c in &self.clips {
+            if let Some((b, v)) = c.head_chain.iter().find(|(_, v)| v.len() != want) {
+                return Err(format!("{}: the head chain's {b} has {} values, not {want}", self.name, v.len()));
             }
         }
         Ok(())
@@ -905,6 +954,9 @@ impl Bundle {
         }
         let shared: Shared = parse(files, "shared.json")?;
         check_shared(&shared)?;
+        if let Some(rules) = &manifest.hair_rules {
+            rules.check().map_err(format)?;
+        }
         let mut motions = HashMap::new();
         for (name, entry) in &manifest.motions {
             // (as an item: a motion whose file the bundle lacks is not loaded, one that is there must be read)
@@ -913,6 +965,9 @@ impl Bundle {
             }
             let clips = parse::<MotionClips>(files, &entry.file)?;
             clips.check().map_err(|m| format(format!("{}: {m}", entry.file)))?;
+            if let Some(rules) = &manifest.hair_rules {
+                clips.check_head_chain(rules).map_err(|m| format(format!("{}: {m}", entry.file)))?;
+            }
             motions.insert(name.clone(), Arc::new(clips));
         }
         let mut hairs = HashMap::new();

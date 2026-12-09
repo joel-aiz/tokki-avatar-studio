@@ -23,8 +23,8 @@ pub struct Spring {
     pub vel: [f64; 2],
 }
 
-fn per(rules: &HairRules) -> usize { (1.0 / rules.STEP).round() as usize }
-fn half(rules: &HairRules) -> usize { (rules.PROBE / rules.STEP).round() as usize }
+fn per(rules: &HairRules) -> usize { rules.per() }
+fn half(rules: &HairRules) -> usize { rules.half() }
 
 /// The number of times the spring reads the head at over a motion of `frames` (hair_motion._grid): every STEP from
 /// -PROBE to frames + PROBE.
@@ -203,12 +203,20 @@ struct Layer {
     tip: Point,
 }
 
+/// The head's matrices at the grid's times `start..start + mats.len()`: those the points on a base bone still read
+/// (from the earliest point's step to the probe ahead of the latest), let go of behind them.
+#[derive(Default)]
+struct Window {
+    start: usize,
+    mats: std::collections::VecDeque<Mat3>,
+}
+
 /// The hair of a scene bent over one plan or motion: every bending layer's points, worked out from the front as far
 /// as asked, and the head's matrices they read (by base bone, at the grid's times).
 pub struct HairRun {
     layers: Vec<Layer>,
     frames: usize,
-    worlds: HashMap<(usize, String), Vec<Mat3>>,
+    worlds: HashMap<(usize, String), Window>,
     rules: Arc<HairRules>,
 }
 
@@ -234,6 +242,9 @@ impl HairRun {
 
     pub fn frames(&self) -> usize { self.frames }
 
+    /// How many of the head's matrices the run holds (what it still reads: its memory, which a long plan must not grow).
+    pub fn held(&self) -> usize { self.worlds.values().map(|w| w.mats.len()).sum() }
+
     /// Works every point out up to `frame`, the head's chain values at the grid's g-th time given by `head` (bone ->
     /// [tx, ty, rotate, sx, sy], rest for a bone it does not give).
     pub fn advance(&mut self, frame: usize, scene: &Scene, head: &dyn Fn(usize, &str) -> Option<[f64; 5]>) {
@@ -241,25 +252,33 @@ impl HairRun {
         let rules = &*self.rules;
         let (per, half) = (per(rules), half(rules));
         let need = (frame * per + 2 * half).min(grid_len(self.frames, rules) - 1);
-        for l in &mut self.layers {
-            let key = (l.item, l.base.clone());
-            let first = l.mid.n.min(l.tip.n);
-            let worlds = self.worlds.entry(key).or_default();
-            if worlds.len() <= need {
-                let bones = &scene.items[l.item].bones;
-                // (the grid's times before the first step a swap starts at are never read: filled with the first's)
-                while worlds.len() <= need {
-                    let g = worlds.len().max(first);
-                    let m = world_of(bones, &l.base, &|b: &str| head(g, b).unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0]));
-                    if worlds.len() < first {
-                        worlds.resize(first, m);
-                    }
-                    worlds.push(m);
+        for l in &self.layers {
+            self.worlds.entry((l.item, l.base.clone())).or_insert_with(|| Window { start: l.mid.n.min(l.tip.n), ..Window::default() });
+        }
+        // (a time at a time for every base bone together: the head at a time is asked once, not once a bone)
+        let mut g = self.worlds.values().map(|w| w.start + w.mats.len()).min().unwrap_or(0);
+        while g <= need {
+            for ((item, base), window) in &mut self.worlds {
+                if window.start + window.mats.len() == g {
+                    window.mats.push_back(world_of(&scene.items[*item].bones, base, &|b: &str| head(g, b).unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0])));
                 }
             }
-            let w = &*worlds;
-            l.mid.advance(frame, &|g| w[g], rules);
-            l.tip.advance(frame, &|g| w[g], rules);
+            g += 1;
+        }
+        for l in &mut self.layers {
+            let w = &self.worlds[&(l.item, l.base.clone())];
+            l.mid.advance(frame, &|g| w.mats[g - w.start], rules);
+            l.tip.advance(frame, &|g| w.mats[g - w.start], rules);
+        }
+        // (a point reads the grid from its own step on: what lies behind every point on a base bone is let go of)
+        for (key, window) in &mut self.worlds {
+            let behind = self.layers.iter().filter(|l| (l.item, &l.base) == (key.0, &key.1)).map(|l| l.mid.n.min(l.tip.n)).min();
+            if let Some(n) = behind {
+                while window.start < n && !window.mats.is_empty() {
+                    window.mats.pop_front();
+                    window.start += 1;
+                }
+            }
         }
     }
 

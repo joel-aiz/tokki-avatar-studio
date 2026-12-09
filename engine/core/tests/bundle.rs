@@ -360,3 +360,29 @@ fn a_head_chain_of_the_wrong_length_is_refused() {
     edit(&mut files, "motions/smile.json", |m| { m["clips"][0]["headChain"]["head"].as_array_mut().unwrap().pop(); });
     assert!(is_format(Bundle::from_files(&files)));
 }
+
+/// Hair rules the spring cannot run on are refused as the face's are: a step or probe that is no whole part of a
+/// frame, a swing, settle or flutter of 0 (they divide), a gust whose times do not go forward, a part without its
+/// swing. A bundle with other rules that run is read, its head chains as long as those rules read.
+#[test]
+fn hair_rules_the_spring_cannot_run_on_are_a_format_error() {
+    let broken: [(&str, fn(&mut serde_json::Value)); 8] = [
+        ("a step over a frame", |r| r["STEP"] = 3.0.into()),
+        ("no step", |r| r["STEP"] = 0.0.into()),
+        ("a step no whole part of a frame", |r| r["STEP"] = 0.3.into()),
+        ("a probe no whole number of steps", |r| r["PROBE"] = 0.3.into()),
+        ("a swing of 0", |r| r["SWING"]["front"] = 0.0.into()),
+        ("no settle", |r| r["SETTLE"] = 0.0.into()),
+        ("a gust going back", |r| r["WIND_SPAN"] = serde_json::json!([0.1, 0.35, 0.3, 0.9])),
+        ("a part without its swing", |r| { r["SWING"].as_object_mut().unwrap().remove("back"); }),
+    ];
+    for (what, change) in broken {
+        let mut files = common::bundle_files_with_hair();
+        edit(&mut files, "manifest.json", |m| change(&mut m["hairRules"]));
+        assert!(is_format(Bundle::from_files(&files)), "{what}: read");
+    }
+    // (the head chains are as long as the rules read: a probe of a whole frame reads two steps more at each end)
+    let mut files = common::bundle_files_with_hair();
+    edit(&mut files, "manifest.json", |m| m["hairRules"]["PROBE"] = 1.0.into());
+    assert!(is_format(Bundle::from_files(&files)), "head chains shorter than the rules read");
+}

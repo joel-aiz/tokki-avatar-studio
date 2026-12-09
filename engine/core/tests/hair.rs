@@ -346,3 +346,84 @@ fn measure_the_hair_of_a_long_plan() {
               a frame at a time {step:.1} ms ({step_plain:.1} ms without hair): the hair {:.1} ms / {:.1} ms",
              once - once_plain, step - step_plain);
 }
+
+/// A plan taken up while a motion swings the hair goes on from the motion's springs: its own hair a frame after the
+/// swap (what is shown less the motion's share of the blend) is where the motion's was at the swap, not at rest
+/// (basic). A gust (wind) is no spring but the motion's own curve, so it goes with the motion's share of the blend:
+/// on the windy hair what is shown does not jump while the blend lasts.
+#[test]
+fn a_takeover_carries_the_springs() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let a = plan("greeting", "me");
+    let blend = 0.3;
+    for id in ["basic", "wind"] {
+        let sel = selection(&common::combo(id));
+        let mut most = 0.0f64; // (the largest step of the motion alone and of the plan alone)
+        let mut e = AvatarEngine::new(&bundle, &sel).unwrap();
+        e.play(a.clone()).unwrap();
+        most = most.max(largest_step(&mut e, 0.0, a.duration()));
+        // the motion alone: where its ends are, frame by frame, and the moment they are furthest out
+        let mut alone = AvatarEngine::new(&bundle, &sel).unwrap();
+        alone.play_motion("smile", 0.0, 0.0).unwrap();
+        let frames = bundle.motions["smile"].frames - 1;
+        let out: Vec<Vec<[f64; 2]>> = (0..=frames).map(|f| tips(&mut alone, f as f64 / 30.0)).collect();
+        let size = |v: &[[f64; 2]]| v.iter().map(|t| t[0].hypot(t[1])).fold(0.0, f64::max);
+        let at = (5..frames - 5).max_by(|x, y| size(&out[*x]).total_cmp(&size(&out[*y]))).unwrap();
+        for f in 0..frames {
+            for (p, q) in out[f].iter().zip(&out[f + 1]) {
+                most = most.max((p[0] - q[0]).hypot(p[1] - q[1]));
+            }
+        }
+        assert!(size(&out[at]) > 1.0, "{id}: the motion hardly swings the hair ({})", size(&out[at]));
+        // the motion taken up by the plan at that frame
+        let mut e = AvatarEngine::new(&bundle, &sel).unwrap();
+        e.play_motion("smile", 0.0, 0.0).unwrap();
+        for f in 0..=at {
+            e.seek(f as f64 / 30.0);
+        }
+        e.play_blended(a.clone(), blend).unwrap();
+        let shown = tips(&mut e, (at + 1) as f64 / 30.0);
+        let k = (1.0 / 30.0) / blend;
+        let swap_at = at as f64 / 30.0;
+        if id == "wind" {
+            // the gust the plan has not (its own hair a frame after the swap is that far from the motion's): dropped at
+            // once it would move the ends that much in a frame; over the blend each frame's step stays under half of it
+            let gust = shown.iter().zip(&out[at + 1]).zip(&out[at])
+                .map(|((s, o), w)| { let n = [(s[0] - (1.0 - k) * o[0]) / k, (s[1] - (1.0 - k) * o[1]) / k]; (n[0] - w[0]).hypot(n[1] - w[1]) })
+                .fold(0.0, f64::max);
+            let mut e = AvatarEngine::new(&bundle, &sel).unwrap();
+            e.play_motion("smile", 0.0, 0.0).unwrap();
+            for f in 0..=at {
+                e.seek(f as f64 / 30.0);
+            }
+            e.play_blended(a.clone(), blend).unwrap();
+            let across = largest_step(&mut e, swap_at, swap_at + blend + 2.0 / 30.0);
+            println!("{id}: the gust {gust:.3} px goes over the blend: at most {across:.3} px a frame (alone {most:.3})");
+            assert!(gust > 1.0 && across < gust / 2.0, "{id}: {across:.3} px a frame over the blend, the gust {gust:.3} px");
+            continue;
+        }
+        let own: Vec<[f64; 2]> = shown.iter().zip(&out[at + 1])
+            .map(|(s, o)| [(s[0] - (1.0 - k) * o[0]) / k, (s[1] - (1.0 - k) * o[1]) / k]).collect();
+        let gap = own.iter().zip(&out[at]).map(|(n, o)| (n[0] - o[0]).hypot(n[1] - o[1])).fold(0.0, f64::max);
+        println!("{id}: swapped at frame {at}, the ends {:.3} px out; the plan's own a frame later {gap:.3} px from there", size(&out[at]));
+        assert!(gap < 0.25 * size(&out[at]), "{id}: the plan's hair starts {gap:.3} px from the motion's ({:.3} px out)", size(&out[at]));
+    }
+}
+
+/// A long run keeps only the head's matrices its springs still read (the probe's window ahead of each point), not
+/// every one from the start: worked out over 10 minutes it holds as few as over 10 seconds.
+#[test]
+fn a_long_run_holds_only_the_head_it_still_reads() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let rules = std::sync::Arc::new(bundle.manifest.hair_rules.clone().unwrap());
+    let scene = assemble(&bundle, &selection(&common::combo("basic")));
+    let held = |frames: usize| {
+        let mut run = hair::HairRun::new(&scene.hair, &rules, false, frames, 0, &|_| None);
+        // (a head nodding slowly, so that the springs have something to follow)
+        run.advance(frames, &scene, &|g, b| (b == "head").then(|| [0.0, 0.0, (g as f64 * 0.01).sin() * 5.0, 1.0, 1.0]));
+        run.held()
+    };
+    let (short, long) = (held(300), held(18_000));
+    println!("matrices held: {short} over 10 s, {long} over 10 min");
+    assert!(long <= short, "{long} matrices held over 10 min, {short} over 10 s");
+}
