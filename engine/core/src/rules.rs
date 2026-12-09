@@ -397,6 +397,11 @@ pub struct Rules {
     #[serde(rename = "WINK_OPEN")] pub wink_open: f64,
     #[serde(rename = "WINK_SHUT")] pub wink_shut: f64,
     #[serde(rename = "WORD_STRESS")] pub word_stress: f64,
+    /// a blend between eyes of another shape blinks over the change (controls.rs: cover, eyes_differ)
+    #[serde(rename = "SWAP_BLINK")] pub swap_blink: f64,
+    #[serde(rename = "SWAP_EYE_SHAPES")] pub swap_eye_shapes: Vec<String>,
+    #[serde(rename = "SWAP_EYE_PARTS")] pub swap_eye_parts: Vec<String>,
+    #[serde(rename = "SWAP_EYE_BONES")] pub swap_eye_bones: Vec<String>,
     // ---- pairs and curves ((time, value) keys, times rising)
     #[serde(rename = "ALIVE_PERIOD")] pub alive_period: [f64; 2],
     #[serde(rename = "ASYM")] pub asym: [f64; 2],
@@ -641,7 +646,7 @@ impl Rules {
         // numbers: a time or a share is not negative, what is divided by is above 0
         above_zero("FPS", self.fps as f64)?;
         for (name, v) in [("SYLLABLE", self.syllable), ("READ_SYLLABLE", self.read_syllable), ("LEVEL_FULL", self.level_full),
-                          ("EFFECT_EASE", self.effect_ease), ("INTERRUPT_BLEND", self.interrupt_blend)] {
+                          ("EFFECT_EASE", self.effect_ease), ("INTERRUPT_BLEND", self.interrupt_blend), ("SWAP_BLINK", self.swap_blink)] {
             above_zero(name, v)?;
         }
         // (an app gives it to play_blended, which takes 0 to MAX_BLEND s)

@@ -3,7 +3,7 @@ use crate::assemble::{assemble, Scene};
 use crate::bundle::{Bundle, FaceFade, HairRules, MotionClips, Shared};
 use crate::hair::HairRun;
 use crate::body::{self, Breath};
-use crate::controls::{channels_of, controls, mix, Controls};
+use crate::controls::{arcs_differ, blink_hold, channels_of, controls, cover, eyes_differ, mix, shut_of, Controls};
 use crate::motion;
 use crate::performance::Performance;
 use crate::pose::{clean_fore, clean_leg, ease, Pose};
@@ -104,13 +104,37 @@ struct Swap {
     old: Box<Playing>,
     at: f64,
     len: f64,
+    /// the eyes shown at `at` and those after the blend are of another shape: a blink covers the change (controls::cover)
+    cover: bool,
+    /// the moment (s from `at`) the eyes after blink by themselves just after the cover blink (controls::blink_hold)
+    hold: Option<f64>,
+    /// ^ ^ arcs on one side: they go over to the open eyes with no lids coming down (controls::cover)
+    arcs: bool,
 }
 
 impl Playing {
     /// The controls of this plan or motion, and of those it is blending from, at a moment of the app's clock. The
     /// dials (`added`) add to a plan's channels; a motion is played as it is.
     fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, faces: Option<&Faces>, now: f64) -> Controls {
-        let own = match &self.what {
+        let own = self.own_at(shared, motion_type, added, faces, now);
+        let Some(swap) = &self.swap else { return own };
+        let k = (now - swap.at) / swap.len;
+        if k >= 1.0 {
+            return own;
+        }
+        let k = if k > 0.0 { k } else { 0.0 }; // (a moment before the swap shows the old plan; NaN too)
+        let rest = |part: &str| shared.rest_opacity(part);
+        let old = swap.old.controls_at(shared, motion_type, added, faces, now);
+        let mut c = mix(&old, &own, k, &rest);
+        if swap.cover {
+            cover(&mut c, &old, &own, k, swap.len, swap.hold, swap.arcs, &shared.rules.eye_cover(), &rest);
+        }
+        c
+    }
+
+    /// The controls of this plan or motion alone (not what it blends from) at a moment of the app's clock.
+    fn own_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, faces: Option<&Faces>, now: f64) -> Controls {
+        match &self.what {
             Source::Plan { plan, breath } => {
                 let mut c = body::controls_at(shared, plan, breath, now - plan.origin(), motion_type, added)
                     .unwrap_or_else(|_| controls(shared, &Pose::default())); // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
@@ -131,15 +155,27 @@ impl Playing {
                 }
                 c
             }
-        };
-        let Some(swap) = &self.swap else { return own };
-        let k = (now - swap.at) / swap.len;
-        if k >= 1.0 {
-            return own;
         }
-        let k = if k > 0.0 { k } else { 0.0 }; // (a moment before the swap shows the old plan; NaN too)
+    }
+
+    /// Whether the blend this plays from covers the eyes with a blink: the eyes on the screen at its start (what it
+    /// takes over from) and this one's at its end are of another shape (the dials left out: they do not change the eyes'
+    /// shape).
+    /// And if so, when the cover blink waits for a blink of this one's own (controls::blink_hold).
+    fn covers(&self, shared: &Shared, motion_type: &str, faces: Option<&Faces>) -> (bool, Option<f64>, bool) {
+        let Some(swap) = &self.swap else { return (false, None, false) };
+        let none = BTreeMap::new();
         let rest = |part: &str| shared.rest_opacity(part);
-        mix(&swap.old.controls_at(shared, motion_type, added, faces, now), &own, k, &rest)
+        let eyes = shared.rules.eye_cover();
+        let own = |t: f64| self.own_at(shared, motion_type, &none, faces, swap.at + t);
+        let (before, after) = (swap.old.controls_at(shared, motion_type, &none, faces, swap.at), own(swap.len));
+        if !eyes_differ(&before, &after, &eyes, &rest) {
+            return (false, None, false);
+        }
+        if arcs_differ(&before, &after, &rest) {
+            return (true, None, true);
+        }
+        (true, blink_hold(&|t| shut_of(&own(t)), swap.len, eyes.blink, shared.acting.fps), false)
     }
 
     /// Drops the oldest plans blended from beyond `left` swaps deep (an app swapping again and again without a `seek`
@@ -339,12 +375,13 @@ impl AvatarEngine {
             Some(mut old) if blend > 0.0 => {
                 old.now = at;
                 old.settle(at);
-                Some(Swap { old: Box::new(old), at, len: blend })
+                Some(Swap { old: Box::new(old), at, len: blend, cover: false, hold: None, arcs: false })
             }
             _ => None,
         };
         let mut new = Playing { what, now: at, swap, hair };
         new.cap(MAX_DEPTH);
+        self.cover_eyes(&mut new);
         self.playing = Some(new);
         self.advance_hair();
         Ok(())
@@ -379,12 +416,21 @@ impl AvatarEngine {
             old.settle(now); // (blends over by the last moment sought are let go of first)
             let what = Source::Plan { plan: performance, breath };
             let hair = self.hair_run(&what, now, Some(&old));
-            let mut new = Playing { what, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend }), hair };
+            let mut new = Playing { what, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend, cover: false, hold: None, arcs: false }), hair };
             new.cap(MAX_DEPTH);
+            self.cover_eyes(&mut new);
             self.playing = Some(new);
         }
         self.advance_hair();
         Ok(())
+    }
+
+    /// Marks the blend a plan or motion just taken up plays from as covered by a blink when the eyes change shape.
+    fn cover_eyes(&self, new: &mut Playing) {
+        let (covers, hold, arcs) = new.covers(&self.shared, &self.scene.motion_type, self.faces.as_ref());
+        if let Some(swap) = &mut new.swap {
+            (swap.cover, swap.hold, swap.arcs) = (covers, hold, arcs);
+        }
     }
 
     /// The breath of a plan the motion type of this avatar can play (else why not).

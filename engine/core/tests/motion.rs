@@ -389,3 +389,108 @@ fn the_fade_blends_back_into_acting() {
     }
     assert!((last - 100.0).abs() < 1e-3, "{last}");
 }
+
+/// How far the lids of controls are shut (0..1: a blink's half counts half, as face_channels.limit_lids).
+fn shut_of(c: &Controls) -> f32 {
+    let lids = c.morphs.get("lids");
+    let get = |t: &str| lids.and_then(|m| m.get(t)).copied().unwrap_or(0.0);
+    (get("closed") + 0.5 * get("half")).min(1.0)
+}
+
+/// A motion cut while it shows hearts (love at frame 30) and taken over by one with pupils: the eyes never show hearts
+/// and pupils at once (mixed, both showed at half); the lids shut, the eyes change while they are shut and the lids open
+/// (the rules' SWAP_BLINK, at the middle of the blend). The blend's first and last moments have no blink.
+#[test]
+fn a_takeover_that_changes_the_eyes_blinks_over_it() {
+    let b = bundle();
+    let mut e = engine(&b, &[]);
+    let t = 30.0 / 30.0;
+    e.play_motion("love", 0.0, 0.0).unwrap();
+    e.seek(t);
+    assert!(e.controls().opacity.get("heart_eyes").copied().unwrap_or(0.0) > 99.0, "love shows no hearts at frame 30");
+    e.play_motion("angry", t, 0.3).unwrap();
+    let mut most = 0.0f32;
+    for k in 0..=18 {
+        e.seek(t + k as f64 / 60.0);
+        let c = e.controls();
+        let s = shut_of(&c);
+        most = most.max(s);
+        if k == 0 || k == 18 {
+            assert!(s < 1e-6, "the lids are {s} shut at step {k}");
+        }
+        let (pupils, hearts) = (c.opacity.get("eye_pupil").copied().unwrap_or(100.0), c.opacity.get("heart_eyes").copied().unwrap_or(0.0));
+        assert!(pupils.min(hearts) < 1.0 || s > 0.99, "step {k}: pupils {pupils} and hearts {hearts} with the lids {s} shut");
+    }
+    assert!((most - 1.0).abs() < 1e-4, "the lids shut only {most}");
+}
+
+/// Smile cut while it shows ^ ^ (frame 31) and taken over by a motion and by a plan with open eyes: no lid comes down
+/// for it (no more than in what takes over, alone), the arcs and the open eyes are never shown at once: they change in
+/// one step, once.
+#[test]
+fn arcs_turn_into_open_eyes_at_once() {
+    let b = bundle();
+    let t = 31.0 / 30.0;
+    for to in ["angry", "greeting"] {
+        let take = |e: &mut AvatarEngine, blend: f64| if to == "greeting" { e.play_blended(plan("greeting"), blend).unwrap() } else { e.play_motion(to, t, blend).unwrap() };
+        let mut alone = engine(&b, &[]);
+        alone.play_motion("smile", 0.0, 0.0).unwrap();
+        alone.seek(t);
+        take(&mut alone, 0.0);
+        let mut e = engine(&b, &[]);
+        e.play_motion("smile", 0.0, 0.0).unwrap();
+        e.seek(t);
+        take(&mut e, 0.3);
+        let (mut switched, mut was_arcs) = (0, true);
+        for k in 0..=36 {
+            let now = t + k as f64 / 60.0;
+            (e.seek(now), alone.seek(now));
+            let c = e.controls();
+            assert!(shut_of(&c) <= shut_of(&alone.controls()) + 1e-6, "{to} step {k}: the lids {} shut", shut_of(&c));
+            let (eye, arcs) = (c.opacity.get("eye").copied().unwrap_or(100.0), c.opacity.get("eye_arcs").copied().unwrap_or(0.0));
+            assert!(eye.min(arcs) < 1e-3, "{to} step {k}: eyes {eye} and arcs {arcs} shown at once");
+            switched += usize::from((arcs >= 50.0) != was_arcs);
+            was_arcs = arcs >= 50.0;
+        }
+        assert_eq!(switched, 1, "{to}: the eyes change {switched} times");
+    }
+}
+
+/// A takeover with the eyes alike (smile cut before its eyes change) adds no blink: the lids are no more shut than in
+/// either motion alone.
+#[test]
+fn a_takeover_with_the_same_eyes_does_not_blink() {
+    let b = bundle();
+    let t = 3.0 / 30.0;
+    let alone = |name: &str, at: f64| { let mut e = engine(&b, &[]); e.play_motion(name, at, 0.0).unwrap(); e };
+    let (mut smile, mut angry) = (alone("smile", 0.0), alone("angry", t));
+    let mut e = alone("smile", 0.0);
+    e.seek(t);
+    e.play_motion("angry", t, 0.3).unwrap();
+    for k in 0..=18 {
+        let now = t + k as f64 / 60.0;
+        (e.seek(now), smile.seek(now), angry.seek(now));
+        let s = shut_of(&e.controls());
+        assert!(s <= shut_of(&smile.controls()).max(shut_of(&angry.controls())) + 1e-6, "step {k}: the lids {s} shut");
+    }
+}
+
+/// Love cut while it shows hearts and taken over by a plan whose feeling blinks just after (greeting, 0.3 s blend at
+/// frame 31): one blink, not the cover blink and then the plan's own: the lids shut, stay shut and open once.
+#[test]
+fn a_cover_blink_and_the_next_blink_are_one() {
+    let b = bundle();
+    let mut e = engine(&b, &[]);
+    let t = 31.0 / 30.0;
+    e.play_motion("love", 0.0, 0.0).unwrap();
+    e.seek(t);
+    e.play_blended(plan("greeting"), 0.3).unwrap();
+    let shut: Vec<f32> = (0..=60).map(|k| { e.seek(t + k as f64 / 60.0); shut_of(&e.controls()) }).collect();
+    let deepest = shut.iter().cloned().fold(0.0, f32::max);
+    assert!((deepest - 1.0).abs() < 1e-4, "the lids shut only {deepest}");
+    // (once the lids begin to open they do not come down again)
+    let first = shut.iter().position(|&s| s > 0.99).unwrap();
+    let opened = shut.iter().rposition(|&s| s > 0.99).unwrap();
+    assert!(shut[first..=opened].iter().all(|&s| s > 0.99), "the lids open between: {shut:?}");
+    assert!(shut[opened..].windows(2).all(|w| w[1] <= w[0] + 1e-6), "the lids come down again: {shut:?}");
+}

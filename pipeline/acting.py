@@ -108,6 +108,18 @@ END_REST = 0.8           # s after the last line
 # play_blended over this; the studio's 채팅 「중단」: chat_interrupt.py). Longer: the arms come down slower and the
 # mouth lingers; shorter: a raised arm drops
 INTERRUPT_BLEND = 0.4
+# a blend between two plans or motions whose eyes are of another shape (^ ^ arcs and open eyes, hearts and pupils)
+# blinks: mixed, both eyes showed at once. The lids shut over the eyes shown before, the eyes change while they are
+# shut, and the lids open on the eyes after (the engine: controls.rs cover; the studio: chat_interrupt.covered).
+# SWAP_BLINK s (a blink's 9 frames at 30 fps: motions.blink), at the middle of the blend (no longer than the blend).
+# The eyes are of another shape when a part of SWAP_EYE_SHAPES is shown at least half more in one than in the
+# other; the blink takes the opacity and shapes of SWAP_EYE_PARTS and the moves of SWAP_EYE_BONES out of the mix. The
+# ^ ^ arcs and open eyes have no blink: they change in one frame at the middle of the blend (blinked over, the lids
+# stayed down too long; flattened and narrowed on the way, it still read as a blink)
+SWAP_BLINK = 0.3
+SWAP_EYE_SHAPES = ("eye", "eye_arcs", "heart_eyes", "spiral_eyes", "wink_lid")
+SWAP_EYE_PARTS = SWAP_EYE_SHAPES + ("eye_pupil", "lids", "lower_lids", "eye_shine", "pupil_shine", "wink_arc")
+SWAP_EYE_BONES = ("eyes", "eye_arcs")
 
 # emotions are the expressions of expressions.py: the faces of the emotion motions, extended where they lack
 LABELS = {name: e.label for name, e in EXPRESSIONS.items()}

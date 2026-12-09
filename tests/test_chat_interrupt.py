@@ -123,15 +123,22 @@ def test_an_interrupted_chat_is_the_chat_then_a_blend_then_waiting(whole, at):
 @pytest.mark.parametrize("at", [1.6, 4.5, 7.5])
 def test_through_the_blend_the_acting_goes_on_and_fades(whole, at):
     """Every frame of the blend is the chat's own frame of that moment (the acting goes on: it is not held where it
-    was cut) mixed with the waiting's, the waiting's share growing in a straight line."""
+    was cut) mixed with the waiting's, the waiting's share growing in a straight line; eyes of another shape at the cut
+    and after the blend (the hearts at 7.5 s) are covered by a blink over that mix (chat_interrupt.covered)."""
     cut = round(at * FPS)
     got = interrupted(CHAT, at)
+    covers = set()
     for who in acting.CHAT_SIDES:
         going_on = frames_of(whole[who][0], range(cut, cut + N + 1))
         waiting = frames_of(waiting_of(who), range(N + 1))
         blended = frames_of(got[who][0], range(cut, cut + N + 1))
+        cover = chat_interrupt.eyes_differ(going_on[0], waiting[N])
+        covers |= {who} if cover else set()
         for j in range(1, N):
-            assert apart(blended[j], mix(going_on[j], waiting[j], j / N)) < 1e-9, f"{who}: frame {j} of the blend"
+            want = mix(going_on[j], waiting[j], j / N)
+            want = chat_interrupt.covered(want, going_on[j], waiting[j], j / N, acting.INTERRUPT_BLEND) if cover else want
+            assert apart(blended[j], want) < 1e-9, f"{who}: frame {j} of the blend"
+    assert covers == ({"other"} if at == 7.5 else set())
     # (and the acting does move through the blend: held at the cut it would be another motion)
     said = frames_of(whole["me"][0], range(round(4.5 * FPS), round(4.5 * FPS) + N + 1))
     assert max(apart_by(said[0], f)["shape"] for f in said) > 0.1, "the mouth does not move over the blend at 4.5 s"
@@ -216,3 +223,104 @@ def test_a_chat_already_acted_is_not_acted_again(whole, monkeypatch):
         assert got[who][0].frames == want[who][0].frames
         for f in (0, 100, round(4.5 * FPS) + 5, want[who][0].frames):
             assert apart(frames_of(got[who][0], [f])[0], frames_of(want[who][0], [f])[0]) < 1e-9
+
+
+def shut_of(frame):
+    """How far a frame's lids are shut (0..1: a blink's half counts half, as face_channels.limit_lids)."""
+    lids = frame["morphs"].get("lids", {})
+    return min(1.0, lids.get("closed", 0.0) + 0.5 * lids.get("half", 0.0))
+
+
+def test_eyes_of_another_shape_blink_over_the_blend(whole):
+    """Interrupted while the hearts are on (7.5 s), the other avatar's eyes never show hearts and pupils at once
+    (mixed, both showed at half): the lids shut, the eyes change while they are shut, and the lids open
+    (acting.SWAP_BLINK, at the middle of the blend). The blend's first and last frames have no blink of it."""
+    cut = round(7.5 * FPS)
+    motion, _ = interrupted(CHAT, 7.5)["other"]
+    frames = frames_of(motion, range(cut, cut + N + 1))
+    shut = [shut_of(f) for f in frames]
+    assert max(shut) == pytest.approx(1.0)
+    assert shut[0] == 0.0 and shut[-1] == 0.0
+    for j, (f, s) in enumerate(zip(frames, shut)):
+        hearts, pupils = f["opacity"].get("heart_eyes", 0.0), f["opacity"].get("eye_pupil", 100.0)
+        assert min(hearts, pupils) < 1.0 or s > 0.99, f"frame {j}: hearts {hearts:.0f} and pupils {pupils:.0f} with the lids {s:.2f} shut"
+
+
+def test_only_eyes_of_another_shape_blink():
+    """Two frames with the eyes alike (open, a little narrowed in one) mix as they did; ^ ^ arcs against open eyes,
+    or hearts against pupils, do not."""
+    open_eyes = {"bones": {}, "morphs": {"lids": {"heavy": 0.3}}, "opacity": {"lids": 100.0}, "tints": {}}
+    rest = {"bones": {}, "morphs": {}, "opacity": {}, "tints": {}}
+    arcs = {"bones": {}, "morphs": {}, "opacity": {"eye": 0.0, "eye_pupil": 0.0, "eye_arcs": 100.0}, "tints": {}}
+    hearts = {"bones": {}, "morphs": {}, "opacity": {"eye_pupil": 0.0, "heart_eyes": 100.0}, "tints": {}}
+    assert not chat_interrupt.eyes_differ(open_eyes, rest)
+    assert chat_interrupt.eyes_differ(arcs, rest) and chat_interrupt.eyes_differ(rest, arcs)
+    assert chat_interrupt.eyes_differ(hearts, rest)
+
+
+def test_the_cover_blink_is_the_engines():
+    """Hearts going to pupils over a 0.4 s blend, at moments of it: the same numbers as the engine's
+    (engine/core/src/controls.rs: the_cover_blink_is_the_studios)."""
+    hearts = {"bones": {}, "morphs": {"lids": {"heavy": 0.4}}, "opacity": {"eye_pupil": 0.0, "heart_eyes": 100.0}, "tints": {}}
+    rest = {"bones": {}, "morphs": {}, "opacity": {}, "tints": {}}
+    at = lambda k: chat_interrupt.covered(mix(hearts, rest, k), hearts, rest, k, 0.4)
+    # a quarter in: the blink has begun (3/8 shut), the eyes are still the hearts, the held lids going up
+    q = at(0.25)
+    assert q["morphs"]["lids"]["half"] == pytest.approx(0.75) and q["morphs"]["lids"]["closed"] == pytest.approx(0.0)
+    assert q["morphs"]["lids"]["heavy"] == pytest.approx(0.4 * 0.625) and q["opacity"]["lids"] == pytest.approx(100.0)
+    assert q["opacity"]["heart_eyes"] == pytest.approx(100.0) and q["opacity"]["eye_pupil"] == pytest.approx(0.0)
+    # the middle: shut, half way from the hearts to the pupils
+    h = at(0.5)
+    assert h["morphs"]["lids"]["closed"] == pytest.approx(1.0) and h["morphs"]["lids"]["half"] == pytest.approx(0.0)
+    assert h["opacity"]["heart_eyes"] == pytest.approx(50.0) and h["opacity"]["eye_pupil"] == pytest.approx(50.0)
+    # three quarters: the pupils, the lids opening (3/8 shut)
+    t = at(0.75)
+    assert t["morphs"]["lids"]["half"] == pytest.approx(0.75) and t["opacity"]["eye_pupil"] == pytest.approx(100.0)
+    assert t["opacity"]["heart_eyes"] == pytest.approx(0.0)
+    # before and after the blink (it is 0.3 s of the 0.4): the hearts, then the pupils, as they are
+    assert at(0.1)["opacity"]["heart_eyes"] == pytest.approx(100.0) and "half" not in at(0.1)["morphs"]["lids"]
+    assert at(0.9)["opacity"]["eye_pupil"] == pytest.approx(100.0) and "half" not in at(0.9)["morphs"].get("lids", {})
+
+
+def test_arcs_turn_into_open_eyes_at_once_in_the_middle():
+    """^ ^ arcs going to open eyes over a 0.4 s blend: the eyes are the arcs, as they are, up to the middle of the blend
+    and the open eyes from it, changed in one frame (blinked over, the lids stayed down too long; flattened and narrowed
+    on the way, it still read as a blink). No lid comes down, nothing flattens. The same numbers as the engine's
+    (engine/core/src/controls.rs: arcs_turn_into_open_eyes_as_the_studios)."""
+    no_move = {"translate": (0.0, 0.0), "rotate": 0.0, "scale": (100.0, 100.0)}
+    arcs = {"bones": {"eyes": {**no_move, "scale": (100.0, 10.0)}, "eye_arcs": {**no_move, "scale": (100.0, 100.0)}},
+            "morphs": {"lids": {"open": 1.0}}, "opacity": {"eye": 0.0, "eye_pupil": 0.0, "eye_arcs": 100.0}, "tints": {}}
+    rest = {"bones": {}, "morphs": {}, "opacity": {}, "tints": {}}
+    assert chat_interrupt.arcs_differ(arcs, rest) and not chat_interrupt.arcs_differ(rest, rest)
+    at = lambda k: chat_interrupt.covered(mix(arcs, rest, k), arcs, rest, k, 0.4, None, True)
+    for k in (0.1, 0.25, 0.49):
+        f = at(k)
+        assert f["opacity"]["eye_arcs"] == 100.0 and f["opacity"]["eye"] == 0.0 and f["opacity"]["eye_pupil"] == 0.0, k
+        assert float(f["bones"]["eye_arcs"]["scale"][1]) == 100.0 and float(f["bones"]["eyes"]["scale"][1]) == 10.0, k
+        assert f["morphs"]["lids"] == {"open": 1.0}, k
+    for k in (0.5, 0.75, 0.9):
+        f = at(k)
+        assert f["opacity"]["eye_arcs"] == 0.0 and f["opacity"]["eye"] == 100.0 and f["opacity"]["eye_pupil"] == 100.0, k
+        assert float(f["bones"]["eyes"]["scale"][1]) == 100.0 and f["morphs"]["lids"] == {"open": 0.0}, k
+        assert "lower_lids" not in f["morphs"], k
+
+
+def test_a_blink_of_the_eyes_after_joins_the_cover_blink():
+    """The eyes taken over to blink by themselves soon after the cover blink has shut them (a feeling changing: the
+    smile cut and the acting taken up blinked twice): the lids stay shut until that blink is at its deepest and open
+    with it, one blink. Its deepest moment is looked for a frame at a time from where the cover blink would open, up to
+    a blink after it ends; a blink shallower than half is not one. The same numbers as the engine's
+    (engine/core/src/controls.rs: the_cover_blink_waits_for_the_next_blink)."""
+    peak = lambda t: max(0.0, 1 - abs(t - 0.32) / 0.1)  # (a blink deepest 0.32 s after the blend's start)
+    hold = chat_interrupt.blink_hold(peak, 0.4, 30)
+    assert hold == pytest.approx(0.05 + 0.3 * 5 / 9 + 3 / 30)  # (the frame of it nearest its deepest)
+    assert chat_interrupt.blink_hold(lambda t: 0.0, 0.4, 30) is None
+    assert chat_interrupt.blink_hold(lambda t: 0.4 * peak(t), 0.4, 30) is None  # (shallow: not a blink)
+    arcs = {"bones": {}, "morphs": {}, "opacity": {"eye": 0.0, "eye_pupil": 0.0, "eye_arcs": 100.0}, "tints": {}}
+    rest = {"bones": {}, "morphs": {}, "opacity": {}, "tints": {}}
+    at = lambda k: chat_interrupt.covered(mix(arcs, rest, k), arcs, rest, k, 0.4, hold)
+    # where the cover blink would be opening the lids stay shut, on the eyes after...
+    w = at(0.75)
+    assert w["morphs"]["lids"]["closed"] == pytest.approx(1.0) and w["opacity"]["eye"] == pytest.approx(100.0)
+    # ...and from the next blink's deepest moment on, the lids are that blink's (the eyes after's own)
+    assert "half" not in at(0.8)["morphs"].get("lids", {}) and "closed" not in at(0.8)["morphs"].get("lids", {})
