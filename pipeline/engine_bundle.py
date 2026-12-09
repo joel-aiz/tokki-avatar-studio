@@ -753,8 +753,9 @@ def motion_picks(out, motions=CODE_MOTIONS, fades=None):
     return picks
 
 
-HAIR_COMBOS = ("basic", "coat")  # the combinations whose hair's bend the engine is compared with
-HAIR_MOTIONS = ("smile", "cry", "angry")  # the motions it is compared on
+HAIR_MOTIONS = CODE_MOTIONS  # the motions the hair's bend is compared on (every test combination whose hair bends)
+HAIR_PICK_COMBOS = ("basic", "coat", "front", "wind")  # the combinations whose bent hair is drawn (refs/hair__*.png)
+HAIR_PICK_MOTIONS = ("smile", "cry", "angry")  # the motions it is drawn in
 
 
 def _r6(v):
@@ -792,15 +793,28 @@ def _most_bent(values):
     return at
 
 
-def hair_fixtures(out, catalog, combos, motions=HAIR_MOTIONS, hair_combos=HAIR_COMBOS):
+def hair_combos(catalog, combos, head_box=None):
+    """The ids of `combos` whose hair bends (hair_motion.chains_of: a hair layer hanging far enough whose part moves)."""
+    head_box = head_box or catalog_rig.reference_head_box(catalog)
+    bending = []
+    for cid, sel in combos.items():
+        item, rigged = _hair_rig(catalog, sel, head_box)
+        if item and hair_motion.chains_of(*rigged, hair_motion.settings_for(item)):
+            bending.append(cid)
+    return bending
+
+
+def hair_fixtures(out, catalog, combos, motions=HAIR_MOTIONS, pick_combos=HAIR_PICK_COMBOS,
+                  pick_motions=HAIR_PICK_MOTIONS, acting_picks=True):
     """The hair's bend the engine is compared with (out/hair/): motion__<motion>__<combo>.json (hair_values of the
-    combination's hair over the motion's version for its motion type, its wind as set), acting__<sample>__<who>.json
-    (the sample's acting on PICK_COMBOS[who], without wind: the acting tab's), and picks.json (hair_picks)."""
+    combination's hair over the motion's version for its motion type, its wind as set) for every combination of
+    `combos` whose hair bends, acting__<sample>__<who>.json (the sample's acting on PICK_COMBOS[who], without wind: the
+    acting tab's), and picks.json (the frames drawn: `pick_motions` on `pick_combos`, the acting's picks on theirs)."""
     import acting
     out = Path(out)
     head_box = catalog_rig.reference_head_box(catalog)
     picks = []
-    for cid in hair_combos:
+    for cid in hair_combos(catalog, combos, head_box):
         item, rigged = _hair_rig(catalog, combos[cid], head_box)
         mtype = motion_types.type_of_selection(catalog, combos[cid])[0]
         settings = hair_motion.settings_for(item)
@@ -808,9 +822,13 @@ def hair_fixtures(out, catalog, combos, motions=HAIR_MOTIONS, hair_combos=HAIR_C
             m = code_motion(name)
             values = hair_values(*rigged, motion_types.variant(m, mtype), settings)
             _write(out / "hair" / f"motion__{name}__{cid}.json", values)
-            on, off = m.face_span or (0, m.frames)
-            for frame in sorted({0, int(on + off) // 2, _most_bent(values), m.frames}):
-                picks.append({"kind": "motion", "motion": name, "combo": cid, "frame": frame})
+            if cid in pick_combos and name in pick_motions:
+                on, off = m.face_span or (0, m.frames)
+                for frame in sorted({0, int(on + off) // 2, _most_bent(values), m.frames}):
+                    picks.append({"kind": "motion", "motion": name, "combo": cid, "frame": frame})
+    if not acting_picks:
+        _write(out / "hair" / "picks.json", picks)
+        return picks
     acted = json.loads((out / "acting" / "picks.json").read_text(encoding="utf-8"))
     for sample in SAMPLES:
         for who, perf in sample_performances(sample).items():
@@ -819,7 +837,7 @@ def hair_fixtures(out, catalog, combos, motions=HAIR_MOTIONS, hair_combos=HAIR_C
             values = hair_values(*rigged, acting._motion(perf, "reference", 30, "human"), hair_motion.settings_for(item),
                                  wind=False)
             _write(out / "hair" / f"acting__{sample}__{who}.json", values)
-            if cid in hair_combos and values["layers"]:
+            if cid in pick_combos and values["layers"]:
                 picks += [{"kind": "acting", "sample": sample, "who": who, "combo": cid, "frame": p["frame"]}
                           for p in acted if p["sample"] == sample and p["who"] == who]
     _write(out / "hair" / "picks.json", picks)
@@ -1081,14 +1099,17 @@ def assemble(catalog, manifest, shared, packs, selection, hair=None):
 
 
 def fixture_combos(catalog):
-    """{id: selection} the engine is tested with: some of catalog/check_combos.json and a face coloring sharing the
-    basic face's rig (catalog_rig.shared_rigs)."""
+    """{id: selection} the engine is tested with: some of catalog/check_combos.json, a face coloring sharing the
+    basic face's rig (catalog_rig.shared_rigs), a face item over the eyes, a hair only the front of which bends and a
+    hair whose wind blows."""
     listed = {c["id"]: c["selection"] for c in json.loads(COMBOS.read_text(encoding="utf-8"))["combos"]}
     combos = {i: dict(listed[i]) for i in COMBO_IDS}
     face = combos["basic"]["faceexpression"]
     alias = next(k for k, v in sorted(catalog_rig.shared_rigs(catalog).items()) if v == f"faceexpression/{face}")
     combos["coloring"] = {**combos["basic"], "faceexpression": alias.split("/", 1)[1]}
     combos["mask"] = {**combos["basic"], "faceitem": "faceitem015"}  # (over the eyes: catalog/fixes.json coversEyes)
+    combos["front"] = {**combos["basic"], "hair": "hair002"}  # (a hair only the front of which bends)
+    combos["wind"] = {**combos["basic"], "hair": "hair004"}  # (its wind blown: catalog/hair_motion.json)
     return combos
 
 

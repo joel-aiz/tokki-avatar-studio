@@ -74,7 +74,7 @@ fn apart(a: &[u8], b: &[u8]) -> f64 {
 fn the_hair_layers_draw_as_drawn_at_rest() {
     let with = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
     let without = Bundle::from_files(&common::bundle_files()).unwrap();
-    for id in ["basic", "coat"] {
+    for id in ["basic", "coat", "front", "wind"] {
         let sel = selection(&common::combo(id));
         let mut bent = AvatarEngine::new(&with, &sel).unwrap();
         assert!(!avatar_engine::assemble(&with, &sel).hair.is_empty(), "{id}: no bending hair");

@@ -92,7 +92,9 @@ fn the_spring_is_the_pipelines() {
         files += 1;
     }
     println!("{files} motions x combinations, {n} values: worst {worst:.2e} px");
-    assert!(files >= 6, "only {files} cases");
+    // every code motion on every test combination whose hair bends (engine_bundle.hair_combos: 8 of them)
+    let motions = bundle.manifest.motions.len();
+    assert!(motions >= 37 && files >= motions * 8, "only {files} cases of {motions} motions");
 }
 
 /// A fixed motion played by the engine (play_motion, then seek a frame at a time): its hair bones are the pipeline's.
@@ -103,12 +105,15 @@ fn a_played_motion_bends_the_hair_as_the_pipeline() {
     for (m, c) in motion_cases() {
         let scene = assemble(&bundle, &selection(&common::combo(&c)));
         let shown: Vec<String> = scene.hair.iter().flat_map(|h| h.chains.iter().map(|c| c.layer.clone())).collect();
-        let got = |layer: &str, f: usize| {
-            let mut e = AvatarEngine::new(&bundle, &selection(&common::combo(&c))).unwrap();
-            e.play_motion(&m, 0.0, 0.0).unwrap();
+        let mut e = AvatarEngine::new(&bundle, &selection(&common::combo(&c))).unwrap();
+        e.play_motion(&m, 0.0, 0.0).unwrap();
+        let frames = bundle.motions[&m].frames;
+        let at: Vec<_> = (0..frames).map(|f| {
             e.seek(f as f64 / 30.0);
-            let bones = e.controls().bones;
-            let v = |b: String| bones.get(&b).map_or([0.0, 0.0], |v| [v[0] as f64, v[1] as f64]);
+            e.controls().bones
+        }).collect();
+        let got = |layer: &str, f: usize| {
+            let v = |b: String| at[f].get(&b).map_or([0.0, 0.0], |v| [v[0] as f64, v[1] as f64]);
             (v(format!("{layer}_mid")), v(format!("{layer}_tip")))
         };
         let (w, k) = compare(&read(&format!("hair/motion__{m}__{c}.json")), &shown, &got, &format!("{m} on {c}"), HAIR_TOL);

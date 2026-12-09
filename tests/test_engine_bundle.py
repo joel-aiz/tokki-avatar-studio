@@ -4,6 +4,7 @@ import pytest
 
 import catalog_rig
 import engine_bundle
+import hair_motion
 from catalog_model import Catalog
 
 BASIC = {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"}
@@ -97,7 +98,7 @@ def test_an_item_that_cannot_be_rigged_is_reported_and_the_rest_written(tmp_path
 def test_the_test_combinations_include_a_face_coloring_sharing_its_rig():
     cat = Catalog()
     combos = engine_bundle.fixture_combos(cat)
-    assert set(combos) == {"basic", "coat", "gloves", "sleeveless", "coloring", "mask"}
+    assert set(combos) == {"basic", "coat", "gloves", "sleeveless", "coloring", "mask", "front", "wind"}
     face = combos["coloring"]["faceexpression"]
     assert face != combos["basic"]["faceexpression"]
     assert catalog_rig.shared_rigs(cat)[f"faceexpression/{face}"] == f"faceexpression/{combos['basic']['faceexpression']}"
@@ -1083,3 +1084,34 @@ def test_the_hair_fixtures_and_picks(tmp_path):
     assert all(0 <= p["frame"] <= smile.frames for p in picks if p["kind"] == "motion")
     assert {"kind": "acting", "sample": "greeting", "who": "me", "combo": "basic", "frame": 30} in picks
     assert (tmp_path / "hair" / "acting__greeting__other.json").exists()
+
+
+def test_the_hair_fixtures_cover_every_code_motion():
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    assert engine_bundle.HAIR_MOTIONS == engine_bundle.CODE_MOTIONS
+    bending = engine_bundle.hair_combos(cat, combos)
+    assert set(bending) == {"basic", "coat", "gloves", "sleeveless", "coloring", "mask", "front", "wind"}
+    assert set(engine_bundle.HAIR_PICK_COMBOS) == {"basic", "coat", "front", "wind"}
+
+
+def test_the_front_hair_bends_only_its_front(tmp_path):
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    engine_bundle.hair_fixtures(tmp_path, cat, {"front": combos["front"]}, motions=("smile",), acting_picks=False)
+    values = json.loads((tmp_path / "hair" / "motion__smile__front.json").read_text())
+    assert set(values["layers"]) <= {"front_hair", "core_hair"} and "front_hair" in values["layers"]
+
+
+def test_the_wind_hair_blows_in_a_motion():
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    head_box = catalog_rig.reference_head_box(cat)
+    item, rigged = engine_bundle._hair_rig(cat, combos["wind"], head_box)
+    assert item == "hair004"
+    settings = hair_motion.settings_for(item)
+    assert settings["front"]["wind"] == "normal" and settings["back"]["wind"] == "normal"
+    smile = engine_bundle.code_motion("smile")
+    blown = engine_bundle.hair_values(*rigged, smile, settings)
+    still = engine_bundle.hair_values(*rigged, smile, settings, wind=False)
+    assert any(blown["layers"][l]["tip"] != still["layers"][l]["tip"] for l in blown["layers"])
