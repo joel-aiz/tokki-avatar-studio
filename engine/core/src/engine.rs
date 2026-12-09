@@ -78,6 +78,19 @@ struct Playing {
     hair: Option<HairRun>,
 }
 
+impl Source {
+    /// The frame of this plan or motion at a moment of the app's clock (not held), and its last frame.
+    fn frame_at(&self, fps: f64, now: f64) -> (f64, usize) {
+        match self {
+            Source::Plan { plan, .. } => ((now - plan.origin()) * fps, (plan.duration() * fps).round_ties_even().max(0.0) as usize), // (as Python rounds)
+            Source::Motion { clips, at } => ((now - at) * clips.fps, clips.frames.saturating_sub(1)),
+        }
+    }
+}
+
+/// A frame (not held, maybe no number) as the whole frame it is in, within 0..=last.
+fn whole(frame: f64, last: usize) -> usize { if frame.is_finite() { (frame.floor().max(0.0) as usize).min(last) } else { 0 } }
+
 enum Source {
     /// a performance and its prepared breath
     Plan { plan: Arc<Performance>, breath: Breath },
@@ -98,8 +111,14 @@ impl Playing {
     /// dials (`added`) add to a plan's channels; a motion is played as it is.
     fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, faces: Option<&Faces>, now: f64) -> Controls {
         let own = match &self.what {
-            Source::Plan { plan, breath } => body::controls_at(shared, plan, breath, now - plan.origin(), motion_type, added)
-                .unwrap_or_else(|_| controls(shared, &Pose::default())), // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+            Source::Plan { plan, breath } => {
+                let mut c = body::controls_at(shared, plan, breath, now - plan.origin(), motion_type, added)
+                    .unwrap_or_else(|_| controls(shared, &Pose::default())); // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+                if let Some(h) = &self.hair {
+                    h.bones_at((now - plan.origin()) * shared.acting.fps, &mut c.bones);
+                }
+                c
+            }
             Source::Motion { clips, at } => {
                 // (the face items fade in a motion only, not in acting; a blend mixes the fade with the plan's 100)
                 let frame = (now - at) * clips.fps;
@@ -139,6 +158,71 @@ impl Playing {
             None => {}
         }
     }
+}
+
+/// The hair of a plan or motion (and of those it blends from, first) worked out to the frame after the moment it
+/// shows (`now`). The head's motion it reads: a motion's head chain (Python's eased keys, a quarter frame apart) mixed,
+/// while a blend lasts, with what it blends from; a plan's shown controls a whole frame at a time (the blend in them),
+/// read in a straight line between frames (Python's acting has a key a frame, linear).
+fn advance_hair(p: &mut Playing, shared: &Shared, scene: &Scene, rules: Option<&HairRules>) {
+    let now = p.now;
+    if let Some(swap) = &mut p.swap {
+        swap.old.now = now;
+        advance_hair(&mut swap.old, shared, scene, rules);
+    }
+    let (Some(rules), Some(mut run)) = (rules, p.hair.take()) else { return };
+    let fps = shared.acting.fps;
+    let mt = scene.motion_type.as_str();
+    let (frame, last) = p.what.frame_at(fps, now);
+    let upto = whole(frame, last) + 1;
+    let none = BTreeMap::new();
+    let rest = [0.0, 0.0, 0.0, 1.0, 1.0];
+    let bones_of = |c: Controls| -> HashMap<String, [f64; 5]> {
+        c.bones.into_iter().map(|(b, v)| (b, v.map(f64::from))).collect()
+    };
+    let cache: std::cell::RefCell<HashMap<i64, HashMap<String, [f64; 5]>>> = Default::default();
+    // the controls shown at a moment of the app's clock (by a key of that moment), kept for the steps that read it again
+    let shown = |key: i64, t: f64, b: &str| -> [f64; 5] {
+        let mut cache = cache.borrow_mut();
+        let c = cache.entry(key).or_insert_with(|| bones_of(p.controls_at(shared, mt, &none, None, t)));
+        c.get(b).copied().unwrap_or(rest)
+    };
+    let frames = run.frames();
+    match &p.what {
+        Source::Plan { plan, .. } => {
+            let origin = plan.origin();
+            run.advance(upto, scene, &|g, b| {
+                let t = crate::hair::grid_time(g, frames, rules);
+                let (i, u) = (t.floor(), t - t.floor());
+                let a = shown(i as i64, origin + i / fps, b);
+                if u == 0.0 {
+                    return Some(a);
+                }
+                let z = shown(i as i64 + 1, origin + (i + 1.0) / fps, b);
+                Some(std::array::from_fn(|k| a[k] + (z[k] - a[k]) * u))
+            });
+        }
+        Source::Motion { clips, at } => {
+            let clip = motion::clip(clips, mt);
+            let (start, cfps) = (*at, clips.fps);
+            let swap = p.swap.as_ref().map(|s| (s.at, s.len, &s.old));
+            run.advance(upto, scene, &|g, b| {
+                let own = clip.head_chain.get(b).and_then(|v| v.get(g).copied()).unwrap_or(rest);
+                let Some((sat, len, old)) = swap else { return Some(own) };
+                let t = start + crate::hair::grid_time(g, frames, rules) / cfps;
+                let k = (t - sat) / len;
+                if k >= 1.0 {
+                    return Some(own);
+                }
+                let k = if k > 0.0 { k } else { 0.0 };
+                let mut cache = cache.borrow_mut();
+                let c = cache.entry(g as i64).or_insert_with(|| bones_of(old.controls_at(shared, mt, &none, None, t)));
+                let o = c.get(b).copied().unwrap_or(rest);
+                Some(std::array::from_fn(|j| o[j] + (own[j] - o[j]) * k))
+            });
+        }
+    }
+    p.hair = Some(run);
 }
 
 /// How many plans before the one playing are kept while swaps follow one another inside a blend.
@@ -219,7 +303,9 @@ impl AvatarEngine {
     pub fn play(&mut self, performance: Arc<Performance>) -> Result<(), EngineError> {
         let breath = self.prepared(&performance)?;
         let now = performance.origin();
-        self.playing = Some(Playing { what: Source::Plan { plan: performance, breath }, now, swap: None, hair: None });
+        let what = Source::Plan { plan: performance, breath };
+        let hair = self.hair_run(&what, now, None);
+        self.playing = Some(Playing { what, now, swap: None, hair });
         self.advance_hair();
         Ok(())
     }
@@ -238,8 +324,8 @@ impl AvatarEngine {
         }
         let clips = self.motions.get(name).cloned()
             .ok_or_else(|| EngineError::Input(format!("no motion {name:?} in the bundle")))?;
-        let hair = self.hair_rules.as_ref().map(|rules| HairRun::new(&self.scene.hair, rules, true, clips.frames.saturating_sub(1), 0, &|_| None));
         let what = Source::Motion { clips, at };
+        let hair = self.hair_run(&what, at, self.playing.as_ref().filter(|_| blend > 0.0));
         let swap = match self.playing.take() {
             Some(mut old) if blend > 0.0 => {
                 old.now = at;
@@ -282,8 +368,9 @@ impl AvatarEngine {
         if let Some(mut old) = self.playing.take() {
             let now = old.now;
             old.settle(now); // (blends over by the last moment sought are let go of first)
-            let mut new = Playing { what: Source::Plan { plan: performance, breath }, now,
-                                    swap: Some(Swap { old: Box::new(old), at: now, len: blend }), hair: None };
+            let what = Source::Plan { plan: performance, breath };
+            let hair = self.hair_run(&what, now, Some(&old));
+            let mut new = Playing { what, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend }), hair };
             new.cap(MAX_DEPTH);
             self.playing = Some(new);
         }
@@ -313,19 +400,29 @@ impl AvatarEngine {
         self.advance_hair();
     }
 
+    /// The bending hair over a plan or motion that starts playing at the moment `now` (None: no hair bends): from
+    /// rest, as Python, or, taking over from `old` (a blend), from its springs at that moment, worked out from the frame
+    /// it is taken up at. Acting has no wind (the studio's acting tab has none either).
+    fn hair_run(&self, what: &Source, now: f64, old: Option<&Playing>) -> Option<HairRun> {
+        let rules = self.hair_rules.as_ref()?;
+        let fps = self.shared.acting.fps;
+        let (frame, last) = what.frame_at(fps, now);
+        let wind = matches!(what, Source::Motion { .. });
+        let start = old.and_then(|o| {
+            let (f, l) = o.what.frame_at(fps, now);
+            o.hair.as_ref().map(|h| h.springs_at(whole(f, l)))
+        });
+        let first = if old.is_some() { whole(frame, last) } else { 0 };
+        Some(match start {
+            Some(springs) => HairRun::new(&self.scene.hair, rules, wind, last, first, &|layer| springs.get(layer).copied()),
+            None => HairRun::new(&self.scene.hair, rules, wind, last, first, &|_| None),
+        })
+    }
+
     /// Works the bending hair of what plays (and of what it blends from) out as far as the moment sought.
     fn advance_hair(&mut self) {
-        let (scene, motion_type) = (&self.scene, &self.scene.motion_type);
-        let mut at = self.playing.as_mut();
-        while let Some(p) = at {
-            let now = p.now;
-            if let (Some(h), Source::Motion { clips, at: start }) = (&mut p.hair, &p.what) {
-                let frame = ((now - start) * clips.fps).floor();
-                let frame = if frame.is_finite() { frame.max(0.0) as usize + 1 } else { 1 };
-                let clip = motion::clip(clips, motion_type);
-                h.advance(frame, scene, &|g, b| clip.head_chain.get(b).and_then(|v| v.get(g).copied()));
-            }
-            at = p.swap.as_mut().map(|s| { s.old.now = now; &mut *s.old });
+        if let Some(p) = &mut self.playing {
+            advance_hair(p, &self.shared, &self.scene, self.hair_rules.as_deref());
         }
     }
 

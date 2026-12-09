@@ -5,8 +5,13 @@ mod common;
 use avatar_engine::{assemble, hair, AvatarEngine, Bundle};
 use common::selection;
 
-/// How far a hair bone's move (px) may be from the pipeline's.
+/// How far a hair bone's move (px) may be from the pipeline's in a fixed motion (its head's motion is Python's own
+/// values: motions/<name>.json's head chain).
 const HAIR_TOL: f64 = 1e-4;
+/// In acting: the head's motion is the engine's own acting, worked out from the bundle's acting data, which keeps 5
+/// decimals (the root's lean, breath and bounce come out within 5e-6 of Python's). Python alone, its acting head
+/// rounded so (in the engine's units), bends celebrate's hair up to 2.7e-3 px away: the hair can be no closer.
+const ACTING_HAIR_TOL: f64 = 3e-3;
 
 fn read(path: &str) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(common::out_dir().join(path)).unwrap_or_else(|_| panic!("no {path}: run engine/scripts/fixtures.sh"))).unwrap()
@@ -31,7 +36,7 @@ fn motion_cases() -> Vec<(String, String)> {
 /// The worst difference of the engine's values from a reference file's, and how many were compared: the layers of
 /// `shown` (the reference has every layer of the hair, the scene bends those it shows: a hat's front hair, core_hair,
 /// is hidden without one).
-fn compare(want: &serde_json::Value, shown: &[String], got: &dyn Fn(&str, usize) -> ([f64; 2], [f64; 2]), what: &str) -> (f64, usize) {
+fn compare(want: &serde_json::Value, shown: &[String], got: &dyn Fn(&str, usize) -> ([f64; 2], [f64; 2]), what: &str, tol: f64) -> (f64, usize) {
     let (mut worst, mut n) = (0.0f64, 0usize);
     let frames = want["frames"].as_u64().unwrap() as usize;
     let layers = want["layers"].as_object().unwrap();
@@ -42,7 +47,7 @@ fn compare(want: &serde_json::Value, shown: &[String], got: &dyn Fn(&str, usize)
             for (w, g) in [(pair(&v["mid"][f]), mid), (pair(&v["tip"][f]), tip)] {
                 for k in 0..2 {
                     let d = (w[k] - g[k]).abs();
-                    assert!(d < HAIR_TOL, "{what} {layer} frame {f}: {g:?}, the pipeline's {w:?}");
+                    assert!(d < tol, "{what} {layer} frame {f}: {g:?}, the pipeline's {w:?}");
                     worst = worst.max(d);
                     n += 1;
                 }
@@ -81,7 +86,7 @@ fn the_spring_is_the_pipelines() {
             (mid[f], [tip[f][0] - mid[f][0], tip[f][1] - mid[f][1]])
         };
         let shown: Vec<String> = h.chains.iter().map(|c| c.layer.clone()).collect();
-        let (w, k) = compare(&read(&format!("hair/motion__{m}__{c}.json")), &shown, &got, &format!("{m} on {c}"));
+        let (w, k) = compare(&read(&format!("hair/motion__{m}__{c}.json")), &shown, &got, &format!("{m} on {c}"), HAIR_TOL);
         worst = worst.max(w);
         n += k;
         files += 1;
@@ -106,7 +111,7 @@ fn a_played_motion_bends_the_hair_as_the_pipeline() {
             let v = |b: String| bones.get(&b).map_or([0.0, 0.0], |v| [v[0] as f64, v[1] as f64]);
             (v(format!("{layer}_mid")), v(format!("{layer}_tip")))
         };
-        let (w, k) = compare(&read(&format!("hair/motion__{m}__{c}.json")), &shown, &got, &format!("{m} on {c}"));
+        let (w, k) = compare(&read(&format!("hair/motion__{m}__{c}.json")), &shown, &got, &format!("{m} on {c}"), HAIR_TOL);
         worst = worst.max(w);
         n += k;
     }
@@ -142,4 +147,165 @@ fn no_hair_bones_without_a_bending_hair() {
     engine.play_motion("smile", 0.0, 0.0).unwrap();
     engine.seek(1.0);
     assert!(!engine.controls().bones.keys().any(|b| b.ends_with("_mid") || b.ends_with("_tip")));
+}
+
+// ---------------------------------------------------------------- acting, and a plan or motion taken over
+fn plan(sample: &str, who: &str) -> std::sync::Arc<avatar_engine::performance::Performance> {
+    let bytes = std::fs::read(common::out_dir().join(format!("performances/{sample}__{who}.json"))).unwrap();
+    std::sync::Arc::new(avatar_engine::performance::Performance::from_json(&bytes).unwrap())
+}
+
+const PICK: [(&str, &str); 2] = [("me", "basic"), ("other", "coat")];
+
+/// A sample's acting played by the engine (play, then seek a frame at a time): its hair bones are the pipeline's
+/// (the studio's acting: no wind).
+#[test]
+fn an_acted_plan_bends_the_hair_as_the_pipeline() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let (mut worst, mut n, mut files) = (0.0f64, 0usize, 0usize);
+    for sample in ["greeting", "celebrate", "worry", "tease", "short", "effects", "boundary", "bitter"] {
+        for (who, combo) in PICK {
+            let want = read(&format!("hair/acting__{sample}__{who}.json"));
+            let sel = selection(&common::combo(combo));
+            let scene = assemble(&bundle, &sel);
+            let shown: Vec<String> = scene.hair.iter().flat_map(|h| h.chains.iter().map(|c| c.layer.clone())).collect();
+            let mut engine = AvatarEngine::new(&bundle, &sel).unwrap();
+            let p = plan(sample, who);
+            let frames = want["frames"].as_u64().unwrap() as usize;
+            assert_eq!((p.duration() * 30.0).round_ties_even() as usize, frames, "{sample}/{who}: frames");
+            engine.play(p.clone()).unwrap();
+            let mut seen = Vec::new();
+            for f in 0..=frames {
+                engine.seek(p.origin() + f as f64 / 30.0);
+                seen.push(engine.controls().bones);
+            }
+            let got = |layer: &str, f: usize| {
+                let v = |b: String| seen[f].get(&b).map_or([0.0, 0.0], |v| [v[0] as f64, v[1] as f64]);
+                (v(format!("{layer}_mid")), v(format!("{layer}_tip")))
+            };
+            let (w, k) = compare(&want, &shown, &got, &format!("{sample}/{who}"), ACTING_HAIR_TOL);
+            worst = worst.max(w);
+            n += k;
+            files += 1;
+        }
+    }
+    println!("{files} plans, {n} values: worst {worst:.2e} px");
+}
+
+/// Where each bending layer's end is (the tip bone's place: mid + tip), at a moment.
+fn tips(engine: &mut AvatarEngine, t: f64) -> Vec<[f64; 2]> {
+    engine.seek(t);
+    let bones = engine.controls().bones;
+    let mut names: Vec<&String> = bones.keys().filter(|b| b.ends_with("_hair_mid")).collect();
+    names.sort();
+    names.iter().map(|m| {
+        let (mid, tip) = (bones[*m], bones[&m.replace("_mid", "_tip")]);
+        [(mid[0] + tip[0]) as f64, (mid[1] + tip[1]) as f64]
+    }).collect()
+}
+
+/// The largest move of an end from one frame to the next over `from..to` (s).
+fn largest_step(engine: &mut AvatarEngine, from: f64, to: f64) -> f64 {
+    let mut prev = tips(engine, from);
+    let mut most = 0.0f64;
+    let mut t = from;
+    while t < to {
+        t += 1.0 / 30.0;
+        let now = tips(engine, t);
+        for (a, b) in prev.iter().zip(&now) {
+            most = most.max(((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt());
+        }
+        prev = now;
+    }
+    most
+}
+
+/// The step across a swap is no larger than the largest step of either played alone.
+fn assert_no_jump(across: f64, alone: f64, what: &str) {
+    println!("{what}: across the swap {across:.4} px, alone at most {alone:.4} px");
+    assert!(alone > 0.01, "{what}: the hair hardly moves ({alone})");
+    assert!(across <= alone * 1.01 + 1e-6, "{what}: {across:.4} px across the swap, at most {alone:.4} alone");
+}
+
+fn basic_engine(bundle: &Bundle) -> AvatarEngine { AvatarEngine::new(bundle, &selection(&common::combo("basic"))).unwrap() }
+
+#[test]
+fn a_swap_does_not_jump_the_hair() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let (a, b) = (plan("greeting", "me"), plan("celebrate", "me"));
+    let mut alone = 0.0f64;
+    for p in [&a, &b] {
+        let mut e = basic_engine(&bundle);
+        e.play(p.clone()).unwrap();
+        alone = alone.max(largest_step(&mut e, p.origin(), p.origin() + p.duration()));
+    }
+    let mut e = basic_engine(&bundle);
+    e.play(a.clone()).unwrap();
+    largest_step(&mut e, 0.0, 1.0);
+    e.play_blended(b.clone(), 0.3).unwrap();
+    let across = largest_step(&mut e, 1.0, 1.0 + 1.0 / 30.0 - 1e-9);
+    assert_no_jump(across, alone, "greeting -> celebrate");
+}
+
+#[test]
+fn a_swap_between_a_motion_and_a_plan_does_not_jump_the_hair() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let a = plan("greeting", "me");
+    let smile = (bundle.motions["smile"].frames - 1) as f64 / 30.0;
+    let mut alone = 0.0f64;
+    let mut e = basic_engine(&bundle);
+    e.play(a.clone()).unwrap();
+    alone = alone.max(largest_step(&mut e, 0.0, a.duration()));
+    let mut e = basic_engine(&bundle);
+    e.play_motion("smile", 0.0, 0.0).unwrap();
+    alone = alone.max(largest_step(&mut e, 0.0, smile));
+    // a motion -> a plan
+    let mut e = basic_engine(&bundle);
+    e.play_motion("smile", 0.0, 0.0).unwrap();
+    largest_step(&mut e, 0.0, 1.0);
+    e.play_blended(a.clone(), 0.3).unwrap();
+    assert_no_jump(largest_step(&mut e, 1.0, 1.0 + 1.0 / 30.0 - 1e-9), alone, "smile -> greeting");
+    // a plan -> a motion
+    let mut e = basic_engine(&bundle);
+    e.play(a.clone()).unwrap();
+    largest_step(&mut e, 0.0, 1.0);
+    e.play_motion("smile", 1.0, 0.3).unwrap();
+    assert_no_jump(largest_step(&mut e, 1.0, 1.0 + 1.0 / 30.0 - 1e-9), alone, "greeting -> smile");
+}
+
+fn at_rest(end: &[[f64; 2]]) -> bool { !end.is_empty() && end.iter().all(|t| t[0].abs() < 1e-9 && t[1].abs() < 1e-9) }
+
+#[test]
+fn the_hair_rests_at_the_end_of_a_plan_taken_up() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let (a, b) = (plan("greeting", "me"), plan("celebrate", "me"));
+    let mut e = basic_engine(&bundle);
+    e.play(a.clone()).unwrap();
+    largest_step(&mut e, 0.0, 1.0);
+    e.play_blended(b.clone(), 0.3).unwrap();
+    let end = tips(&mut e, b.origin() + (b.duration() * 30.0).round_ties_even() / 30.0); // (its last frame)
+    assert!(at_rest(&end), "{end:?}");
+    let mut e = basic_engine(&bundle);
+    e.play(a.clone()).unwrap();
+    largest_step(&mut e, 0.0, 1.0);
+    e.play_motion("smile", 1.0, 0.3).unwrap();
+    let end = tips(&mut e, 1.0 + (bundle.motions["smile"].frames - 1) as f64 / 30.0);
+    assert!(at_rest(&end), "{end:?}");
+}
+
+/// A plan taken over at 1.0 s, its blend over, sought back to 0.5 s (before it took over): the hair holds the first
+/// frame it was worked out from (no panic, no move from nothing).
+#[test]
+fn seeking_before_a_swap_holds_the_first_hair_frame() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    let (a, b) = (plan("greeting", "me"), plan("celebrate", "me"));
+    let mut e = basic_engine(&bundle);
+    e.play(a.clone()).unwrap();
+    largest_step(&mut e, 0.0, 1.0);
+    e.play_blended(b.clone(), 0.3).unwrap();
+    tips(&mut e, 1.5); // (the blend over: the plan taken over from let go of)
+    let first = tips(&mut e, 1.0);
+    let before = tips(&mut e, 0.5);
+    assert!(!first.is_empty());
+    assert_eq!(before, first);
 }
