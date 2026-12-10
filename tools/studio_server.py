@@ -621,13 +621,18 @@ def read_marker_avatar(marker):
 
 def export_avatar(body, motion_name):
     """The avatar of a 모션 탭 export's marker: the body's "selection" (ValueError for one that is no {slot: id or
-    null}) and the stamp of its pieces; None for no selection, or when the motion is not made for it (no stamp)."""
+    null}) and the stamp of its pieces; None for no selection, or when the motion is not made for it (no stamp).
+    An avatar the marker cannot carry (an id read_marker_avatar would refuse) or whose stamp cannot be made is left
+    out of the marker, never the export: the file is then read back as an older one."""
     if "selection" not in body:
         return None
     selection = clean_selection(body["selection"], "selection")
     if not all(AVATAR_ID.fullmatch(k) and (v is None or AVATAR_ID.fullmatch(v)) for k, v in selection.items()):
-        raise ValueError("selection must be {slot: item id or null}")
-    stamp = catalog_rig.compose_stamp(Catalog(), selection, motion_name)
+        return None
+    try:
+        stamp = catalog_rig.compose_stamp(Catalog(), selection, motion_name)
+    except (KeyError, ValueError, TypeError, OSError):
+        return None
     return None if stamp is None else {"selection": dict(selection), "stamp": stamp}
 
 

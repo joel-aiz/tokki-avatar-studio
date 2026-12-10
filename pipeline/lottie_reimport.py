@@ -178,6 +178,22 @@ def bone_copies(lottie, notes):
     return out
 
 
+def _linear(e):
+    """A cubic ease whose handles lie on the diagonal is the straight line, whatever numbers it is written with
+    (the studio writes (0, 0, 1, 1), After Effects 0.167 / 0.833)."""
+    return abs(e[0] - e[1]) <= EASE_TOL and abs(e[2] - e[3]) <= EASE_TOL
+
+
+def same_ease(ea, eb, flat=False):
+    """Do two eases of one stretch play the same? Any ease of a stretch whose two ends are the same value does."""
+    if flat:
+        return True
+    number = lambda e: e is not None and all(isinstance(v, (int, float)) for v in e)  # noqa: E731
+    if not number(ea) or not number(eb):
+        return ea == eb
+    return (_linear(ea) and _linear(eb)) or all(abs(x - y) <= EASE_TOL for x, y in zip(ea, eb))
+
+
 def same_channel(a, b):
     """Do two channels (None, or Tracks) play the same, to After Effects' rounding? A one-key Track is its value."""
     if a is None or b is None:
@@ -186,7 +202,8 @@ def same_channel(a, b):
     if len(a.keys) != len(b.keys):
         return False
     return all(abs(ta - tb) <= 1e-6 and _close(va, vb) for (ta, va), (tb, vb) in zip(a.keys, b.keys)) \
-        and all(all(abs(x - y) <= EASE_TOL for x, y in zip(ea, eb)) for ea, eb in zip(a.eases, b.eases))
+        and all(same_ease(ea, eb, _close(a.keys[i][1], a.keys[i + 1][1]))
+                for i, (ea, eb) in enumerate(zip(a.eases, b.eases)))
 
 
 def _rest_like(v):
@@ -296,16 +313,29 @@ def same_prop(a, b, default=None):
     ka, kb = a.get("k"), b.get("k")
     if not isinstance(ka, list) or not isinstance(kb, list) or len(ka) != len(kb):
         return False
-    for x, y in zip(ka, kb):
+    for n, (x, y) in enumerate(zip(ka, kb)):
         if not isinstance(x, dict) or not isinstance(y, dict):
             return False
         if not _close_json(x.get("t"), y.get("t")) or not _close_json(x.get("s"), y.get("s")) \
                 or (x.get("h") == 1) != (y.get("h") == 1):
             return False
-        for h in ("o", "i"):
-            if not _close_json(_handle(x.get(h)), _handle(y.get(h))):
-                return False
+        if x.get("h") == 1 or n + 1 == len(ka):
+            continue
+        ends = (x.get("s"), ka[n + 1].get("s") if isinstance(ka[n + 1], dict) else None)
+        flat = ends[1] is not None and _close_json(ends[0], ends[1])
+        if not same_ease(_ease_of(x), _ease_of(y), flat):
+            return False
     return True
+
+
+def _ease_of(key):
+    o, i = _handle(key.get("o")), _handle(key.get("i"))
+    if o is None and i is None:
+        return None
+    o, i = o or [None, None], i or [None, None]
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in o + i):
+        return (repr(o), repr(i))
+    return (o[0], o[1], i[0], i[1])
 
 
 def _shape_items(items):
@@ -551,7 +581,7 @@ def _colors(prop, notes):
     return index, colors
 
 
-def fit_tint(source_hex, tint_hex, fill, notes):
+def fit_tint(source_hex, tint_hex, fill, notes, shift=None):
     """The tint's Track of amount 0..1 that a fill's colour keys play (each key's colour on the line from the role's
     colour to the tint), or None when a key is off that line (TINT_OFF_LINE). fill: the colour property, or a layer
     (its first fill)."""
@@ -559,6 +589,8 @@ def fit_tint(source_hex, tint_hex, fill, notes):
         fill = next((c for c in _fills(fill) if isinstance(c, dict) and c.get("a") == 1), (_fills(fill) or [None])[0])
     index, colors = _colors(fill, notes)
     src, dst = hex_rgb(source_hex), hex_rgb(tint_hex)
+    if shift is not None:   # (the avatar's palette moved every key by the same difference: catalog_rig.recolor_shapes)
+        src, dst = src + shift, dst + shift
     line = dst - src
     amounts = []
     for c in colors:
@@ -588,8 +620,9 @@ def tint_of(motion, rigs, nm, original, edited, notes):
                 if src is None or [t for t, _ in track.keys] != times:
                     continue
                 want = [c for _, c in tint_keys(src, tint, track)]
-                if all(np.abs(a - b).max() <= 2e-3 for a, b in zip(old_colors, want)):
-                    got = fit_tint(src, tint, new, notes)
+                shift = old_colors[0] - want[0]
+                if all(np.abs(a - b - shift).max() <= 2e-3 for a, b in zip(old_colors, want)):
+                    got = fit_tint(src, tint, new, notes, shift if np.abs(shift).max() > 2e-3 else None)
                     if got is None:
                         return role, None, f"{shown}: 원래 색과 바뀔 색 사이에 없는 색이라 반영하지 않았습니다"
                     return role, (tint, got), None
@@ -633,6 +666,22 @@ def _cut(track, frames):
     return Track(keys, list(track.eases[:len(keys) - 1])), True
 
 
+def _rest_end(track, frames, out):
+    """The track brought back over its last `out` frames to the value it starts with (frame 0 is the rest: every
+    motion starts at rest), when it does not end there; (track, whether it was)."""
+    first, last = track.value(0), track.value(frames)
+    if np.allclose(first, last, atol=VALUE_TOL):
+        return track, False
+    start = max(frames - out, 0)
+    as_value = lambda v: float(v) if v.ndim == 0 else [float(x) for x in v]  # noqa: E731
+    keep = [i for i, (t, _) in enumerate(track.keys) if t < start]
+    keys = [track.keys[i] for i in keep] + [(start, as_value(track.value(start))), (frames, as_value(first))]
+    eases = [track.eases[i] for i in keep] + [EASE_IN_OUT]
+    if start == 0:
+        keys, eases = keys[-2:], [EASE_IN_OUT]
+    return Track(keys, eases[:len(keys) - 1]), True
+
+
 def _within_joints(bone, track, fixes):
     lim = joint_rules.limit(bone)
     if lim is None or track is None:
@@ -647,11 +696,11 @@ def _within_joints(bone, track, fixes):
 
 def _face_rested(track, frames, lead, end):
     """The face track at rest (0) over the first `lead` frames and from `end`: keys there taken away."""
-    inner = [(t, v) for t, v in track.keys if lead < t < end]
-    eases = [e for (t, _), e in zip(track.keys, track.eases) if lead <= t < end][-max(len(inner) - 1, 0):] \
-        if len(inner) > 1 else []
+    at = [i for i, (t, _) in enumerate(track.keys) if lead < t < end]
+    inner = [track.keys[i] for i in at]
+    eases = [track.eases[i] for i in at[:-1]]   # each stretch between inner keys keeps its own ease
     keys = [(0, 0.0), (lead, 0.0)] + inner + [(end, 0.0), (frames, 0.0)]
-    eases = [LINEAR, EASE_IN_OUT] + (eases if len(eases) == len(inner) - 1 else [EASE_IN_OUT] * max(len(inner) - 1, 0))
+    eases = [LINEAR, EASE_IN_OUT] + eases
     eases += [EASE_IN_OUT, LINEAR] if inner else [LINEAR]
     if not inner:
         keys = [(0, 0.0), (lead, 0.0), (end, 0.0), (frames, 0.0)]
@@ -743,11 +792,17 @@ def reimport(lottie, motion, original_lottie=None, rigs=None, motion_type="human
             morphs[part] = tracks
             edited_parts.append(part)
             read["morphs"] += 1
+        taken = {}
         for nm, (before, after) in d.tint_layers.items():
             role, tint, problem = tint_of(motion, rigs or [], nm, before, after, notes)
             if problem:
                 skipped.append(problem)
-            elif tint is not None and role not in [r for r in tints if tints[r] is not motion.tints.get(r)]:
+            elif tint is not None and role in taken:
+                if taken[role][0] != tint[0] or not same_channel(taken[role][1], tint[1]):
+                    shown = nm if PART_NAME.fullmatch(nm) else "레이어"
+                    skipped.append(f"{shown}: 같은 색을 다른 곳에서 다르게 고쳐 첫 번째만 반영했습니다")
+            elif tint is not None:
+                taken[role] = tint
                 tints[role] = tint
                 read["tints"] += 1
     _rest_faces(morphs, edited_parts, frames, fixes)
@@ -774,6 +829,28 @@ def reimport(lottie, motion, original_lottie=None, rigs=None, motion_type="human
             new_bones[bone] = bm
         if cut:
             fixes.append(f"길이를 줄여 트랙 {cut}개의 끝을 잘랐습니다")
+        out = motion_style.style_ranges()["out"]
+        rested = 0
+        for k, t in list(opacity.items()):
+            opacity[k], r = _rest_end(t, frames, out)
+            rested += r
+        for k, (hex_, t) in list(tints.items()):
+            t2, r = _rest_end(t, frames, out)
+            tints[k], rested = (hex_, t2), rested + r
+        for part, targets in list(morphs.items()):
+            for k, t in list(targets.items()):
+                t2, r = _rest_end(t, frames, out)
+                morphs[part] = {**morphs[part], k: t2}
+                rested += r
+        for bone, bm in list(new_bones.items()):
+            for k in BONE_TRACKS:
+                if getattr(bm, k) is not None:
+                    t2, r = _rest_end(getattr(bm, k), frames, out)
+                    bm = dataclasses.replace(bm, **{k: t2})
+                    rested += r
+            new_bones[bone] = bm
+        if rested:
+            fixes.append(f"길이를 줄여 트랙 {rested}개가 끝에서 쉬는 자세로 돌아오게 했습니다")
     span = motion.face_span
     moving = _moving_span([t for p in edited_parts for t in morphs[p].values()], frames)
     if moving is not None:
@@ -800,7 +877,9 @@ def reimport_unmarked(lottie):
     notes = []
     copies = bone_copies(lottie, notes)
     bones, skipped, bnotes = decide_bones(copies, {}, "human", strict=False)
-    bones = {b: c for b, c in bones.items() if not any("사본" in n and n.startswith(f"{b}:") for n in bnotes)}
+    some = {b for b in bones if any("사본" in n and n.startswith(f"{b}:") for n in bnotes)}
+    skipped = skipped + [f"{b}: 아이템마다 다르게 움직여 가져오지 않았습니다" for b in sorted(some)]
+    bones = {b: c for b, c in bones.items() if b not in some}
     made = Motion("lottie", UNMARKED_FPS, frames,
                   bones={b: BoneMotion(**{k: _cut(t, frames)[0] if t is not None else None for k, t in ch.items()})
                          for b, ch in bones.items()})

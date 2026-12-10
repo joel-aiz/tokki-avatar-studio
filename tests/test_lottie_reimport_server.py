@@ -54,6 +54,21 @@ def test_an_export_of_a_motion_not_made_for_the_avatar_has_no_avatar(server, sma
     assert "avatar" not in exported(out_dir, got)["meta"][studio_server.MARKER_KEY]
 
 
+def test_an_export_whose_avatar_has_odd_ids_is_written_without_the_avatar(server, small_store, catalog, out_dir):
+    lottie, _ = catalog_rig.compose(catalog, SEL, "cry")
+    got = server.post("/api/export/lottie", {"motion": "cry", "lottie": lottie, "selection": {"hair": "hair 001.v2"}})
+    assert "avatar" not in exported(out_dir, got)["meta"][studio_server.MARKER_KEY]
+
+
+def test_an_export_whose_stamp_fails_is_written_without_the_avatar(server, small_store, catalog, out_dir, monkeypatch):
+    def broken(*a, **k):
+        raise KeyError("x")
+    monkeypatch.setattr(catalog_rig, "compose_stamp", broken)
+    lottie, _ = catalog_rig.compose(catalog, SEL, "cry")
+    got = server.post("/api/export/lottie", {"motion": "cry", "lottie": lottie, "selection": SEL})
+    assert "avatar" not in exported(out_dir, got)["meta"][studio_server.MARKER_KEY]
+
+
 @pytest.mark.parametrize("bad", [[1], {"hair": 3}, "hair001"])
 def test_a_bad_selection_is_refused_and_nothing_written(server, small_store, catalog, out_dir, bad):
     lottie, _ = catalog_rig.compose(catalog, SEL, "cry")

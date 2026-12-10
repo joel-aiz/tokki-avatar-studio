@@ -682,3 +682,103 @@ def test_an_unmarked_lottie_reads_its_bones_absolutely():
     assert r.skipped == ["neck: 아이템마다 다르게 고쳐져 가져오지 않았습니다", lottie_reimport.UNMARKED]
     with pytest.raises(Unreadable):
         lottie_reimport.reimport_unmarked({**lottie, "fr": 24})
+
+
+# ---------------------------------------------------------------- final review fixes
+def linear_as_after_effects(prop):
+    """A property with its linear eases written as bodymovin writes them (0.167 / 0.833: the same straight line)."""
+    for k in prop["k"]:
+        if "o" in k and _handles(k) == (0.0, 0.0, 1.0, 1.0):
+            k["o"], k["i"] = {"x": [0.167], "y": [0.167]}, {"x": [0.833], "y": [0.833]}
+    return prop
+
+
+def _handles(k):
+    first = lambda v: v[0] if isinstance(v, list) else v  # noqa: E731
+    return (first(k["o"]["x"]), first(k["o"]["y"]), first(k["i"]["x"]), first(k["i"]["y"]))
+
+
+def test_linear_eases_written_by_after_effects_are_not_an_edit():
+    bm = BoneMotion(rotate=Track([(0, 0.0), (10, 20.0), (30, 0.0)], [LINEAR, LINEAR]))
+    lottie = lottie_of(bone_layer("head", bm=bm))
+    edited = copy.deepcopy(lottie)
+    linear_as_after_effects(edited["layers"][0]["ks"]["r"])
+    assert lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs_of(lottie)) == ({}, [], [])
+    assert lottie_reimport.same_prop(lottie["layers"][0]["ks"]["r"], edited["layers"][0]["ks"]["r"])
+
+
+def test_a_flat_stretchs_ease_rewritten_is_not_an_edit():
+    bm = BoneMotion(rotate=Track([(0, 0.0), (10, 20.0), (20, 20.0), (30, 0.0)], [LINEAR, (0.3, 0, 0.7, 1), LINEAR]))
+    lottie = lottie_of(bone_layer("head", bm=bm))
+    edited = copy.deepcopy(lottie)
+    edited["layers"][0]["ks"]["r"]["k"][1]["o"] = {"x": [0.9], "y": [0.1]}
+    assert lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs_of(lottie)) == ({}, [], [])
+    assert lottie_reimport.same_prop(lottie["layers"][0]["ks"]["r"], edited["layers"][0]["ks"]["r"])
+
+
+def test_another_curve_is_still_an_edit():
+    bm = BoneMotion(rotate=Track([(0, 0.0), (10, 20.0)], [LINEAR]))
+    lottie = lottie_of(bone_layer("head", bm=bm))
+    edited = copy.deepcopy(lottie)
+    edited["layers"][0]["ks"]["r"]["k"][0]["o"] = {"x": [0.9], "y": [0.0]}
+    bones, _, _ = lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs_of(lottie))
+    assert set(bones) == {"head"}
+
+
+def test_resting_a_face_keeps_each_stretchs_own_ease():
+    A, B, C, D = (0.1, 0, 0.9, 1), (0.2, 0, 0.8, 1), (0.3, 0, 0.7, 1), (0.4, 0, 0.6, 1)
+    t = Track([(0, 1.0), (10, 1.0), (20, 0.5), (30, 1.0), (60, 1.0)], [A, B, C, D])
+    got = lottie_reimport._face_rested(t, 60, 4, 54)
+    assert [k for k, _ in got.keys] == [0, 4, 10, 20, 30, 54, 60]
+    assert got.eases[2:4] == [B, C]
+
+
+def test_a_tint_recoloured_for_the_avatars_palette_is_read():
+    """The original's fill keys are the role's colour shifted to the avatar's palette (catalog_rig.recolor_shapes)."""
+    track = Track([(0, 0.0), (10, 0.8), (20, 0.0)], [(0.3, 0, 0.7, 1)] * 2)
+    shift = np.array([-0.2, -0.1, 0.05])
+    original = fill_layer([c + shift for _, c in tint_keys("#F2C9A0", "#A31E2B", track)])
+    stronger = Track([(0, 0.0), (10, 1.0), (20, 0.0)], [(0.3, 0, 0.7, 1)] * 2)
+    edited = fill_layer([c + shift for _, c in tint_keys("#F2C9A0", "#A31E2B", stronger)])
+
+    class FakeRig:
+        color_roles = {"cry_mouth": "#F2C9A0"}
+    motion = Motion("m", 30, 20, tints={"cry_mouth": ("#A31E2B", track)})
+    role, (hex_, got), problem = lottie_reimport.tint_of(motion, [FakeRig()], "mouth", original, edited, [])
+    assert problem is None and role == "cry_mouth" and hex_ == "#A31E2B"
+    assert abs(got.keys[1][1] - 1.0) < 2e-3
+
+
+def test_a_shorter_op_rests_the_face_and_the_bones_at_the_end(small_store, catalog, head_box):
+    lottie, motion, rigs = composed(catalog, head_box, "outfit", "cry")
+    edited = copy.deepcopy(lottie)
+    edited["op"] = 60
+    r = lottie_reimport.reimport(edited, motion, lottie, rigs)
+    m = r.motion
+    for part, targets in m.morphs.items():
+        for name, t in targets.items():
+            assert abs(float(t.value(60)) - float(t.value(0))) < 1e-6, (part, name)   # (frame 0 is the rest)
+    for bone, bm in m.bones.items():
+        for kind in ("translate", "rotate", "scale"):
+            t = getattr(bm, kind)
+            if t is not None:
+                assert np.allclose(t.value(60), t.value(0)), (bone, kind)
+    assert any(f.startswith("길이를 줄여") for f in r.fixes)
+
+
+def test_an_unmarked_lottie_says_a_bone_moved_on_some_copies_only():
+    lottie = lottie_of(bone_layer("head", bm=nod(12.0)), bone_layer("head", ind=2))
+    r = lottie_reimport.reimport_unmarked(lottie)
+    assert r.motion.bones == {} and r.skipped == ["head: 아이템마다 다르게 움직여 가져오지 않았습니다",
+                                                   lottie_reimport.UNMARKED]
+
+
+def test_a_role_edited_two_ways_takes_the_first_and_says_so(small_store, catalog, head_box, monkeypatch):
+    lottie, motion, rigs = composed(catalog, head_box, "outfit", "cry")
+    calls = iter([("cry_mouth", ("#A31E2B", Track([(0, 0.0)], []))), ("cry_mouth", ("#A31E2B", Track([(0, 1.0)], [])))])
+    monkeypatch.setattr(lottie_reimport, "tint_of", lambda *a: (*next(calls), None))
+    monkeypatch.setattr(lottie_reimport, "diff_parts", lambda *a: lottie_reimport.PartDiff(
+        tint_layers={"a": (None, None), "b": (None, None)}))
+    r = lottie_reimport.reimport(copy.deepcopy(lottie), motion, lottie, rigs)
+    assert r.motion.tints["cry_mouth"][1].keys == [(0, 0.0)]
+    assert "b: 같은 색을 다른 곳에서 다르게 고쳐 첫 번째만 반영했습니다" in r.skipped
