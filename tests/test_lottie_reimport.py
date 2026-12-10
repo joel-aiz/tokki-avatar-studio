@@ -418,3 +418,139 @@ def test_a_shape_whose_structure_changed_is_not_read(outfit_cry):
         layer["shapes"] = layer["shapes"][:-1] if len(layer["shapes"]) > 1 else []
     d = diff(outfit_cry, drop)
     assert d.morph_layers == {} and d.skipped == ["mouth: 모양의 구조가 바뀌어 반영하지 않았습니다"]
+
+
+# ---------------------------------------------------------------- Task 5: face shapes and colours
+import re  # noqa: E402
+
+import numpy as np  # noqa: E402
+
+from rig_model import tint_keys  # noqa: E402
+from svg_to_lottie import points_to_lottie  # noqa: E402
+
+
+def mouth_rig(outfit_cry):
+    return next(r for r in outfit_cry[2] if "mouth" in r.morph_targets)
+
+
+def redrawn(layer, shape_at):
+    """The layer with every key of its paths drawn as shape_at(t) ([path][sub] arrays)."""
+    layer = copy.deepcopy(layer)
+
+    def walk(items, idx):
+        for it in items:
+            if it.get("ty") == "gr":
+                m = re.search(r"_path(\d+)", it.get("nm", ""))
+                walk(it["it"], int(m.group(1)) if m else idx)
+            elif it.get("ty") == "sh":
+                sub = int(re.search(r"_sub(\d+)", it["nm"]).group(1))
+                closed = (it["ks"]["k"][0]["s"][0] if it["ks"]["a"] else it["ks"]["k"])["c"]
+                if it["ks"]["a"]:
+                    for k in it["ks"]["k"]:
+                        k["s"] = [points_to_lottie(shape_at(k["t"])[idx][sub], closed)]
+                else:
+                    it["ks"]["k"] = points_to_lottie(shape_at(0)[idx][sub], closed)
+    walk(layer["shapes"], None)
+    return layer
+
+
+def blend(targets, weights):
+    rest = next(iter(targets.values()))[0]
+    out = [[r.copy() for r in rp] for rp in rest]
+    for name, w in weights.items():
+        for sp, rp, tp in zip(out, rest, targets[name][1]):
+            for s_, r, t in zip(sp, rp, tp):
+                s_ += w * (t - r)
+    return out
+
+
+def test_a_target_shape_fits_as_weight_one(outfit_cry):
+    rig = mouth_rig(outfit_cry)
+    targets = rig.morph_targets["mouth"]
+    name = next(iter(targets))
+    layer = redrawn(part_layer(outfit_cry[0], "mouth"), lambda t: blend(targets, {name: 1.0}))
+    tracks, worst, problem = lottie_reimport.fit_morph(rig, "mouth", layer, [])
+    assert problem is None and set(tracks) == {name}
+    assert all(abs(v - 1.0) < 0.02 for _, v in tracks[name].keys) and worst < lottie_reimport.MORPH_WARN_PX
+
+
+def test_halfway_between_two_targets_fits_without_a_warning(outfit_cry):
+    rig = next(r for r in outfit_cry[2] if len(r.morph_targets.get("welling", {})) >= 2)
+    targets = rig.morph_targets["welling"]
+    a, b = list(targets)[:2]
+    layer = redrawn(part_layer(outfit_cry[0], "welling"), lambda t: blend(targets, {a: 0.5, b: 0.5}))
+    tracks, worst, problem = lottie_reimport.fit_morph(rig, "welling", layer, [])
+    assert problem is None and worst < lottie_reimport.MORPH_WARN_PX
+    got = {n: tracks[n].keys[0][1] for n in tracks}
+    assert all(abs(got.get(n, 0) - w) < 0.05 for n, w in {a: 0.5, b: 0.5}.items())
+
+
+def test_a_shape_far_from_every_target_is_worse_than_the_warning(outfit_cry):
+    rig = mouth_rig(outfit_cry)
+    targets = rig.morph_targets["mouth"]
+    rng = np.random.default_rng(0)
+
+    def far(t):
+        return [[s_ + rng.normal(0, 8, s_.shape) for s_ in sp] for sp in blend(targets, {})]
+    _, worst, problem = lottie_reimport.fit_morph(rig, "mouth", redrawn(part_layer(outfit_cry[0], "mouth"), far), [])
+    assert problem is None and worst > lottie_reimport.MORPH_WARN_PX
+
+
+def test_a_shape_of_another_point_count_is_a_problem(outfit_cry):
+    rig = mouth_rig(outfit_cry)
+    layer = copy.deepcopy(part_layer(outfit_cry[0], "mouth"))
+    ks = first_path(layer)["ks"]
+    for shape in ([k["s"][0] for k in ks["k"]] if ks["a"] else [ks["k"]]):   # (a point added or taken: v, i and o)
+        for h in ("v", "i", "o"):
+            shape[h].pop()
+    _, _, problem = lottie_reimport.fit_morph(rig, "mouth", layer, [])
+    assert problem == "mouth: 점 개수가 달라 얼굴 모양을 읽지 못했습니다"
+
+
+def fill_layer(colors, times=(0, 10, 20)):
+    keys = []
+    for n, (t, c) in enumerate(zip(times, colors)):
+        k = {"t": t, "s": [round(float(v), 4) for v in c] + [1]}
+        if n < len(times) - 1:
+            k["o"], k["i"] = {"x": [0.3], "y": [0]}, {"x": [0.7], "y": [1]}
+        keys.append(k)
+    return {"ty": 4, "nm": "mouth", "shapes": [{"ty": "gr", "it": [{"ty": "fl", "c": {"a": 1, "k": keys},
+                                                                       "o": {"a": 0, "k": 100}}]}]}
+
+
+def test_tint_keys_written_by_apply_tints_read_back():
+    track = Track([(0, 0.0), (10, 0.8), (20, 0.0)], [(0.3, 0, 0.7, 1)] * 2)
+    colors = [c for _, c in tint_keys("#F2C9A0", "#A31E2B", track)]
+    got = lottie_reimport.fit_tint("#F2C9A0", "#A31E2B", fill_layer(colors), [])
+    assert [t for t, _ in got.keys] == [0, 10, 20]
+    assert all(abs(v - w) < 1e-3 for (_, v), (_, w) in zip(got.keys, track.keys))
+    assert got.eases == [(0.3, 0, 0.7, 1)] * 2
+
+
+def test_a_colour_off_the_tint_line_is_none():
+    colors = [[0.95, 0.79, 0.63], [0.1, 0.9, 0.1], [0.95, 0.79, 0.63]]
+    assert lottie_reimport.fit_tint("#F2C9A0", "#A31E2B", fill_layer(colors), []) is None
+
+
+def test_the_role_of_a_tinted_fill_is_found_from_the_original():
+    track = Track([(0, 0.0), (10, 0.8), (20, 0.0)], [(0.3, 0, 0.7, 1)] * 2)
+    original = fill_layer([c for _, c in tint_keys("#F2C9A0", "#A31E2B", track)])
+
+    class FakeRig:
+        color_roles = {"cry_mouth": "#F2C9A0", "skin": "#FFFFFF"}
+    motion = Motion("m", 30, 20, tints={"cry_mouth": ("#A31E2B", track)})
+    stronger = Track([(0, 0.0), (10, 1.0), (20, 0.0)], [(0.3, 0, 0.7, 1)] * 2)
+    edited = fill_layer([c for _, c in tint_keys("#F2C9A0", "#A31E2B", stronger)])
+    role, (hex_, got), problem = lottie_reimport.tint_of(motion, [FakeRig()], "mouth", original, edited, [])
+    assert problem is None and role == "cry_mouth" and hex_ == "#A31E2B"
+    assert abs(got.keys[1][1] - 1.0) < 1e-3
+
+
+def test_a_fill_that_was_not_tinted_is_a_problem():
+    original = fill_layer([[0.5, 0.5, 0.5]] * 3)
+
+    class FakeRig:
+        color_roles = {"cry_mouth": "#F2C9A0"}
+    edited = fill_layer([[0.5, 0.5, 0.5], [0.9, 0.1, 0.1], [0.5, 0.5, 0.5]])
+    _, _, problem = lottie_reimport.tint_of(Motion("m", 30, 20), [FakeRig()], "mouth", original, edited, [])
+    assert problem == "mouth: 원래 색이 바뀌지 않던 곳이라 반영하지 않았습니다"

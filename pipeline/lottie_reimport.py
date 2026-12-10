@@ -13,8 +13,10 @@ import re
 from dataclasses import dataclass, field
 
 from motion_data import BONE_TRACKS, PART_NAME, VALUE_MAX, EASE_Y_MAX
+import numpy as np
+
 from export_lottie import track_prop
-from rig_model import LINEAR, BoneMotion, Track
+from rig_model import LINEAR, BoneMotion, Track, hex_rgb, tint_keys
 
 MAX_KEYS = 2000          # keys of one property (the studio's longest motion has well under 200)
 NOTE_EASE_DIMS = "차원별 이징을 하나로 맞춤"
@@ -392,3 +394,197 @@ def diff_parts(original, imported, motion, rigs):
         if "other" in kinds:
             out.skipped.append(f"{shown}: 선·채움 투명도·그룹 속성을 고친 것은 반영하지 않았습니다")
     return out
+
+
+# ---------------------------------------------------------------- face shapes and colours
+MORPH_WARN_PX = 1.5     # a fitted face shape further than this (the mean of its points, px) is said (seen and tuned)
+TINT_OFF_LINE = 0.02    # a colour this far (0..1 RGB) from the line between a role's colour and its tint is no tint
+PATH_GROUP = re.compile(r".*_path(\d+)(#.*)?")
+PATH_SUB = re.compile(r".*_sub(\d+)")
+
+
+def _key_track(prop, notes):
+    """A Track of the key indexes of an animated property (its times, eases and holds, read_prop's way): the value of
+    each key says which of the property's keys it shows."""
+    keys = [{**{k: v for k, v in key.items() if k in ("t", "o", "i", "h")}, "s": [n]}
+            for n, key in enumerate(prop["k"]) if isinstance(key, dict)]
+    return read_prop({"a": 1, "k": keys}, 1, notes)
+
+
+def _points(path):
+    """(N, 3, 2) of a Lottie path {"v", "i", "o"} (points, in and out handles relative to them)."""
+    try:
+        v, i, o = (np.asarray(path[k], float) for k in ("v", "i", "o"))
+    except (KeyError, TypeError, ValueError):
+        raise Unreadable("경로의 모양이 맞지 않습니다") from None
+    if v.ndim != 2 or v.shape[1] != 2 or i.shape != v.shape or o.shape != v.shape or not np.isfinite(v).all() \
+            or not np.isfinite(i).all() or not np.isfinite(o).all():
+        raise Unreadable("경로의 모양이 맞지 않습니다")
+    return np.stack([v, v + i, v + o], axis=1)
+
+
+def _paths_of(layer):
+    """{(path index, subpath index): sh property} of a face part's layer (morph_groups' names)."""
+    out = {}
+
+    def walk(items, idx):
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            if it.get("ty") == "gr":
+                m = PATH_GROUP.fullmatch(str(it.get("nm", "")))
+                walk(it.get("it"), int(m.group(1)) if m else idx)
+            elif it.get("ty") == "sh":
+                m = PATH_SUB.fullmatch(str(it.get("nm", "")))
+                if idx is None or not m:
+                    raise Unreadable("경로의 이름이 맞지 않습니다")
+                out[(idx, int(m.group(1)))] = it.get("ks")
+    walk(layer.get("shapes"), None)
+    return out
+
+
+FIT_DONE_PX = 0.05   # a blend this near every key's drawing needs no more targets
+FIT_GAIN_PX = 0.02   # a target that brings the blend no nearer than this is not taken
+
+
+def _blend(columns, picked, drawn):
+    """([weights of every target per key], worst) of the blend of the `picked` targets nearest each key's drawing
+    (least squares, kept in 0..1); worst: the largest mean distance (px) of a key's points from it."""
+    weights, worst = [], 0.0
+    for b in drawn:
+        w = np.zeros(columns.shape[1])
+        if picked:
+            w[picked] = np.clip(np.linalg.lstsq(columns[:, picked], b, rcond=None)[0], 0.0, 1.0)
+        miss = (columns @ w - b).reshape(-1, 3, 2)[:, 0]
+        worst = max(worst, float(np.linalg.norm(miss, axis=1).mean()))
+        weights.append(w)
+    return weights, worst
+
+
+def fit_morph(rig, part, layer, notes):
+    """({target: Track of weight 0..1}, worst, problem or None) of a face part's layer redrawn: each key's shape as the
+    nearest blend of the part's shapes (its rest and morph targets: least squares, kept in 0..1), only the targets it
+    uses; worst: the largest mean distance (px) of a key's points from their blend. problem: a sentence when the
+    layer's paths are not the part's (another number of points, keys at other times)."""
+    targets = rig.morph_targets[part]
+    rest = next(iter(targets.values()))[0]
+    paths = _paths_of(layer)
+    want = {(i, j) for i, rp in enumerate(rest) for j in range(len(rp))}
+    if set(paths) != want:
+        return {}, 0.0, f"{part}: 경로 구성이 달라 얼굴 모양을 읽지 못했습니다"
+    animated = [ks for ks in paths.values() if isinstance(ks, dict) and ks.get("a") == 1]
+    if animated:
+        times = [k.get("t") for k in animated[0].get("k") or []]
+        if any([k.get("t") for k in ks.get("k") or []] != times for ks in animated):
+            return {}, 0.0, f"{part}: 키 시각이 서로 달라 얼굴 모양을 읽지 못했습니다"
+        index = _key_track(animated[0], notes)
+    else:
+        index = Track([(0, 0)], [])
+    count = len(animated[0]["k"]) if animated else 1
+    shapes = []
+    for n in range(count):
+        shape = {}
+        for key, ks in paths.items():
+            if not isinstance(ks, dict):
+                raise Unreadable("경로의 모양이 맞지 않습니다")
+            value = (ks["k"][n].get("s") or [None])[0] if ks.get("a") == 1 else ks.get("k")
+            pts = _points(value)
+            if pts.shape != rest[key[0]][key[1]].shape:
+                return {}, 0.0, f"{part}: 점 개수가 달라 얼굴 모양을 읽지 못했습니다"
+            shape[key] = pts
+        shapes.append(shape)
+    names = list(targets)
+    order = sorted(want)
+    base = np.concatenate([rest[i][j].ravel() for i, j in order])
+    columns = np.stack([np.concatenate([(targets[nm][1][i][j] - rest[i][j]).ravel() for i, j in order])
+                        for nm in names], axis=1)
+    drawn = [np.concatenate([shape[k].ravel() for k in order]) - base for shape in shapes]
+    picked, (weights, worst) = [], _blend(columns, [], drawn)
+    while worst > FIT_DONE_PX and len(picked) < len(names):   # (the fewest targets: a face's targets overlap,
+        tries = [(_blend(columns, picked + [c], drawn), c) for c in range(len(names)) if c not in picked]
+        (got, c) = min(tries, key=lambda x: x[0][1])               # smile is smile_L and smile_R)
+        if worst - got[1] < FIT_GAIN_PX:
+            break
+        picked.append(c)
+        weights, worst = got
+    tracks = {}
+    for c, nm in enumerate(names):
+        keys = [(t, round(float(weights[int(n)][c]), 4)) for t, n in index.keys]
+        if any(abs(v) > 1e-3 for _, v in keys):
+            tracks[nm] = Track(keys, list(index.eases))
+    return tracks, worst, None
+
+
+def _fills(layer):
+    out = []
+
+    def walk(items):
+        for it in items or []:
+            if isinstance(it, dict) and it.get("ty") == "gr":
+                walk(it.get("it"))
+            elif isinstance(it, dict) and it.get("ty") == "fl":
+                out.append(it.get("c"))
+    walk(layer.get("shapes") if isinstance(layer, dict) and "shapes" in layer else [])
+    return out
+
+
+def _colors(prop, notes):
+    """(Track of key indexes, [rgb per key]) of a fill's colour property."""
+    if not isinstance(prop, dict):
+        raise Unreadable("채움 색의 모양이 맞지 않습니다")
+    keys = prop.get("k") if prop.get("a") == 1 else [{"t": 0, "s": prop.get("k")}]
+    colors = []
+    for k in keys if isinstance(keys, list) else []:
+        c = k.get("s") if isinstance(k, dict) else None
+        if not isinstance(c, list) or len(c) < 3 or not all(_number(x) for x in c[:3]):
+            raise Unreadable("채움 색의 모양이 맞지 않습니다")
+        colors.append(np.asarray(c[:3], float))
+    if not colors:
+        raise Unreadable("채움 색의 모양이 맞지 않습니다")
+    index = _key_track(prop, notes) if prop.get("a") == 1 else Track([(0, 0)], [])
+    return index, colors
+
+
+def fit_tint(source_hex, tint_hex, fill, notes):
+    """The tint's Track of amount 0..1 that a fill's colour keys play (each key's colour on the line from the role's
+    colour to the tint), or None when a key is off that line (TINT_OFF_LINE). fill: the colour property, or a layer
+    (its first fill)."""
+    if isinstance(fill, dict) and "shapes" in fill:
+        fill = next((c for c in _fills(fill) if isinstance(c, dict) and c.get("a") == 1), (_fills(fill) or [None])[0])
+    index, colors = _colors(fill, notes)
+    src, dst = hex_rgb(source_hex), hex_rgb(tint_hex)
+    line = dst - src
+    amounts = []
+    for c in colors:
+        a = float(np.dot(c - src, line) / max(float(np.dot(line, line)), 1e-12))
+        if np.linalg.norm(c - (src + a * line)) > TINT_OFF_LINE:
+            return None
+        amounts.append(round(min(max(a, 0.0), 1.0), 4))
+    return Track([(t, amounts[int(n)]) for t, n in index.keys], list(index.eases))
+
+
+def tint_of(motion, rigs, nm, original, edited, notes):
+    """(role, (tint hex, Track), problem or None) of a layer whose fill colour was edited: the role is the tint whose
+    keys the original's fill plays (rig.color_roles' colour toward the motion's tint); a fill the motion did not tint
+    is a problem (said and left)."""
+    shown = nm if PART_NAME.fullmatch(nm) else "레이어"
+    before, after = _fills(original), _fills(edited)
+    pair = next(((a, b) for a, b in zip(before, after) if not same_prop(a, b)), None)
+    if pair is None:
+        return None, None, None
+    old, new = pair
+    if isinstance(old, dict) and old.get("a") == 1:
+        _, old_colors = _colors(old, [])
+        times = [k.get("t") for k in old["k"]]
+        for role, (tint, track) in motion.tints.items():
+            for rig in rigs:
+                src = rig.color_roles.get(role)
+                if src is None or [t for t, _ in track.keys] != times:
+                    continue
+                want = [c for _, c in tint_keys(src, tint, track)]
+                if all(np.abs(a - b).max() <= 2e-3 for a, b in zip(old_colors, want)):
+                    got = fit_tint(src, tint, new, notes)
+                    if got is None:
+                        return role, None, f"{shown}: 원래 색과 바뀔 색 사이에 없는 색이라 반영하지 않았습니다"
+                    return role, (tint, got), None
+    return None, None, f"{shown}: 원래 색이 바뀌지 않던 곳이라 반영하지 않았습니다"
