@@ -370,7 +370,7 @@ def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path, monkeypat
         assert done.returncode == 0, done.stderr[-3000:]
         got = json.loads(done.stdout)
     assert got["errors"] == [], got["errors"]
-    assert got["first"] == {"open": True, "items": ["작업 내보내기", "작업 가져오기…"], "recent": ["아직 내보낸 것이 없습니다"]}
+    assert got["first"] == {"open": True, "items": ["작업 내보내기", "작업 가져오기…", "Lottie 다시 가져오기…"], "recent": ["아직 내보낸 것이 없습니다"]}
     assert got["exportDialog"] == {"motions": [["u_hungry", True, "내 배고픔 · u_hungry"]],
                                    "groups": [["types", True, "스페셜 아이템 모션 타입"], ["sets", True, "세트 1개"]],
                                    "ok": False}, got["exportDialog"]

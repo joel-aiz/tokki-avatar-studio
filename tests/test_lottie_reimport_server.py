@@ -235,3 +235,61 @@ def test_the_endpoints_take_this_servers_page_only(server, small_store):
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(req, timeout=30)
         assert e.value.code == 415
+
+
+# ---------------------------------------------------------------- Task 8: the page
+def test_the_work_menu_takes_an_edited_lottie_back_in_the_page(tmp_path, monkeypatch):
+    """The page (tests/viewer_reimport.js): 작업 ▾ → Lottie 다시 가져오기… shows what an edited Lottie gives and keeps it
+    as a new motion; an unchanged one cannot be kept; one of a motion of mine replaces it, asked first (saying mine
+    changed since it was exported), mine to the trash."""
+    import dataclasses
+    import shutil
+    import subprocess
+    from test_viewer import CHROME, run_server
+    if not CHROME.exists() or not shutil.which("node"):
+        pytest.skip("needs Chrome and node")
+    root = Path(__file__).resolve().parent.parent
+    motions = tmp_path / "user_motions"
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", motions)
+    cry = catalog_rig.all_motions()["cry"]
+    keep_mine()
+    marked = dataclasses.replace(cry, name="u_mine", opacity={})   # (mine has changed since: its opacity)
+    marker = studio_server.studio_marker(marked, "u_mine", "내 모션", "감정")
+    files = {
+        "edited": {"fr": 30, "op": 30, "ip": 0, "w": 400, "h": 400, "nm": "AE 고개",
+                   "layers": [bone_layer("head", bm=nod(12.0))]},
+        "unchanged": {"fr": 30, "op": 30, "ip": 0, "w": 400, "h": 400, "nm": "그대로", "layers": [bone_layer("head")]},
+        "mine": {"fr": 30, "op": cry.frames, "ip": 0, "w": 400, "h": 400, "nm": "u_mine",
+                 "layers": [bone_layer("head", bm=nod(25.0), frames=cry.frames)],
+                 "meta": {"g": "avatar-studio", studio_server.MARKER_KEY: marker}},
+    }
+    for name, lottie in files.items():
+        (tmp_path / f"{name}.json").write_text(json.dumps(lottie, ensure_ascii=False))
+    for url in run_server(tmp_path / "rigged", {"AVATAR_USER_MOTIONS_DIR": str(motions),
+                                                "AVATAR_OUTPUT_DIR": str(tmp_path / "output"),
+                                                "AVATAR_MOTION_DRAFTS_DIR": str(tmp_path / "drafts")}):
+        done = subprocess.run(["node", str(root / "tests" / "viewer_reimport.js"), url,
+                               *(str(tmp_path / f"{n}.json") for n in ("edited", "unchanged", "mine"))],
+                              capture_output=True, text=True, cwd=root)
+        assert done.returncode == 0, done.stderr[-3000:]
+        got = json.loads(done.stdout)
+    assert got["errors"] == [], got["errors"]
+    assert got["items"] == ["작업 내보내기", "작업 가져오기…", "Lottie 다시 가져오기…"]
+    first = got["first"]
+    assert first["meta"] == "edited.json · AE 고개 · 30프레임" and first["read"] == "읽은 것: 뼈 1개"
+    assert first["lists"] == {"skipped": ["표식이 없는 파일이라 뼈만 읽었습니다"]} and first["unchanged"] is False
+    assert first["as"] == "new" and first["replaceOff"] is False and first["targetShown"] is False
+    assert first["ok"] == ["등록", False]
+    assert "가져왔습니다: AE 고개" in got["toasts"], got["toasts"]
+    assert got["still"]["unchanged"] is True and got["still"]["ok"] == ["바뀐 것이 없습니다", True]
+    mine = got["mine"]
+    assert mine["as"] == "replace" and mine["targetShown"] is True and mine["ok"] == ["대체", False]
+    assert mine["targets"] == [["u_mine", "내 모션 · u_mine"], ["u_lottie", "AE 고개 · u_lottie"]]
+    assert got["asked"] == ("내보낸 뒤 이 모션이 바뀌었습니다. 대체하면 그 사이의 수정이 사라집니다. "
+                            "「내 모션」을 대체합니다. 지금 모션은 휴지통으로 갑니다.")
+    assert "가져왔습니다: 내 모션 (내 것은 휴지통)" in got["toasts"], got["toasts"]
+    assert sorted(p.stem for p in motions.glob("u_*.json")) == ["u_lottie", "u_mine"]
+    assert [t["name"] for t in user_motions.trashed()] == ["u_mine"]
+    record = json.loads((motions / "u_mine.json").read_text())
+    assert record["request"] == "Lottie 다시 가져오기" and record["motion"]["bones"]["head"]["rotate"]["keys"] == \
+        [[t, v] for t, v in nod(25.0).rotate.keys]

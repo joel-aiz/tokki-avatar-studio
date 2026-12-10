@@ -855,11 +855,13 @@
       <div class="catalog-list work-list" id="work-list" hidden>
         <button type="button" class="catalog-pick" id="btn-export-work" title="담을 것(내가 만든 모션 하나씩, 아이템 모션 설정, 모션 타입, 세트)을 고른 뒤 zip 하나로 묶어 내보내기 폴더에 두고 Finder에서 보여 줍니다. 개발자나 다른 디자이너에게 보낼 때 씁니다">작업 내보내기</button>
         <button type="button" class="catalog-pick" id="btn-import-work" title="다른 사람이 「작업 내보내기」로 만든 zip을 골라, 무엇이 들어올지 먼저 보고 가져옵니다. 모션은 하나씩 고르고, 이름이 겹친 모션은 사본 · 대체 · 가져오지 않음 중에서 고릅니다(대체한 내 모션은 휴지통으로). 다른 설정은 고른 것만 바꿉니다">작업 가져오기…</button>
+        <button type="button" class="catalog-pick" id="btn-reimport" title="스튜디오에서 내보낸 모션 Lottie를 After Effects에서 고친 것을 골라, 고친 키프레임(뼈 · 얼굴 모양 · 불투명도 · 색)을 읽어 새 모션으로 등록하거나 내 모션을 대체합니다. 읽지 못한 것은 이유와 함께 보여 줍니다">Lottie 다시 가져오기…</button>
         <hr>
         <div class="work-recent-title">최근 내보낸 것</div>
         <div class="work-recent" id="work-recent"></div>
       </div>
       <input type="file" id="work-import-file" accept=".zip,application/zip" hidden>
+      <input type="file" id="reimport-file" accept=".json,application/json" hidden>
     </div>
     <button type="button" id="btn-settings" title="모션 만들기가 AI를 부르는 방식(API 키 / 이 맥의 Claude Code), 모델, 최대 토큰">설정</button></div></header>
 <main class="layout">
@@ -1470,6 +1472,22 @@
     <div class="note">세트는 덮어쓰지 않고 이름이 겹치면 사본으로 추가합니다. 이름이 겹친 모션은 사본 · 대체 · 가져오지 않음 중에서 고르고, 대체한 내 모션은 휴지통에서 복구할 수 있습니다.</div>
     <div class="warn need-note" id="work-import-fail" hidden><span class="need-text"></span></div>
     <div class="row"><button type="button" id="work-import-cancel">취소</button><button type="submit" class="primary" id="work-import-ok">가져오기</button></div>
+  </form>
+</div>
+<!-- Lottie 다시 가져오기 (work.js): what an edited Lottie gives, then kept as a new motion or in place of mine -->
+<div class="ask" id="reimport" role="dialog" aria-modal="true" aria-labelledby="reimport-title" hidden>
+  <form class="settings-form work-import-form" id="reimport-form">
+    <h2 id="reimport-title">Lottie 다시 가져오기</h2>
+    <div class="note" id="reimport-meta"></div>
+    <div class="work-import-body" id="reimport-body"></div>
+    <div class="field">
+      <label for="reimport-as">저장</label>
+      <select id="reimport-as"><option value="new">새 모션으로 등록</option><option value="replace">내 모션 대체</option></select>
+      <select id="reimport-target" hidden></select>
+    </div>
+    <div class="note">저장한 뒤 모션 탭에서 생성하면 재생해 볼 수 있습니다. 대체한 내 모션은 휴지통에서 복구할 수 있습니다.</div>
+    <div class="warn need-note" id="reimport-fail" hidden><span class="need-text"></span></div>
+    <div class="row"><button type="button" id="reimport-cancel">취소</button><button type="submit" class="primary" id="reimport-ok">저장</button></div>
   </form>
 </div>
 <!-- 설정 (settings.js): the AI connection of 모션 만들기, kept by the server in .env.local; the key never comes back -->

@@ -14,6 +14,10 @@
 //                   takes them (POST api/import/work {take, skip, replace}), then the sets, the manifest and the tab are
 //                   read again and the items whose settings came in are followed as they are made again, and the
 //                   replaced motions' pieces as they are deleted (pollJob)
+//   Lottie 다시 가져오기…  a motion Lottie the studio exported, edited in After Effects, picked: what it gives asked
+//                   first (POST api/motion-reimport/check: nothing written) and shown in #reimport: what was read (bones,
+//                   face shapes, opacity, colours), what was left and why, what was fitted to the rules; then kept as a
+//                   new motion or in place of one of mine (asked first, mine to the trash: POST api/motion-reimport/save)
 //   최근 내보낸 것   the newest exports (GET api/export/recent: the dated folders and the work zips), pressed: shown in
 //                   the Finder
 // What came from the zip (names, notes) only ever goes in by textContent.
@@ -25,6 +29,9 @@
   const WORK_STATE_WORDS = { new: "새로 추가", same: "같아서 건너뜀", copy: "이름이 겹쳐 사본으로 추가",
                              differs: "내 것과 다름", skip: "가져올 수 없음" };
   let workImport = null;  // {zip: base64, plan} of the zip being asked about (the dialog open)
+  let reimport = null;    // {lottie, check, name} of the Lottie being asked about (#reimport open)
+  const REIMPORT_MAX = 32 << 20;  // studio_server.REIMPORT_BODY_MAX
+  const REIMPORT_READ_WORDS = { bones: "뼈", morphs: "얼굴 모양", opacity: "불투명도", tints: "색" };
   let workBusy = false;   // an export, a check or an import going: the menu's buttons wait
 
   const workPost = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -317,3 +324,109 @@
     if (got.job) pollJob(got.job.id);  // (the items whose settings came in, made again: its progress and its end toasted)
     if (got.deleteJob) pollJob(got.deleteJob.id);  // (the pieces of the motions replaced, deleted)
   }
+
+  // ---------------------------------------------------------------- Lottie 다시 가져오기
+  $("btn-reimport").onclick = () => {
+    if (workBusy) return;
+    workMenuShut();
+    $("reimport-file").value = "";
+    $("reimport-file").click();
+  };
+  $("reimport-file").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > REIMPORT_MAX) return toast(`Lottie가 너무 큽니다 (${REIMPORT_MAX >> 20} MB까지)`);
+    workBusy = true;
+    let lottie, check;
+    try {
+      try { lottie = JSON.parse(await file.text()); } catch { throw new Error("JSON 파일이 아닙니다"); }
+      check = await fetchJson("api/motion-reimport/check", workPost({ lottie }));
+    } catch (err) {
+      toast(`Lottie를 읽지 못했습니다: ${err.message}`);
+      return;
+    } finally {
+      workBusy = false;
+    }
+    reimport = { lottie, check, name: file.name };
+    renderReimport();
+    $("reimport").hidden = false;
+  };
+  // 「뼈 1개 · 얼굴 모양 2개」 (none read: nothing)
+  function reimportReadText(read) {
+    return Object.entries(REIMPORT_READ_WORDS).filter(([k]) => read[k]).map(([k, w]) => `${w} ${read[k]}개`).join(" · ");
+  }
+  function renderReimport() {
+    const { check, name } = reimport;
+    $("reimport-meta").textContent = `${name} · ${check.label} · ${check.frames}프레임`;
+    const body = $("reimport-body");
+    body.replaceChildren();
+    const read = reimportReadText(check.read);
+    body.append(workEl("div", "note reimport-read", read ? `읽은 것: ${read}` : "읽은 것이 없습니다"));
+    if (!check.changed) body.append(workEl("div", "warn reimport-unchanged", "바뀐 것이 없습니다"));
+    for (const [key, title] of [["skipped", "반영 안 함"], ["fixes", "고친 곳"], ["notes", "알림"]]) {
+      if (!check[key].length) continue;
+      const box = workEl("div", "reimport-list", null, { "data-list": key });
+      box.append(workEl("b", "", title));
+      const list = workEl("ul");
+      for (const line of check[key]) list.append(workEl("li", "", line));
+      box.append(list);
+      body.append(box);
+    }
+    const target = $("reimport-target");
+    target.replaceChildren(...check.replaceable.map((r) => workEl("option", "", `${r.label} · ${r.name}`, { value: r.name })));
+    const mine = check.replaceable.some((r) => r.name === check.name);
+    $("reimport-as").querySelector('option[value="replace"]').disabled = !check.replaceable.length;
+    $("reimport-as").value = mine ? "replace" : "new";
+    reimportFail("");
+    reimportReady();
+  }
+  function reimportReady() {
+    const replace = $("reimport-as").value === "replace";
+    $("reimport-target").hidden = !replace;
+    $("reimport-ok").disabled = workBusy || !reimport?.check.changed;
+    $("reimport-ok").textContent = reimport?.check.changed ? (replace ? "대체" : "등록") : "바뀐 것이 없습니다";
+  }
+  function reimportFail(text) {
+    const box = $("reimport-fail");
+    box.hidden = !text;
+    box.querySelector(".need-text").textContent = text;
+  }
+  $("reimport-as").onchange = reimportReady;
+  function reimportShut() {
+    $("reimport").hidden = true;
+    reimport = null;
+  }
+  $("reimport-cancel").onclick = () => { if (!workBusy) reimportShut(); };
+  $("reimport").addEventListener("keydown", (e) => { if (e.key === "Escape" && !workBusy) reimportShut(); });
+  $("reimport-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (workBusy || !reimport || !reimport.check.changed) return;
+    const how = $("reimport-as").value, target = $("reimport-target").value;
+    if (how === "replace") {
+      const label = reimport.check.replaceable.find((r) => r.name === target)?.label || target;
+      const since = reimport.check.changedSince && target === reimport.check.name
+        ? "내보낸 뒤 이 모션이 바뀌었습니다. 대체하면 그 사이의 수정이 사라집니다. " : "";
+      if (!(await askYes("내 모션 대체", `${since}「${label}」을 대체합니다. 지금 모션은 휴지통으로 갑니다.`,
+                         { ok: "대체", cancel: "취소" }))) return;
+      if (workBusy || !reimport) return;
+    }
+    workBusy = true;
+    $("reimport-ok").disabled = true;
+    $("reimport-ok").textContent = "저장하는 중…";
+    let got;
+    try {
+      got = await fetchJson("api/motion-reimport/save", workPost({ lottie: reimport.lottie, as: how,
+                                                                    ...(how === "replace" ? { target } : {}) }));
+    } catch (err) {
+      workBusy = false;
+      reimportFail(`저장하지 못했습니다: ${err.message}`);
+      reimportReady();
+      return;
+    }
+    workBusy = false;
+    reimportShut();
+    toast(`가져왔습니다: ${got.label}` + (got.trashId ? " (내 것은 휴지통)" : ""));
+    try { await refreshManifest(); } catch { /* the list shows it next time */ }
+    if (mode === "motion") renderMotion();
+    if (got.deleteJob) pollJob(got.deleteJob.id);  // (the pieces of the motion replaced, deleted)
+  };
