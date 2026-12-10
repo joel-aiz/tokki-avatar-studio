@@ -289,3 +289,132 @@ def test_a_composed_lotties_head_edited_on_one_item_moves_every_item(small_store
         lottie_reimport.bone_copies(edited_copy(lottie, 0), []), refs_of(lottie))
     assert set(bones) == {"head"} and skipped == []
     assert notes == ([f"head: 사본 {n}개 중 1개만 고쳐져 모든 아이템에 맞췄습니다"] if n > 1 else [])
+
+
+# ---------------------------------------------------------------- Task 4: the parts' layers
+OUTFIT = REIMPORT_SELECTIONS["outfit"]
+
+
+@pytest.fixture(scope="module")
+def outfit_cry(small_store, catalog, head_box):
+    """(the composed Lottie of the outfit avatar's cry, the motion, the items' rigs)."""
+    lottie, missing = catalog_rig.compose(catalog, OUTFIT, "cry")
+    assert not missing
+    shared = catalog_rig.shared_rigs(catalog)
+    rigs = [catalog_rig.item_rig(catalog, *catalog_rig.rig_source(shared, s, i), head_box)[1]
+            for s, i in catalog.selected_items(OUTFIT)]
+    return lottie, catalog_rig.all_motions()["cry"], rigs
+
+
+def part_layer(lottie, nm):
+    return next(l for l in lottie["layers"] if l.get("ty") != 3 and l["nm"] == nm)
+
+
+def diff(outfit_cry, edit):
+    original, motion, rigs = outfit_cry
+    edited = copy.deepcopy(original)
+    edit(edited)
+    return lottie_reimport.diff_parts(original, edited, motion, rigs)
+
+
+def test_an_untouched_lottie_differs_in_no_part(outfit_cry):
+    d = diff(outfit_cry, lambda l: None)
+    assert (d.opacity, d.tint_layers, d.morph_layers, d.skipped, d.notes) == ({}, {}, {}, [], [])
+
+
+def test_layers_renumbered_and_reordered_are_the_same(outfit_cry):
+    def renumber(l):
+        for layer in l["layers"]:
+            layer["ind"] += 500
+            if "parent" in layer:
+                layer["parent"] += 500
+        l["layers"].reverse()
+    d = diff(outfit_cry, renumber)
+    assert (d.opacity, d.morph_layers, d.skipped, d.notes) == ({}, {}, [], [])
+
+
+def test_after_effects_metadata_is_not_an_edit(outfit_cry):
+    def tag(l):
+        for layer in l["layers"]:
+            layer["mn"] = "ADBE Vector Layer"
+            for shape in layer.get("shapes", []):
+                shape["mn"], shape["ix"], shape["np"] = "ADBE Vector Group", 1, 3
+    d = diff(outfit_cry, tag)
+    assert (d.opacity, d.morph_layers, d.skipped) == ({}, {}, [])
+
+
+def test_a_new_layer_is_left_for_the_next_stage(outfit_cry):
+    def add(l):
+        new = copy.deepcopy(part_layer(l, "nose"))
+        new["nm"], new["ind"] = "star", 9999
+        l["layers"].insert(0, new)
+    assert diff(outfit_cry, add).skipped == ["새 그림 레이어는 다음 단계(그림 가져오기)에서 받습니다 (1개)"]
+
+
+def test_a_layer_taken_away_is_left_as_it_was_and_said(outfit_cry):
+    d = diff(outfit_cry, lambda l: l["layers"].remove(part_layer(l, "nose")))
+    assert d.skipped == [] and d.notes == ["빠진 레이어 1개는 원래대로 둡니다"]
+
+
+def fade_in(l, nm):
+    part_layer(l, nm)["ks"]["o"] = {"a": 1, "k": [{"t": 0, "s": [0], "o": {"x": [0.3], "y": [0]},
+                                                    "i": {"x": [0.7], "y": [1]}}, {"t": 12, "s": [100]}]}
+
+
+def test_a_parts_motion_opacity_edited_is_read(outfit_cry):
+    d = diff(outfit_cry, lambda l: fade_in(l, "eye_shine"))
+    assert set(d.opacity) == {"eye_shine"} and d.opacity["eye_shine"].keys == [(0, 0), (12, 100)] and d.skipped == []
+
+
+def test_a_part_at_full_opacity_edited_is_read(outfit_cry):
+    d = diff(outfit_cry, lambda l: fade_in(l, "nose"))
+    assert set(d.opacity) == {"nose"} and d.skipped == []
+
+
+def test_a_faded_face_items_opacity_edited_is_not_read(outfit_cry):
+    d = diff(outfit_cry, lambda l: fade_in(l, "faceitem"))
+    assert d.opacity == {} and d.skipped == ["faceitem: 흐림이 걸린 레이어의 불투명도라 반영하지 않았습니다"]
+
+
+def test_a_layers_own_place_edited_is_not_read(outfit_cry):
+    def move(l):
+        part_layer(l, "nose")["ks"]["p"] = {"a": 0, "k": [5, 5, 0]}
+    assert diff(outfit_cry, move).skipped == ["nose: 레이어 자체의 위치·회전·크기는 반영하지 않았습니다 (뼈를 고쳐 주세요)"]
+
+
+def first_path(layer):
+    def walk(items):
+        for it in items:
+            if it.get("ty") == "gr":
+                got = walk(it["it"])
+                if got:
+                    return got
+            elif it.get("ty") == "sh":
+                return it
+    return walk(layer["shapes"])
+
+
+def nudge(layer):
+    ks = first_path(layer)["ks"]
+    keys = ks["k"] if ks["a"] == 1 else None
+    shape = keys[0]["s"][0] if keys else ks["k"]
+    shape["v"][0] = [shape["v"][0][0] + 3, shape["v"][0][1]]
+
+
+def test_a_morphing_mouth_edited_goes_to_the_shape_fit(outfit_cry):
+    d = diff(outfit_cry, lambda l: nudge(part_layer(l, "mouth")))
+    assert set(d.morph_layers) == {"mouth"} and d.skipped == []
+
+
+@pytest.mark.parametrize("nm", ["front_hair", "tongue", "top"])
+def test_a_bent_followed_or_static_path_edited_is_not_read(outfit_cry, nm):
+    d = diff(outfit_cry, lambda l: nudge(part_layer(l, nm)))
+    assert d.morph_layers == {} and d.skipped == [f"{nm}: 뼈에서 다시 계산되거나 움직이지 않는 모양이라 반영하지 않았습니다"]
+
+
+def test_a_shape_whose_structure_changed_is_not_read(outfit_cry):
+    def drop(l):
+        layer = part_layer(l, "mouth")
+        layer["shapes"] = layer["shapes"][:-1] if len(layer["shapes"]) > 1 else []
+    d = diff(outfit_cry, drop)
+    assert d.morph_layers == {} and d.skipped == ["mouth: 모양의 구조가 바뀌어 반영하지 않았습니다"]

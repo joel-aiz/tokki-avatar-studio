@@ -10,8 +10,10 @@ Every message is a fixed Korean sentence: what the file holds (but the names of 
 never in it."""
 import math
 import re
+from dataclasses import dataclass, field
 
 from motion_data import BONE_TRACKS, PART_NAME, VALUE_MAX, EASE_Y_MAX
+from export_lottie import track_prop
 from rig_model import LINEAR, BoneMotion, Track
 
 MAX_KEYS = 2000          # keys of one property (the studio's longest motion has well under 200)
@@ -233,3 +235,160 @@ def decide_bones(copies, references, motion_type="human", strict=True):
         if len(edited) < len(found):
             notes.append(f"{bone}: 사본 {len(found)}개 중 {len(edited)}개만 고쳐져 모든 아이템에 맞췄습니다")
     return bones, skipped, notes
+
+
+# ---------------------------------------------------------------- the parts' layers
+SHAPE_PROPS = {"sh": ("ks",), "fl": ("c", "o"), "st": ("c", "o", "w"), "tr": ("p", "a", "s", "r", "o"),
+               "gf": ("o", "s", "e", "g"), "gs": ("o", "s", "e", "g", "w")}
+LAYER_PLACE = {"p": [0, 0, 0], "a": [0, 0, 0], "s": [100, 100, 100], "r": 0}
+
+
+@dataclass
+class PartDiff:
+    opacity: dict = field(default_factory=dict)       # opacity track name -> Track (0..100)
+    tint_layers: dict = field(default_factory=dict)   # layer name -> (original layer, edited layer): a fill's colour
+    morph_layers: dict = field(default_factory=dict)  # part name -> edited layer: a face shape redrawn
+    skipped: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+
+
+def _close_json(a, b):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) <= VALUE_TOL
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_close_json(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return set(a) == set(b) and all(_close_json(a[k], b[k]) for k in a)
+    return a == b
+
+
+def _handle(h):
+    """A key's ease handle as numbers [x, y], whether written as one number or one per dimension."""
+    if not isinstance(h, dict):
+        return None
+    out = []
+    for axis in ("x", "y"):
+        v = h.get(axis)
+        out.append(v[0] if isinstance(v, list) and v else v)
+    return out
+
+
+def same_prop(a, b, default=None):
+    """Do two Lottie properties play the same (to After Effects' rounding and its ways of writing eases)?"""
+    a = a if a is not None else ({"a": 0, "k": default} if default is not None else None)
+    b = b if b is not None else ({"a": 0, "k": default} if default is not None else None)
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return a == b
+    if a.get("a", 0) != b.get("a", 0):
+        return False
+    if a.get("a", 0) == 0:
+        return _close_json(a.get("k"), b.get("k"))
+    ka, kb = a.get("k"), b.get("k")
+    if not isinstance(ka, list) or not isinstance(kb, list) or len(ka) != len(kb):
+        return False
+    for x, y in zip(ka, kb):
+        if not isinstance(x, dict) or not isinstance(y, dict):
+            return False
+        if not _close_json(x.get("t"), y.get("t")) or not _close_json(x.get("s"), y.get("s")) \
+                or (x.get("h") == 1) != (y.get("h") == 1):
+            return False
+        for h in ("o", "i"):
+            if not _close_json(_handle(x.get(h)), _handle(y.get(h))):
+                return False
+    return True
+
+
+def _shape_items(items):
+    return [it for it in items or [] if isinstance(it, dict) and it.get("ty") in (*SHAPE_PROPS, "gr")]
+
+
+def _shape_diff(a, b, out):
+    """Collect into `out` the kinds of shape items that differ ("sh", "fill" for a fill's colour, "other");
+    False when the two trees do not have the same structure."""
+    a, b = _shape_items(a), _shape_items(b)
+    if len(a) != len(b):
+        return False
+    for x, y in zip(a, b):
+        if x.get("ty") != y.get("ty"):
+            return False
+        if x["ty"] == "gr":
+            if not _shape_diff(x.get("it"), y.get("it"), out):
+                return False
+            continue
+        for prop in SHAPE_PROPS[x["ty"]]:
+            if not same_prop(x.get(prop), y.get(prop)):
+                out.add("sh" if x["ty"] == "sh" else "fill" if (x["ty"], prop) == ("fl", "c") else "other")
+    return True
+
+
+def _keyed_layers(lottie):
+    """{(name, parent bone, n): layer} of the layers that are not bones: n counts the layers of the same name under a
+    bone of the same name, in their order (After Effects may number them anew: their "ind" is not looked at)."""
+    layers = [l for l in lottie.get("layers") or [] if isinstance(l, dict)]
+    bone_of = {l.get("ind"): l.get("nm") for l in layers if l.get("ty") == 3}
+    out, seen = {}, {}
+    for layer in layers:
+        if layer.get("ty") == 3 or not isinstance(layer.get("nm"), str):
+            continue
+        base = (layer["nm"], bone_of.get(layer.get("parent")))
+        n = seen.get(base, 0)
+        seen[base] = n + 1
+        out[(*base, n)] = layer
+    return out
+
+
+def _rig_of(rigs, part):
+    return next((r for r in rigs if any(p.get("name") == part for p in r.parts)), None)
+
+
+def diff_parts(original, imported, motion, rigs):
+    """What differs in the layers that are not bones (PartDiff). original: the Lottie composed again for the avatar the
+    marker names; motion: the marker's motion; rigs: the avatar's items' rigs. A part's opacity is read where the
+    original's is the motion's (not a fade); a redrawn face shape (a part with morph targets, not one that follows
+    another) goes to fit_morph; a fill's colour to fit_tint; anything else edited is said and left."""
+    out = PartDiff()
+    old, new = _keyed_layers(original), _keyed_layers(imported)
+    added = [k for k in new if k not in old]
+    gone = [k for k in old if k not in new]
+    if added:
+        out.skipped.append(f"새 그림 레이어는 다음 단계(그림 가져오기)에서 받습니다 ({len(added)}개)")
+    if gone:
+        out.notes.append(f"빠진 레이어 {len(gone)}개는 원래대로 둡니다")
+    for key, layer in new.items():
+        if key not in old:
+            continue
+        before, nm = old[key], key[0]
+        shown = nm if PART_NAME.fullmatch(nm) else "레이어"
+        ks_a, ks_b = before.get("ks") or {}, layer.get("ks") or {}
+        if not isinstance(ks_b, dict):
+            raise Unreadable("레이어의 모양이 맞지 않습니다")
+        if any(not same_prop(ks_a.get(k), ks_b.get(k), d) for k, d in LAYER_PLACE.items()):
+            out.skipped.append(f"{shown}: 레이어 자체의 위치·회전·크기는 반영하지 않았습니다 (뼈를 고쳐 주세요)")
+        rig = _rig_of(rigs, nm)
+        if not same_prop(ks_a.get("o"), ks_b.get("o"), 100):
+            owned = rig is not None and nm not in rig.fixed_opacity and same_prop(
+                ks_a.get("o"), track_prop(rig.opacity(motion, nm), 1, lambda v: [v], 100), 100)
+            if owned:
+                alias = rig.opacity_alias.get(nm)
+                track = read_prop(ks_b.get("o"), 1, out.notes)
+                track = track if isinstance(track, Track) else Track([(0, track)], [])
+                out.opacity[alias if alias in motion.opacity else nm] = track
+            else:
+                out.skipped.append(f"{shown}: 흐림이 걸린 레이어의 불투명도라 반영하지 않았습니다")
+        kinds = set()
+        if not _shape_diff(before.get("shapes"), layer.get("shapes"), kinds):
+            out.skipped.append(f"{shown}: 모양의 구조가 바뀌어 반영하지 않았습니다")
+            continue
+        if "sh" in kinds:
+            morphing = rig is not None and nm in rig.morph_targets and nm not in rig.morph_follow
+            if morphing:
+                out.morph_layers[nm] = layer
+            else:
+                out.skipped.append(f"{shown}: 뼈에서 다시 계산되거나 움직이지 않는 모양이라 반영하지 않았습니다")
+        if "fill" in kinds:
+            out.tint_layers[nm] = (before, layer)
+        if "other" in kinds:
+            out.skipped.append(f"{shown}: 선·채움 투명도·그룹 속성을 고친 것은 반영하지 않았습니다")
+    return out
