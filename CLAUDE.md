@@ -172,9 +172,11 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 `catalog/studio/create.js`·`plan.js`·`brief.js`·`settings.js`·`history.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
 자주 틀린 규칙:
 
-- 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`·엔진 묶음에는
+- 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`에는
   들어가지 않는다. `catalog_rig.all_motions()`만 스튜디오 모션 탭과 리깅 작업에 더해 준다. 시험이나 도구가 이 폴더를 보게 만들지 않는다
-  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로).
+  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로). 엔진 묶음(패키지 탭, `engine_bundle.py --all`)에는 모션 탭에서 「릴리즈에 넣기」를 한 것 중
+  새 그림이 없는 것만 들어간다(파일의 `"release": true`, `user_motions.released`). 엔진 기준 파일은 `tests/fixtures/user_motions/`
+  (`tools/user_motion_fixtures.py`로 만듦)만 읽는다.
 - 모션 탭은 카드를 누르면(만들지 않은 것도) 아래 바에 편집·삭제·생성이 뜬다. 디자이너 모션의 삭제는 `user_motions/.trash/`로 옮길 뿐이고 「휴지통」에서 복구·영구 삭제한다. 코드 모션은 지울 수 없다(단추가 막히고 서버는 400).
 - AI는 모션 데이터(편집 층)만 만든다. 코드를 실행하지 않고, 받은 것은 `clean_edit`을 거쳐야 `build`에 넣는다. 새 그림은 편집 층의 `graphics`(도형·키 숫자 데이터)로만
   받고 `motion_graphics.clean_graphics`가 팔레트 색, 면 또는 선 하나, 상한, 캔버스 안, 양 끝에서 숨김으로 맞춘다.
@@ -259,7 +261,7 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 
 `engine/README.md`를 읽는다. 자주 틀릴 규칙:
 
 - `pipeline/face_channels.py`, `acting.py`, `chat_classify.py`, `expressions.py`, 몸짓·기호·효과 모션과 정해진 모션 클립(`motions.py`, 묶음의 `motions/`),
-  `motion_types.py`, `joint_rules.py`, 얼굴 아이템 흐림(`fragments.py`의 `EYE_COVER_FADE`·`FACE_ITEM_FADE`, `catalog/fixes.json`의 `coversEyes`), 아이템 보조 모션(`accessories.py`, git의 `catalog/accessory_parts.json`: 기준 파일은 이 파일로 만든다), 헤어 휨(`hair_motion.py`, git의 `catalog/hair_motion.json`), `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
+  `motion_types.py`, `joint_rules.py`, 얼굴 아이템 흐림(`fragments.py`의 `EYE_COVER_FADE`·`FACE_ITEM_FADE`, `catalog/fixes.json`의 `coversEyes`), 아이템 보조 모션(`accessories.py`, git의 `catalog/accessory_parts.json`: 기준 파일은 이 파일로 만든다), 헤어 휨(`hair_motion.py`, git의 `catalog/hair_motion.json`), 시험용 디자이너 모션(`tests/fixtures/user_motions/`), `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
   `engine/scripts/fixtures.sh` → `cd engine && cargo test`를 돌린다. `pytest`만으로는 엔진과 어긋난 것이 드러나지 않는다.
   기준 파일을 다시 만들지 않고 `cargo test`만 돌리면 「기준이 소스보다 낡았다」는 시험이 바뀐 파일을 알려 주며 실패한다.
 - 값만 바꾼 것(표정 세기, 클립, 상수, 단어 목록, 레시피)은 다시 내보내면 끝난다. 로직을 바꾼 것은 시험이 알려 주는

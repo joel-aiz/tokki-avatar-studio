@@ -58,7 +58,8 @@ fn a_motion_whose_file_is_missing_is_left_out() {
     files.remove("motions/cry.json");
     let bundle = Bundle::from_files(&files).expect("the bundle loads");
     let names = bundle.motion_names();
-    assert!(!names.iter().any(|n| n == "cry") && names.len() == 36, "{names:?}");
+    // (the code's 37 and the test designer motion, cry left out)
+    assert!(!names.iter().any(|n| n == "cry") && names.len() == 37, "{names:?}");
 }
 
 #[test]

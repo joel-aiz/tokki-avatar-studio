@@ -237,12 +237,14 @@ motion_duration(name) -> Option<f64>   (초)
 
 ### 4. 디자이너 모션
 
-- `engine_bundle.py`에 `--user-motions DIR` 인자를 더한다. 주면 그 폴더의 모션(`user_motions.load_all`과 같은 읽기)을 `motions/u_<이름>.json`으로 넣는다.
-  주지 않으면 코드 모션만 넣는다.
+- (2026-12-10 결정으로 바꿈: 폴더 인자 대신 릴리즈 표시) 디자이너가 모션 탭 아래 바의 「릴리즈에 넣기」로 고른 모션만 넣는다. 표시는 모션 파일의
+  `"release": true`다(`user_motions.set_release`, 다시 저장·가져오기·휴지통 복구에도 남는다). `engine_bundle.py --all`/`--items`(패키지 탭)는 그 맥의
+  릴리즈한 모션(`user_motions.released`)을 `motions/<이름>.json`(이름이 이미 `u_`로 시작), `"source": "user"`로 넣는다. 패키지 탭은 넣을 것과 빠질 것을 보인다.
 - CLAUDE.md 규칙에 따라 시험·기준 파일은 실제 `user_motions/`를 보지 않는다. `tests/fixtures/user_motions/`에 시험용 디자이너 모션을 둔다.
   새 그림이 없는 것 하나, 있는 것 하나다.
 - 클립은 `motion_edit.build` 결과(`catalog_rig.all_motions`가 주는 `Motion`)를 코드 모션과 같은 방법으로 뽑는다.
-- 가져온 Lottie가 베이스인 모션(`import:<id>`가 베이스)은 `build` 결과가 일반 `Motion`이면 같이 넣는다. 아니면 넣지 않고 그 이유를 묶음 만들기 로그에 남긴다.
+- 가져온 Lottie가 베이스인 모션도 저장될 때 일반 `Motion`이다(`studio_server`가 `import:` 베이스를 `None`으로 저장). 그래서 따로 다루지 않는다.
+  새 그림이 있는 모션, 30fps가 아닌 모션, 읽을 수 없는 모션은 넣지 않고 그 이유를 묶음 만들기 로그에 남긴다.
 
 ### 5. 새 그림이 있는 디자이너 모션
 

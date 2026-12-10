@@ -300,7 +300,12 @@ fn the_engine_lists_the_bundles_motions() {
     let mut listed: Vec<String> = manifest["motions"].as_object().unwrap().keys().cloned().collect();
     listed.sort();
     assert_eq!(e.motion_names(), listed);
-    assert_eq!(listed.len(), 37);
+    // the code's 37 and the test designer motion put into the release (tests/fixtures/user_motions): the one that
+    // draws a graphic and the one not marked are left out
+    assert_eq!(listed.len(), 38);
+    assert_eq!(manifest["motions"]["u_fixture_hungry"]["source"], "user");
+    assert_eq!(manifest["motions"]["smile"]["source"], "code");
+    assert!(manifest["motions"].get("u_fixture_flame").is_none() && manifest["motions"].get("u_fixture_kept").is_none());
     assert_eq!(e.motion_duration("nope"), None);
 }
 

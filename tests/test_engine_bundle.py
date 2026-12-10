@@ -5,6 +5,7 @@ import pytest
 import catalog_rig
 import engine_bundle
 import hair_motion
+import user_motions
 from catalog_model import Catalog
 
 BASIC = {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"}
@@ -1115,3 +1116,33 @@ def test_the_wind_hair_blows_in_a_motion():
     blown = engine_bundle.hair_values(*rigged, smile, settings)
     still = engine_bundle.hair_values(*rigged, smile, settings, wind=False)
     assert any(blown["layers"][l]["tip"] != still["layers"][l]["tip"] for l in blown["layers"])
+
+
+# ---------------------------------------------------------------- the designer motions marked for release
+def test_a_released_designer_motion_is_in_the_bundle_as_the_users(tmp_path):
+    user, left = user_motions.released(engine_bundle.USER_FIXTURES)
+    assert list(user) == ["u_fixture_hungry"]
+    assert left == {"u_fixture_flame": user_motions.RELEASE_GRAPHICS}
+    manifest = engine_bundle.write_bundle(Catalog(), ["base/-"], tmp_path, motions=("smile",), user=user, hair=False)
+    assert manifest["motions"]["u_fixture_hungry"]["source"] == "user"
+    assert manifest["motions"]["u_fixture_hungry"]["file"] == "motions/u_fixture_hungry.json"
+    assert manifest["motions"]["smile"]["source"] == "code"
+    clip = json.loads((tmp_path / "motions" / "u_fixture_hungry.json").read_text())
+    assert clip == json.loads(json.dumps(engine_bundle.motion_clips(user["u_fixture_hungry"])))
+
+
+def test_without_released_motions_the_bundle_is_the_codes(tmp_path):
+    cat = Catalog()
+    a = engine_bundle.write_bundle(cat, ["base/-"], tmp_path / "a", motions=("smile",), hair=False)
+    b = engine_bundle.write_bundle(cat, ["base/-"], tmp_path / "b", motions=("smile",), user={}, hair=False)
+    assert a == b and {e["source"] for e in a["motions"].values()} == {"code"}
+    files = lambda d: sorted(p.relative_to(d).as_posix() for p in d.rglob("*.json"))
+    assert files(tmp_path / "a") == files(tmp_path / "b")
+
+
+def test_the_fixtures_play_the_released_fixture_motion(tmp_path):
+    user, _ = user_motions.released(engine_bundle.USER_FIXTURES)
+    picks = engine_bundle.motion_fixtures(tmp_path, motions=("smile",), user=user)
+    assert (tmp_path / "motions" / "u_fixture_hungry__human.frames.json").is_file()
+    assert (tmp_path / "motions" / "u_fixture_hungry.fade.json").is_file()
+    assert {p["motion"] for p in picks} == {"smile", "u_fixture_hungry"}
