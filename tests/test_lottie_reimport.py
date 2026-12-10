@@ -554,3 +554,131 @@ def test_a_fill_that_was_not_tinted_is_a_problem():
     edited = fill_layer([[0.5, 0.5, 0.5], [0.9, 0.1, 0.1], [0.5, 0.5, 0.5]])
     _, _, problem = lottie_reimport.tint_of(Motion("m", 30, 20), [FakeRig()], "mouth", original, edited, [])
     assert problem == "mouth: 원래 색이 바뀌지 않던 곳이라 반영하지 않았습니다"
+
+
+# ---------------------------------------------------------------- Task 6: the motion
+import motion_data  # noqa: E402
+
+
+def composed(catalog, head_box, set_name, motion_name):
+    sel = REIMPORT_SELECTIONS[set_name]
+    lottie, missing = catalog_rig.compose(catalog, sel, motion_name)
+    assert not missing
+    shared = catalog_rig.shared_rigs(catalog)
+    rigs = [catalog_rig.item_rig(catalog, *catalog_rig.rig_source(shared, s_, i), head_box)[1]
+            for s_, i in catalog.selected_items(sel)]
+    return lottie, catalog_rig.all_motions()[motion_name], rigs
+
+
+def data(m):
+    return motion_data.motion_to_data(m)
+
+
+@pytest.mark.parametrize("motion_name", ["cry", "wave", "hop"])
+@pytest.mark.parametrize("set_name", ["reference", "outfit"])
+def test_an_untouched_lottie_gives_back_the_same_motion(small_store, catalog, head_box, set_name, motion_name):
+    lottie, motion, rigs = composed(catalog, head_box, set_name, motion_name)
+    r = lottie_reimport.reimport(copy.deepcopy(lottie), motion, lottie, rigs)
+    assert not r.changed and data(r.motion) == data(motion) and r.skipped == [] and r.fixes == []
+
+
+@pytest.mark.parametrize("motion_name", ["cry", "wave", "hop"])
+def test_an_untouched_old_file_gives_back_the_same_motion(small_store, catalog, head_box, motion_name):
+    lottie, motion, _ = composed(catalog, head_box, "outfit", motion_name)
+    r = lottie_reimport.reimport(lottie, motion)
+    assert not r.changed and data(r.motion) == data(motion) and r.fixes == []
+    assert r.skipped == [lottie_reimport.OLD_FILE]
+
+
+def test_an_old_file_reads_bones_only_and_says_so(small_store, catalog, head_box):
+    lottie, motion, _ = composed(catalog, head_box, "outfit", "cry")
+    edited = edited_copy(lottie, 0)
+    fade_in(edited, "eye_shine")
+    r = lottie_reimport.reimport(edited, motion)
+    assert r.changed and r.read == {"bones": 1, "morphs": 0, "opacity": 0, "tints": 0}
+    assert r.motion.bones["head"].rotate.keys == nod(25.0).rotate.keys and r.motion.opacity == motion.opacity
+    assert r.skipped == [lottie_reimport.OLD_FILE]
+
+
+def test_an_edited_head_and_opacity_become_the_motion_and_the_rest_stays(small_store, catalog, head_box):
+    lottie, motion, rigs = composed(catalog, head_box, "outfit", "cry")
+    edited = edited_copy(lottie, 0)
+    fade_in(edited, "eye_shine")
+    r = lottie_reimport.reimport(edited, motion, lottie, rigs)
+    assert r.changed and r.read == {"bones": 1, "morphs": 0, "opacity": 1, "tints": 0}
+    assert r.motion.bones["head"].rotate.keys == nod(25.0).rotate.keys
+    assert r.motion.opacity["eye_shine"].keys == [(0, 0), (12, 100)]
+    before, after = data(motion), data(r.motion)
+    for table in ("morphs", "tints"):
+        assert after[table] == before[table]
+    assert {b: t for b, t in after["bones"].items() if b != "head"} == \
+        {b: t for b, t in before["bones"].items() if b != "head"}
+
+
+def test_a_longer_op_keeps_the_untouched_tracks(small_store, catalog, head_box):
+    lottie, motion, rigs = composed(catalog, head_box, "outfit", "wave")
+    edited = edited_copy(lottie, 0)
+    longer = min(motion.frames + 20, lottie_reimport.FRAMES_MAX)
+    assert longer > motion.frames
+    edited["op"] = longer
+    r = lottie_reimport.reimport(edited, motion, lottie, rigs)
+    assert r.motion.frames == longer
+    assert data(r.motion)["morphs"] == data(motion)["morphs"]
+
+
+def test_a_shorter_op_cuts_every_track_at_its_end_and_says_so(small_store, catalog, head_box):
+    lottie, motion, rigs = composed(catalog, head_box, "outfit", "cry")
+    edited = copy.deepcopy(lottie)
+    edited["op"] = motion.frames - 10
+    r = lottie_reimport.reimport(edited, motion, lottie, rigs)
+    assert r.changed and r.motion.frames == motion.frames - 10
+    motion_data.check_motion_data(data(r.motion), 120)
+    assert any(f.startswith("길이를 줄여") for f in r.fixes)
+
+
+def test_a_rotation_past_the_joint_range_is_cut_and_said(small_store, catalog, head_box):
+    lottie, motion, rigs = composed(catalog, head_box, "outfit", "wave")
+    edited = copy.deepcopy(lottie)
+    for layer in edited["layers"]:
+        if layer["nm"] == "bone:forearm_L":
+            layer["ks"]["r"] = bone_layer("forearm_L", bm=nod(200.0))["ks"]["r"]
+    r = lottie_reimport.reimport(edited, motion, lottie, rigs)
+    lo, hi = lottie_reimport.joint_rules.limit("forearm_L")
+    assert max(v for _, v in r.motion.bones["forearm_L"].rotate.keys) == hi
+    assert "forearm_L: 관절 범위에 맞춰 1개 키를 잘랐습니다" in r.fixes
+
+
+def test_an_edited_mouth_not_at_rest_at_the_ends_is_rested_and_said(small_store, catalog, head_box):
+    lottie, motion, rigs = composed(catalog, head_box, "outfit", "cry")
+    rig = next(r_ for r_ in rigs if "mouth" in r_.morph_targets)
+    targets = rig.morph_targets["mouth"]
+    name = next(iter(targets))
+    edited = copy.deepcopy(lottie)
+    i = edited["layers"].index(part_layer(edited, "mouth"))
+    edited["layers"][i] = redrawn(part_layer(lottie, "mouth"), lambda t: blend(targets, {name: 1.0}))
+    r = lottie_reimport.reimport(edited, motion, lottie, rigs)
+    track = r.motion.morphs["mouth"][name]
+    assert float(track.value(0)) == 0 and float(track.value(r.motion.frames)) == 0
+    assert "mouth: 처음·끝을 쉬는 얼굴로 맞췄습니다" in r.fixes
+    on, off = r.motion.face_span
+    assert 0 < on and off < r.motion.frames
+
+
+def test_another_frame_rate_and_too_long_are_refused(small_store, catalog, head_box):
+    lottie, motion, rigs = composed(catalog, head_box, "outfit", "cry")
+    with pytest.raises(Unreadable, match="프레임 속도"):
+        lottie_reimport.reimport({**lottie, "fr": 24}, motion, lottie, rigs)
+    with pytest.raises(Unreadable, match="길이"):
+        lottie_reimport.reimport({**lottie, "op": 121}, motion, lottie, rigs)
+    with pytest.raises(Unreadable, match="길이"):
+        lottie_reimport.reimport({**lottie, "op": 0}, motion, lottie, rigs)
+
+
+def test_an_unmarked_lottie_reads_its_bones_absolutely():
+    lottie = lottie_of(bone_layer("head", bm=nod(12.0)), bone_layer("head", bm=nod(12.0), ind=2),
+                       bone_layer("neck", bm=nod(3.0), ind=3), bone_layer("neck", bm=nod(9.0), ind=4))
+    r = lottie_reimport.reimport_unmarked(lottie)
+    assert set(r.motion.bones) == {"head"} and r.motion.fps == 30 and r.motion.frames == 30
+    assert r.skipped == ["neck: 아이템마다 다르게 고쳐져 가져오지 않았습니다", lottie_reimport.UNMARKED]
+    with pytest.raises(Unreadable):
+        lottie_reimport.reimport_unmarked({**lottie, "fr": 24})

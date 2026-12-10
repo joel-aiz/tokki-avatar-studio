@@ -8,6 +8,7 @@ be read is said, never dropped in silence. Nothing here knows the server or the 
 
 Every message is a fixed Korean sentence: what the file holds (but the names of the studio's own bones and parts) is
 never in it."""
+import dataclasses
 import math
 import re
 from dataclasses import dataclass, field
@@ -15,7 +16,12 @@ from dataclasses import dataclass, field
 from motion_data import BONE_TRACKS, PART_NAME, VALUE_MAX, EASE_Y_MAX
 import numpy as np
 
+import joint_rules
+import motion_style
+import motion_types
 from export_lottie import track_prop
+from motion_data import check_motion_data, motion_to_data
+from rig_model import EASE_IN_OUT, Motion
 from rig_model import LINEAR, BoneMotion, Track, hex_rgb, tint_keys
 
 MAX_KEYS = 2000          # keys of one property (the studio's longest motion has well under 200)
@@ -588,3 +594,219 @@ def tint_of(motion, rigs, nm, original, edited, notes):
                         return role, None, f"{shown}: 원래 색과 바뀔 색 사이에 없는 색이라 반영하지 않았습니다"
                     return role, (tint, got), None
     return None, None, f"{shown}: 원래 색이 바뀌지 않던 곳이라 반영하지 않았습니다"
+
+
+# ---------------------------------------------------------------- the motion
+FRAMES_MAX = 120   # as long as the maker makes one (studio_server.IMPORT_FRAMES_MAX)
+OLD_FILE = "조합 정보가 없거나 그 뒤 조각이 바뀐 파일이라 얼굴 모양·불투명도·색은 읽지 않았습니다"
+UNMARKED = "표식이 없는 파일이라 뼈만 읽었습니다"
+UNMARKED_FPS = 30  # the engine's (user_motions.RELEASE_FPS)
+
+
+@dataclass
+class Result:
+    motion: Motion
+    read: dict
+    skipped: list
+    fixes: list
+    notes: list
+    changed: bool
+
+
+def _frames(lottie, fps):
+    fr, op = lottie.get("fr"), lottie.get("op")
+    if not _number(fr) or abs(fr - fps) > 1e-6:
+        raise Unreadable("프레임 속도가 원래 모션과 다릅니다")
+    if not _number(op) or abs(op - round(op)) > 1e-6 or not 1 <= round(op) <= FRAMES_MAX:
+        raise Unreadable(f"길이는 1~{FRAMES_MAX}프레임이어야 합니다")
+    return int(round(op))
+
+
+def _cut(track, frames):
+    """The track with no key past `frames` (one at `frames` keeps the value it had there)."""
+    if track.keys[-1][0] <= frames:
+        return track, False
+    keys = [(t, v) for t, v in track.keys if t < frames]
+    value = track.value(frames)
+    value = float(value) if value.ndim == 0 else [float(x) for x in value]
+    keys.append((frames, value))
+    return Track(keys, list(track.eases[:len(keys) - 1])), True
+
+
+def _within_joints(bone, track, fixes):
+    lim = joint_rules.limit(bone)
+    if lim is None or track is None:
+        return track
+    keys = [(t, min(max(float(v), lim[0]), lim[1])) for t, v in track.keys]
+    n = sum(abs(k[1] - float(v)) > 1e-9 for k, (_, v) in zip(keys, track.keys))
+    if not n:
+        return track
+    fixes.append(f"{bone}: 관절 범위에 맞춰 {n}개 키를 잘랐습니다")
+    return Track(keys, list(track.eases))
+
+
+def _face_rested(track, frames, lead, end):
+    """The face track at rest (0) over the first `lead` frames and from `end`: keys there taken away."""
+    inner = [(t, v) for t, v in track.keys if lead < t < end]
+    eases = [e for (t, _), e in zip(track.keys, track.eases) if lead <= t < end][-max(len(inner) - 1, 0):] \
+        if len(inner) > 1 else []
+    keys = [(0, 0.0), (lead, 0.0)] + inner + [(end, 0.0), (frames, 0.0)]
+    eases = [LINEAR, EASE_IN_OUT] + (eases if len(eases) == len(inner) - 1 else [EASE_IN_OUT] * max(len(inner) - 1, 0))
+    eases += [EASE_IN_OUT, LINEAR] if inner else [LINEAR]
+    if not inner:
+        keys = [(0, 0.0), (lead, 0.0), (end, 0.0), (frames, 0.0)]
+        eases = [LINEAR, LINEAR, LINEAR]
+    return Track(keys, eases)
+
+
+def _moving_span(tracks, frames):
+    on = [f for f in range(frames + 1) if any(abs(float(t.value(f))) > 1e-3 for t in tracks)]
+    return (on[0], on[-1]) if on else None
+
+
+def _rest_faces(morphs, edited_parts, frames, fixes):
+    """Each edited face part at rest at both ends (the existing motions' shortest in and out: motion_style), said."""
+    ranges = motion_style.style_ranges()
+    lead, end = ranges["in"], frames - ranges["out"]
+    for part in edited_parts:
+        tracks = morphs.get(part) or {}
+        if not tracks:
+            continue
+        span = _moving_span(tracks.values(), frames)
+        if span is None or (span[0] > lead and span[1] < end):
+            continue
+        morphs[part] = {t: _face_rested(tr, frames, lead, end) for t, tr in tracks.items()}
+        fixes.append(f"{part}: 처음·끝을 쉬는 얼굴로 맞췄습니다")
+
+
+def _references(copies, motion, original_lottie, motion_type):
+    """What an untouched copy plays: the original's copy (what this avatar plays) and the human motion's; with no
+    original, the human motion and every type's version."""
+    if original_lottie is not None:
+        first = {b: c[0] for b, c in bone_copies(original_lottie, []).items() if c}
+        refs = {b: [(motion_type, bm)] for b, bm in first.items()}
+        if motion_type != "human":
+            for b in refs:
+                refs[b].append(("human", motion.bones.get(b) or BoneMotion()))
+        return refs
+    variants = motion_types.variants_of(motion)
+    return {b: [("human", motion.bones.get(b) or BoneMotion())] +
+               [(t, v.bones.get(b) or BoneMotion()) for t, v in variants.items()] for b in copies}
+
+
+def _same_motion(a, b):
+    return motion_to_data(a) == motion_to_data(b)
+
+
+def reimport(lottie, motion, original_lottie=None, rigs=None, motion_type="human"):
+    """Result of an exported Lottie handed back: `motion` (the marker's) with what was edited read in. original_lottie:
+    the avatar's pieces composed again (catalog_rig.compose, with the stamp the marker names) and `rigs` its items';
+    None for an older file or pieces made since: its bones alone are compared with the motion's (and every motion
+    type's version). Only the tracks edited are fitted to the rules (the joints' ranges, the face at rest at both ends);
+    the rest stays as it was, so an untouched Lottie gives back the very motion. Unreadable for another frame rate, a
+    length out of 1..FRAMES_MAX, or what the studio cannot keep."""
+    frames = _frames(lottie, motion.fps)
+    notes, fixes = [], []
+    copies = bone_copies(lottie, notes)
+    refs = _references(copies, motion, original_lottie, motion_type)
+    bones, skipped, bnotes = decide_bones(copies, refs, motion_type if original_lottie is not None else None,
+                                          strict=original_lottie is not None)
+    notes += bnotes
+    new_bones = dict(motion.bones)
+    for bone, channels in bones.items():
+        bm = new_bones.get(bone) or BoneMotion()
+        changed = {k: (_within_joints(bone, t, fixes) if k == "rotate" else t) for k, t in channels.items()}
+        bm = dataclasses.replace(bm, **changed)
+        if all(getattr(bm, k) is None for k in BONE_TRACKS):
+            new_bones.pop(bone, None)
+        else:
+            new_bones[bone] = bm
+    morphs, opacity, tints = dict(motion.morphs), dict(motion.opacity), dict(motion.tints)
+    read = {"bones": len(bones), "morphs": 0, "opacity": 0, "tints": 0}
+    edited_parts = []
+    if original_lottie is None:
+        skipped.append(OLD_FILE)
+    else:
+        d = diff_parts(original_lottie, lottie, motion, rigs or [])
+        skipped += d.skipped
+        notes += d.notes
+        opacity.update(d.opacity)
+        read["opacity"] = len(d.opacity)
+        for part, layer in d.morph_layers.items():
+            rig = next(r for r in rigs if part in r.morph_targets)
+            tracks, worst, problem = fit_morph(rig, part, layer, notes)
+            if problem:
+                skipped.append(problem)
+                continue
+            if worst > MORPH_WARN_PX:
+                notes.append(f"{part}: 기존 모양과 차이가 커 근사했습니다 (최대 {worst:.1f}px)")
+            morphs[part] = tracks
+            edited_parts.append(part)
+            read["morphs"] += 1
+        for nm, (before, after) in d.tint_layers.items():
+            role, tint, problem = tint_of(motion, rigs or [], nm, before, after, notes)
+            if problem:
+                skipped.append(problem)
+            elif tint is not None and role not in [r for r in tints if tints[r] is not motion.tints.get(r)]:
+                tints[role] = tint
+                read["tints"] += 1
+    _rest_faces(morphs, edited_parts, frames, fixes)
+    if frames < motion.frames:
+        cut = 0
+        for table in (opacity,):
+            for k, t in list(table.items()):
+                table[k], c = _cut(t, frames)
+                cut += c
+        for k, (hex_, t) in list(tints.items()):
+            t2, c = _cut(t, frames)
+            tints[k], cut = (hex_, t2), cut + c
+        for part, targets in list(morphs.items()):
+            for k, t in list(targets.items()):
+                t2, c = _cut(t, frames)
+                morphs[part] = {**morphs[part], k: t2}
+                cut += c
+        for bone, bm in list(new_bones.items()):
+            for k in BONE_TRACKS:
+                if getattr(bm, k) is not None:
+                    t2, c = _cut(getattr(bm, k), frames)
+                    bm = dataclasses.replace(bm, **{k: t2})
+                    cut += c
+            new_bones[bone] = bm
+        if cut:
+            fixes.append(f"길이를 줄여 트랙 {cut}개의 끝을 잘랐습니다")
+    span = motion.face_span
+    moving = _moving_span([t for p in edited_parts for t in morphs[p].values()], frames)
+    if moving is not None:
+        span = (min(moving[0], span[0]), max(moving[1], span[1])) if span else moving
+    if span is not None:
+        clipped = (max(1, min(span[0], frames - 1)), max(1, min(span[1], frames - 1)))
+        if clipped != tuple(span) and frames < motion.frames:
+            fixes.append("표정 구간을 새 길이에 맞췄습니다")
+        span = clipped if clipped != tuple(span) else span
+    checks = [f for f in (motion.check_frames or []) if f <= frames] if motion.check_frames is not None else None
+    made = dataclasses.replace(motion, frames=frames, bones=new_bones, morphs=morphs, opacity=opacity, tints=tints,
+                               face_span=span, check_frames=checks)
+    try:
+        check_motion_data(motion_to_data(made), FRAMES_MAX)
+    except ValueError:
+        raise Unreadable("가져온 모션이 스튜디오 형식에 맞지 않습니다") from None
+    return Result(made, read, skipped, fixes, notes, not _same_motion(made, motion))
+
+
+def reimport_unmarked(lottie):
+    """Result of a Lottie of the studio's layers that carries no marker (made in After Effects as the studio makes
+    them): each bone whose copies all play alike, as it plays (absolute: the rest is the drawing's); nothing else."""
+    frames = _frames(lottie, UNMARKED_FPS)
+    notes = []
+    copies = bone_copies(lottie, notes)
+    bones, skipped, bnotes = decide_bones(copies, {}, "human", strict=False)
+    bones = {b: c for b, c in bones.items() if not any("사본" in n and n.startswith(f"{b}:") for n in bnotes)}
+    made = Motion("lottie", UNMARKED_FPS, frames,
+                  bones={b: BoneMotion(**{k: _cut(t, frames)[0] if t is not None else None for k, t in ch.items()})
+                         for b, ch in bones.items()})
+    try:
+        check_motion_data(motion_to_data(made), FRAMES_MAX)
+    except ValueError:
+        raise Unreadable("가져온 모션이 스튜디오 형식에 맞지 않습니다") from None
+    return Result(made, {"bones": len(bones), "morphs": 0, "opacity": 0, "tints": 0}, skipped + [UNMARKED], [],
+                  notes, bool(bones))
