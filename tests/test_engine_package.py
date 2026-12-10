@@ -111,7 +111,7 @@ def test_each_platform_is_collected_with_the_whole_bundle_and_listed(built):
         assert json.loads((out / platform / "bundle" / "manifest.json").read_text())["items"].keys() == {"top/top003", "hair/hair001"}
     # what was made: written beside the package, and what the studio shows
     assert json.loads((out / "package.json").read_text()) == result
-    assert engine_package.info() == {"path": str(out), **result}
+    assert engine_package.info() == {"path": str(out), **result, "released": [], "leftOut": []}  # (no designer motion)
     made = result["platforms"]
     assert set(made) == {"ios", "android"} and made["ios"]["items"] == made["android"]["items"] == 2
     assert made["ios"]["model"] is False and made["ios"]["modelFile"] is False and made["ios"]["at"] > 0
@@ -120,6 +120,38 @@ def test_each_platform_is_collected_with_the_whole_bundle_and_listed(built):
     assert [f["path"] for f in made["android"]["files"]] == [
         "jniLibs/arm64-v8a/libavatar_ffi.so", "java/uniffi/avatar_ffi/avatar_ffi.kt", "bundle"]
     assert not [p for p in out.iterdir() if p.name not in ("ios", "android", "package.json", "engine-app-guide.md")]  # nothing half made left
+
+
+def test_the_package_tab_lists_the_released_designer_motions(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "tests"))
+    import motion_edit
+    import user_motions
+    from motion_graphics_samples import flame, from_rest
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path / "user_motions")
+    plain, _ = motion_edit.clean_edit(from_rest(60), None)
+    user_motions.save("u_rest", "가만히", "동작", motion_edit.build(plain, None, "u_rest"), plain, "", None, release=True)
+    user_motions.save("u_kept", "보관", "동작", motion_edit.build(plain, None, "u_kept"), plain, "", None)
+    drawn, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    user_motions.save("u_flame", "불꽃", "동작", motion_edit.build(drawn, None, "u_flame"), drawn, "", None)
+    path = tmp_path / "user_motions" / "u_flame.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "release": True}))  # (marked by hand)
+    got = engine_package.info()
+    assert got["released"] == [{"name": "u_rest", "label": "가만히"}]
+    assert got["leftOut"] == [{"name": "u_flame", "label": "불꽃", "why": user_motions.RELEASE_GRAPHICS}]
+
+
+def test_the_package_notes_the_designer_motions_it_holds(built, monkeypatch):
+    plain = engine_package.command
+
+    def command(cmd, on_line, **kw):
+        plain(cmd, on_line, **kw)
+        if any(str(c).endswith("engine_bundle.py") for c in cmd):
+            manifest = engine_package.BUNDLE / "manifest.json"
+            manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "motions": {
+                "smile": {"source": "code"}, "u_rest": {"source": "user"}}}))
+    monkeypatch.setattr(engine_package, "command", command)
+    made = engine_package.run(["ios", "android"])["platforms"]
+    assert made["ios"]["userMotions"] == made["android"]["userMotions"] == ["u_rest"]
 
 
 def test_the_guide_for_an_apps_developers_comes_with_the_package_as_it_is_now(built):
@@ -301,8 +333,20 @@ def test_the_package_tab_shows_the_build_going_and_what_was_made(built, tmp_path
     """A package made beforehand is listed when the tab is opened; a build started there is followed step by step
     (the job's answers are the test's, nothing is built) and the package shown again when it ends."""
     from test_viewer import run_server
+    import motion_edit
+    import user_motions
+    from motion_graphics_samples import from_rest
+    made = tmp_path / "user_motions"  # (a designer motion put into the release: the tab lists it before a build)
+    plain, _ = motion_edit.clean_edit(from_rest(60), None)
+    old = user_motions.USER_MOTIONS_DIR
+    user_motions.USER_MOTIONS_DIR = made
+    try:
+        user_motions.save("u_rest", "가만히", "동작", motion_edit.build(plain, None, "u_rest"), plain, "", None, release=True)
+    finally:
+        user_motions.USER_MOTIONS_DIR = old
     engine_package.run(["ios", "android"])
-    for url in run_server(tmp_path / "rigged", {"AVATAR_ENGINE_PACKAGE": str(built["out"])}):
+    for url in run_server(tmp_path / "rigged", {"AVATAR_ENGINE_PACKAGE": str(built["out"]),
+                                                "AVATAR_USER_MOTIONS_DIR": str(made)}):
         out = subprocess.run(["node", str(ROOT / "tests" / "viewer_package_tab.js"), url], check=True,
                              capture_output=True, text=True, cwd=ROOT, timeout=120).stdout
         shown = json.loads(out)
@@ -310,6 +354,8 @@ def test_the_package_tab_shows_the_build_going_and_what_was_made(built, tmp_path
     assert shown["errors"] == []
     assert shown["listed"] == ["iOS", "Android"] and str(built["out"]) in shown["path"]
     assert "jniLibs/arm64-v8a/libavatar_ffi.so" in shown["files"] and "AvatarEngine" in shown["files"]
+    assert "디자이너 모션 0개" in shown["files"]  # (the package made: the fake bundle holds none)
+    assert shown["userMotions"] == "엔진에 넣을 디자이너 모션 1개: 가만히", shown["userMotions"]
     # Android unticked, the model ticked: its file's box ticked with it
     assert shown["asked"] == {"platforms": ["ios"], "model": True, "modelFile": True}
     assert shown["modelOffWithoutIos"] is True  # the model's box: only with iOS
