@@ -306,12 +306,17 @@ def test_no_export_folder_is_no_recent_export(here):
     assert studio_server.recent_exports() == {"exports": []}
 
 
-def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path):
-    """The page (tests/viewer_work.js): 작업 ▾ with 작업 내보내기 · 작업 가져오기 · the newest exports; an export listed
-    after; a zip picked opens what it brings in, and the difference ticked comes in with the new pieces and the copies.
-    The tests' catalog is no loaded version: the item settings are left out, with the warning."""
+def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path, monkeypatch):
+    """The page (tests/viewer_work.js): 작업 ▾ with 작업 내보내기 · 작업 가져오기 · the newest exports; the export asks what
+    goes in and writes what was ticked, listed after; a zip picked opens what it brings in, and the difference ticked comes
+    in with the new pieces and the copies; a motion of a taken name replaces mine (asked first, mine to the trash), a new
+    one unticked stays out. The tests' catalog is no loaded version: the item settings are left out, with the warning."""
     from test_viewer import run_server
-    sets, out = tmp_path / "sets", tmp_path / "output"
+    sets, out, motions = tmp_path / "sets", tmp_path / "output", tmp_path / "user_motions"
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", motions)
+    theirs, nod = motion_record(), motion_record("u_nod", "끄덕")
+    (motions / "u_hungry.json").write_text(json.dumps({**theirs, "label": "내 배고픔"}, ensure_ascii=False))
+    (motions / "u_nod.json").unlink()  # (new to this studio)
     sets.mkdir()
     (sets / "couple.json").write_text(json.dumps(SET, ensure_ascii=False))
     types = tmp_path / "motion_types.json"
@@ -319,10 +324,11 @@ def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path):
     zip_path = tmp_path / "work-2026-12-07_01.zip"
     zip_path.write_bytes(base64.b64decode(work_zip({
         "catalog/accessory_parts.json": {"backitem004": WINGS}, "settings/motion_types.json": {"spitem001": "tub"},
-        "sets/couple.json": {**SET, "name": "다른 커플"}, "sets/solo.json": {**SET, "id": "solo", "name": "혼자"}})))
+        "sets/couple.json": {**SET, "name": "다른 커플"}, "sets/solo.json": {**SET, "id": "solo", "name": "혼자"},
+        "user_motions/u_hungry.json": theirs, "user_motions/u_nod.json": nod})))
     for url in run_server(tmp_path / "rigged", {"AVATAR_SETS_DIR": str(sets), "AVATAR_OUTPUT_DIR": str(out),
                                                 "AVATAR_MOTION_TYPES": str(types),
-                                                "AVATAR_USER_MOTIONS_DIR": str(tmp_path / "user_motions"),
+                                                "AVATAR_USER_MOTIONS_DIR": str(motions),
                                                 "AVATAR_MOTION_DRAFTS_DIR": str(tmp_path / "drafts")}):
         done = subprocess.run(["node", str(ROOT / "tests" / "viewer_work.js"), url, str(zip_path)],
                               capture_output=True, text=True, cwd=ROOT)
@@ -330,7 +336,14 @@ def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path):
         got = json.loads(done.stdout)
     assert got["errors"] == [], got["errors"]
     assert got["first"] == {"open": True, "items": ["작업 내보내기", "작업 가져오기…"], "recent": ["아직 내보낸 것이 없습니다"]}
+    assert got["exportDialog"] == {"motions": [["u_hungry", True, "내 배고픔 · u_hungry"]],
+                                   "groups": [["types", True, "스페셜 아이템 모션 타입"], ["sets", True, "세트 1개"]],
+                                   "ok": False}, got["exportDialog"]
+    assert got["exportNoneOk"] is True and got["exportShut"] is True
     assert got["afterExport"]["open"] is False
+    [zip_made] = out.glob("work-*.zip")
+    import zipfile as zf
+    assert zf.ZipFile(zip_made).namelist() == ["manifest.json", "user_motions/u_hungry.json"]
     assert len(got["second"]["recent"]) == 1 and got["second"]["recent"][0].startswith("작업 zip · work-"), got["second"]
     assert got["shut"]["open"] is False
     d = got["dialog"]
@@ -339,9 +352,16 @@ def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path):
     assert d["groups"] == [
         {"group": "accessory", "title": "악세사리·바디템 모션 설정", "counts": "가져올 수 없음 1", "takes": []},
         {"group": "type", "title": "스페셜 아이템 모션 타입", "counts": "내 것과 다름 1", "takes": ["type/spitem001"]},
+        {"group": "motion", "title": "내가 만든 모션", "counts": "새로 추가 1 · 이름이 겹쳐 사본으로 추가 1", "takes": []},
         {"group": "set", "title": "세트", "counts": "새로 추가 1 · 이름이 겹쳐 사본으로 추가 1", "takes": []}], d["groups"]
+    assert d["motionTakes"] == [["motion/u_nod", True]]
+    assert d["motionPicks"] == [["motion/u_hungry", "copy", ["copy", "replace", "skip"]]]
     assert d["ok"] == ["가져오기", False]
-    assert "가져왔습니다: 모션 타입 1 · 세트 2 (사본 1개)" in got["toasts"], got["toasts"]
+    assert "내 모션 '내 배고픔'을(를) 가져온 것으로 바꿉니다" in got["asked"] and "휴지통" in got["asked"], got["asked"]
+    assert "가져왔습니다: 모션 타입 1 · 모션 1 · 세트 2 (사본 1개 · 대체 1개, 내 것은 휴지통)" in got["toasts"], got["toasts"]
+    assert sorted(p.name for p in motions.glob("*.json")) == ["u_hungry.json"]
+    assert json.loads((motions / "u_hungry.json").read_text())["label"] == "배고픔"
+    assert [t["name"] for t in user_motions.trashed()] == ["u_hungry"]
     assert sorted(got["sets"]) == [["couple", "커플"], ["couple-2", "다른 커플"], ["solo", "혼자"]]
     assert got["types"] == {"spitem001": "tub"}
 

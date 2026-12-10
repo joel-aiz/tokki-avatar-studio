@@ -481,6 +481,12 @@
   .work-import-take { font-size: 13px; }
   .work-import-warn { font-size: 12.5px; line-height: 1.5; }
   .work-import-skips summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
+  .work-motion-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .work-export-body { display: grid; gap: 8px; }
+  .work-export-body label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
+  .work-export-quick { display: flex; gap: 6px; }
+  .work-export-quick button { padding: 2px 8px; font-size: 12px; }
+  #ask-yes { z-index: 1600; }  /* (asked over another dialog, as 작업 가져오기's 대체) */
   /* 설정 (settings.js): the AI connection of 모션 만들기 */
   .ask form.settings-form { width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; }
   .settings-form h2 { font-size: 15px; margin: 0; }
@@ -847,8 +853,8 @@
     <div class="work-menu" id="work-menu">
       <button type="button" id="btn-work-menu" aria-expanded="false" aria-controls="work-list" title="작업 zip 내보내기 · 가져오기, 최근 내보낸 것">작업 ▾</button>
       <div class="catalog-list work-list" id="work-list" hidden>
-        <button type="button" class="catalog-pick" id="btn-export-work" title="세트, 내가 만든 모션, 아이템 모션 설정을 zip 하나로 묶어 내보내기 폴더에 두고 Finder에서 보여 줍니다. 개발자나 다른 디자이너에게 보낼 때 씁니다">작업 내보내기</button>
-        <button type="button" class="catalog-pick" id="btn-import-work" title="다른 사람이 「작업 내보내기」로 만든 zip을 골라, 무엇이 들어올지 먼저 보고 가져옵니다. 내 것은 지우거나 덮어쓰지 않습니다(다른 설정은 고른 것만 바꿉니다)">작업 가져오기…</button>
+        <button type="button" class="catalog-pick" id="btn-export-work" title="담을 것(내가 만든 모션 하나씩, 아이템 모션 설정, 모션 타입, 세트)을 고른 뒤 zip 하나로 묶어 내보내기 폴더에 두고 Finder에서 보여 줍니다. 개발자나 다른 디자이너에게 보낼 때 씁니다">작업 내보내기</button>
+        <button type="button" class="catalog-pick" id="btn-import-work" title="다른 사람이 「작업 내보내기」로 만든 zip을 골라, 무엇이 들어올지 먼저 보고 가져옵니다. 모션은 하나씩 고르고, 이름이 겹친 모션은 사본 · 대체 · 가져오지 않음 중에서 고릅니다(대체한 내 모션은 휴지통으로). 다른 설정은 고른 것만 바꿉니다">작업 가져오기…</button>
         <hr>
         <div class="work-recent-title">최근 내보낸 것</div>
         <div class="work-recent" id="work-recent"></div>
@@ -1445,13 +1451,23 @@
     <div class="row"><button type="button" id="ask-yes-cancel">취소</button><button type="submit" class="primary" id="ask-yes-ok">확인</button></div>
   </form>
 </div>
+<!-- 작업 내보내기 (work.js): what goes in the zip, picked before it is made -->
+<div class="ask" id="work-export" role="dialog" aria-modal="true" aria-labelledby="work-export-title" hidden>
+  <form class="settings-form" id="work-export-form">
+    <h2 id="work-export-title">작업 내보내기</h2>
+    <div class="note">zip에 담을 것을 고릅니다. 모션은 하나씩, 나머지는 묶음으로 담깁니다.</div>
+    <div class="work-export-quick"><button type="button" id="work-export-all">모두</button><button type="button" id="work-export-none">모두 끄기</button></div>
+    <div class="work-export-body" id="work-export-body"></div>
+    <div class="row"><button type="button" id="work-export-cancel">취소</button><button type="submit" class="primary" id="work-export-ok">내보내기</button></div>
+  </form>
+</div>
 <!-- 작업 가져오기 (work.js): what a work zip would bring in, asked before it is taken -->
 <div class="ask" id="work-import" role="dialog" aria-modal="true" aria-labelledby="work-import-title" hidden>
   <form class="settings-form work-import-form" id="work-import-form">
     <h2 id="work-import-title">작업 가져오기</h2>
     <div class="note" id="work-import-meta"></div>
     <div class="work-import-body" id="work-import-body"></div>
-    <div class="note">내 모션·세트는 지우거나 덮어쓰지 않습니다. 이름이 겹치면 사본으로 추가합니다.</div>
+    <div class="note">세트는 덮어쓰지 않고 이름이 겹치면 사본으로 추가합니다. 이름이 겹친 모션은 사본 · 대체 · 가져오지 않음 중에서 고르고, 대체한 내 모션은 휴지통에서 복구할 수 있습니다.</div>
     <div class="warn need-note" id="work-import-fail" hidden><span class="need-text"></span></div>
     <div class="row"><button type="button" id="work-import-cancel">취소</button><button type="submit" class="primary" id="work-import-ok">가져오기</button></div>
   </form>
