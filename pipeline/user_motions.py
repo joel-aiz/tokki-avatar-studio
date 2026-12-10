@@ -53,6 +53,7 @@ TRASH_ID = re.compile(r"u_[a-z0-9_]{1,40}-\d{8}T\d{12}", re.ASCII)
 _TRASH_STAMP = "%Y%m%dT%H%M%S%f"
 _NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"
 RELEASE_GRAPHICS = "새 그림이 있는 모션은 아직 엔진에 넣을 수 없습니다"
+RELEASE_UNREADABLE = "모션 파일을 읽지 못했습니다"
 RELEASE_FPS = 30  # the engine's motions' (engine_bundle.MOTION_FPS: not imported here, it pulls in the whole pipeline)
 
 
@@ -210,23 +211,25 @@ def set_release(name, on):
 def released(folder=None):
     """({name: Motion}, {name: why left out}) of the motions marked for release (a "release" of true) in `folder`
     (the motions' folder when None), in the order of their names. Left out with why: one that draws a graphic of its
-    own (RELEASE_GRAPHICS), one not at RELEASE_FPS, one whose motion cannot be read. Nothing printed: the caller
-    says it."""
+    own (RELEASE_GRAPHICS), one not at RELEASE_FPS, one marked whose record or motion cannot be read
+    (RELEASE_UNREADABLE: the reason goes on to the package tab, so what the file holds stays out of it; the cause is
+    printed on stderr). A file that is no JSON object is not known to be marked: not listed."""
     folder = USER_MOTIONS_DIR if folder is None else Path(folder)
     motions, left = {}, {}
     for path in sorted(p for p in folder.glob("*.json") if p.is_file()):
         try:
-            data = _read(path)
-        except ValueError:
-            continue  # (not a motion's record: whether it was marked is not known; load_all names it)
-        if data.get("release") is not True:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict) or raw.get("release") is not True:
             continue
         try:
-            motion = _motion_of(data)
+            motion = _motion_of(_read(path))
             if motion.name != path.stem:
                 raise ValueError(f"모션의 이름({motion.name})이 파일 이름과 다릅니다")
         except ValueError as e:
-            left[path.stem] = str(e)
+            print(f"[user_motions] 릴리즈한 {path.name}을(를) 읽지 못해 뺍니다: {e}", file=sys.stderr, flush=True)
+            left[path.stem] = RELEASE_UNREADABLE
             continue
         if motion.graphics:
             left[path.stem] = RELEASE_GRAPHICS

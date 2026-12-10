@@ -1140,6 +1140,14 @@ def test_without_released_motions_the_bundle_is_the_codes(tmp_path):
     assert files(tmp_path / "a") == files(tmp_path / "b")
 
 
+def test_the_help_says_the_released_designer_motions_go_in_whatever_motions_says():
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, str(engine_bundle.ROOT / "pipeline" / "engine_bundle.py"), "--help"],
+                         capture_output=True, text=True, check=True).stdout
+    assert "designer motions put into the release always go in" in " ".join(out.split())
+
+
 def test_the_fixtures_play_the_released_fixture_motion(tmp_path):
     user, _ = user_motions.released(engine_bundle.USER_FIXTURES)
     picks = engine_bundle.motion_fixtures(tmp_path, motions=("smile",), user=user)

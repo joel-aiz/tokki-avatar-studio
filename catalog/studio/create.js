@@ -1407,7 +1407,10 @@
     Object.assign(d, { savedAs: saved.name, label: saved.label, kind: saved.kind });
     try { await refreshManifest(); } catch { /* the list shows it next time */ }
     if (mode === "create") { renderCreateBase(); renderCreateHistory(); }
-    toast(`'${saved.label}'(${saved.name})을 저장했습니다. 모션 목록에서 생성하면 재생됩니다`);
+    // (a save over a motion put into the release: the server says whether it stays in the app engine's package)
+    const release = saved.release ? " · 릴리즈에 들어 있는 모션이라 앱 엔진 패키지에 이 내용이 들어갑니다"
+      : saved.releaseDropped ? " · 새 그림이 있어 릴리즈에서 빠졌습니다" : "";
+    toast(`'${saved.label}'(${saved.name})을 저장했습니다. 모션 목록에서 생성하면 재생됩니다${release}`);
   }
   $("btn-create-save").onclick = saveDraft;
   // 「Lottie 내보내기」 and 「GIF로 내보내기」: the draft shown, on the avatar of 편집, written to output/<date>/draft_v<v>.<json|gif>.

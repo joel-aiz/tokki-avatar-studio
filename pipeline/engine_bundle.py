@@ -2401,7 +2401,9 @@ def main():
     ap.add_argument("--all", action="store_true", help="the bundle of every item of the catalog, without test references")
     ap.add_argument("--items", nargs="+", metavar="SLOT/ITEM", help="the bundle of these items (and the base) alone")
     ap.add_argument("--motions", nargs="*", metavar="NAME", default=None,
-                    help=f"the code's motions written whole with --all/--items (default: every code motion, {len(CODE_MOTIONS)})")
+                    help=f"the code's motions written whole with --all/--items (default: every code motion, "
+                         f"{len(CODE_MOTIONS)}; none with a bare --motions). This picks the code's alone: the designer "
+                         f"motions put into the release always go in (user_motions.released)")
     args = ap.parse_args()
     note_reads()
     catalog = Catalog()

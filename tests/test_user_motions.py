@@ -500,6 +500,26 @@ def test_released_leaves_out_what_draws_and_what_is_not_true(tmp_user_motions):
     assert motions == {} and left == {"u_flame": user_motions.RELEASE_GRAPHICS}
 
 
+@pytest.mark.parametrize("broken", ["kind", "motion"])
+def test_a_marked_file_that_cannot_be_read_is_left_out_with_a_fixed_reason(tmp_user_motions, broken, capsys):
+    """A file marked for release that is no motion's record (a kind of its own) or whose motion cannot be made: left
+    out with the one fixed sentence (what the file holds is never sent on to the package tab), the cause on stderr."""
+    path = tmp_user_motions / f"{plain()}.json"
+    data = json.loads(path.read_text())
+    if broken == "kind":
+        data["kind"] = "동작1"
+    else:
+        data["motion"] = {"name": "u_hungry", "secret_key": 1}
+    path.write_text(json.dumps({**data, "release": True}, ensure_ascii=False))
+    assert user_motions.released() == ({}, {"u_hungry": user_motions.RELEASE_UNREADABLE})
+    assert "u_hungry" in capsys.readouterr().err
+
+
+def test_a_file_that_is_no_json_is_not_known_to_be_marked(tmp_user_motions):
+    (tmp_user_motions / "u_odd.json").write_text("{not json")
+    assert user_motions.released() == ({}, {})
+
+
 def test_released_leaves_out_a_motion_not_at_30_fps(tmp_user_motions):
     user_motions.save("u_slow", "느림", "동작", dataclasses.replace(hungry("u_slow"), fps=24), {}, "", None)
     marked(tmp_user_motions / "u_slow.json", True)

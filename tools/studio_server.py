@@ -3639,11 +3639,16 @@ def user_motion_action(body):
             if (user_motions.USER_MOTIONS_DIR / f"{name}.json").exists() and body.get("replace") is not True:
                 raise ValueError(f"{name}: 이미 있는 이름입니다. 다른 이름을 쓰거나 덮어쓰기를 골라 주세요")
             base = draft["base"]   # (a base handed in as a Lottie is not a motion of the studio's: made over none)
+            was_released = name in user_motions.release_marks()
             record = user_motions.save(name, body.get("label"), body.get("kind"),
                                        dataclasses.replace(motion, name=name), draft["edit"], draft["request"],
                                        None if isinstance(base, str) and IMPORT_BASE.fullmatch(base) else base)
         note_saved(body["draftId"], name)  # (the 히스토리 tab's row says it was saved, and as what)
-        return {k: record[k] for k in ("name", "label", "kind")}
+        # a save over a motion put into the release says so: it stays in (the package holds what was saved now), or it
+        # left as the new one draws a graphic of its own (user_motions.save drops the mark then)
+        released = record.get("release") is True
+        return {**{k: record[k] for k in ("name", "label", "kind")}, **({"release": True} if released else {}),
+                **({"releaseDropped": True} if was_released and not released else {})}
     if action == "delete":
         name = body.get("name")
         if not user_motions.is_user_name(name):

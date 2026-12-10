@@ -174,6 +174,28 @@ def test_a_designer_motion_is_released_from_the_motion_tab(server, tmp_path):
     assert "release" not in server.get("/api/manifest")["motions"]["u_hungry"]
 
 
+def test_a_save_over_a_released_motion_says_whether_it_stays_released(server, monkeypatch):
+    """A save over a motion put into the release (replace: true) says so: it stays in the release ("release"), or it
+    leaves it as the new one draws a graphic ("releaseDropped"); a save of a motion never released says neither."""
+    import dataclasses
+
+    import motion_edit
+    from motion_graphics_samples import flame, from_rest
+    _keep(server, "u_hungry")
+    server.post("/api/user-motions", {"action": "release", "name": "u_hungry", "on": True})
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
+    body = {"action": "save", "draftId": done["result"]["draftId"], "name": "u_hungry", "label": "배고픔",
+            "kind": "감정", "replace": True}
+    assert server.post("/api/user-motions", body) == {"name": "u_hungry", "label": "배고픔", "kind": "감정", "release": True}
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    drawn = motion_edit.build(edit, None, "u_x")
+    read = studio_server.read_draft
+    monkeypatch.setattr(studio_server, "read_draft", lambda draft_id: (read(draft_id)[0], dataclasses.replace(drawn)))
+    assert server.post("/api/user-motions", body) == {"name": "u_hungry", "label": "배고픔", "kind": "감정",
+                                                      "releaseDropped": True}
+    assert server.post("/api/user-motions", body) == {"name": "u_hungry", "label": "배고픔", "kind": "감정"}
+
+
 def test_release_is_refused_for_a_code_motion_a_drawing_one_and_a_bad_on(server, tmp_path):
     import motion_edit
     from motion_graphics_samples import flame, from_rest
