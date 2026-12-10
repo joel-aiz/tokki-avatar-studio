@@ -303,3 +303,53 @@ def test_a_link_among_the_motions_or_the_sets_is_not_followed_into_the_zip(work,
     assert made["files"] == EVERYTHING
     with opened(work, made) as z:
         assert all(KEY.encode() not in z.read(name) for name in z.namelist())
+
+
+# ---------------------------------------------------------------- what goes in, picked (작업 내보내기's dialog)
+def test_the_export_holds_only_what_was_picked(work):
+    made = studio_server.export_work(DAY, pick={"motions": ["u_nod"], "groups": ["sets"]})
+    names = opened(work, made).namelist()
+    assert names == ["manifest.json", "user_motions/u_nod.json", "sets/couple.json", "sets/solo.json"]
+    assert made["files"] == names
+    assert json.loads(opened(work, made).read("manifest.json"))["files"] == names
+
+
+def test_the_groups_picked_go_in_whole(work):
+    made = studio_server.export_work(DAY, pick={"motions": [], "groups": ["catalog", "types"]})
+    assert made["files"] == ["manifest.json", "catalog/accessory_parts.json", "catalog/hair_motion.json",
+                             "catalog/reviewed.json", "settings/motion_types.json"]
+
+
+def test_no_pick_is_everything(work):
+    assert studio_server.export_work(DAY, pick=None)["files"] == EVERYTHING
+    assert studio_server.work_pick({}) is None
+
+
+@pytest.mark.parametrize("body, said", [
+    ({"motions": [], "groups": []}, "내보낼 것을 하나 이상 고르세요"),
+    ({"motions": "u_nod"}, "motions: 모션 이름의 목록이어야 합니다"),
+    ({"motions": [3]}, "motions: 모션 이름의 목록이어야 합니다"),
+    ({"groups": ["keys"]}, "groups: catalog, types, sets 중에서 고른 목록이어야 합니다"),
+    ({"groups": "sets"}, "groups: catalog, types, sets 중에서 고른 목록이어야 합니다"),
+    ({"motions": ["../x"]}, "내보낼 수 있는 모션이 아닙니다"),
+    ({"motions": ["u_gone"]}, "u_gone: 내보낼 수 있는 모션이 아닙니다"),   # (in the trash)
+    ({"motions": ["u_none"]}, "u_none: 내보낼 수 있는 모션이 아닙니다")])
+def test_a_wrong_pick_is_refused_and_makes_no_zip(work, body, said):
+    with pytest.raises(ValueError) as refused:
+        studio_server.export_work(DAY, pick=studio_server.work_pick(body))
+    assert str(refused.value) == said
+    assert not work["out"].exists() or not list(work["out"].glob("*.zip"))
+
+
+def test_the_export_list_names_the_motions_and_the_groups(work):
+    (work["motions"] / "u_nod.json").write_text('{"name": "u_nod", "label": "끄덕"}')
+    assert studio_server.work_export_list() == {
+        "motions": [{"name": "u_hungry", "label": ""}, {"name": "u_nod", "label": "끄덕"}],
+        "groups": {"catalog": True, "types": True, "sets": 2}}
+
+
+def test_the_page_picks_through_the_server(server, work):
+    assert server.get("/api/export/work")["groups"]["sets"] == 2
+    made = server.post("/api/export/work", {"motions": ["u_nod"], "groups": []})
+    assert made["files"] == ["manifest.json", "user_motions/u_nod.json"]
+    assert "하나 이상" in server.post("/api/export/work", {"motions": [], "groups": []}, expect=400)["error"]

@@ -190,7 +190,10 @@ API (JSON)
                               the catalog has not got
   POST /api/motion-create/base-marks {"base"} -> {"marks": [mark, ...]}: the marks of motion_brief.IMPORTABLE the base
                               plays (in that order), for 편집 to pick one in the 기호 box; 400 for a base that is none
-  POST /api/export/work       {} -> {"path": "output/work-<YYYY-MM-DD_NN>.zip", "files": [the names in the zip]}: the
+  GET  /api/export/work       {"motions": [{"name", "label"}], "groups": {"catalog": bool, "types": bool, "sets": n}}:
+                              what 작업 내보내기 can hold, for its dialog to pick from (work_export_list)
+  POST /api/export/work       {} or {"motions": [names], "groups": [catalog|types|sets]} (what was picked: work_pick) ->
+                              {"path": "output/work-<YYYY-MM-DD_NN>.zip", "files": [the names in the zip]}: the
                               designer's work in one zip for the developers (the 「작업 내보내기」 button beside 「설정」,
                               the app and the repository's studio alike; the day's next number, taken by creating the file
                               so two at once take two): manifest.json {"app": $APP_VERSION, else the repository's short
@@ -801,16 +804,75 @@ def work_zip_file(today=None):
     raise ValueError(f"{day}: 오늘 작업 내보내기가 너무 많습니다")
 
 
-def export_work(today=None):
-    """POST /api/export/work: the designer's work (work_files) in OUTPUT_DIR/work-<YYYY-MM-DD_NN>.zip with a manifest.json
-    that says which app (APP_VERSION, else the repository's commit), when, which catalog version and what files.
-    -> {"path": "<OUTPUT_DIR's name>/work-<YYYY-MM-DD_NN>.zip", "files": [the names in the zip]}. Every file is read before
-    the zip is made, and one that cannot be written leaves no zip: ValueError, Korean, for either."""
+WORK_PICK_GROUPS = {"catalog": "catalog/", "types": "settings/", "sets": "sets/"}  # a group picked -> its files' folder
+
+
+def work_version():
+    """The catalog version folder in use whose item settings the work holds; None for none (a folder that is no loaded
+    version, as the tests' own catalog: there is none to name)."""
     version = catalog_store.active()
-    if version is not None and not catalog_store.is_version(version):
-        version = None  # (a folder that is no loaded version, as the tests' own catalog: there is none to name)
+    return version if version is not None and catalog_store.is_version(version) else None
+
+
+def work_export_list():
+    """GET /api/export/work: what 작업 내보내기 can hold (work_files), for its dialog: {"motions": [{"name", "label"}] in the
+    zip's order (label: the file's, "" when it has none or cannot be read), "groups": {"catalog": any item setting,
+    "types": the motion-type setting, "sets": how many}}."""
+    files = work_files(work_version())
+    motions = []
+    for name, path in files:
+        if not name.startswith("user_motions/"):
+            continue
+        try:
+            label = json.loads(path.read_text(encoding="utf-8")).get("label")
+        except (OSError, ValueError, AttributeError):
+            label = None
+        motions.append({"name": path.stem, "label": label.strip()[:40] if isinstance(label, str) else ""})
+    return {"motions": motions, "groups": {"catalog": any(n.startswith("catalog/") for n, _ in files),
+                                           "types": any(n.startswith("settings/") for n, _ in files),
+                                           "sets": sum(n.startswith("sets/") for n, _ in files)}}
+
+
+def work_pick(body):
+    """What the export dialog picked ({"motions": [names], "groups": [WORK_PICK_GROUPS' keys]}), or None for everything
+    (a body with neither, as before the dialog). ValueError, Korean, for a list of the wrong form and for nothing picked."""
+    if not isinstance(body, dict) or ("motions" not in body and "groups" not in body):
+        return None
+    motions, groups = body.get("motions", []), body.get("groups", [])
+    if not isinstance(motions, list) or not all(isinstance(m, str) for m in motions):
+        raise ValueError("motions: 모션 이름의 목록이어야 합니다")
+    if not isinstance(groups, list) or not all(isinstance(g, str) and g in WORK_PICK_GROUPS for g in groups):
+        raise ValueError("groups: catalog, types, sets 중에서 고른 목록이어야 합니다")
+    if not motions and not groups:
+        raise ValueError("내보낼 것을 하나 이상 고르세요")
+    return {"motions": motions, "groups": groups}
+
+
+def picked_files(files, pick):
+    """work_files' [(name, file)] with what was picked only (pick None: all). ValueError, Korean, for a motion picked that
+    is not among them (a name is said only when it is a motion's name, never a path)."""
+    if pick is None:
+        return files
+    there = {name for name, _ in files}
+    for motion in pick["motions"]:
+        if f"user_motions/{motion}.json" not in there or not user_motions.is_user_name(motion):
+            said = f"{motion}: " if user_motions.is_user_name(motion) else ""
+            raise ValueError(f"{said}내보낼 수 있는 모션이 아닙니다")
+    keep = {f"user_motions/{m}.json" for m in pick["motions"]}
+    folders = tuple(WORK_PICK_GROUPS[g] for g in pick["groups"])
+    return [(name, path) for name, path in files if name in keep or (folders and name.startswith(folders))]
+
+
+def export_work(today=None, pick=None):
+    """POST /api/export/work: the designer's work (work_files; only what was picked when `pick` is given: work_pick) in
+    OUTPUT_DIR/work-<YYYY-MM-DD_NN>.zip with a manifest.json that says which app (APP_VERSION, else the repository's
+    commit), when, which catalog version and what files.
+    -> {"path": "<OUTPUT_DIR's name>/work-<YYYY-MM-DD_NN>.zip", "files": [the names in the zip]}. What was picked is
+    checked and every file is read before the zip is made, and one that cannot be written leaves no zip: ValueError,
+    Korean, for any."""
+    version = work_version()
     contents = {}
-    for name, path in work_files(version):
+    for name, path in picked_files(work_files(version), pick):
         try:
             contents[name] = path.read_bytes()
         except FileNotFoundError:  # (taken away since the list was made: no longer part of the work)
@@ -4711,6 +4773,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"sets": list_sets()})
         if path == "/api/export/recent":
             return self.send_json(recent_exports())
+        if path == "/api/export/work":
+            return self.send_json(work_export_list())
         if path == "/api/chat/options":
             return self.send_json(chat_options())
         if path == "/api/motion-types":
@@ -4851,7 +4915,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
-                       "/api/export/work": lambda body: export_work(),
+                       "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,
                        "/api/item-motion/item": item_motion_info, "/api/item-motion/preview": item_motion_preview,
                        "/api/item-motion/save": item_motion_save}[self.path]
