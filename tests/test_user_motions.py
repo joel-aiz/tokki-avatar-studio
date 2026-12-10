@@ -442,3 +442,92 @@ def test_new_graphics_over_a_base_s_fill_only_the_room_it_leaves_and_the_motion_
                                            base)
     assert [g["name"] for g in edit3["graphics"]] == ["d", "e"] and not any("상한" in f for f in fixes3), fixes3
     assert motion_edit.clean_edit(json.loads(json.dumps(edit2)), base) == (edit2, [])
+
+
+# ---------------------------------------------------------------- the release (the engine bundle takes these)
+def drawing(name="u_flame"):
+    """A saved motion that draws a graphic of its own (the flame), its file's name."""
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    user_motions.save(name, "불꽃", "동작", motion_edit.build(edit, None, name), edit, "불꽃을 그려 줘", None)
+    return name
+
+
+def plain(name="u_hungry"):
+    user_motions.save(name, "배고픔", "감정", hungry(name), {}, "허기져서…", None)
+    return name
+
+
+def marked(path, release):
+    """A file's "release" set by hand (as a file edited or handed in from elsewhere would have it)."""
+    data = json.loads(path.read_text())
+    data["release"] = release
+    path.write_text(json.dumps(data, ensure_ascii=False))
+
+
+def test_a_motion_is_released_and_taken_back(tmp_user_motions):
+    name = plain()
+    assert user_motions.set_release(name, True)["release"] is True
+    assert list(user_motions.released()[0]) == [name]
+    user_motions.set_release(name, False)
+    assert user_motions.released() == ({}, {})
+    assert "release" not in json.loads((tmp_user_motions / f"{name}.json").read_text())
+
+
+def test_a_motion_that_draws_is_not_released(tmp_user_motions):
+    name = drawing()
+    with pytest.raises(ValueError) as e:
+        user_motions.set_release(name, True)
+    assert str(e.value) == user_motions.RELEASE_GRAPHICS
+    assert "release" not in json.loads((tmp_user_motions / f"{name}.json").read_text())
+    with pytest.raises(ValueError, match="그런 모션이 없습니다"):
+        user_motions.set_release("u_none", True)
+
+
+def test_saving_again_keeps_the_release_unless_it_draws(tmp_user_motions):
+    name = plain("u_flame")
+    user_motions.set_release(name, True)
+    plain("u_flame")
+    assert list(user_motions.released()[0]) == [name]
+    drawing("u_flame")
+    assert "release" not in json.loads((tmp_user_motions / f"{name}.json").read_text())
+    assert user_motions.released() == ({}, {})
+
+
+def test_released_leaves_out_what_draws_and_what_is_not_true(tmp_user_motions):
+    marked(tmp_user_motions / f"{drawing()}.json", True)
+    marked(tmp_user_motions / f"{plain()}.json", "yes")
+    motions, left = user_motions.released()
+    assert motions == {} and left == {"u_flame": user_motions.RELEASE_GRAPHICS}
+
+
+def test_released_leaves_out_a_motion_not_at_30_fps(tmp_user_motions):
+    user_motions.save("u_slow", "느림", "동작", dataclasses.replace(hungry("u_slow"), fps=24), {}, "", None)
+    marked(tmp_user_motions / "u_slow.json", True)
+    assert user_motions.released() == ({}, {"u_slow": "24 fps (엔진의 모션은 30 fps)"})
+
+
+def test_released_reads_the_folder_it_is_given(tmp_path, monkeypatch):
+    other = tmp_path / "other"
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", other)
+    user_motions.set_release(plain(), True)
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path / "empty")
+    assert user_motions.released() == ({}, {})
+    assert list(user_motions.released(other)[0]) == ["u_hungry"]
+
+
+def test_a_trashed_motion_is_not_released_and_comes_back_released(tmp_user_motions):
+    name = plain()
+    user_motions.set_release(name, True)
+    trash_id = user_motions.trash(name)
+    assert user_motions.released() == ({}, {})
+    assert user_motions.restore(trash_id) == name
+    assert list(user_motions.released()[0]) == [name]
+
+
+def test_an_import_keeps_the_release(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path / "a")
+    user_motions.set_release(plain(), True)
+    data = json.loads(json.dumps(user_motions.export("u_hungry")))
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path / "b")
+    assert user_motions.import_(data) == "u_hungry"
+    assert list(user_motions.released()[0]) == ["u_hungry"]

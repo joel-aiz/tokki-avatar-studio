@@ -2,21 +2,25 @@
 
 user_motions/<name>.json (git-ignored; the folder is AVATAR_USER_MOTIONS_DIR when that is set: a test's):
 
-    {"name", "label", "kind", "motion", "edit", "request", "base", "created"}
+    {"name", "label", "kind", "motion", "edit", "request", "base", "created", "release"?}
 
 name   u_<a-z 0-9 _>, 3 to 42 characters: never a motion of the code's (the `u_` marks a made one)
 label  what the motion tab calls it: not blank, at most LABEL_MAX characters (a Lottie exported carries it)
 kind   "동작" or "감정": where the motion tab lists it
 motion the Motion as motion_data writes it: every frame is in the file, so the file alone plays
 edit, request, base   what made it (the edit layer, what the designer asked, the base motion's name or None)
+release true when the designer put it into the release (the motion tab's bar: set_release): the engine bundle holds
+       it (released). Only on a motion that draws no graphic of its own (the engine cannot draw those yet); a save
+       over the file keeps it, an import too. No key when it is not released.
 
 The graphics a motion draws for itself (motion_graphics) are in "motion" as the Motion keeps them. A file handed in
 (import_) must hold them as the maker leaves them, else it is refused: nothing in a file is fixed.
 
 catalog_rig.all_motions() and motion_labels() list these after the code's, which is all the studio's motion tab,
-the rigging jobs and the viewer's manifest read. Tests, the full check, run.sh and the engine bundle use
-motions.ALL (pipeline/motions.py) and never see them (tools/check_all.py and the tests point
-AVATAR_USER_MOTIONS_DIR at an empty folder of their own). A file that cannot be read is skipped with a line on
+the rigging jobs and the viewer's manifest read. Tests, the full check and run.sh use motions.ALL
+(pipeline/motions.py) and never see them (tools/check_all.py and the tests point AVATAR_USER_MOTIONS_DIR at an
+empty folder of their own). The engine bundle takes the ones put into the release (released), its references the
+ones of tests/fixtures/user_motions alone. A file that cannot be read is skipped with a line on
 stderr, never a stop of the studio's motion list.
 
 A motion the designer deletes goes to user_motions/.trash/<name>-<UTC time>.json (trash: the same record, with "trashed"
@@ -48,6 +52,8 @@ LABEL_MAX = 40
 TRASH_ID = re.compile(r"u_[a-z0-9_]{1,40}-\d{8}T\d{12}", re.ASCII)
 _TRASH_STAMP = "%Y%m%dT%H%M%S%f"
 _NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"
+RELEASE_GRAPHICS = "새 그림이 있는 모션은 아직 엔진에 넣을 수 없습니다"
+RELEASE_FPS = 30  # the engine's motions' (engine_bundle.MOTION_FPS: not imported here, it pulls in the whole pipeline)
 
 
 def __getattr__(attr):
@@ -100,21 +106,28 @@ def _motion_of(data):
         raise ValueError(f"모션 데이터를 읽을 수 없습니다 ({type(e).__name__}: {e})") from e
 
 
-def save(name, label, kind, motion, edit, request, base):
-    """Keep a motion as user_motions/<name>.json (replacing the one of that name, which keeps when it was made)
-    and give the file's record. base: the name of the motion it was made over, or None."""
+def save(name, label, kind, motion, edit, request, base, release=None):
+    """Keep a motion as user_motions/<name>.json (replacing the one of that name, which keeps when it was made and
+    whether it is released) and give the file's record. base: the name of the motion it was made over, or None.
+    release: whether it is released, None for as the file it replaces says; never for a motion that draws."""
     _check_name(name)
     _check_fields(label, kind, edit, request, base)
     if motion.name != name:
         raise ValueError(f"모션의 이름({motion.name})이 저장할 이름({name})과 다릅니다")
     path = _path(name)
     created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    before = {}
     try:
-        created = json.loads(path.read_text())["created"]
+        before = json.loads(path.read_text())
+        created = before["created"]
     except (OSError, ValueError, KeyError, TypeError):  # not there yet, or not readable: made now
         pass
+    if release is None:
+        release = isinstance(before, dict) and before.get("release") is True
     record = {"name": name, "label": label.strip(), "kind": kind, "motion": motion_to_data(motion), "edit": edit,
               "request": request, "base": base, "created": created}
+    if release is True and not motion.graphics:
+        record["release"] = True
     text = _dumps(record)
     _write_atomic(path, text)
     return json.loads(text)
@@ -175,6 +188,53 @@ def load_all():
             # (stderr: catalog_rig.py --store-info prints the manifest's JSON on stdout, which the studio parses)
             print(f"[user_motions] {path.name}을(를) 건너뜁니다: {e}", file=sys.stderr, flush=True)
     return out
+
+
+def set_release(name, on):
+    """Put a motion into the release (on) or take it out, and give the file's record. ValueError: no such motion,
+    RELEASE_GRAPHICS for one that draws a graphic of its own put in."""
+    path = _path(name)
+    if not path.is_file():
+        raise ValueError(f"{name}: 그런 모션이 없습니다")
+    data = _read(path)
+    if on and _motion_of(data).graphics:
+        raise ValueError(RELEASE_GRAPHICS)
+    data.pop("release", None)
+    if on:
+        data["release"] = True
+    text = _dumps(data)
+    _write_atomic(path, text)
+    return json.loads(text)
+
+
+def released(folder=None):
+    """({name: Motion}, {name: why left out}) of the motions marked for release (a "release" of true) in `folder`
+    (the motions' folder when None), in the order of their names. Left out with why: one that draws a graphic of its
+    own (RELEASE_GRAPHICS), one not at RELEASE_FPS, one whose motion cannot be read. Nothing printed: the caller
+    says it."""
+    folder = USER_MOTIONS_DIR if folder is None else Path(folder)
+    motions, left = {}, {}
+    for path in sorted(p for p in folder.glob("*.json") if p.is_file()):
+        try:
+            data = _read(path)
+        except ValueError:
+            continue  # (not a motion's record: whether it was marked is not known; load_all names it)
+        if data.get("release") is not True:
+            continue
+        try:
+            motion = _motion_of(data)
+            if motion.name != path.stem:
+                raise ValueError(f"모션의 이름({motion.name})이 파일 이름과 다릅니다")
+        except ValueError as e:
+            left[path.stem] = str(e)
+            continue
+        if motion.graphics:
+            left[path.stem] = RELEASE_GRAPHICS
+        elif motion.fps != RELEASE_FPS:
+            left[path.stem] = f"{motion.fps:g} fps (엔진의 모션은 {RELEASE_FPS} fps)"
+        else:
+            motions[path.stem] = motion
+    return motions, left
 
 
 def labels():
@@ -257,7 +317,8 @@ def import_(data):
     motion = check_import(data)
     edit, request, base = data.get("edit", {}), data.get("request", ""), data.get("base")
     name = _free_name(data["name"])
-    save(name, data["label"], data["kind"], dataclasses.replace(motion, name=name), edit, request, base)
+    save(name, data["label"], data["kind"], dataclasses.replace(motion, name=name), edit, request, base,
+         release=data.get("release") is True)
     return name
 
 
