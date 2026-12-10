@@ -93,6 +93,21 @@ def test_the_check_says_how_each_piece_stands_and_writes_nothing(here):
     assert plan["skipped"] == ["notes.txt"]
 
 
+@pytest.mark.parametrize("zip_released", [True, False])
+def test_a_motion_that_differs_only_by_its_release_mark_is_the_same(here, zip_released):
+    """The release mark is this Mac's choice of what its engine package holds: a zip's motion that is this studio's
+    but for the mark is the same motion (no copy comes in to ship twice), and this studio's mark stays as it is."""
+    record = motion_record()
+    if not zip_released:
+        user_motions.set_release("u_hungry", True)
+    zipped = {**record, "release": True} if zip_released else record
+    zip64 = work_zip({"user_motions/u_hungry.json": zipped})
+    assert states(studio_server.work_import_check({"zip": zip64}))["motion/u_hungry"] == "same"
+    studio_server.work_import_apply({"zip": zip64, "take": ["motion/u_hungry"]})
+    assert sorted(p.name for p in (here["tmp"] / "user_motions").glob("*.json")) == ["u_hungry.json"]
+    assert list(user_motions.released()[0]) == ([] if zip_released else ["u_hungry"])
+
+
 def test_apply_takes_the_new_and_the_copies_and_the_differences_only_when_chosen(here):
     (here["version"] / "accessory_parts.json").write_text(json.dumps({"headwear029": EARS}))
     motion_types.save({"spitem001": "animal", "spitem002": "tub"})

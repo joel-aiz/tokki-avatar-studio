@@ -1010,7 +1010,11 @@ def work_import_plan(work):
             here = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
         except (OSError, ValueError):
             here = {}  # (a file of that name this studio cannot read: the zip's comes in beside it)
-        entries.append(work_entry("motion", key, shown, "new" if here is None else "same" if here == record else "copy"))
+        # (the release mark is this Mac's choice of what its engine package holds, not the motion: one that differs by
+        # it alone is the same, and this studio's mark stays)
+        unmarked = lambda r: {k: v for k, v in r.items() if k != "release"} if isinstance(r, dict) else r  # noqa: E731
+        same = here is not None and unmarked(here) == unmarked(record)
+        entries.append(work_entry("motion", key, shown, "new" if here is None else "same" if same else "copy"))
     sets_here = {s["id"]: s for s in list_sets()}
     for set_id, record in work["sets"].items():
         key = f"set/{set_id}"
