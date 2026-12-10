@@ -106,7 +106,9 @@
           saved.push(await fetchJson(gif ? "api/motion-create/export-gif" : "api/export/lottie", {
             method: "POST", headers: { "Content-Type": "application/json" },
             // (the first motion saved makes the folder, the rest go into it)
-            body: JSON.stringify({ motion: name, lottie: data, ...(saved.length ? { folder: saved[0].folderName } : {}) }),
+            // (a Lottie carries the avatar it was composed for: Lottie 다시 가져오기 composes it again to compare)
+            body: JSON.stringify({ motion: name, lottie: data, ...(gif ? {} : { selection: sel }),
+                                   ...(saved.length ? { folder: saved[0].folderName } : {}) }),
           }));
         } catch (e) {
           // (the server refusing this motion's own Lottie as a GIF: a 400 saying "lottie: ..." (over 300 frames...): that

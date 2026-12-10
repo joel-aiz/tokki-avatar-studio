@@ -577,13 +577,49 @@ def import_label(label):
     return kept.strip()[:IMPORT_LABEL_MAX].strip()
 
 
-def studio_marker(motion, name, label, kind):
+def studio_marker(motion, name, label, kind, avatar=None):
     """What a Lottie carries in meta[MARKER_KEY]: the motion as plain data (motion_data), under the name it has in the
     studio (None for a draft, which has none yet), its label and its kind (동작 | 감정). The label is one the import
-    takes (import_label): the motion's name, else "모션", when nothing is left of it. Whatever the studio writes, it reads."""
+    takes (import_label): the motion's name, else "모션", when nothing is left of it. Whatever the studio writes, it reads.
+    avatar: {"selection", "stamp"} of a 모션 탭 export (the avatar it was composed for and catalog_rig.compose_stamp),
+    so Lottie 다시 가져오기 can compose the original again; no key without one (MARKER_FORMAT stays: a key more)."""
     label = import_label(label) or import_label(name) or import_label(motion.name) or "모션"
-    return {"format": MARKER_FORMAT, "name": name, "label": label, "kind": kind,
-            "motion": motion_data.motion_to_data(motion)}
+    marker = {"format": MARKER_FORMAT, "name": name, "label": label, "kind": kind,
+              "motion": motion_data.motion_to_data(motion)}
+    if avatar is not None:
+        marker["avatar"] = avatar
+    return marker
+
+
+AVATAR_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")   # a slot's or an item's id in a marker's avatar
+STAMP = re.compile(r"[0-9a-f]{16}")
+
+
+def read_marker_avatar(marker):
+    """The marker's avatar ({"selection": {slot: item id or None}, "stamp"}: studio_marker), or None when it has none
+    or one of another shape (then the Lottie is read as an older one, its bones alone: never refused for it)."""
+    avatar = marker.get("avatar") if isinstance(marker, dict) else None
+    if not isinstance(avatar, dict) or set(avatar) != {"selection", "stamp"}:
+        return None
+    selection, stamp = avatar["selection"], avatar["stamp"]
+    if not isinstance(stamp, str) or not STAMP.fullmatch(stamp) or not isinstance(selection, dict) \
+            or not all(isinstance(k, str) and AVATAR_ID.fullmatch(k)
+                       and (v is None or isinstance(v, str) and AVATAR_ID.fullmatch(v))
+                       for k, v in selection.items()):
+        return None
+    return {"selection": dict(selection), "stamp": stamp}
+
+
+def export_avatar(body, motion_name):
+    """The avatar of a 모션 탭 export's marker: the body's "selection" (ValueError for one that is no {slot: id or
+    null}) and the stamp of its pieces; None for no selection, or when the motion is not made for it (no stamp)."""
+    if "selection" not in body:
+        return None
+    selection = clean_selection(body["selection"], "selection")
+    if not all(AVATAR_ID.fullmatch(k) and (v is None or AVATAR_ID.fullmatch(v)) for k, v in selection.items()):
+        raise ValueError("selection must be {slot: item id or null}")
+    stamp = catalog_rig.compose_stamp(Catalog(), selection, motion_name)
+    return None if stamp is None else {"selection": dict(selection), "stamp": stamp}
 
 
 def export_marker(body, file_name):
@@ -603,7 +639,7 @@ def export_marker(body, file_name):
     if made is None:
         return None
     kind, label = labels.get(file_name, ("동작", file_name))
-    return studio_marker(made, file_name, label, kind)
+    return studio_marker(made, file_name, label, kind, export_avatar(body, file_name))
 
 
 def export_body(body):

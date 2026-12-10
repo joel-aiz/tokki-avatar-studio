@@ -40,6 +40,7 @@ requested (the static fragment too).
 """
 import argparse
 import dataclasses
+import hashlib
 import json
 import os
 import shutil
@@ -729,6 +730,35 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
                 json.loads(fragment_path(*src, name).read_text()) if own else None)
     face_span = manifest.get("motions", {}).get(motion_name, {}).get("faceSpan")
     return _stack(catalog, selection, tracks, fragments, face_span, manifest, fade, motion_name)
+
+
+def compose_stamp(catalog, selection, motion_name, manifest=None):
+    """A stamp of what compose(catalog, selection, motion_name) stacks: the bone tracks of the selection's motion type
+    (their motionHash), the accessories' stored tracks, and each item's static piece and its piece of the motion (when
+    and from what it was made). The same stamp later means compose makes the same Lottie again (Lottie 다시 가져오기
+    compares an edited one with it). None when the motion's tracks or any item's piece is not current."""
+    manifest = manifest or load_manifest()
+    motion_type, _, _ = motion_types.type_of_selection(catalog, selection)
+    path = variant_tracks_path(motion_name, motion_type)
+    acc = accessory_tracks_path()
+    try:
+        tracks_hash = json.loads(path.read_text()).get("motionHash")
+        acc_hash = json.loads(acc.read_text()).get("motionHash") if acc.exists() else None
+    except (OSError, ValueError):
+        return None
+    if tracks_hash is None:
+        return None
+    shared = shared_rigs(catalog)
+    pieces = []
+    for slot, item in catalog.selected_items(selection):
+        key = "/".join(rig_source(shared, slot, item))
+        entry = manifest.get("items", {}).get(key) or {}
+        if not is_current(manifest, key, motion_name):
+            return None
+        done = entry["motions"][motion_name]
+        pieces.append([slot, item, key, entry.get("static"), done.get("at"), done.get("motionHash")])
+    data = {"type": motion_type, "tracks": tracks_hash, "accessory": acc_hash, "pieces": pieces}
+    return hashlib.sha1(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
 
 
 # stored motions that move the face as the actor does: an item with its own layers in any of them (the
