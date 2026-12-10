@@ -1081,9 +1081,9 @@ def work_import_plan(work):
         unmarked = lambda r: {k: v for k, v in r.items() if k != "release"} if isinstance(r, dict) else r  # noqa: E731
         same = here is not None and unmarked(here) == unmarked(record)
         entry = work_entry("motion", key, shown, "new" if here is None else "same" if same else "copy")
-        if entry["state"] == "copy" and here:  # (a file of mine that can be read: it can go to the trash for the zip's)
-            mine = here.get("label") if isinstance(here.get("label"), str) else ""
-            entry.update(replaceable=True, mine=mine.strip()[:40] or name)
+        mine = readable_user_motion(path, name) if entry["state"] == "copy" else None
+        if mine is not None:  # (a file of mine that reads as a motion: it can go to the trash for the zip's)
+            entry.update(replaceable=True, mine=mine["label"].strip()[:40] or name)
         entries.append(entry)
     sets_here = {s["id"]: s for s in list_sets()}
     for set_id, record in work["sets"].items():
@@ -1140,6 +1140,37 @@ def work_motion_choices(body, plan):
     return set(lists["skip"]), set(lists["replace"])
 
 
+WORK_REPLACE_UNREADABLE = "내 모션 파일을 읽지 못해 대체하지 못했습니다. 다시 가져와 주세요"
+
+
+def readable_user_motion(path, name):
+    """My motion's record when its file reads as a motion as user_motions.trash reads it (user_motions._read), else None:
+    only such a file can go to the trash for a zip's motion."""
+    try:
+        return user_motions._read(path, name)
+    except (ValueError, OSError):
+        return None
+
+
+def replace_user_motions(entries, work):
+    """The copies chosen to replace mine (`entries`, of work_import_plan's), done before anything else is written: every
+    one of mine is read again under user_motions_lock (taken away or broken since the plan: ValueError "<name>:
+    WORK_REPLACE_UNREADABLE", a sentence of its own, never the file's words, and nothing written), then each goes to the
+    trash for the zip's. -> [{"name", "trashId"}]."""
+    names = [e["key"].split("/", 1)[1] for e in entries]
+    with user_motions_lock:
+        for name in names:
+            if readable_user_motion(user_motions.USER_MOTIONS_DIR / f"{name}.json", name) is None:
+                raise ValueError(f"{name}: {WORK_REPLACE_UNREADABLE}")
+        replaced = []
+        for name in names:
+            try:
+                replaced.append({"name": name, "trashId": replace_user_motion(name, work["motions"][name])})
+            except ValueError:  # (its sentence may quote the file: not sent back)
+                raise ValueError(f"{name}: {WORK_REPLACE_UNREADABLE}") from None
+    return replaced
+
+
 def replace_user_motion(name, record):
     """Mine of `name` to the trash and the zip's record kept under that name, with my release mark (the mark is this
     Mac's choice: 4단계). -> the trash id. The caller holds user_motions_lock."""
@@ -1167,6 +1198,9 @@ def work_import_apply(body):
     skip, replace = work_motion_choices(body, plan)
     taken = [e for e in plan["entries"] if e["key"] not in skip and (
         e["state"] in ("new", "copy") or (e["state"] == "differs" and e["key"] in take))]
+    # (the replacements first: the one step that may find this studio changed since the plan, so it fails before any
+    # other piece is written)
+    replaced = replace_user_motions([e for e in taken if e["key"] in replace], work)
     added, renamed, items = {g: 0 for g in WORK_GROUPS}, [], []
     reviewed = set(work["reviewed"])
     picked = lambda group: [e for e in taken if e["group"] == group]  # noqa: E731
@@ -1192,12 +1226,9 @@ def work_import_apply(body):
                 config[e["name"]] = work["types"][e["name"]]
                 added["type"] += 1
             motion_types.save(config)
-    replaced = []
     for e in picked("motion"):
         name = e["key"].split("/", 1)[1]
-        if e["key"] in replace:
-            with user_motions_lock:
-                replaced.append({"name": name, "trashId": replace_user_motion(name, work["motions"][name])})
+        if e["key"] in replace:  # (done first: replace_user_motions)
             added["motion"] += 1
             continue
         got = user_motions.import_(work["motions"][name])

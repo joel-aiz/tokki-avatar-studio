@@ -286,6 +286,41 @@ def test_a_file_of_mine_that_cannot_be_read_cannot_be_replaced(here):
     assert (user_motions.USER_MOTIONS_DIR / "u_hungry.json").read_text() == "{not json"
 
 
+@pytest.mark.parametrize("mine", ["[1, 2]", '"text"', '{"name": "SECRET_TEXT", "label": "x"}'])
+def test_a_file_of_mine_that_is_no_motion_is_not_replaceable_and_the_check_goes_on(here, mine):
+    """A file of mine that parses as JSON but is no motion (no object, the wrong name...) cannot go to the trash
+    (user_motions.trash reads it as a motion): the check says it is a copy only, and does not fail."""
+    record = motion_record()  # (written here by user_motions.save: then mine put in its place)
+    (user_motions.USER_MOTIONS_DIR / "u_hungry.json").write_text(mine)
+    zip64 = work_zip({"user_motions/u_hungry.json": record})
+    entry = next(e for e in studio_server.work_import_check({"zip": zip64})["entries"] if e["key"] == "motion/u_hungry")
+    assert entry["state"] == "copy" and "replaceable" not in entry and "mine" not in entry
+    with pytest.raises(ValueError) as refused:
+        studio_server.work_import_apply({"zip": zip64, "replace": ["motion/u_hungry"]})
+    assert "SECRET_TEXT" not in str(refused.value)
+
+
+def test_mine_gone_between_the_check_and_the_replace_writes_nothing(here, monkeypatch):
+    """Mine taken away (모션 탭's 삭제) after the plan said it can be replaced: refused before anything is written, the
+    other pieces chosen (a motion type that differs) included, with a sentence of its own (no file's words)."""
+    motion_types.save({"spitem001": "animal"})
+    zip64 = work_zip({"user_motions/u_hungry.json": motion_record(), "settings/motion_types.json": {"spitem001": "tub"}})
+    (user_motions.USER_MOTIONS_DIR / "u_hungry.json").write_text(
+        json.dumps({**motion_record(), "label": "내 배고픔"}, ensure_ascii=False))
+    plan_of = studio_server.work_import_plan
+
+    def then_gone(work):
+        plan = plan_of(work)
+        (user_motions.USER_MOTIONS_DIR / "u_hungry.json").unlink(missing_ok=True)
+        return plan
+    monkeypatch.setattr(studio_server, "work_import_plan", then_gone)
+    with pytest.raises(ValueError) as refused:
+        studio_server.work_import_apply({"zip": zip64, "take": ["type/spitem001"], "replace": ["motion/u_hungry"]})
+    assert str(refused.value) == "u_hungry: 내 모션 파일을 읽지 못해 대체하지 못했습니다. 다시 가져와 주세요"
+    assert motion_types.load() == {"spitem001": "animal"}
+    assert user_motions.trashed() == [] and here["jobs"] == []
+
+
 def test_the_recent_exports_are_the_dated_folders_and_the_work_zips_newest_first(here):
     out = studio_server.OUTPUT_DIR
     (out / "2026-12-01_01").mkdir(parents=True)
