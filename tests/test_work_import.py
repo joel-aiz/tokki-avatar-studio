@@ -208,6 +208,84 @@ def test_a_file_bigger_than_it_may_be_is_refused(here, monkeypatch):
         studio_server.work_import_check({"zip": work_zip({"sets/couple.json": {**SET, "name": "x" * 200}})})
 
 
+# ---------------------------------------------------------------- a motion taken or left one by one, or replacing mine
+def mine_and_theirs(here):
+    """A zip of u_hungry (this studio has one of its own of that name, labelled 내 배고픔) and u_nod (written here too by
+    motion_record: the same here until a test takes it away)."""
+    record = motion_record()
+    (user_motions.USER_MOTIONS_DIR / "u_hungry.json").write_text(
+        json.dumps({**record, "label": "내 배고픔"}, ensure_ascii=False))
+    return work_zip({"user_motions/u_hungry.json": record, "user_motions/u_nod.json": motion_record("u_nod", "끄덕")})
+
+
+def test_the_plan_says_which_copies_can_replace_mine(here):
+    plan = studio_server.work_import_check({"zip": mine_and_theirs(here)})
+    entry = next(e for e in plan["entries"] if e["key"] == "motion/u_hungry")
+    assert entry["state"] == "copy" and entry["replaceable"] is True and entry["mine"] == "내 배고픔"
+    assert "replaceable" not in next(e for e in plan["entries"] if e["key"] == "motion/u_nod")
+
+
+def test_a_motion_skipped_does_not_come_in(here):
+    zip64 = mine_and_theirs(here)
+    (user_motions.USER_MOTIONS_DIR / "u_nod.json").unlink()  # (new to this studio now)
+    got = studio_server.work_import_apply({"zip": zip64, "skip": ["motion/u_nod", "motion/u_hungry"]})
+    assert got["added"]["motion"] == 0 and got["replaced"] == [] and got["deleteJob"] is None
+    assert sorted(p.name for p in user_motions.USER_MOTIONS_DIR.glob("*.json")) == ["u_hungry.json"]
+
+
+def test_a_replace_trashes_mine_keeps_my_mark_and_deletes_its_pieces(here, monkeypatch):
+    zip64 = mine_and_theirs(here)
+    user_motions.set_release("u_hungry", True)
+    monkeypatch.setattr(studio_server.catalog_rig, "load_manifest",
+                        lambda: {"items": {"face/face001": {"motions": {"u_hungry": {}}}, "hair/hair001": {"motions": {}}}})
+    got = studio_server.work_import_apply({"zip": zip64, "replace": ["motion/u_hungry"]})
+    saved = json.loads((user_motions.USER_MOTIONS_DIR / "u_hungry.json").read_text())
+    assert saved["label"] == "배고픔" and saved["release"] is True
+    assert [t["name"] for t in user_motions.trashed()] == ["u_hungry"]
+    assert [r["name"] for r in got["replaced"]] == ["u_hungry"] and got["replaced"][0]["trashId"].startswith("u_hungry-")
+    assert got["deleteJob"] is not None and got["added"]["motion"] == 1 and got["renamed"] == []
+    assert here["jobs"] == [[("face", "face001")]]
+    assert not (user_motions.USER_MOTIONS_DIR / "u_hungry_2.json").exists()
+
+
+def test_a_replace_of_an_unmarked_motion_stays_unmarked(here):
+    zip64 = work_zip({"user_motions/u_hungry.json": {**motion_record(), "release": True}})
+    (user_motions.USER_MOTIONS_DIR / "u_hungry.json").write_text(
+        json.dumps({**motion_record(), "label": "내 배고픔"}, ensure_ascii=False))
+    studio_server.work_import_apply({"zip": zip64, "replace": ["motion/u_hungry"]})
+    saved = json.loads((user_motions.USER_MOTIONS_DIR / "u_hungry.json").read_text())
+    assert saved["label"] == "배고픔" and "release" not in saved
+
+
+@pytest.mark.parametrize("body, said", [
+    ({"replace": ["motion/u_nod"]}, "motion/u_nod: 대체할 수 있는 모션이 아닙니다"),  # (new here)
+    ({"replace": ["motion/u_x"]}, "motion/u_x: 대체할 수 있는 모션이 아닙니다"),     # (not in the zip)
+    ({"skip": ["set/couple"]}, "set/couple: 가져오지 않을 수 있는 모션이 아닙니다"),
+    ({"skip": ["motion/u_hungry"], "replace": ["motion/u_hungry"]},
+     "motion/u_hungry: 가져오지 않기와 대체를 함께 고를 수 없습니다"),
+    ({"replace": "motion/u_hungry"}, "replace: 대체할 모션의 키 목록이어야 합니다"),
+    ({"skip": [1]}, "skip: 가져오지 않을 모션의 키 목록이어야 합니다")])
+def test_a_wrong_choice_is_refused_and_writes_nothing(here, body, said):
+    zip64 = mine_and_theirs(here)
+    (user_motions.USER_MOTIONS_DIR / "u_nod.json").unlink()
+    before = sorted(p.relative_to(here["tmp"]) for p in here["tmp"].rglob("*"))
+    with pytest.raises(ValueError) as refused:
+        studio_server.work_import_apply({"zip": zip64, **body})
+    assert str(refused.value) == said
+    assert sorted(p.relative_to(here["tmp"]) for p in here["tmp"].rglob("*")) == before
+
+
+def test_a_file_of_mine_that_cannot_be_read_cannot_be_replaced(here):
+    record = motion_record()
+    (user_motions.USER_MOTIONS_DIR / "u_hungry.json").write_text("{not json")
+    zip64 = work_zip({"user_motions/u_hungry.json": record})
+    entry = next(e for e in studio_server.work_import_check({"zip": zip64})["entries"] if e["key"] == "motion/u_hungry")
+    assert entry["state"] == "copy" and "replaceable" not in entry and "mine" not in entry
+    with pytest.raises(ValueError, match="대체할 수 있는 모션이 아닙니다"):
+        studio_server.work_import_apply({"zip": zip64, "replace": ["motion/u_hungry"]})
+    assert (user_motions.USER_MOTIONS_DIR / "u_hungry.json").read_text() == "{not json"
+
+
 def test_the_recent_exports_are_the_dated_folders_and_the_work_zips_newest_first(here):
     out = studio_server.OUTPUT_DIR
     (out / "2026-12-01_01").mkdir(parents=True)

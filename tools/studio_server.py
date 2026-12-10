@@ -207,13 +207,17 @@ API (JSON)
                               page only, as 모션 만들기's POSTs
   POST /api/import/work/check {"zip": a work zip in base64} -> {"manifest": {"app", "made"}, "catalog": {"zip",
                               "current", "same"}, "entries": [{"group": accessory|hair|type|motion|set, "key", "name",
-                              "state": new|same|differs|copy|skip, "note"}], "skipped": [names no work has]}: what
+                              "state": new|same|differs|copy|skip, "note"; a motion's copy of a file here that can be read also
+                              "replaceable": true, "mine": my label}], "skipped": [names no work has]}: what
                               작업 가져오기 would take (work_import_plan), nothing written. Item settings only from a zip
                               made on the catalog version in use; 400 in Korean for a file that is no work zip
-  POST /api/import/work       {"zip", "take": [keys of "differs" pieces to take]} -> {"added": {group: n}, "renamed":
-                              [{"group", "from", "to"}], "job": the items rigged again or null, "plan"}: the new pieces
-                              and the copies (a motion or a set whose name is taken: u_x_2, id-2) written, the
-                              "differs" taken; nothing deleted or replaced but what was taken (work_import_apply).
+  POST /api/import/work       {"zip", "take": [keys of "differs" pieces to take], "skip": [motion keys to leave out],
+                              "replace": [motion keys of "replaceable" copies]} -> {"added": {group: n}, "renamed":
+                              [{"group", "from", "to"}], "replaced": [{"name", "trashId"}], "job": the items rigged
+                              again or null, "deleteJob": the replaced motions' pieces deleted or null, "plan"}: the new
+                              pieces and the copies (a motion or a set whose name is taken: u_x_2, id-2) written but the
+                              motions skipped, the "differs" taken, a copy replaced comes in under its name with mine in
+                              the trash (and my release mark); nothing else deleted or replaced (work_import_apply).
                               Both JSON from this server's own page only, as 모션 만들기's POSTs
   GET  /api/export/recent     {"exports": [{"path", "kind": folder|work, "at"}]}: the newest 10 exports (dated folders
                               and work zips), for 작업 ▾ (the path is what POST /api/export/reveal takes)
@@ -1076,7 +1080,11 @@ def work_import_plan(work):
         # it alone is the same, and this studio's mark stays)
         unmarked = lambda r: {k: v for k, v in r.items() if k != "release"} if isinstance(r, dict) else r  # noqa: E731
         same = here is not None and unmarked(here) == unmarked(record)
-        entries.append(work_entry("motion", key, shown, "new" if here is None else "same" if same else "copy"))
+        entry = work_entry("motion", key, shown, "new" if here is None else "same" if same else "copy")
+        if entry["state"] == "copy" and here:  # (a file of mine that can be read: it can go to the trash for the zip's)
+            mine = here.get("label") if isinstance(here.get("label"), str) else ""
+            entry.update(replaceable=True, mine=mine.strip()[:40] or name)
+        entries.append(entry)
     sets_here = {s["id"]: s for s in list_sets()}
     for set_id, record in work["sets"].items():
         key = f"set/{set_id}"
@@ -1110,17 +1118,55 @@ def free_set_id(set_id):
     return candidate
 
 
+def work_motion_choices(body, plan):
+    """(skip, replace): the sets of motion keys the import dialog chose to leave out ("skip": a motion new here or a copy)
+    and to replace mine with ("replace": a copy that is "replaceable"). Checked before anything is written: ValueError,
+    Korean, for a list of the wrong form, a key that is no such motion and a key in both."""
+    lists = {}
+    for field, said in (("skip", "가져오지 않을 모션의 키 목록이어야 합니다"), ("replace", "대체할 모션의 키 목록이어야 합니다")):
+        keys = body.get(field, []) if isinstance(body, dict) else []
+        if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+            raise ValueError(f"{field}: {said}")
+        lists[field] = keys
+    motions = {e["key"]: e for e in plan["entries"] if e["group"] == "motion"}
+    for key in lists["skip"]:
+        if motions.get(key, {}).get("state") not in ("new", "copy"):
+            raise ValueError(f"{key[:80]}: 가져오지 않을 수 있는 모션이 아닙니다")
+    for key in lists["replace"]:
+        if not motions.get(key, {}).get("replaceable"):
+            raise ValueError(f"{key[:80]}: 대체할 수 있는 모션이 아닙니다")
+        if key in lists["skip"]:
+            raise ValueError(f"{key[:80]}: 가져오지 않기와 대체를 함께 고를 수 없습니다")
+    return set(lists["skip"]), set(lists["replace"])
+
+
+def replace_user_motion(name, record):
+    """Mine of `name` to the trash and the zip's record kept under that name, with my release mark (the mark is this
+    Mac's choice: 4단계). -> the trash id. The caller holds user_motions_lock."""
+    marked = name in user_motions.release_marks()
+    motion = user_motions.check_import(record)
+    trash_id = user_motions.trash(name)
+    user_motions.save(name, record["label"], record["kind"], dataclasses.replace(motion, name=name),
+                      record.get("edit", {}), record.get("request", ""), record.get("base"), release=marked)
+    return trash_id
+
+
 def work_import_apply(body):
-    """POST /api/import/work {"zip": base64, "take": [the keys of "differs" pieces to take the zip's]} -> {"added":
-    {group: count}, "renamed": [{"group", "from", "to"}], "job" (the items whose settings came in rigged again, a
-    generate job as a save's; None for none), "plan" (work_import_plan's answer, read again now)}. The pieces new here
-    and the copies come in; "same" and "skip" do not; "differs" only when taken."""
+    """POST /api/import/work {"zip": base64, "take": [the keys of "differs" pieces to take the zip's], "skip": [motion keys
+    to leave out], "replace": [motion keys whose copy replaces mine]} -> {"added": {group: count}, "renamed": [{"group",
+    "from", "to"}], "replaced": [{"name", "trashId"}], "job" (the items whose settings came in rigged again, a generate
+    job as a save's; None for none), "deleteJob" (the pieces of the motions replaced, deleted as 모션 탭's 삭제 does; None
+    for none), "plan" (work_import_plan's answer, read again now)}. The pieces new here and the copies come in but the
+    motions skipped; "same" and "skip" do not; "differs" only when taken; a copy replaced comes in under its own name,
+    mine going to the trash."""
     take = body.get("take", []) if isinstance(body, dict) else []
     if not isinstance(take, list) or not all(isinstance(k, str) for k in take):
         raise ValueError("take: 가져올 항목의 키 목록이어야 합니다")
     work = read_work_zip(work_zip_of(body))
     plan = work_import_plan(work)
-    taken = [e for e in plan["entries"] if e["state"] in ("new", "copy") or (e["state"] == "differs" and e["key"] in take)]
+    skip, replace = work_motion_choices(body, plan)
+    taken = [e for e in plan["entries"] if e["key"] not in skip and (
+        e["state"] in ("new", "copy") or (e["state"] == "differs" and e["key"] in take))]
     added, renamed, items = {g: 0 for g in WORK_GROUPS}, [], []
     reviewed = set(work["reviewed"])
     picked = lambda group: [e for e in taken if e["group"] == group]  # noqa: E731
@@ -1146,8 +1192,14 @@ def work_import_apply(body):
                 config[e["name"]] = work["types"][e["name"]]
                 added["type"] += 1
             motion_types.save(config)
+    replaced = []
     for e in picked("motion"):
         name = e["key"].split("/", 1)[1]
+        if e["key"] in replace:
+            with user_motions_lock:
+                replaced.append({"name": name, "trashId": replace_user_motion(name, work["motions"][name])})
+            added["motion"] += 1
+            continue
         got = user_motions.import_(work["motions"][name])
         added["motion"] += 1
         if got != name:
@@ -1160,8 +1212,12 @@ def work_import_apply(body):
         if got != set_id:
             renamed.append({"group": "set", "from": set_id, "to": got})
     job = new_job(items, None, True, f"작업 가져오기: 아이템 {len(items)}개") if items else None
-    return {"added": added, "renamed": renamed, "job": summary(job) if job else None,
-            "plan": work_import_plan(work)}
+    gone = [r["name"] for r in replaced]  # (their pieces are of the motions trashed: deleted, made again by the designer)
+    stale = [tuple(key.split("/", 1)) for key, entry in catalog_rig.load_manifest()["items"].items()
+             if any(name in entry.get("motions", {}) for name in gone)] if gone else []
+    delete_job = new_job(stale, gone, False, f"가져온 모션으로 대체: {', '.join(gone)}", "delete") if stale else None
+    return {"added": added, "renamed": renamed, "replaced": replaced, "job": summary(job) if job else None,
+            "deleteJob": summary(delete_job) if delete_job else None, "plan": work_import_plan(work)}
 
 
 # 내보내기: the exports there are, newest first (GET /api/export/recent), for 작업 ▾'s 「최근 내보낸 것」: the dated folders
