@@ -219,6 +219,15 @@ API (JSON)
                               motions skipped, the "differs" taken, a copy replaced comes in under its name with mine in
                               the trash (and my release mark); nothing else deleted or replaced (work_import_apply).
                               Both JSON from this server's own page only, as 모션 만들기's POSTs
+  POST /api/motion-reimport/check {"lottie": a motion Lottie handed back (edited in After Effects)} -> {"label",
+                              "kind", "name", "frames", "read": {"bones", "morphs", "opacity", "tints"}, "skipped",
+                              "fixes", "notes", "changed", "replaceable": [{"name", "label"}], "changedSince"}: what
+                              Lottie 다시 가져오기 reads of it (pipeline/lottie_reimport.py: compared with the avatar's
+                              pieces composed again when the marker names them, else its bones alone), nothing written
+  POST /api/motion-reimport/save  {"lottie", "as": "new" | "replace", "target"} -> {"name", "label", "trashId",
+                              "deleteJob"}: kept as a new motion of mine or in place of mine (to the trash, its label,
+                              kind and release mark kept); 400 for nothing changed or no such motion of mine. Both JSON
+                              from this server's own page only
   GET  /api/export/recent     {"exports": [{"path", "kind": folder|work, "at"}]}: the newest 10 exports (dated folders
                               and work zips), for 작업 ▾ (the path is what POST /api/export/reveal takes)
   POST /api/export/reveal     {"path": an export's "path" or "folder"} -> {"revealed": path}: that file shown selected in
@@ -1645,7 +1654,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/import/work/check",
-                "/api/import/work")
+                "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -2391,6 +2400,144 @@ def import_lottie(body):
             raise ValueError("가져온 Lottie를 보관하지 못했습니다") from None
         prune_imports(path)
     return {"base": f"import:{import_id}", "label": label, "known": False, "frames": motion.frames}
+
+
+# ---------------------------------------------------------------- Lottie 다시 가져오기
+REIMPORT_BODY_MAX = 32 * 1024 * 1024   # bytes: a Lottie handed back (the studio's biggest exports are a few MB)
+REIMPORT_REQUEST = "Lottie 다시 가져오기"
+REIMPORT_NO_TARGET = "대체할 내 모션을 찾지 못했습니다"
+REIMPORT_UNCHANGED = "바뀐 것이 없습니다"
+
+
+def reimport_original(catalog, name, avatar):
+    """(the original Lottie, the items' rigs, the motion type) of a marker's motion composed again for the avatar it
+    names, when its pieces are still those it was made of (catalog_rig.compose_stamp equal to the marker's); else
+    (None, None, "human"): the Lottie is read as an older one, its bones alone."""
+    if avatar is None or name is None or name not in catalog_rig.all_motions():
+        return None, None, "human"
+    selection = avatar["selection"]
+    try:
+        if catalog_rig.compose_stamp(catalog, selection, name) != avatar["stamp"]:
+            return None, None, "human"
+        original, missing = catalog_rig.compose(catalog, selection, name)
+        motion_type, _, _ = motion_types.type_of_selection(catalog, selection)
+    except Exception:  # noqa: BLE001 - an avatar this catalog cannot make (another version's items): an older file's way
+        return None, None, "human"
+    if original is None or missing:
+        return None, None, "human"
+    shared = catalog_rig.shared_rigs(catalog)
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        rigs = []
+        for slot, item in catalog.selected_items(selection):
+            src = catalog_rig.rig_source(shared, slot, item)
+            if src not in acting_state["rigs"]:
+                acting_state["rigs"][src] = catalog_rig.item_rig(catalog, *src, acting_state["head_box"])
+            rigs.append(acting_state["rigs"][src][1])
+    return original, rigs, motion_type
+
+
+def reimport_read(body):
+    """(lottie_reimport.Result, {"label", "kind", "name", "motion": the marker's or None}) of a Lottie handed back:
+    with the studio's marker (read_marker; its avatar: read_marker_avatar) what was edited in it, without one the bones
+    alone (reimport_unmarked). ValueError (Korean, fixed sentences) for a body that is no Lottie or one that cannot be
+    read."""
+    import lottie_reimport
+    lottie = body.get("lottie") if isinstance(body, dict) else None
+    if not isinstance(lottie, dict) or not isinstance(lottie.get("layers"), list):
+        raise ValueError("Lottie(JSON)가 아닙니다")
+    meta = lottie.get("meta")
+    try:
+        if not isinstance(meta, dict) or MARKER_KEY not in meta:
+            nm = lottie.get("nm")
+            label = (import_label(nm) if isinstance(nm, str) else "") or "Lottie"
+            return lottie_reimport.reimport_unmarked(lottie), {"label": label, "kind": "동작", "name": None,
+                                                               "motion": None}
+        label, kind, name, motion = read_marker(meta[MARKER_KEY])
+        catalog = Catalog()
+        original, rigs, motion_type = reimport_original(catalog, name, read_marker_avatar(meta[MARKER_KEY]))
+        result = lottie_reimport.reimport(lottie, motion, original, rigs, motion_type)
+    except lottie_reimport.Unreadable as e:
+        raise ValueError(f"가져온 Lottie를 읽을 수 없습니다: {e}") from None
+    except (TypeError, KeyError, AttributeError, IndexError):  # (a shape the reader did not expect: one answer)
+        raise ValueError("가져온 Lottie를 읽을 수 없습니다: 레이어의 모양이 맞지 않습니다") from None
+    return result, {"label": label, "kind": kind, "name": name, "motion": motion}
+
+
+def reimport_mine():
+    """[{"name", "label"}] of my motions that read as motions (only those can be replaced), by name."""
+    out = []
+    for path in sorted(user_motions.USER_MOTIONS_DIR.glob("u_*.json")):
+        record = readable_user_motion(path, path.stem)
+        if record is not None:
+            out.append({"name": path.stem, "label": record["label"]})
+    return out
+
+
+def reimport_check(body):
+    """POST /api/motion-reimport/check {"lottie"} -> {"label", "kind", "name" (the marker's motion's, or null),
+    "frames", "read": {"bones", "morphs", "opacity", "tints": how many were read}, "skipped", "fixes", "notes" (fixed
+    sentences), "changed", "replaceable": [{"name", "label"}] my motions (the marker's first when it is one of them),
+    "changedSince": that motion of mine is no longer the marker's (replacing it loses what was done since)}. Nothing
+    written."""
+    result, info = reimport_read(body)
+    replaceable = reimport_mine()
+    replaceable.sort(key=lambda r: r["name"] != info["name"])
+    since = False
+    if info["motion"] is not None and any(r["name"] == info["name"] for r in replaceable):
+        record = readable_user_motion(user_motions.USER_MOTIONS_DIR / f"{info['name']}.json", info["name"])
+        since = record is not None and json.loads(json.dumps(record["motion"])) != \
+            json.loads(json.dumps(motion_data.motion_to_data(info["motion"])))
+    return {"label": info["label"], "kind": info["kind"], "name": info["name"], "frames": result.motion.frames,
+            "read": result.read, "skipped": result.skipped, "fixes": result.fixes, "notes": result.notes,
+            "changed": result.changed, "replaceable": replaceable, "changedSince": since}
+
+
+def reimport_new_name(name):
+    """u_<the marker's motion's name> (letters, digits and _ only), else u_lottie: the first free of it (_2, _3, ...)."""
+    stem = name[2:] if isinstance(name, str) and name.startswith("u_") else name or "lottie"
+    stem = re.sub(r"[^a-z0-9_]", "_", stem.lower()).strip("_")[:40] or "lottie"
+    return user_motions._free_name(f"u_{stem}")
+
+
+def reimport_save(body):
+    """POST /api/motion-reimport/save {"lottie", "as": "new" | "replace", "target": my motion's name (replace)} ->
+    {"name", "label", "trashId" (replace), "deleteJob" (replace: the replaced motion's pieces deleted, as 작업
+    가져오기 does; null for none)}. The Lottie is read again (what the page sent of it is not taken). new: a motion of
+    mine under u_<name> (its label and kind the marker's, made over the marker's motion); replace: mine of "target"
+    to the trash and this in its place, its label, kind and release mark kept. 400 for nothing changed, a target that
+    is none of mine (REIMPORT_NO_TARGET) and an "as" that is neither."""
+    how = body.get("as") if isinstance(body, dict) else None
+    if how not in ("new", "replace"):
+        raise ValueError('as: "new" 또는 "replace"여야 합니다')
+    result, info = reimport_read(body)
+    if not result.changed:
+        raise ValueError(REIMPORT_UNCHANGED)
+    base = info["name"]
+    if how == "new":
+        with user_motions_lock:
+            name = reimport_new_name(info["name"])
+            label = info["label"][:user_motions.LABEL_MAX].strip() or "Lottie"
+            user_motions.save(name, label, info["kind"], dataclasses.replace(result.motion, name=name), {},
+                              REIMPORT_REQUEST, base)
+        return {"name": name, "label": label}
+    target = body.get("target")
+    if not isinstance(target, str) or not user_motions.is_user_name(target):
+        raise ValueError(REIMPORT_NO_TARGET)
+    with user_motions_lock:
+        record = readable_user_motion(user_motions.USER_MOTIONS_DIR / f"{target}.json", target)
+        if record is None:
+            raise ValueError(REIMPORT_NO_TARGET)
+        marked = target in user_motions.release_marks()
+        trash_id = user_motions.trash(target)
+        user_motions.save(target, record["label"], record["kind"], dataclasses.replace(result.motion, name=target),
+                          {}, REIMPORT_REQUEST, base, release=marked)
+    stale = [tuple(key.split("/", 1)) for key, entry in catalog_rig.load_manifest()["items"].items()
+             if target in entry.get("motions", {})]
+    delete_job = new_job(stale, [target], False, f"Lottie로 대체: {target}", "delete") if stale else None
+    return {"name": target, "label": record["label"], "trashId": trash_id,
+            "deleteJob": summary(delete_job) if delete_job else None}
 
 
 def drop_plan_layers(answer, plan, base, fixes):
@@ -4997,6 +5144,7 @@ class Handler(SimpleHTTPRequestHandler):
                  "/api/motion-create/export-gif": MAX_EXPORT,    # (the Lottie the Lottie export takes)
                  "/api/user-motions": USER_MOTION_BODY_MAX,
                  "/api/import/work/check": WORK_IMPORT_BODY_MAX, "/api/import/work": WORK_IMPORT_BODY_MAX,
+                 "/api/motion-reimport/check": REIMPORT_BODY_MAX, "/api/motion-reimport/save": REIMPORT_BODY_MAX,
                  "/api/catalogs/load": CATALOG_BODY_MAX}.get(self.path, MAX_BODY)  # (a master catalog: 10 MB)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
@@ -5040,6 +5188,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,
+                       "/api/motion-reimport/check": reimport_check, "/api/motion-reimport/save": reimport_save,
                        "/api/item-motion/item": item_motion_info, "/api/item-motion/preview": item_motion_preview,
                        "/api/item-motion/save": item_motion_save}[self.path]
                 return self.send_json(act(body))

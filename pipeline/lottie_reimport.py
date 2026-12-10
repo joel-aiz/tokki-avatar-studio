@@ -597,7 +597,7 @@ def tint_of(motion, rigs, nm, original, edited, notes):
 
 
 # ---------------------------------------------------------------- the motion
-FRAMES_MAX = 120   # as long as the maker makes one (studio_server.IMPORT_FRAMES_MAX)
+FRAMES_MAX = 120   # as long as the maker makes one from nothing (docs/motion-creator.md)
 OLD_FILE = "조합 정보가 없거나 그 뒤 조각이 바뀐 파일이라 얼굴 모양·불투명도·색은 읽지 않았습니다"
 UNMARKED = "표식이 없는 파일이라 뼈만 읽었습니다"
 UNMARKED_FPS = 30  # the engine's (user_motions.RELEASE_FPS)
