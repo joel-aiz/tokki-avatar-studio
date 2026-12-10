@@ -4,10 +4,12 @@ import copy
 
 import pytest
 
+import catalog_rig
 import export_lottie
 import lottie_reimport
 from lottie_reimport import Unreadable
-from rig_model import LINEAR, Track
+from reimport_store import REIMPORT_SELECTIONS, small_store  # noqa: F401
+from rig_model import LINEAR, Bone, BoneMotion, Motion, Track
 
 
 # ---------------------------------------------------------------- Task 2: a property's keys
@@ -118,3 +120,172 @@ def test_the_message_of_an_unreadable_property_has_none_of_its_words():
 
 def test_linear_is_a_plain_ease():
     assert LINEAR == (0.0, 0.0, 1.0, 1.0)
+
+
+# ---------------------------------------------------------------- Task 3: the bones' copies
+def bone_layer(name, pivot=(100, 200), bm=None, frames=30, ind=1, parent=None):
+    return export_lottie.bone_layer(Bone(name, pivot), Motion("m", 30, frames, bones={name: bm} if bm else {}),
+                                    ind, parent, frames)
+
+
+def nod(amount=10.0):
+    return BoneMotion(rotate=Track([(0, 0.0), (10, amount), (30, 0.0)], [(0.3, 0, 0.7, 1), (0.42, 0, 0.58, 1)]))
+
+
+def lottie_of(*layers, op=30):
+    return {"fr": 30, "op": op, "ip": 0, "w": 400, "h": 400, "layers": list(layers)}
+
+
+def refs_of(lottie):
+    """The references of an untouched Lottie: each bone's first copy."""
+    return {b: [("human", c[0])] for b, c in lottie_reimport.bone_copies(lottie, []).items()}
+
+
+def test_a_bone_layer_reads_back_its_motion():
+    bm = BoneMotion(translate=Track([(0, [0.0, 0.0]), (12, [3.0, -2.0])], [(0.3, 0, 0.7, 1)]),
+                    rotate=nod().rotate, scale=Track([(0, [100.0, 100.0]), (12, [110.0, 95.0])], [(0.3, 0, 0.7, 1)]))
+    [got] = lottie_reimport.bone_copies(lottie_of(bone_layer("head", bm=bm)), [])["head"]
+    for kind in ("translate", "rotate", "scale"):
+        assert getattr(got, kind).keys == getattr(bm, kind).keys and getattr(got, kind).eases == getattr(bm, kind).eases
+
+
+def test_a_bone_at_rest_reads_as_no_tracks():
+    [got] = lottie_reimport.bone_copies(lottie_of(bone_layer("head")), [])["head"]
+    assert got == BoneMotion()
+
+
+def test_a_constant_pose_reads_as_a_one_key_track():
+    p = bone_layer("head")
+    p["ks"]["r"] = {"a": 0, "k": 7}
+    [got] = lottie_reimport.bone_copies(lottie_of(p), [])["head"]
+    assert got.rotate.keys == [(0, 7)] and got.translate is None
+
+
+def test_a_copy_with_a_moving_anchor_or_split_position_is_left_and_said():
+    a, b = bone_layer("head"), bone_layer("head", ind=2)
+    a["ks"]["a"] = {"a": 1, "k": [{"t": 0, "s": [0, 0, 0]}, {"t": 10, "s": [5, 0, 0]}]}
+    b["ks"]["p"] = {"s": True, "x": {"a": 0, "k": 100}, "y": {"a": 0, "k": 200}}
+    notes = []
+    assert lottie_reimport.bone_copies(lottie_of(a, b), notes) == {"head": []}
+    assert notes == ["head: 기준점이 움직이거나 위치를 x·y로 나눈 사본은 읽지 않았습니다"]
+
+
+def test_layers_that_are_no_bones_and_bad_names_are_not_bones():
+    shape = {"ty": 4, "nm": "bone:head", "ks": {}}
+    odd = bone_layer("head")
+    odd["nm"] = "bone:<script>"
+    assert lottie_reimport.bone_copies(lottie_of(shape, odd), []) == {}
+
+
+def test_an_untouched_lottie_edits_no_bone():
+    lottie = lottie_of(bone_layer("head", bm=nod()), bone_layer("head", bm=nod(), ind=2))
+    got = lottie_reimport.decide_bones(lottie_reimport.bone_copies(lottie, []), refs_of(lottie))
+    assert got == ({}, [], [])
+
+
+def test_rounded_numbers_are_not_an_edit():
+    lottie = lottie_of(bone_layer("head", bm=nod(10.123456)))
+    edited = copy.deepcopy(lottie)
+    for k in edited["layers"][0]["ks"]["r"]["k"]:
+        k["s"] = [round(k["s"][0], 3)]
+        for h in ("o", "i"):
+            if h in k:
+                k[h] = {a: [round(x, 3) for x in k[h][a]] for a in ("x", "y")}
+    got = lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs_of(lottie))
+    assert got == ({}, [], [])
+
+
+def edited_copy(lottie, n, amount=25.0):
+    out = copy.deepcopy(lottie)
+    heads = [l for l in out["layers"] if l["nm"] == "bone:head"]
+    heads[n]["ks"]["r"] = bone_layer("head", bm=nod(amount))["ks"]["r"]
+    return out
+
+
+def three_heads():
+    return lottie_of(*(bone_layer("head", bm=nod(), ind=i + 1) for i in range(3)))
+
+
+def test_one_copy_edited_goes_to_every_item_and_is_said():
+    lottie = three_heads()
+    bones, skipped, notes = lottie_reimport.decide_bones(
+        lottie_reimport.bone_copies(edited_copy(lottie, 1), []), refs_of(lottie))
+    assert set(bones) == {"head"} and set(bones["head"]) == {"rotate"}
+    assert bones["head"]["rotate"].keys == nod(25.0).rotate.keys
+    assert skipped == [] and notes == ["head: 사본 3개 중 1개만 고쳐져 모든 아이템에 맞췄습니다"]
+
+
+def test_every_copy_edited_alike_is_taken_without_a_note():
+    lottie = three_heads()
+    edited = edited_copy(edited_copy(edited_copy(lottie, 0), 1), 2)
+    bones, skipped, notes = lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs_of(lottie))
+    assert set(bones) == {"head"} and skipped == [] and notes == []
+
+
+def test_copies_edited_unlike_leave_the_bone_and_say_why():
+    lottie = three_heads()
+    edited = edited_copy(edited_copy(lottie, 0, 25.0), 2, 40.0)
+    bones, skipped, notes = lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs_of(lottie))
+    assert bones == {} and skipped == ["head: 아이템마다 다르게 고쳐져 가져오지 않았습니다"]
+
+
+@pytest.mark.parametrize("name", ["acc_flap_L", "hair001_back_mid", "hair001_back_tip", "g_star_0"])
+def test_an_accessory_hair_or_graphic_bone_edited_is_not_taken(name):
+    lottie = lottie_of(bone_layer(name))
+    edited = lottie_of(bone_layer(name, bm=nod()))
+    bones, skipped, _ = lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs_of(lottie))
+    assert bones == {} and skipped == [f"{name}: 보조 모션·헤어·그림의 뼈라 반영하지 않았습니다"]
+
+
+def test_a_combination_with_one_copy_of_a_bone_reads_it():
+    lottie = lottie_of(bone_layer("head", bm=nod()))
+    bones, skipped, notes = lottie_reimport.decide_bones(
+        lottie_reimport.bone_copies(edited_copy(lottie, 0), []), refs_of(lottie))
+    assert set(bones) == {"head"} and notes == [] and skipped == []
+
+
+def test_a_bone_not_in_the_original_is_not_taken():
+    lottie = lottie_of(bone_layer("head"))
+    edited = lottie_of(bone_layer("head"), bone_layer("tail9", bm=nod(), ind=2))
+    bones, skipped, _ = lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs_of(lottie))
+    assert bones == {} and skipped == ["tail9: 원래 없는 뼈라 읽지 않았습니다"]
+
+
+def test_an_old_file_counts_a_variants_bone_as_untouched():
+    """No avatar known: a copy that is the human motion or any type's version is untouched."""
+    human, tub = nod(10.0), nod(0.0)
+    edited = lottie_of(bone_layer("upperarm_L", bm=human), bone_layer("upperarm_L", bm=tub, ind=2))
+    refs = {"upperarm_L": [("human", human), ("tub", tub)]}
+    assert lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs, motion_type=None) == ({}, [], [])
+
+
+def test_an_old_file_leaves_an_edited_bone_the_types_move_unlike():
+    human, tub = nod(10.0), nod(0.0)
+    edited = lottie_of(bone_layer("upperarm_L", bm=nod(30.0)))
+    refs = {"upperarm_L": [("human", human), ("tub", tub)]}
+    bones, skipped, _ = lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs, motion_type=None)
+    assert bones == {} and skipped == ["upperarm_L: 모션 타입마다 다른 뼈라 조합 정보가 없는 파일에서는 읽지 않았습니다"]
+
+
+def test_a_typed_avatars_bone_its_type_changes_is_not_taken():
+    human, tub = nod(10.0), nod(0.0)
+    edited = lottie_of(bone_layer("upperarm_L", bm=nod(30.0)), bone_layer("head", bm=nod(5.0), ind=2))
+    refs = {"upperarm_L": [("tub", tub), ("human", human)], "head": [("tub", nod()), ("human", nod())]}
+    bones, skipped, _ = lottie_reimport.decide_bones(lottie_reimport.bone_copies(edited, []), refs, motion_type="tub")
+    assert set(bones) == {"head"} and skipped == ["upperarm_L: 모션 타입 tub으로 내보낸 파일이라 읽지 않았습니다"]
+
+
+def test_the_composed_original_has_one_value_per_bone_and_edits_nothing(small_store, catalog):
+    lottie, _ = catalog_rig.compose(catalog, REIMPORT_SELECTIONS["reference"], "cry")
+    copies = lottie_reimport.bone_copies(lottie, [])
+    assert any(len(c) > 1 for c in copies.values())
+    assert lottie_reimport.decide_bones(copies, refs_of(lottie)) == ({}, [], [])
+
+
+def test_a_composed_lotties_head_edited_on_one_item_moves_every_item(small_store, catalog):
+    lottie, _ = catalog_rig.compose(catalog, REIMPORT_SELECTIONS["reference"], "cry")
+    n = sum(l["nm"] == "bone:head" for l in lottie["layers"])
+    bones, skipped, notes = lottie_reimport.decide_bones(
+        lottie_reimport.bone_copies(edited_copy(lottie, 0), []), refs_of(lottie))
+    assert set(bones) == {"head"} and skipped == []
+    assert notes == ([f"head: 사본 {n}개 중 1개만 고쳐져 모든 아이템에 맞췄습니다"] if n > 1 else [])
