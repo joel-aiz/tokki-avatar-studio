@@ -286,7 +286,8 @@ API (JSON)
                               the delete job of its rigged fragments or null} (the file goes to the trash);
                               {"action": "trashed"} -> {"items": [{"id", "name", "label", "kind", "trashed"}]};
                               {"action": "restore", "id"} -> {"name"}; {"action": "purge", "id"} -> {"purged"};
-                              {"action": "import", "data"} -> {"name"}
+                              {"action": "import", "data"} -> {"name"}; {"action": "release", "name", "on": bool}
+                              -> {"name", "release"} (into the engine bundle's release or out of it)
   GET  /api/user-motions/<name>/export  the motion's file (user_motions.export), for import elsewhere
                               (모션 만들기's requests above and the drafts' GETs: 403 for an Origin that is not this server's own, and their
                               POSTs 415 unless the body is said to be application/json: a page of another site must
@@ -3617,7 +3618,9 @@ def user_motion_action(body):
     {"action": "restore", "id"} -> {"name"}: a trashed motion a motion again, under its name or name_2... when that is
         taken (its rigged fragments were removed with the delete: they are made again like any motion's);
     {"action": "purge", "id"} -> {"purged": id}: a trashed motion removed for good;
-    {"action": "import", "data": a motion file} -> {"name"}: kept under its name, or name_2... when that is taken.
+    {"action": "import", "data": a motion file} -> {"name"}: kept under its name, or name_2... when that is taken;
+    {"action": "release", "name", "on": bool} -> {"name", "release"}: the motion put into the release (the engine
+        bundle takes it: user_motions.set_release) or taken out; one that draws a graphic of its own is refused.
     ValueError (Korean) otherwise; for a file of the trash or of the motions' folder that cannot be read a fixed sentence
     (what the file holds, which the checks quote, is never sent back)."""
     if not isinstance(body, dict):
@@ -3671,7 +3674,21 @@ def user_motion_action(body):
     if action == "import":
         with user_motions_lock:
             return {"name": user_motions.import_(body.get("data"))}
-    raise ValueError('action은 "save", "delete", "trashed", "restore", "purge", "import" 중 하나여야 합니다')
+    if action == "release":
+        name, on = body.get("name"), body.get("on")
+        if not user_motions.is_user_name(name):
+            raise ValueError("스튜디오에서 만든 모션(u_로 시작)만 릴리즈에 넣을 수 있습니다")
+        if not isinstance(on, bool):
+            raise ValueError("on은 true 또는 false여야 합니다")
+        with user_motions_lock:
+            try:
+                user_motions.set_release(name, on)
+            except ValueError as e:
+                if str(e) == user_motions.RELEASE_GRAPHICS or not (user_motions.USER_MOTIONS_DIR / f"{name}.json").is_file():
+                    raise
+                raise ValueError("모션 파일을 읽지 못했습니다") from None  # (as above: the file's content not echoed)
+        return {"name": name, "release": on}
+    raise ValueError('action은 "save", "delete", "trashed", "restore", "purge", "import", "release" 중 하나여야 합니다')
 
 
 def rig_package(body):

@@ -110,6 +110,21 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
     out.againBack = await bar();
 
+    // 릴리즈에 넣기 / 빼기 of a designer motion: its card's badge comes and goes (the code's motions have no button)
+    const rel = () => page.evaluate((m) => {
+      const b = document.getElementById('btn-motion-release');
+      return { shown: !b.hidden && getComputedStyle(b).display !== 'none', text: b.textContent, disabled: b.disabled,
+               badge: !!document.querySelector(`#motion-cards .card[data-motion="${m}"] .release`) };
+    }, mine);
+    out.releaseBefore = await rel();
+    await page.click('#btn-motion-release');
+    await page.waitForFunction((m) => document.querySelector(`#motion-cards .card[data-motion="${m}"] .release`), { timeout: 60000 }, mine);
+    out.released = await rel();
+    out.releasedToast = await toastText();
+    await page.click('#btn-motion-release');
+    await page.waitForFunction((m) => !document.querySelector(`#motion-cards .card[data-motion="${m}"] .release`), { timeout: 60000 }, mine);
+    out.releaseAfter = await rel();
+
     // 편집 of the not generated one: the maker, the base that motion
     await page.click('#btn-motion-edit');
     out.editMine = await page.evaluate(() => ({ mode, base: document.getElementById('create-base').value,
@@ -122,6 +137,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => rigMotion === 'idle' && document.getElementById('frame-label').textContent !== '0.0초',
       { timeout: 60000 });
     out.idle = await bar();
+    out.idleRelease = await rel();
     await page.click('#btn-motion-edit');
     out.editIdle = await page.evaluate(() => ({ mode, base: document.getElementById('create-base').value }));
     // the maker holds that motion while no draft is shown (the base as it is, on this avatar), not played by itself; ▶ plays it

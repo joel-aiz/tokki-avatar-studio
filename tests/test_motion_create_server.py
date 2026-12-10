@@ -162,6 +162,33 @@ def test_a_motion_is_exported_imported_and_deleted(server, tmp_path, monkeypatch
     assert server.post("/api/user-motions", {"action": "delete", "name": "idle"}, expect=400)["error"]
 
 
+def test_a_designer_motion_is_released_from_the_motion_tab(server, tmp_path):
+    _keep(server, "u_hungry")
+    assert server.post("/api/user-motions", {"action": "release", "name": "u_hungry", "on": True}) == \
+        {"name": "u_hungry", "release": True}
+    listed = server.get("/api/manifest")["motions"]
+    assert listed["u_hungry"]["release"] is True and "graphics" not in listed["u_hungry"]
+    assert "release" not in listed["smile"] and "graphics" not in listed["smile"]
+    assert server.post("/api/user-motions", {"action": "release", "name": "u_hungry", "on": False}) == \
+        {"name": "u_hungry", "release": False}
+    assert "release" not in server.get("/api/manifest")["motions"]["u_hungry"]
+
+
+def test_release_is_refused_for_a_code_motion_a_drawing_one_and_a_bad_on(server, tmp_path):
+    import motion_edit
+    from motion_graphics_samples import flame, from_rest
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    user_motions.save("u_flame", "불꽃", "동작", motion_edit.build(edit, None, "u_flame"), edit, "", None)
+    assert server.get("/api/manifest")["motions"]["u_flame"]["graphics"] is True
+    error = server.post("/api/user-motions", {"action": "release", "name": "u_flame", "on": True}, expect=400)["error"]
+    assert error == user_motions.RELEASE_GRAPHICS
+    assert server.post("/api/user-motions", {"action": "release", "name": "smile", "on": True}, expect=400)["error"] == \
+        "스튜디오에서 만든 모션(u_로 시작)만 릴리즈에 넣을 수 있습니다"
+    assert server.post("/api/user-motions", {"action": "release", "name": "u_flame", "on": "yes"},
+                       expect=400)["error"] == "on은 true 또는 false여야 합니다"
+    assert server.post("/api/user-motions", {"action": "release", "name": "u_none", "on": True}, expect=400)["error"]
+
+
 def _keep(server, name, label="배고픔", kind="감정"):
     """A motion of the studio's kept under `name` (made by the fake AI, saved as the maker's screen saves it)."""
     done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])

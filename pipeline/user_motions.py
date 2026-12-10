@@ -237,6 +237,20 @@ def released(folder=None):
     return motions, left
 
 
+def release_marks():
+    """The names of the motions whose record is marked for release (read from the records, without making the
+    motions): what the motion tab shows. Whether the bundle takes each is released's to say."""
+    out = set()
+    for path in _files():
+        try:
+            data = _read(path)
+        except ValueError:
+            continue
+        if data.get("release") is True:
+            out.add(path.stem)
+    return out
+
+
 def labels():
     """{name: (kind, label)} of the motions in the folder (read from the records, without making the motions)."""
     out = {}

@@ -524,6 +524,22 @@ def test_a_trashed_motion_is_not_released_and_comes_back_released(tmp_user_motio
     assert list(user_motions.released()[0]) == [name]
 
 
+def test_release_marks_reads_the_records(tmp_user_motions):
+    user_motions.set_release(plain(), True)
+    marked(tmp_user_motions / f"{drawing()}.json", True)   # (marked by hand: the record says so, the bundle leaves it out)
+    plain("u_kept")
+    assert user_motions.release_marks() == {"u_hungry", "u_flame"}
+
+
+def test_store_info_says_which_motions_draw_and_which_are_released(tmp_user_motions):
+    user_motions.set_release(plain(), True)
+    drawing()
+    listed = catalog_rig.store_info()["motions"]
+    assert listed["u_hungry"]["release"] is True and "graphics" not in listed["u_hungry"]
+    assert listed["u_flame"]["graphics"] is True and "release" not in listed["u_flame"]
+    assert not {"release", "graphics"} & set(listed["smile"])
+
+
 def test_an_import_keeps_the_release(tmp_path, monkeypatch):
     monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path / "a")
     user_motions.set_release(plain(), True)

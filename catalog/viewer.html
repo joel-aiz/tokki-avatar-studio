@@ -338,6 +338,9 @@
   .card .thumbwrap .need { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 1000;
                        font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: var(--fg); color: var(--bg);
                        white-space: nowrap; }
+  /* a designer motion put into the release (the engine bundle's: 릴리즈에 넣기 on the bar), bottom left of its card */
+  .card .thumbwrap .release { position: absolute; left: 6px; bottom: 8px; z-index: 1000; font-size: 11.5px; padding: 1px 7px;
+                              border-radius: 99px; background: var(--accent); color: #fff; white-space: nowrap; }
   /* 점검 (pipeline/checks.py): the issues found, and a badge on each motion card / line checked */
   .checks { margin: 0 0 12px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
             font-size: 13px; }
@@ -982,6 +985,7 @@
           <span class="motion-actions-name" id="motion-actions-name"></span>
           <span class="spacer"></span>
           <button type="button" id="btn-motion-edit" title="이 모션을 베이스로 새 모션을 만듭니다">편집</button>
+          <button type="button" id="btn-motion-release" hidden>릴리즈에 넣기</button>
           <button type="button" class="danger" id="btn-motion-trash">삭제</button>
           <button type="button" class="primary" id="btn-motion-gen">생성</button>
         </div>

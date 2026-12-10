@@ -456,6 +456,7 @@
       frame.className = "frame mini";
       wrap.appendChild(frame);
       if (!playable) wrap.insertAdjacentHTML("beforeend", `<span class="need">생성 필요</span>`);
+      if (info.release) wrap.insertAdjacentHTML("beforeend", `<span class="release" title="앱 엔진 패키지에 들어갑니다">릴리즈</span>`);
       const pick = document.createElement("label");
       pick.className = "pick";
       pick.title = "선택";
@@ -661,6 +662,14 @@
     const trash = $("btn-motion-trash");
     trash.disabled = !mine;  // (the motions of the code are not deleted)
     trash.title = mine ? "휴지통으로 옮깁니다. 휴지통에서 복구할 수 있습니다" : "기본 모션은 지울 수 없습니다";
+    // 릴리즈에 넣기 / 빼기 (a designer motion's alone): the engine bundle the 패키지 tab makes holds it; one that draws a
+    // graphic of its own cannot go in yet (the engine does not draw those)
+    const info = manifest.motions[name], release = $("btn-motion-release");
+    release.hidden = !mine;
+    release.textContent = info.release ? "릴리즈에서 빼기" : "릴리즈에 넣기";
+    release.disabled = !info.release && !!info.graphics;
+    release.title = release.disabled ? "새 그림이 있는 모션은 아직 엔진에 넣을 수 없습니다"
+      : info.release ? "앱 엔진 패키지에서 이 모션을 뺍니다" : "앱 엔진 패키지에 이 모션을 넣습니다(패키지 탭에서 만들 때)";
     const gen = $("btn-motion-gen");
     gen.textContent = made ? "다시 생성" : "생성";
     gen.disabled = !rigCtx.faceOk || !!rigCtx.busy;
@@ -674,6 +683,7 @@
   $("btn-motion-edit").onclick = () => editMotion(rigMotion);
   $("btn-motion-gen").onclick = () => startJob({ motions: [rigMotion], force: true });
   $("btn-motion-trash").onclick = () => trashMotion(rigMotion);
+  $("btn-motion-release").onclick = () => releaseMotion(rigMotion);
 
   const userMotionsPost = (body) => fetchJson("api/user-motions", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -692,6 +702,17 @@
     toast(`${what}을 휴지통으로 옮겼습니다` + (got.job ? " · 아이템 조각을 지우는 중" : ""));
     if (got.job && !jobBusy()) { rigJob = got.job; pollJob(got.job.id); }
     refreshTrash();
+    if (mode === "motion") renderMotion();
+  }
+
+  // 릴리즈에 넣기 / 빼기: the motion's file marked (or not) for the engine bundle; the cards drawn again with the badge
+  async function releaseMotion(name) {
+    if (!isUserMotion(name)) return;
+    const on = !manifest.motions[name]?.release, what = `'${motionLabel(name)}'`;
+    try { await userMotionsPost({ action: "release", name, on }); }
+    catch (e) { toast("바꾸지 못했습니다: " + e.message); return; }
+    try { await refreshManifest(); } catch { /* keep the old one */ }
+    toast(`${what}을 릴리즈${on ? "에 넣었습니다" : "에서 뺐습니다"}`);
     if (mode === "motion") renderMotion();
   }
 

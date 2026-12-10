@@ -142,12 +142,17 @@ def store_info(motions=None, catalog=None):
     """What the viewer needs to list and stack motions (also before anything is rigged)."""
     motions = motions or all_motions()
     labels = motion_labels()
+    released = user_motions.release_marks()
     return {"format": FORMAT, "canvas": list(CANVAS),
             "motions": {m.name: {"fps": m.fps, "frames": m.frames, "label": list(labels.get(m.name, ("", m.name))),
                                  "motionHash": motion_hash(m),
                                  "faceSpan": list(m.face_span) if m.face_span else None,
                                  # the motion's version per motion type (special items): its tracks' hash
-                                 "variants": {t: motion_hash(v) for t, v in motion_types.variants_of(m).items()}}
+                                 "variants": {t: motion_hash(v) for t, v in motion_types.variants_of(m).items()},
+                                 # a designer motion put into the release (the engine bundle's), one that draws a
+                                 # graphic of its own (it cannot be put in yet): no key otherwise
+                                 **({"release": True} if m.name in released else {}),
+                                 **({"graphics": True} if m.graphics else {})}
                         for m in motions.values()},
             # the accessories' secondary motions (_tracks/_accessory.json), apart from the motions'
             "accessoryHash": motion_hash(accessory_motion(motions)),
