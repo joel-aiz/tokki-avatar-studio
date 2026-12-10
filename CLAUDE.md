@@ -202,6 +202,7 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 - 히스토리 탭(기록 묶음)은 서버가 남긴 시안(`build/motion_drafts`)과 아이템 버전(`build/item_drafts`)을 `from`으로 이은 작업 단위로 함께 보이고, 누르면
   만들기 화면(아이템 작업은 아이템 편집 화면)의 이력에 그 작업을 연다. 두 저장소의 작업 묶기는 `studio_server.works_of` 한 곳이다.
   시안 하나의 결과는 만들기 · 되돌리기 · 다시 열기 모두 `studio_server.draft_result` 한 곳에서 만든다. 결과에 칸을 더하면 여기서 더한다.
+- 「Lottie 다시 가져오기」(`pipeline/lottie_reimport.py`)는 원래 Lottie를 `catalog_rig.compose`로 다시 합쳐(표식의 조합 · 조각 도장이 같을 때만) 고친 곳만 읽고, 규칙은 고친 트랙에만 맞춘다. 고치지 않은 파일은 원래 모션 그대로 돌아와야 한다.
 - 가져온 Lottie가 베이스가 되면 그 이름은 `import:<id>`다(`build/motion_imports/`, 최근 20개). 베이스를 이름으로 찾는 곳은 모두 `studio_server.base_motion` 한 곳을 거치고 `all_motions()`로 직접 찾지 않는다.
 - AI의 답은 이미 돈이 들었다. 맞출 수 있는 것(범위·길이·겹침·관절)은 자르거나 빼고 「고친 곳」에 적는다. 거절은 모르는 이름과 형식이 틀린 값에만.
   관절 범위는 `clean_edit`이 베이스·몸짓과 더한 값으로 맞춘다. `build`의 `conform`이 조용히 자르게 두지 않는다. 처음부터 만드는 길이는 120프레임까지.
