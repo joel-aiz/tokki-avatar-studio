@@ -120,30 +120,61 @@ function worlds(st, useOff) {
 // The round meets both edges along them: a circle on the elbow met edges not as wide as it, nor parallel to the arm,
 // in a kink (7°) or a tooth, and laid with each half was an ellipse (the outline check, top001·top016)
 function elbowFillet(W, edges) {
-  if (!edges) return [];
+  if (!edges) return { fill: [], trim: [] };
   const sd = edges.side, U = W["upper" + sd], F = W["fore" + sd];
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1]], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
   const cross = (a, b) => a[0] * b[1] - a[1] * b[0], unit = (a) => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l]; };
   const at = (p, d, t) => [p[0] + d[0] * t, p[1] + d[1] * t];
   const d = [];  // each shape its own path: one path's shapes turning opposite ways left a hole where they overlap
+  const trim = [];  // what is cut off both halves (the corner past a round longer than the gap)
   for (const e of edges.lines) {
     const u0 = apply(U, e.u0), u = unit(sub(apply(U, e.u1), u0)), f0 = apply(F, e.f0), f = unit(sub(apply(F, e.f1), f0));
     const other = edges.lines.find((o) => o !== e), c = apply(U, other.u0);
     const out = unit(sub(u0, at(c, u, dot(sub(u0, c), u))));  // this side, off the arm
-    if (dot(f, out) > -1e-3) continue;  // the forearm turns toward this side, or the arm is straight: no gap here
+    const P = (q) => `${f6(q[0])} ${f6(q[1])}`;
+    if (dot(f, out) > 1e-3) {
+      // under 90° only: folded more, the forearm lies on the upper arm and the edges cross far off the elbow (a
+      // sliver over the face, 동작03)
+      // and over 30°: less, the crook is no point to round, and a round as wide as that stood off the drawn edges by a
+      // hair (동작03)
+      if (dot(u, f) >= 0 || dot(u, f) < -Math.cos(Math.PI / 6)) continue;
+      // the crook, where the forearm turns toward this side: rounded a little (ELBOW_CROOK along each edge from
+      // where they cross). Sharp, its point stood off the body's side by a hair with the arms behind the back (뒷짐)
+      const den = cross(u, f);
+      if (Math.abs(den) < 1e-6) continue;
+      const x = at(u0, u, cross(sub(f0, u0), f) / den);
+      const tu = at(x, u, ELBOW_CROOK), tf = at(x, f, ELBOW_CROOK);
+      const r = ELBOW_CROOK * Math.tan(Math.acos(Math.max(-1, Math.min(1, dot(u, f)))) / 2);
+      const sweep = cross(sub(tu, x), sub(tf, x)) > 0 ? 0 : 1;
+      d.push(`M${P(x)}L${P(tu)}A${f6(r)} ${f6(r)} 0 0 ${sweep} ${P(tf)}Z`);
+      continue;
+    }
+    if (dot(f, out) > -1e-3) continue;  // the arm is straight: no gap here
     // where the two edges, carried on past the cut, meet: u0 - a·u = f0 - b·f
     const den = cross(f, u);
     if (Math.abs(den) < 1e-6) continue;
     const g = sub(u0, f0), a = cross(f, g) / den, b = cross(u, g) / den;
-    if (!(a > 0 && b > 0)) continue;
+    // bent ELBOW_ROUND_DEG or more, the corner by the cut is rounded ELBOW_ROUND long at least: a little bent, the cut
+    // corners lie by where the edges meet, and the round as long as the gap (0.3px) was a corner (동작05). Less bent the
+    // corner does not show, and a round laid on the halves stood off their drawn edges by a hair (동작03)
+    const wide = Math.acos(Math.max(-1, Math.min(1, dot(u, f)))) <= Math.PI * (1 - ELBOW_ROUND_DEG / 180);
+    // (a cut corner past where they meet: the halves overlap there, or the other's corner pokes out a hair, only by
+    // the elbow; met far off, the edges run side by side: no corner here)
+    if (!(a > 0 && b > 0) && !(wide && Math.max(Math.abs(a), Math.abs(b)) <= ELBOW_ROUND)) continue;
     // touching both as far from their meeting as the nearer cut corner: on to the farther along its edge
-    const x = at(u0, u, -a), len = Math.min(a, b), tu = at(x, u, len), tf = at(x, f, len);
+    const x = at(u0, u, -a), len = wide ? Math.max(ELBOW_ROUND, Math.min(a, b)) : Math.min(a, b), tu = at(x, u, len), tf = at(x, f, len);
     const half = Math.acos(Math.max(-1, Math.min(1, dot(u, f)))) / 2, r = len * Math.tan(half);
     const sweep = cross(sub(tu, x), sub(tf, x)) > 0 ? 0 : 1;
     // from the middle of the upper arm's cut to the middle of the forearm's: closed at one, a sliver between the two showed
     const mu = at(u0, sub(c, u0), 0.5), cf = apply(F, other.f0), mf = at(f0, sub(cf, f0), 0.5);
-    const P = (q) => `${f6(q[0])} ${f6(q[1])}`;
-    d.push(`M${P(mu)}L${P(u0)}L${P(tu)}A${f6(r)} ${f6(r)} 0 0 ${sweep} ${P(tf)}L${P(f0)}L${P(mf)}Z`);
+    d.push(`M${P(mu)}${a >= len ? `L${P(u0)}` : ""}L${P(tu)}A${f6(r)} ${f6(r)} 0 0 ${sweep} ${P(tf)}${b >= len ? `L${P(f0)}` : ""}L${P(mf)}Z`);
+    // the halves' corner past the round cut off them: between the round and the edges, and out past the edges a
+    // round's length (where a cut corner pokes out)
+    if (len > Math.min(a, b)) {
+      const nu = [-u[1], u[0]], nf = [f[1], -f[0]], s = dot(nu, out) > 0 ? 1 : -1;
+      const ou = at(tu, nu, s * len), of = at(tf, nf, s * len), ox = at(x, unit([nu[0] + nf[0], nu[1] + nf[1]]), s * len);
+      trim.push(`M${P(tu)}L${P(ou)}L${P(ox)}L${P(of)}L${P(tf)}A${f6(r)} ${f6(r)} 0 0 ${1 - sweep} ${P(tu)}Z`);
+    }
   }
   // and inside, the skin arm's round at the elbow covered (past each half's cut it showed through, a wedge or a half
   // disc of skin), no wider than the skin arm: the sleeve reaches SLEEVE_OVER past it, so the outline is the sleeve's
@@ -154,7 +185,7 @@ function elbowFillet(W, edges) {
   const r = Math.min(edges.skin + SLEEVE_OVER / 2, ...edges.lines.flatMap((e) =>
     [off(c, apply(U, e.u0), apply(U, e.u1)), off(c, apply(F, e.f0), apply(F, e.f1))]).map((v) => v - ELBOW_INSIDE));
   d.push(`M${f6(c[0] + r)} ${f6(c[1])}A${f6(r)} ${f6(r)} 0 1 0 ${f6(c[0] - r)} ${f6(c[1])}A${f6(r)} ${f6(r)} 0 1 0 ${f6(c[0] + r)} ${f6(c[1])}Z`);
-  return d;
+  return { fill: d, trim };
 }
 
 function rigSvg(st) {
@@ -196,15 +227,20 @@ function rigSvg(st) {
         line = `<defs><clipPath id="${id}">${under}</clipPath></defs><g clip-path="url(#${id})">${at(b, v2["line:" + b])}</g>`;
       }
       // marked for the outline check (tools/pose_rig_lab/outline_check.py: the outfit's pieces, apart from the body)
-      const sd = b[b.length - 1], round = b === "torso" ? [] : elbowFillet(W, v2["elbow" + sd]);  // with both halves: the skin of the arm drawn between them
-      const fill = round.map((d) => `<path d="${d}"${v2["paint:" + sd] || ""}/>`).join("");
-      return `<g data-v2="${b}">${b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + fill + at(b, v2[b])}</g>`;
+      const sd = b[b.length - 1], round = b === "torso" ? { fill: [], trim: [] } : elbowFillet(W, v2["elbow" + sd]);  // with both halves: the skin of the arm drawn between them
+      const fill = round.fill.map((d) => `<path d="${d}"${v2["paint:" + sd] || ""}/>`).join("");
+      let half = b === "torso" ? "" : at(b, v2[b]);
+      if (round.trim.length) {
+        const id = `v2-trim-${b}-${++clipCount}`;
+        half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
+      }
+      return `<g data-v2="${b}">${b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + fill + half}</g>`;
     }
     return b ? at(b, (FM && FM[id]) || MARKUP[id]) : MARKUP[id]; };
   // each arm bone's patterns' caps past the elbow's cut kept on the sleeve: its base pieces and the elbow's round, in
   // the bone's own space (v2Placed)
   if (v2) for (const b of ["upperL", "upperR", "foreL", "foreR"]) {
-    const sd = b[b.length - 1], into = inv(W[b]), round = elbowFillet(W, v2["elbow" + sd]);
+    const sd = b[b.length - 1], into = inv(W[b]), round = elbowFillet(W, v2["elbow" + sd]).fill;
     const base = ["upper" + sd, "fore" + sd].map((o) => (v2["base:" + o] || "").replace(/transform="matrix\(/g,
       `transform="matrix(${mul(into, W[o]).map(f6).join(" ")}) matrix(`)).join("");
     s += `<defs><clipPath id="v2-cap-${b}">${base}${round.map((d) => `<path transform="matrix(${into.map(f6).join(" ")})" d="${d}"/>`).join("")}</clipPath></defs>`;
@@ -564,6 +600,8 @@ function armAxis(id, toward) {
 }
 const SLEEVE_OVER = 0.3;  // px a sleeve reaches past the skin arm's edge each side (no skin hairline along it)
 const ELBOW_INSIDE = 0.05;  // px the elbow's inner round keeps inside the sleeve's edges (elbowFillet)
+const ELBOW_ROUND = 2, ELBOW_ROUND_DEG = 3;  // px along each sleeve edge a bent elbow's outside is rounded at least, bent this many degrees or more (elbowFillet)
+const ELBOW_CROOK = 2;  // px along each sleeve edge a bent elbow's crook is rounded from where they cross (elbowFillet)
 const SKIN_FORE = { L: "body", R: "body_2" };  // the base's skin forearms (with the hand)
 // the torso's hem band bent by weights (as the studio bends arms and legs), so the shirt runs on into the trousers
 // whatever the torso, the pelvis and the thighs do: above HEM_BAND px over the waist joint a point follows the torso;
