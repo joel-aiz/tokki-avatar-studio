@@ -51,6 +51,7 @@ CRUMB = 0.02        # lab²: less, a hole or a piece is antialiasing's speck, no
 FACET_RUN = 3       # kinks in a row along an edge...
 FACET_GAP = 3.0     # ... this many lab apart at most: a curve drawn as a polygon
 SPECK = 4.0         # lab²: a piece of the outfit apart from the rest, as small as this
+HIDDEN_PIECE = 0.5  # such a piece is the outfit seen between things over it when more of its edge than this is theirs
 FIT_TOL = 0.1       # lab: the traced line's distance from the edge
 REFINE_PX = 1.5    # px each way: how far a point is moved across the edge to where it is half covered
 HIDDEN_PX = 3.0     # px past the edge: what hides it (the head, a hand) read there
@@ -353,6 +354,10 @@ def check(visible, alone, box, scale, bones=None):
         if area_lab <= (GAP if hole else SPECK):
             if area_lab < CRUMB:
                 continue  # a speck of antialiasing
+            if not hole and alone is not None:
+                q = resample(pts)
+                if hidden_at(q, visible, alone).mean() > HIDDEN_PIECE:
+                    continue  # the outfit seen between things drawn over it (a sleeve behind the back, between the legs)
             found.append({"kind": "틈" if hole else "조각", "at": lab(pts.mean(0)), "area": round(area_lab, 2)})
             continue
         p = refine(resample(pts), visible)
