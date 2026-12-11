@@ -83,18 +83,108 @@ PIT_DOWN = 3.0     # canvas px below the armpit where the torso's side is read
 SIDE_FIT = 25.0    # canvas px below the armpit of the second row read: the side's slope, carried up to the shoulder
 
 
-def shoulder_cuts(geo, torso):
-    """{side: the shoulder's part of the torso}: outward of the seam from the armpit (the torso's own side there)
+OUTLINE_NEAR = 1.5  # canvas px: a drawn line whose outer edge is this near the torso's side, row by row, outlines it
+OUTLINE_MIN = 20.0  # canvas px: ... for this long at least (below the armpit)
+OUTLINE_TOL = 0.6   # canvas px: the outline's straight part: rows within this of the line fitted to it
+OUTLINE_END = 0.1   # canvas px: ... its last row this near it
+OUTLINE_INSET = -0.3  # canvas px: the paint cut this far inside the outline's outer edge: past it as drawn (0.2-0.4px, top016).
+#                     The line is 15% black: cut inside it, its outer half lay on the background and the edge showed no line
+CORNER_STEP = 0.1   # canvas px: rows read down the outline's round corner
+OUTLINE_STRIP = 3.0  # canvas px each way of an outline's edge: the part of it the page shows only over the arms
+LINE_HALF = 0.7      # canvas px: half the outfits' lines' width (1.36-1.4)
+CORNER_IN = 6.0      # canvas px in from the outline's edge: its corner at the hem, painted under
+
+
+def row_xs(shape, y):
+    band = op(shape, splitting._polygon([(-FAR, y - 0.05), (FAR * 2, y - 0.05), (FAR * 2, y + 0.05), (-FAR, y + 0.05)]),
+              pathops.PathOp.INTERSECTION)
+    return np.array([q[0] for _, qs in band for q in qs], float)
+
+
+def side_outlines(geo, torso, lines):
+    """{side: (a, b, y0, y1)}: a line drawn along the torso's side as its outline (top016's side seams, drawn on the
+    shirt's edge), its outer edge x = a·y + b straight from y0 down to y1. The torso's side is then that line: the
+    shirt's paint outside it (under the sleeve at rest, the studio's armpit fill) showed past the line with the arm
+    raised (베이직), the line set in from the shirt's edge."""
+    pts = np.array([q for _, qs in torso for q in qs], float)
+    if not len(pts) or splitting._empty(lines):
+        return {}
+    mid, ay = geo["torso_x"], float(geo["armpit_y"])
+    ys = np.arange(ay, pts[:, 1].max(), 1.0)
+    out = {}
+    for side, sign in (("L", -1), ("R", 1)):
+        edge = lambda a: (a.max() if sign > 0 else a.min()) if len(a) else np.nan  # noqa: E731
+        rows = []
+        for y in ys:
+            t, ln = row_xs(torso, y), row_xs(lines, y)
+            rows.append((edge(t[(t - mid) * sign > 0]), edge(ln[(ln - mid) * sign > 0])))
+        rows = np.array(rows)
+        near = np.abs(rows[:, 0] - rows[:, 1]) <= OUTLINE_NEAR
+        best, start = (0, 0), None
+        for k, ok in enumerate(list(near) + [False]):
+            if ok and start is None:
+                start = k
+            elif not ok and start is not None:
+                best = max(best, (k - start, start))
+                start = None
+        n, k0 = best
+        # its straight part from the top down: on the side a seam and the waistband's own below it, a step apart
+        # (top016's right side), read as one leaned the seam
+        m = 2
+        while m < n:
+            a, b = np.polyfit(ys[k0:k0 + m + 1], rows[k0:k0 + m + 1, 1], 1)
+            if np.abs(rows[k0:k0 + m + 1, 1] - (a * ys[k0:k0 + m + 1] + b)).max() > OUTLINE_TOL:
+                break
+            m += 1
+        if m < OUTLINE_MIN:
+            continue
+        # on up and down while the line goes on straight (up past the armpit to where it starts, down to its corner)
+        y0, y1 = ys[k0], ys[k0 + m - 1]
+        a, b = np.polyfit(ys[k0:k0 + m], rows[k0:k0 + m, 1], 1)
+        for step in (-1.0, 1.0):
+            y = y0 - 1 if step < 0 else y1 + 1
+            while True:
+                ln = row_xs(lines, y)
+                x = edge(ln[(ln - mid) * sign > 0])
+                if np.isnan(x) or abs(x - (a * y + b)) > OUTLINE_TOL:
+                    break
+                y0, y1 = (y, y1) if step < 0 else (y0, y)
+                y += step
+        # its bottom back to where the line still runs on the straight (OUTLINE_END): where it had begun to round
+        # the corner, the corner's cut below started that much in, a step in the side
+        while y1 > y0:
+            ln = row_xs(lines, y1)
+            x = edge(ln[(ln - mid) * sign > 0])
+            if not np.isnan(x) and abs(x - (a * y1 + b)) <= OUTLINE_END:
+                break
+            y1 -= 1.0
+        # and round its corner at the hem: the paint's corner there was squarer than the line's, and showed past it
+        # (1.6px, the arms raised). Row by row while the paint lies outside the line
+        corner, y = [], y1 + CORNER_STEP
+        while y < y1 + OUTLINE_MIN:
+            t, ln = row_xs(torso, y), row_xs(lines, y)
+            t, x = edge(t[(t - mid) * sign > 0]), edge(ln[(ln - mid) * sign > 0])
+            if np.isnan(t) or np.isnan(x) or (t - x) * sign <= 0.05:
+                break
+            corner.append((float(x), float(y)))
+            y += CORNER_STEP
+        out[side] = (float(a), float(b), float(y0), float(y1), corner)
+    return out
+
+
+def shoulder_cuts(geo, torso, outlines=None):
+    """({side: the shoulder's part of the torso}, {side: (outside the side below the armpit, for all the torso's
+    paint or only its webs)}): outward of the seam from the armpit (the torso's own side there)
     straight up the side to the shoulder's height, then in to the neck's side; above the armpit."""
     pts = np.array([q for _, qs in torso for q in qs], float)
     if not len(pts):
-        return {}
+        return {}, {}
     y = pts[:, 1].min() + COLLAR_DOWN
     band = op(torso, splitting._polygon([(-FAR, y - 0.5), (FAR * 2, y - 0.5), (FAR * 2, y + 0.5), (-FAR, y + 0.5)]),
               pathops.PathOp.INTERSECTION)
     row = np.array([q for _, qs in band for q in qs], float)
     mid = geo["torso_x"]
-    cuts = {}
+    cuts, below = {}, {}
     for side, sign in (("L", -1), ("R", 1)):
         near = row[(row[:, 0] - mid) * sign > 0, 0] if len(row) else []
         if not len(near):
@@ -124,12 +214,71 @@ def shoulder_cuts(geo, torso):
         lower = side_x(ay + SIDE_FIT)
         slope = (pit_x - lower) / (SIDE_FIT - PIT_DOWN) if lower is not None else 0.0
         top_y = pts[:, 1].min() - 1.0
-        top = np.array([pit_x + slope * (ay - top_y), top_y])
+        line = (outlines or {}).get(side)
+        if line:  # the side is its outline: its outer edge (a hair inside, under the line), straight on up
+            a, b, _, y1, corner = line
+            b -= sign * OUTLINE_INSET
+            corner = [(x - sign * OUTLINE_INSET, y) for x, y in corner]
+            pit = np.array([a * ay + b, ay])
+            slope = -a
+        top = np.array([pit[0] + slope * (ay - top_y), top_y])
         if (top[0] - neck[0]) * sign < 0:  # a side leaning in past the neck: straight up
-            top = np.array([pit_x, top_y])
+            top = np.array([pit[0], top_y])
         cuts[side] = splitting._polygon([pit, top, (top[0], top_y - FAR), (top[0] + sign * FAR, top_y - FAR),
                                          (pit[0] + sign * FAR, ay)])
-    return cuts
+        # and on down past the armpit: what of the torso's webs lies outside it there (top016's ran down the side and
+        # stuck out of it in ticks) is dropped. Above the armpit they fill its notch (top001). With an outline, all
+        # the torso's paint outside it goes, down to the outline's corner at the hem
+        if line:
+            run = [pit, (a * y1 + b, y1), *corner]
+            foot = run[-1]
+            below[side] = (splitting._polygon([*run, (foot[0] + sign * FAR, foot[1]), (pit[0] + sign * FAR, ay)]), True)
+        else:
+            foot = np.array([pit[0] - slope * FAR, ay + FAR])
+            below[side] = (splitting._polygon([pit, foot, (foot[0] + sign * FAR, foot[1]), (pit[0] + sign * FAR, ay)]), False)
+    return cuts, below
+
+
+EDGE_TOL = 0.3     # canvas px: a sleeve's edge is straight while its rows stay this near the line fitted to them
+EDGE_STEP = 0.05   # share of the upper arm between the rows read across the sleeve
+EDGE_MIN = 5       # rows at least of a straight edge
+UPPER_PAST = 1.3   # share of the upper arm, from the elbow, the cut past the sleeve's inner edge runs up to
+
+
+def upper_edges(base, e, s, h, n):
+    """(lo, hi): the sleeve's two edges as lines d = c0 + c1·t across the arm (n) over t from the elbow (0) to the
+    shoulder joint (1, the hand at minus the forearm's length), each fitted to the longest stretch of it that runs
+    straight, down the whole sleeve: the upper sleeve's inner edge is often not its own (top016's hugs the body's side,
+    the rest of it hidden under the body; the studio cut it in to the armpit). None if an edge has no straight stretch."""
+    reach = np.linalg.norm(h - e) / np.linalg.norm(s - e)
+    ts, rows = np.arange(-reach + EDGE_STEP, 1.0, EDGE_STEP), []
+    axis = (e - s) / np.linalg.norm(e - s)
+    for t in ts:
+        p = e + (s - e) * t
+        band = op(base, splitting._polygon([p + n * FAR + axis * 0.2, p - n * FAR + axis * 0.2,
+                                            p - n * FAR - axis * 0.2, p + n * FAR - axis * 0.2]), pathops.PathOp.INTERSECTION)
+        pts = np.array([q for _, qs in band for q in qs], float)
+        rows.append(((pts - p) @ n).min() if len(pts) else np.nan)
+        rows[-1] = (rows[-1], ((pts - p) @ n).max() if len(pts) else np.nan)
+    rows = np.array(rows)
+    out, ends = [], []
+    for k in (0, 1):
+        best = None
+        for i in range(len(ts)):
+            for j in range(i + EDGE_MIN, len(ts) + 1):
+                d = rows[i:j, k]
+                if np.isnan(d).any():
+                    break
+                c = np.polyfit(ts[i:j], d, 1)
+                if np.abs(d - np.polyval(c, ts[i:j])).max() > EDGE_TOL:
+                    break
+                if best is None or j - i > best[0]:
+                    best = (j - i, i, (float(c[1]), float(c[0])), float(ts[j - 1]))
+        if best is None:
+            return None
+        out.append(best[2])
+        ends.append(best[3])
+    return tuple(out), ends
 
 
 def sleeve_line(fore, e, h, axis, n=5):
@@ -157,64 +306,253 @@ def lab_d(path):
     return "".join(out)
 
 
-def convert(cat, head_box, slot, item):
-    _, rig, _, owned = catalog_rig.item_rig(cat, slot, item, head_box)
-    arms = rig.geometry["arms"]
-    pieces, sleeves = [], {}
+LINE_NEAR = 4.0    # canvas px: a drawn line this near the torso (a seam along its side) goes whole with the torso
+SWEEP_STEP = 2.0   # canvas px: a sleeve's pattern carried across the arm in steps this long (into its strip to the shoulder)
+FRONT_LINE_WIDTH = 1.4  # canvas px: a forearm come in front outlined as the studio's copies (auto_rig.ARM_FRONT_LINE_WIDTH)
+FRONT_LINE_ALPHA = 0.15  # black over the color, like the outfits' own lines (auto_rig.ARM_FRONT_LINE_ALPHA)
+
+
+def contours_of(shape):
+    """A shape's separate parts: its contours, a hole kept with the contour around it."""
+    parts = []
+    for c in sorted(shape.contours, key=lambda c: -abs(c.area)):
+        x, y = next(iter(c.points), (None, None))
+        for k, p in enumerate(parts):
+            if x is not None and p.contains((x, y)):
+                parts[k] = op(p, c, pathops.PathOp.XOR)
+                break
+        else:
+            parts.append(c)
+    return parts
+
+
+def drawn_paths(rig, owned):
+    """Each path of the item as drawn, in order: (shape, paint, region, cut). An outline only (a crease line drawn as a
+    stroke) is its stroke's own shape, a line; the arm's webs go (a v2 arm turns)."""
     for part in rig.parts:
         if part["name"] not in owned or "~" in part["name"]:  # the studio's front copies: v2 has none
             continue
-        tree = ET.parse(ROOT / part["svg"])
-        for el in tree.getroot().iter(f"{NS}path"):
+        for el in ET.parse(ROOT / part["svg"]).getroot().iter(f"{NS}path"):
             region, cut = el.get("data-region"), el.get("data-cut")
             # webs stretch a sleeve to the torso: a v2 arm turns, so the arm's webs go. The torso's own (region "web")
             # fill its side under the armpit: without them it showed a notch there
-            if (cut == "web" and region != "web") or el.get("fill") in (None, "none"):
+            if cut == "web" and region != "web":
                 continue
-            paint = {k: el.get(k) for k in ("fill", "fill-opacity", "opacity", "data-color") if el.get(k)}
             shape = splitting._to_pathops(el.get("d"), el.get("fill-rule"), (0, 0))
-            if region not in (ARM_L, ARM_R):
-                # the shoulders go with the arms (a raglan seam from the neck down to the armpit, as the sample's
-                # shirt): left on the torso, a set-in shoulder stayed put as a lump over the arm turning out
-                for side, cut in shoulder_cuts(rig.geometry, torso_shape(rig, owned)).items():
-                    sh = op(shape, cut, pathops.PathOp.INTERSECTION)
-                    if not splitting._empty(sh):
-                        pieces.append({"bone": "upper" + side, "d": lab_d(sh), **paint})
-                    shape = op(shape, cut, pathops.PathOp.DIFFERENCE)
-                if not splitting._empty(shape):
-                    pieces.append({"bone": "torso", "d": lab_d(shape), **paint})
+            if el.get("fill") in (None, "none"):
+                if el.get("stroke") in (None, "none"):
+                    continue
+                # a stroke only (top005's creases under the arms, data-region "vertex"): once dropped, now its shape
+                round_ = el.get("stroke-linecap") == "round"
+                shape.stroke(float(el.get("stroke-width", "1")),
+                             pathops.LineCap.ROUND_CAP if round_ else pathops.LineCap.BUTT_CAP,
+                             pathops.LineJoin.ROUND_JOIN if el.get("stroke-linejoin", "round") == "round" else pathops.LineJoin.MITER_JOIN, 4)
+                shape.convertConicsToQuads()
+                paint = {"fill": el.get("stroke")}
+                alpha = el.get("stroke-opacity") or el.get("opacity")
+                if alpha:
+                    paint["fill-opacity"] = alpha
+                if el.get("data-color"):
+                    paint["data-color"] = el.get("data-color")
+                yield shape, paint, region, "stroke"
                 continue
-            side = "L" if region == ARM_L else "R"
-            a = arms[side]
-            s, e, h = (np.asarray(a[k], float) for k in ("shoulder", "elbow", "hand"))
-            axis = (h - s) / np.linalg.norm(h - s)
-            upper = op(shape, half_plane(e, axis, -1), pathops.PathOp.INTERSECTION)
-            fore = op(shape, half_plane(e, axis, 1), pathops.PathOp.INTERSECTION)
-            at_elbow = span_across(shape, e, axis)
-            if at_elbow:  # both halves drawn on round past the elbow, under each other
-                cap = circle(*at_elbow)
-                if side not in sleeves or at_elbow[1] > sleeves[side]["half"]:  # the sleeve, not a stripe on it
-                    sleeves[side] = {"middle": lab(at_elbow[0]), "half": at_elbow[1] * LAB[0],
-                                     **sleeve_line(fore, e, h, axis)}
-                upper = op(upper, cap, pathops.PathOp.UNION) if not splitting._empty(upper) else upper
-                fore = op(fore, cap, pathops.PathOp.UNION) if not splitting._empty(fore) else fore
-            if not splitting._empty(upper) and at_elbow:
-                # the sleeve whole up to the shoulder: its width at the elbow carried up the arm. The studio's cut
-                # (regions.py) leaves the sleeve's inner top on the torso, down from the shoulder to the armpit, and an
-                # arm raised showed a notch under it. At rest this lies under the torso, drawn over the arm
-                mid_e, half_e = at_elbow
-                n = np.array([-axis[1], axis[0]])
-                reach = mid_e - axis * np.linalg.norm(e - s)  # to the shoulder joint: higher showed over the shoulder
-                upper = op(upper, splitting._polygon([mid_e + n * half_e, mid_e - n * half_e,
-                                                      reach - n * half_e, reach + n * half_e]), pathops.PathOp.UNION)
+            yield shape, {k: el.get(k) for k in ("fill", "fill-opacity", "opacity", "data-color") if el.get(k)}, region, cut
+
+
+def convert(cat, head_box, slot, item):
+    _, rig, _, owned = catalog_rig.item_rig(cat, slot, item, head_box)
+    arms = rig.geometry["arms"]
+    drawn = list(drawn_paths(rig, owned))
+    torso = torso_shape(rig, owned)
+    # the shoulders go with the arms (a raglan seam from the neck down to the armpit, as the sample's shirt): left on
+    # the torso, a set-in shoulder stayed put as a lump over the arm turning out
+    lines = pathops.Path()
+    for s_, _, _, c in drawn:
+        if c == "line":
+            lines = op(lines, s_, pathops.PathOp.UNION)
+    outlines = side_outlines(rig.geometry, torso, lines)
+    cuts, below = shoulder_cuts(rig.geometry, torso, outlines)
+    kept = torso
+    for c in cuts.values():
+        kept = op(kept, c, pathops.PathOp.DIFFERENCE)
+    near = kept.transform()
+    near.stroke(LINE_NEAR * 2, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+    near.convertConicsToQuads()
+    near = op(near, kept, pathops.PathOp.UNION)
+
+    # each sleeve (its base: the region's piece, data-cut "piece") cut at the elbow, with what it is drawn on with: a
+    # round cap at the elbow, its width at the elbow carried up to the shoulder joint, a round cap at the shoulder
+    sleeve, sleeves = {}, {}
+    for side, region in (("L", ARM_L), ("R", ARM_R)):
+        own = [(s, c) for s, _, r, c in drawn if r == region and c != "line"]
+        base = next((s for s, c in own if c == "piece"), max((s for s, _ in own), key=lambda s: abs(s.area), default=None))
+        if base is None:
+            continue
+        a = arms[side]
+        s, e, h = (np.asarray(a[k], float) for k in ("shoulder", "elbow", "hand"))
+        axis = (h - s) / np.linalg.norm(h - s)
+        up_half, fore_half = half_plane(e, axis, -1), half_plane(e, axis, 1)
+        at_elbow = span_across(base, e, axis)
+        sl = {"e": e, "s": s, "axis": axis, "up": up_half, "fore": fore_half, "base": base, "cap": None, "strip": None}
+        if at_elbow:
+            sl["cap"] = circle(*at_elbow)
+            sleeves[side] = {"middle": lab(at_elbow[0]), "half": at_elbow[1] * LAB[0],
+                             **sleeve_line(op(base, fore_half, pathops.PathOp.INTERSECTION), e, h, axis)}
+            # the sleeve whole up to the shoulder: its width at the elbow carried up the arm. The studio's cut
+            # (regions.py) leaves the sleeve's inner top on the torso, down from the shoulder to the armpit, and an
+            # arm raised showed a notch under it. At rest this lies under the torso, drawn over the arm
+            mid_e, half_e = at_elbow
+            n = np.array([-axis[1], axis[0]])
+            reach = mid_e - axis * np.linalg.norm(e - s)  # to the shoulder joint: higher showed over the shoulder
+            sl["strip"] = splitting._polygon([mid_e + n * half_e, mid_e - n * half_e, reach - n * half_e, reach + n * half_e])
+            sl["half"], sl["mid"] = half_e, mid_e
+            edges = upper_edges(base, e, s, h, n)
+            if edges:
+                # the strip along the sleeve's own edges, carried on straight to the shoulder joint: at the elbow's
+                # width it met the drawn sleeve (0.6px wider up the arm, top001) in a kink and a step under the arm
+                # raised (베이직). And nothing of the upper arm past its inner edge: the shoulder's part of the torso
+                # stuck out under the arm by the armpit. One straight line under the sleeve, cuff to body
+                (lo, hi), ends = edges
+                P = lambda t, d: e + (s - e) * t + n * (d[0] + d[1] * t)  # noqa: E731
+                sl["strip"] = splitting._polygon([P(0, hi), P(0, lo), P(1, lo), P(1, hi)])
+                body_side = n @ (np.array([rig.geometry["torso_x"], e[1]]) - e) > 0
+                inner, sign = (hi, 1) if body_side else (lo, -1)
+                a, b = P(0, inner), P(UPPER_PAST, inner)
+                sl["past"] = splitting._polygon([a, b, b + n * sign * FAR, a + n * sign * FAR])
+                # and the forearm's sleeve between them from where an edge stops running straight down to the elbow:
+                # the studio's cut took a little off its inner edge by the elbow (top016), a notch under the arm
+                t_end = min(ends)
+                if t_end < 0:
+                    sl["fore_fill"] = splitting._polygon([P(t_end, hi), P(t_end, lo), P(0, lo), P(0, hi)])
+        sleeve[side] = sl
+
+    def arm_piece(sd, shape, is_base):
+        """{half: shape} of a sleeve's path: cut at the elbow ("upper", "fore"), the base drawn on with its strip,
+        and each half's round cap past the cut ("upperCap", "foreCap"; the base plain, a pattern carried on as drawn
+        there, swept across the arm into the strip). The page lays a cap past the cut as the other half is laid
+        (v2Placed): the forearm's sleeve is stretched to this body's forearm from the elbow, and a straight arm's
+        stripes in the cap over it missed the forearm's (top005, 베이직). Mirrored across the cut, they made a V."""
+        sl = sleeve[sd]
+        I, U = pathops.PathOp.INTERSECTION, pathops.PathOp.UNION
+        upper, fore = op(shape, sl["up"], I), op(shape, sl["fore"], I)
+        cap, upper_cap, fore_cap = sl["cap"], pathops.Path(), pathops.Path()
+        if is_base:
+            if sl.get("fore_fill") is not None and not splitting._empty(fore):
+                fore = op(fore, sl["fore_fill"], U)
+            if cap is not None:  # both halves drawn on round past the elbow, under each other
+                if not splitting._empty(upper):
+                    upper, upper_cap = op(upper, op(cap, sl["up"], I), U), op(cap, sl["fore"], I)
+                if not splitting._empty(fore):
+                    fore, fore_cap = op(fore, op(cap, sl["fore"], I), U), op(cap, sl["up"], I)
+            if sl["strip"] is not None and not splitting._empty(upper):
+                upper = op(upper, sl["strip"], U)
             if not splitting._empty(upper):
-                top = span_across(upper, s + axis * 1.0, axis)
+                top = span_across(upper, sl["s"] + sl["axis"] * 1.0, sl["axis"])
                 if top:  # the shoulder: round under the torso, so the arm turning out shows no corner
-                    upper = op(upper, circle(top[0], top[1]), pathops.PathOp.UNION)
-                pieces.append({"bone": "upper" + side, "d": lab_d(upper), **paint})
-            if not splitting._empty(fore):
-                pieces.append({"bone": "fore" + side, "d": lab_d(fore), **paint})
+                    upper = op(upper, circle(top[0], top[1]), U)
+            return {"upper": upper, "fore": fore, "upperCap": upper_cap, "foreCap": fore_cap}
+        if cap is not None:  # a stripe across the elbow: plain in the caps it broke off at the cut (top005)
+            upper_cap, fore_cap = op(shape, op(cap, sl["fore"], I), I), op(shape, op(cap, sl["up"], I), I)
+        if sl["strip"] is not None and not splitting._empty(upper):
+            # the strip up to the shoulder past where the sleeve is drawn: the pattern carried across the arm into it
+            extra = op(sl["strip"], op(sl["base"], sl["up"], I), pathops.PathOp.DIFFERENCE)
+            if not splitting._empty(extra):
+                n = np.array([-sl["axis"][1], sl["axis"][0]])
+                swept = upper.transform()
+                for t in np.arange(-2 * sl["half"], 2 * sl["half"] + SWEEP_STEP, SWEEP_STEP):
+                    swept = op(swept, upper.transform(1, 0, 0, 1, *(n * t)), U)
+                upper = op(upper, op(swept, extra, I), U)
+        return {"upper": upper, "fore": fore, "upperCap": upper_cap, "foreCap": fore_cap}
+
+    def side_of(shape):
+        b = shape.bounds
+        return "L" if (b[0] + b[2]) / 2 < rig.geometry["torso_x"] else "R"
+
+    pieces = []
+    for shape, paint, region, cut in drawn:
+        if cut in ("line", "stroke"):
+            # a drawn line is never cut along its length (docs/outfit-regions.md): each line goes whole, with the
+            # torso if it lies mostly on it or along its side (top016's seams: the studio gave the left one to the arm,
+            # and it hung off the sleeve turning), else with its arm's half it lies more on
+            for c in contours_of(shape):
+                if abs(op(c, near, pathops.PathOp.INTERSECTION).area) >= abs(c.area) / 2 or side_of(c) not in sleeve:
+                    pieces.append({"bone": "torso", "d": c, **paint, "_line": cut})
+                    continue
+                sd = side_of(c)
+                sl = sleeve[sd]
+                on_up = abs(op(c, sl["up"], pathops.PathOp.INTERSECTION).area)
+                pieces.append({"bone": ("upper" if on_up >= abs(c.area) / 2 else "fore") + sd, "d": c, **paint, "_line": cut})
+            continue
+        if region not in (ARM_L, ARM_R):
+            for b, every in below.values():
+                if every or region == "web":
+                    shape = op(shape, b, pathops.PathOp.DIFFERENCE)
+            for sd, cut_ in cuts.items():
+                sh = op(shape, cut_, pathops.PathOp.INTERSECTION)
+                if not splitting._empty(sh):
+                    pieces.append({"bone": "upper" + sd, "d": sh, **paint})
+                shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
+            if not splitting._empty(shape):
+                pieces.append({"bone": "torso", "d": shape, **paint})
+            continue
+        sd = "L" if region == ARM_L else "R"
+        if sd not in sleeve:
+            continue
+        is_base = shape is sleeve[sd]["base"]
+        for half, part in arm_piece(sd, shape, is_base).items():
+            if not splitting._empty(part):
+                pieces.append({"bone": half.replace("Cap", "") + sd, "d": part, **paint, **({"capPast": True} if "Cap" in half else {})})
+        if is_base and not splitting._empty(fore_part := arm_piece(sd, shape, True)["fore"]):
+            # the forearm sleeve's outline, as the studio's front copies' (auto_rig.ARM_FRONT_LINE): the page draws it
+            # behind the forearm come in front. Not round the elbow's cap: it showed a circle drawn on the elbow
+            ring = fore_part.transform()
+            ring.stroke(FRONT_LINE_WIDTH * 2, pathops.LineCap.BUTT_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+            ring.convertConicsToQuads()
+            sl = sleeve[sd]
+            if sl.get("half"):
+                ring = op(ring, circle(sl["mid"], sl["half"] + FRONT_LINE_WIDTH * 2), pathops.PathOp.DIFFERENCE)
+            pieces.append({"bone": "fore" + sd, "d": ring, "fill": "#000", "fill-opacity": str(FRONT_LINE_ALPHA),
+                           "frontLine": True, "_line": "front"})
+    for p in pieces:  # nothing of the upper arm past the sleeve's inner edge (above)
+        sd = p["bone"][-1]
+        if p["bone"].startswith("upper") and not p.get("_line") and sleeve.get(sd, {}).get("past") is not None:
+            p["d"] = op(p["d"], sleeve[sd]["past"], pathops.PathOp.DIFFERENCE)
+    # each side's outline is the line where the sleeve lies under the body: the page shows it only over the arms
+    # (outlineStrips: along each outline's straight run, the line's width and OUTLINE_STRIP more each way). With the
+    # arms raised (베이직) it stood alone down the body's side; the hem's corner and line stay as drawn
+    strips = []
+    body = max((p for p in pieces if p["bone"] == "torso" and not p.get("_line")), key=lambda p: abs(p["d"].area), default=None)
+    for side, (a, b, y0, y1, _) in outlines.items():
+        inward = 1 if side == "L" else -1
+        ys = np.array([y0 - OUTLINE_STRIP, y1])
+        xs = a * ys + b
+        strip = splitting._polygon([(xs[0] - OUTLINE_STRIP, ys[0]), (xs[0] + OUTLINE_STRIP, ys[0]),
+                                    (xs[1] + OUTLINE_STRIP, ys[1]), (xs[1] - OUTLINE_STRIP, ys[1])])
+        # the line left below it (the hem's corner) ends round there, as the drawing's lines do: cut level, it
+        # ended square
+        strips.append(op(strip, circle((xs[1] + inward * LINE_HALF, y1), LINE_HALF), pathops.PathOp.DIFFERENCE))
+        # and the body's paint under the corner's line: past the rows cut round it (side_outlines), the line's outer
+        # half lay on the background, a dark rim round the corner with the arms raised
+        if body is not None:
+            corner = splitting._polygon([(xs[1] - inward * OUTLINE_STRIP, y1), (xs[1] + inward * CORNER_IN, y1),
+                                         (xs[1] + inward * CORNER_IN, y1 + OUTLINE_MIN), (xs[1] - inward * OUTLINE_STRIP, y1 + OUTLINE_MIN)])
+            body["d"] = op(body["d"], op(lines, corner, pathops.PathOp.INTERSECTION), pathops.PathOp.UNION)
+    for p in pieces:
+        if p["bone"] == "torso" and p.get("_line") == "line" and any(
+                not splitting._empty(op(p["d"], st, pathops.PathOp.INTERSECTION)) for st in strips):
+            p["outline"] = True
+    # a crease drawn as a stroke (top005's under the arms) stays on the paint of its bone: where it ran past the torso
+    # (under the sleeve at rest) it showed as a dark streak floating beside the body with the arms raised
+    paint_of = {}
+    for p in pieces:
+        if not p.get("_line"):
+            paint_of[p["bone"]] = op(paint_of.get(p["bone"], pathops.Path()), p["d"], pathops.PathOp.UNION)
+    for p in pieces:
+        if p.pop("_line", None) == "stroke":
+            p["d"] = op(p["d"], paint_of.get(p["bone"], pathops.Path()), pathops.PathOp.INTERSECTION)
+    pieces = [{**p, "d": lab_d(p["d"])} for p in pieces if not splitting._empty(p["d"])]
     return {"id": f"{slot}/{item}",
+            "outlineStrips": [lab_d(st) for st in strips],
             "joints": {side: {k: lab(arms[side][k]) for k in ("shoulder", "elbow", "hand")} for side in "LR"},
             # each sleeve's middle across the elbow, its own axes (degrees) and narrowest half width: the page lays the
             # sleeve along the rig's arm and widens it to cover the skin arm
