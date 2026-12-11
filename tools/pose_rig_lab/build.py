@@ -1,0 +1,60 @@
+"""Build the pose rig lab (the studio's 테스트 > 리깅 테스트 tab): solve the skeleton of the designer's base pose and
+its poses (poses/), put the studio's motions on it (studio_motions.py: the face 인상 1 and the body per motion), convert
+some studio outfits to parts v2 (parts_v2.py, docs/parts-v2.md: 상의 선택), and write the page to catalog/rig_test/index.html (the studio serves it at /rig-test/; the Mac app has catalog/ in it).
+
+    .venv/bin/python tools/pose_rig_lab/build.py              # everything (the studio's motions take a few minutes)
+    .venv/bin/python tools/pose_rig_lab/build.py --page-only  # page.html changed: the studio's motions as last built
+
+The studio's motions are read from the test catalog (tests/fixtures/catalog) without the designers' own motions, so
+the page does not change with the catalog loaded on this Mac. The page embeds the base's parts, the skeleton (bones,
+pivots), each pose's angles/offsets/draw order, and each pose file's own SVG for comparison."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from solve import solve  # noqa: E402
+
+HERE = Path(__file__).parent
+ROOT = HERE.parent.parent
+POSES = HERE / "poses"
+BASE = "베이직"
+OUT = ROOT / "catalog" / "rig_test" / "index.html"
+FACE = ROOT / "build" / "rig_test_studio_motions.json"  # the studio's motions as last exported (--page-only reads it)
+PARTS_V2 = ROOT / "build" / "rig_test_parts_v2.json"     # the outfits converted to parts v2 (parts_v2.py), as last made
+V2_ITEMS = ["top/top001"]                                  # the outfits worn as parts v2
+
+
+def studio_motions():
+    with tempfile.TemporaryDirectory() as empty:
+        env = {**os.environ, "AVATAR_CATALOG_DIR": str(ROOT / "tests" / "fixtures" / "catalog"),
+               "AVATAR_USER_MOTIONS_DIR": empty}
+        FACE.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, str(HERE / "studio_motions.py"), str(FACE)], cwd=ROOT, env=env, check=True)
+        subprocess.run([sys.executable, str(HERE / "parts_v2.py"), str(PARTS_V2), *V2_ITEMS], cwd=ROOT, env=env, check=True)
+
+
+def main(page_only=False):
+    if not page_only or not FACE.exists() or not PARTS_V2.exists():
+        studio_motions()
+    base = POSES / f"{BASE}.svg"
+    poses = sorted(p for p in POSES.glob("*.svg") if p != base)
+    rig = solve(str(base), [str(p) for p in poses])
+    rig["originals"] = {p.stem: p.read_text() for p in [base, *poses]}
+    page = (HERE / "page.html").read_text()
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(page.replace("/*RIG*/null", json.dumps(rig, ensure_ascii=False))
+                   .replace("/*STUDIO_FACE*/null", FACE.read_text())
+                   .replace("/*PARTS_V2*/null", PARTS_V2.read_text()))
+    print(OUT, f"{OUT.stat().st_size // 1024} KB")
+    for n, p in rig["poses"].items():
+        big = {b: g for b, g in p["gaps"].items() if g > 0.5}
+        if big:
+            print(f"  {n}: joints off their pivot (px) {big}")
+
+
+if __name__ == "__main__":
+    main("--page-only" in sys.argv[1:])

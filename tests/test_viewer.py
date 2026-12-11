@@ -292,7 +292,7 @@ def every_tab_opens(server):
     shown = json.loads(out)
     assert shown["errors"] == []
     assert shown["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history",
-                              "acting", "chat", "check", "package"]
+                              "acting", "chat", "check", "package", "rigtest"]
     # (헤어, 악세사리 and 바디템: one panel, their own slots)
     panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in shown["tabs"].items()), shown["tabs"]
@@ -318,8 +318,9 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
         out = json.loads(done.stdout)
     assert out["errors"] == [] and out["notFound"] == [], out
     assert out["app"] == {"version": "20261124-abc1234"}, out["app"]
-    assert out["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "history"], out["modes"]
-    assert out["groups"] == ["아바타", "움직임"], out["groups"]  # (no 「연기」, no 「출시」)
+    assert out["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "history",
+                            "rigtest"], out["modes"]
+    assert out["groups"] == ["아바타", "움직임", "테스트"], out["groups"]  # (no 「연기」, no 「출시」; 리깅 테스트 is in the app)
     panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in out["tabs"].items()), out["tabs"]
     assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "package", "lab")}, out["sent"]

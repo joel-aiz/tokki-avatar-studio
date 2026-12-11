@@ -10,7 +10,7 @@
     세트         저장한 세트: named combinations kept in sets/ (저장하기, set file export/import); pick one to load
                  랜덤으로 만들기: a grid of random avatars (chosen slots can stay as they are); pick one, save it as a set
   The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (아바타, 헤어, 악세사리, 바디템, 리깅, 모아보기, 히스토리), 연기 (액팅, 채팅),
-  출시 (점검, 패키지).
+  출시 (점검, 패키지), 테스트 (리깅 테스트: the pose rig lab, catalog/rig_test/index.html, built by tools/pose_rig_lab/build.py).
   The current combination is also kept in the page address (#...), so a reload
   or a bookmark reopens it.
 
@@ -753,6 +753,8 @@
   /* 모아보기: its own page in a frame (tools/joint_split/page.html) */
   .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }  /* then as tall as its page says */
   .lab-frame[hidden] { display: none; }
+  /* 리깅 테스트: the pose rig lab's page (catalog/rig_test/index.html, a page of its own: no data from the studio) */
+  .rigtest-frame { height: 1250px; }
   /* 히스토리: a row a work (when, the base, the first request, v1~vN, its tags), its versions under it when unfolded */
   .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 980px; }
   .history-work { background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; font-size: 13px; }
@@ -850,6 +852,8 @@
     <div class="mode-group"><span class="mode-group-label">출시</span>
       <button type="button" data-mode="check" aria-pressed="false">점검</button>
       <button type="button" data-mode="package" aria-pressed="false">패키지</button></div>
+    <div class="mode-group"><span class="mode-group-label">테스트</span>
+      <button type="button" data-mode="rigtest" aria-pressed="false">리깅 테스트</button></div>
   </nav>
   <aside class="preview-col">
     <div class="current" id="current"></div>
@@ -1297,6 +1301,9 @@
       </div>
     </div>
 
+    <div class="panel" id="panel-rigtest" hidden>
+      <iframe class="lab-frame rigtest-frame" id="rigtest-frame" title="리깅 테스트"></iframe>
+    </div>
     <div class="panel" id="panel-lab" hidden>
       <div class="warn" id="lab-offline" hidden>모아보기는 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <iframe class="lab-frame" id="lab-frame" title="모아보기"></iframe>

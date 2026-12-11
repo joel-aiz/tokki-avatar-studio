@@ -30,6 +30,7 @@
     $("panel-acting").hidden = mode !== "acting";
     $("panel-rig").hidden = mode !== "rig";
     $("panel-lab").hidden = mode !== "lab";
+    $("panel-rigtest").hidden = mode !== "rigtest";
     $("panel-history").hidden = mode !== "history";
     $("panel-items").hidden = !itemsMode();  // (악세사리 and 바디템: one panel, each tab its own slots)
     $("panel-itemedit").hidden = mode !== "itemedit";
@@ -42,13 +43,13 @@
     // (헤어 · 악세사리 · 바디템's list: shown by items.js once the item picked plays)
     $("player").hidden = !["motion", "acting", "rig", "create", "itemedit"].includes(mode);
     $("motion-perf").hidden = mode !== "motion";
-    $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create", "itemedit"].includes(mode) || itemsMode();  // these tabs play the avatar, not the editor
+    $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create", "itemedit", "rigtest"].includes(mode) || itemsMode();  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
     // the maker and the item editor have the preview in their left column; the items' lists show the item picked)
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create", "history",
-                                                                     "itemedit"].includes(mode));
+                                                                     "itemedit", "rigtest"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
@@ -60,6 +61,9 @@
     if (mode === "check") renderCheckTab();
     if (mode === "package") renderPackageTab();
     if (mode === "lab") openLab();
+    // 리깅 테스트: the pose rig lab (tools/pose_rig_lab, built into catalog/rig_test/index.html), a page of its own beside
+    // this one (also from a file: it needs no server); loaded the first time the tab is opened (5 MB)
+    if (mode === "rigtest" && !$("rigtest-frame").getAttribute("src")) $("rigtest-frame").src = "rig_test/index.html";
     if (mode === "history") renderHistoryTab();  // (read anew each time: the maker keeps drafts meanwhile)
     if (itemsMode()) openItems();
     renderPreview();
