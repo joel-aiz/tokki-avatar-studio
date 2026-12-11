@@ -1,0 +1,467 @@
+"""The outline check of parts v2 outfits: is each pose's outfit drawn with clean edges, as a person tracing it with a
+pen tool would find it?
+
+For each outfit and each pose of the lab page (and the studio's own drawing, "원본", to compare with):
+
+1. the outfit's outline where it shows: drawn large, its edge followed (the head, the hands and the trousers drawn over
+   it cut it; those edges are theirs, and left out);
+2. where it turns in a short space: a turn of MIN_TURN or more that turns within TURN_SHORT as much as within
+   TURN_LONG is a point, not a curve. A big one (CORNER and up) is a corner (a cuff's, the armpit's); a small one a
+   kink (꺾임), where a straight or smoothly curved edge should have run on. Two points close together (STEP) are a
+   step or a bump (턱); a small hole in the outfit (GAP) shows the background between pieces (틈);
+3. the edges between the points traced again with as few straight lines and Bezier curves as fit within FIT_TOL:
+   how many points a person would set (the anchors), and where.
+
+    AVATAR_CATALOG_DIR=tests/fixtures/catalog .venv/bin/python tools/pose_rig_lab/outline_check.py top/top001 ...
+
+writes build/outline_check/<item>/<pose>.png (the pose, its traced outline, its points and what is found) and
+build/outline_check/report.json. The page is catalog/rig_test/index.html (build.py --page-only); it needs node and
+Chrome (tools/node_modules, outline_poses.js).
+
+Lengths are in the lab's units (the studio asset's 200 × 280 drawing).
+"""
+import argparse
+import json
+import math
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+import resvg_py
+from scipy.ndimage import gaussian_filter1d
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "pipeline"))
+
+SCALE = 40          # px per lab unit, the outline drawn at
+SMOOTH = 1.0        # px: the edge's pixel steps smoothed along it
+STEP_PX = 0.5       # px between the outline's points
+TURN_SHORT = 0.55   # lab: a turn read over this much of the edge each way...
+ARM_MAX = 6.0      # lab: a straight side read this far each way of a kink at most
+TURN_LONG = 1.5     # ...and over this much: a point turns as much in both
+POINT_RATIO = 0.7   # ... this share of the longer's turn within the shorter
+MIN_TURN = 2.0      # degrees: a point, from this much
+CORNER = 35.0       # degrees: a corner, from this much; a kink below
+STEP = 1.0          # lab along the edge: two points this near are a step or a bump
+GAP = 4.0           # lab²: a hole in the outfit as small as this is a gap between pieces
+CRUMB = 0.02        # lab²: less, a hole or a piece is antialiasing's speck, not drawn
+FACET_RUN = 3       # kinks in a row along an edge...
+FACET_GAP = 3.0     # ... this many lab apart at most: a curve drawn as a polygon
+SPECK = 4.0         # lab²: a piece of the outfit apart from the rest, as small as this
+FIT_TOL = 0.1       # lab: the traced line's distance from the edge
+REFINE_PX = 1.5    # px each way: how far a point is moved across the edge to where it is half covered
+HIDDEN_PX = 3.0     # px past the edge: what hides it (the head, a hand) read there
+MARGIN = 3.0        # lab round the outfit
+
+DEFAULT_PAGE = ROOT / "catalog" / "rig_test" / "index.html"
+OUT = ROOT / "build" / "outline_check"
+
+
+# ---- drawing
+
+
+def render(svg_inner, box, scale, view="0 0 200 280"):
+    """svg_inner drawn over the box (x, y, w, h, lab) as a grey image, black behind."""
+    x, y, w, h = box
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * scale)}" height="{round(h * scale)}" '
+           f'viewBox="{x} {y} {w} {h}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#000"/>{svg_inner}</svg>')
+    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
+
+
+def render_color(svg_inner, box, scale):
+    x, y, w, h = box
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * scale)}" height="{round(h * scale)}" '
+           f'viewBox="{x} {y} {w} {h}">{svg_inner}</svg>')
+    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+
+
+def bbox(svg_inner):
+    """The lab box round the white of a mask, MARGIN out."""
+    k = 2
+    im = render(svg_inner, (0, 0, 200, 280), k)
+    ys, xs = np.nonzero(im > 128)
+    if not len(xs):
+        return None
+    x0, x1, y0, y1 = xs.min() / k - MARGIN, (xs.max() + 1) / k + MARGIN, ys.min() / k - MARGIN, (ys.max() + 1) / k + MARGIN
+    return (math.floor(x0), math.floor(y0), math.ceil(x1 - math.floor(x0)), math.ceil(y1 - math.floor(y0)))
+
+
+def original_mask(item):
+    """The studio's drawing of the item as a mask: its asset svg (in the lab's units), white wherever it paints."""
+    import catalog_store
+    slot, name = item.split("/")
+    path = next(iter(sorted((catalog_store.assets() / slot).glob(name + ".*.svg"))), None)
+    if path is None:
+        return None
+    s = path.read_text(encoding="utf-8")
+    inner = re.sub(r"^.*?<svg[^>]*>|</svg>\s*$", "", s, flags=re.S)
+    return inner
+
+
+def alpha_render(svg_inner, box, scale):
+    x, y, w, h = box
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * scale)}" height="{round(h * scale)}" '
+           f'viewBox="{x} {y} {w} {h}">{svg_inner}</svg>')
+    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)[:, :, 3]
+
+
+# ---- the outline
+
+
+def outlines(visible):
+    """[(points (n, 2) px, is_hole, area px²)] of the mask's edges, outer edges and holes."""
+    cs, hier = cv2.findContours((visible > 128).astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    out = []
+    for c, hi in zip(cs, hier[0] if hier is not None else []):
+        if len(c) < 8:
+            continue
+        out.append((c[:, 0, :].astype(float), hi[3] >= 0, abs(cv2.contourArea(c))))
+    return out
+
+
+def resample(pts):
+    """The closed edge smoothed of its pixel steps, at STEP_PX between points."""
+    pts = np.stack([gaussian_filter1d(pts[:, 0], SMOOTH, mode="wrap"), gaussian_filter1d(pts[:, 1], SMOOTH, mode="wrap")], 1)
+    closed = np.vstack([pts, pts[:1]])
+    seg = np.linalg.norm(np.diff(closed, axis=0), axis=1)
+    s = np.concatenate([[0], np.cumsum(seg)])
+    n = max(8, int(s[-1] / STEP_PX))
+    t = np.linspace(0, s[-1], n, endpoint=False)
+    return np.stack([np.interp(t, s, closed[:, 0]), np.interp(t, s, closed[:, 1])], 1)
+
+
+def refine(p, im):
+    """Each point moved across the edge to where the drawn image is half covered: the pixels' own edge is in steps
+    (2.5° kinks every few pixels down a slanting side), the antialiased grey says where in the pixel the edge is."""
+    t = np.roll(p, -4, axis=0) - np.roll(p, 4, axis=0)
+    n = np.stack([-t[:, 1], t[:, 0]], 1) / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
+    offs = np.arange(-REFINE_PX, REFINE_PX + 1e-9, 0.25)
+    q = p[:, None, :] + n[:, None, :] * offs[None, :, None]
+    v = cv2.remap(im.astype(np.float32) / 255, q[..., 0].astype(np.float32), q[..., 1].astype(np.float32),
+                  cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE) - 0.5
+    out = p.copy()
+    for i in range(len(p)):
+        c = np.nonzero(np.sign(v[i, :-1]) != np.sign(v[i, 1:]))[0]
+        if not len(c):
+            continue
+        j = c[np.argmin(np.abs(offs[c] + 0.125))]
+        a, b = v[i, j], v[i, j + 1]
+        o = offs[j] + 0.25 * a / (a - b) if a != b else offs[j]
+        out[i] = p[i] + n[i] * o
+    return out
+
+
+def turn(p, w):
+    """Signed degrees the closed edge turns at each point, read w points each way."""
+    a, b = p - np.roll(p, w, axis=0), np.roll(p, -w, axis=0) - p
+    return np.degrees(np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(1)))
+
+
+def hidden_at(p, visible, alone):
+    """Each point of an edge made by something drawn over the outfit (the outfit goes on under it)."""
+    t = np.roll(p, -2, axis=0) - np.roll(p, 2, axis=0)
+    n = np.stack([-t[:, 1], t[:, 0]], 1) / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
+    h, w = visible.shape
+
+    def at(im, q):
+        xi, yi = np.clip(np.round(q[:, 0]).astype(int), 0, w - 1), np.clip(np.round(q[:, 1]).astype(int), 0, h - 1)
+        return im[yi, xi] > 128
+
+    a, b = p + n * HIDDEN_PX, p - n * HIDDEN_PX
+    out = np.where(at(visible, a), b.T, a.T).T  # the side off the outfit
+    return at(alone, out)
+
+
+def points(p, scale, hidden):
+    """[(index, degrees, hidden, off)] where the edge turns at a point (MIN_TURN; as much within TURN_SHORT as
+    TURN_LONG); off: lab the edge goes off the straight across it."""
+    ws, wl = max(2, round(TURN_SHORT * scale / STEP_PX)), max(3, round(TURN_LONG * scale / STEP_PX))
+    ts, tl = turn(p, ws), turn(p, wl)
+    mag = np.abs(ts)
+    found = []
+    n = len(p)
+    for i in np.nonzero(mag >= MIN_TURN)[0]:
+        lo, hi = i - ws, i + ws + 1
+        window = mag[np.arange(lo, hi) % n]
+        if mag[i] < window.max() or (mag[i] == window.max() and np.argmax(window) != ws):
+            continue  # not the most at this point
+        if np.sign(ts[i]) != np.sign(tl[i]) or abs(ts[i]) < POINT_RATIO * abs(tl[i]):
+            continue  # turning on past it: a curve
+        # how far the edge goes off the straight across it: a point a pen needs only past FIT_TOL. Read over as much
+        # of each side as runs straight (TURN_LONG to ARM_MAX): a small kink in a long straight side bends it visibly
+        arm = wl
+        while arm * 2 <= round(ARM_MAX * scale / STEP_PX) and arm * 2 < n // 3 and all(
+                _line_err(p[np.arange(i + a, i + b + 1) % n]) <= FIT_TOL * scale / 2 for a, b in ((-arm * 2, 0), (0, arm * 2))):
+            arm *= 2
+        if arm > wl:  # still a point read over the long arms: a curve turns on along them
+            a, b = p[i] - p[(i - arm) % n], p[(i + arm) % n] - p[i]
+            ta = math.degrees(math.atan2(a[0] * b[1] - a[1] * b[0], float(a @ b)))
+            if np.sign(ta) != np.sign(ts[i]) or abs(ts[i]) < POINT_RATIO * abs(ta):
+                continue
+        dev = _line_err(p[np.arange(i - arm, i + arm + 1) % n]) / scale
+        found.append((int(i), float(ts[i]), bool(hidden[np.arange(i - wl, i + wl + 1) % n].any()), dev))
+    return found
+
+
+# ---- tracing again: as few lines and Bezier curves as fit
+
+
+def _bez(c, t):
+    t = t[:, None]
+    return ((1 - t) ** 3) * c[0] + 3 * ((1 - t) ** 2) * t * c[1] + 3 * (1 - t) * t * t * c[2] + t ** 3 * c[3]
+
+
+def _line_err(P):
+    a, b = P[0], P[-1]
+    d = b - a
+    L = np.linalg.norm(d)
+    if L < 1e-9:
+        return np.linalg.norm(P - a, axis=1).max()
+    return np.abs((P[:, 0] - a[0]) * d[1] - (P[:, 1] - a[1]) * d[0]).max() / L
+
+
+def _fit_bez(P, t1, t2, u):
+    A1, A2 = t1[None, :] * (3 * (1 - u) ** 2 * u)[:, None], t2[None, :] * (3 * (1 - u) * u ** 2)[:, None]
+    C = np.array([[(A1 * A1).sum(), (A1 * A2).sum()], [(A1 * A2).sum(), (A2 * A2).sum()]])
+    base = _bez(np.array([P[0], P[0], P[-1], P[-1]]), u)
+    tmp = P - base
+    X = np.array([(A1 * tmp).sum(), (A2 * tmp).sum()])
+    det = np.linalg.det(C)
+    seg = np.linalg.norm(P[-1] - P[0])
+    if abs(det) > 1e-12:
+        a1, a2 = np.linalg.solve(C, X)
+    else:
+        a1 = a2 = seg / 3
+    if a1 < seg * 1e-6 or a2 < seg * 1e-6:
+        a1 = a2 = seg / 3
+    return np.array([P[0], P[0] + t1 * a1, P[-1] + t2 * a2, P[-1]])
+
+
+def _reparam(P, c, u):
+    d1 = 3 * np.diff(c, axis=0)
+    d2 = 2 * np.diff(d1, axis=0)
+    for _ in range(2):
+        q, t = _bez(c, u) - P, u[:, None]
+        q1 = ((1 - t) ** 2) * d1[0] + 2 * (1 - t) * t * d1[1] + t * t * d1[2]
+        q2 = (1 - t) * d2[0] + t * d2[1]
+        num, den = (q * q1).sum(1), (q1 * q1).sum(1) + (q * q2).sum(1)
+        u = np.clip(u - np.where(np.abs(den) > 1e-12, num / np.where(den == 0, 1, den), 0), 0, 1)
+    return u
+
+
+def _tangent(P, k, forward):
+    q = P[min(k, len(P) - 1)] - P[0] if forward else P[max(len(P) - 1 - k, 0)] - P[-1]
+    return q / max(np.linalg.norm(q), 1e-9)
+
+
+def trace(P, tol, k):
+    """[segment] tracing the open run P within tol: ("L", a, b) or ("C", c0, c1, c2, c3)."""
+    if len(P) < 3 or _line_err(P) <= tol:
+        return [("L", P[0], P[-1])]
+    t1, t2 = _tangent(P, k, True), _tangent(P, k, False)
+    return _trace(P, t1, t2, tol, k)
+
+
+def _trace(P, t1, t2, tol, k):
+    if len(P) < 3 or _line_err(P) <= tol:
+        return [("L", P[0], P[-1])]
+    d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    u = d / d[-1]
+    c = _fit_bez(P, t1, t2, u)
+    for _ in range(4):
+        err = np.linalg.norm(_bez(c, u) - P, axis=1)
+        if err.max() <= tol:
+            return [("C", *c)]
+        u = _reparam(P, c, u)
+        c = _fit_bez(P, t1, t2, u)
+    err = np.linalg.norm(_bez(c, u) - P, axis=1)
+    if err.max() <= tol:
+        return [("C", *c)]
+    s = int(np.clip(np.argmax(err[1:-1]) + 1, 2, len(P) - 3)) if len(P) > 5 else len(P) // 2
+    tc = P[max(s - k, 0)] - P[min(s + k, len(P) - 1)]
+    tc = tc / max(np.linalg.norm(tc), 1e-9)
+    return _trace(P[:s + 1], t1, tc, tol, k) + _trace(P[s:], -tc, t2, tol, k)
+
+
+# ---- one figure
+
+
+def facets(kinks, n, scale):
+    """The kinks of an edge, those in a row along it (FACET_RUN or more, FACET_GAP apart at most) as one: a curve
+    drawn as a polygon (각진 곡선), its corners all about one angle."""
+    out, run = [], []
+
+    def flush():
+        if len(run) >= FACET_RUN:
+            degs = [f["deg"] for _, f in run]
+            mid = run[len(run) // 2][1]
+            out.append({"kind": "각진 곡선", "at": mid["at"], "corners": len(run),
+                        "deg": [min(degs), max(degs)], "from": run[0][1]["at"], "to": run[-1][1]["at"]})
+        else:
+            out.extend(f for _, f in run)
+        run.clear()
+
+    for i, f in kinks:
+        if run and ((i - run[-1][0]) % n) * STEP_PX / scale > FACET_GAP:
+            flush()
+        run.append((i, f))
+    flush()
+    return out
+
+
+def joint(p, i, visible, bones, scale):
+    """The edge turns in at i where two bones' pieces meet (an arm across the body, the inside of a bent elbow): a
+    corner as drawn, not a kink. The line across the turn lies off the outfit, and each side's edge is another bone's."""
+    n, w = len(p), max(3, round(TURN_SHORT * scale / STEP_PX))
+    h, wd = visible.shape
+
+    def at(im, q):
+        return im[int(np.clip(round(q[1]), 0, h - 1)), int(np.clip(round(q[0]), 0, wd - 1))]
+
+    a, b = p[(i - w) % n], p[(i + w) % n]
+    if at(visible, (a + b) / 2) > 128:
+        return False  # turning out
+
+    def bone(j):
+        t = p[(j + 2) % n] - p[(j - 2) % n]
+        nrm = np.array([-t[1], t[0]]) / max(np.linalg.norm(t), 1e-9)
+        for side in (nrm, -nrm):
+            v = int(at(bones, p[j % n] + side * HIDDEN_PX))
+            if 0 < v < 250:
+                return round(v / 40)
+        return None
+
+    x, y = bone(i - w), bone(i + w)
+    return x is not None and y is not None and x != y
+
+
+def check(visible, alone, box, scale, bones=None):
+    """{"found": [...], "edges": [[segments]], "anchors": n} of a figure's masks (alone None: nothing hides it;
+    bones: each bone's pieces in their own grey)."""
+    x0, y0 = box[0], box[1]
+    lab = lambda q: [round((float(q[0]) + 0.5) / scale + x0, 3), round((float(q[1]) + 0.5) / scale + y0, 3)]
+    found, small, edges, anchors = [], [], [], 0
+    k = max(2, round(TURN_SHORT * scale / STEP_PX / 2))
+    for pts, hole, area in outlines(visible):
+        area_lab = area / scale ** 2
+        if area_lab <= (GAP if hole else SPECK):
+            if area_lab < CRUMB:
+                continue  # a speck of antialiasing
+            found.append({"kind": "틈" if hole else "조각", "at": lab(pts.mean(0)), "area": round(area_lab, 2)})
+            continue
+        p = refine(resample(pts), visible)
+        hidden = hidden_at(p, visible, alone) if alone is not None else np.zeros(len(p), bool)
+        pt = points(p, scale, hidden)
+        n = len(p)
+        kinks = []
+        for i, deg, hid, off in pt:
+            if hid or abs(deg) >= CORNER or (bones is not None and joint(p, i, visible, bones, scale)):
+                continue
+            f = {"kind": "꺾임", "at": lab(p[i]), "deg": round(abs(deg), 1), "off": round(off, 3)}
+            if off >= FIT_TOL:
+                kinks.append((i, f))
+            else:
+                small.append(f)
+        found += facets(kinks, n, scale)
+        # a pen sets a point only where the edge goes off its line by FIT_TOL: less is too small to see (small)
+        pt = [q for q in pt if q[3] >= FIT_TOL]
+        # two points close along the edge: a step or a bump
+        idx = [i for i, _, hid, _ in pt if not hid]
+        for a, b in zip(idx, idx[1:] + idx[:1]):
+            gap = ((b - a) % n) * STEP_PX / scale
+            if 0 < gap < STEP:
+                found.append({"kind": "턱", "at": lab(p[(a + ((b - a) % n) // 2) % n]),
+                              "length": round(gap, 2)})
+        # traced again: split at the points and where the hidden edges start and end
+        cuts = sorted({q[0] for q in pt} | {i for i in range(n) if hidden[i] != hidden[i - 1]})
+        if not cuts:
+            cuts = [0]
+        for a, b in zip(cuts, cuts[1:] + [cuts[0] + n]):
+            run = p[np.arange(a, b + 1) % n]
+            if hidden[(a + (b - a) // 2) % n]:
+                continue
+            segs = trace(run, FIT_TOL * scale, k)
+            anchors += len(segs)
+            edges.append([[s[0]] + [lab(q) for q in s[1:]] for s in segs])
+    return {"found": found, "small": small, "edges": edges, "anchors": anchors}
+
+
+def overlay(drawn, result, box, scale, path):
+    """The pose as drawn, faded, with its traced edges (blue), anchors (dots) and what was found (red)."""
+    x0, y0 = box[0], box[1]
+    d = ""
+    dots = ""
+    for edge in result["edges"]:
+        for s in edge:
+            pts = s[1:]
+            if s[0] == "L":
+                d += f"M{pts[0][0]} {pts[0][1]}L{pts[1][0]} {pts[1][1]}"
+            else:
+                d += f"M{pts[0][0]} {pts[0][1]}C{pts[1][0]} {pts[1][1]} {pts[2][0]} {pts[2][1]} {pts[3][0]} {pts[3][1]}"
+                dots += "".join(f'<circle cx="{q[0]}" cy="{q[1]}" r="0.12" fill="#7fd0ff"/>' for q in pts[1:3])
+            dots += f'<circle cx="{pts[0][0]}" cy="{pts[0][1]}" r="0.22" fill="#0050c8"/>'
+    marks = "".join(f'<circle cx="{f["at"][0]}" cy="{f["at"][1]}" r="1.6" fill="none" stroke="#ff2020" stroke-width="0.3"/>'
+                    for f in result["found"])
+    svg = (f'<rect x="{x0}" y="{y0}" width="{box[2]}" height="{box[3]}" fill="#fff"/><g opacity="0.35">{drawn}</g>'
+           f'<path d="{d}" fill="none" stroke="#0050c8" stroke-width="0.08"/>{dots}{marks}')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path), render_color(svg, box, 12))
+
+
+def poses_of(page, item):
+    tools = ROOT / "tools"
+    r = subprocess.run(["node", str(tools / "pose_rig_lab" / "outline_poses.js"), str(page), item],
+                       cwd=tools, capture_output=True, text=True, check=True)
+    out = json.loads(r.stdout)
+    if out["errors"]:
+        raise RuntimeError(f"{item}: the page failed: {out['errors']}")
+    return out["poses"]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("items", nargs="+", help="parts v2 outfits, e.g. top/top001")
+    ap.add_argument("--page", default=str(DEFAULT_PAGE))
+    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--poses", help="only these poses, comma separated")
+    args = ap.parse_args()
+    out = Path(args.out)
+    report = {}
+    for item in args.items:
+        rows = {}
+        orig = original_mask(item)
+        if orig is not None:
+            box = bbox(orig.replace("<svg", "<g").replace("</svg>", "</g>"))
+            box = box or (0, 0, 200, 280)
+            a = alpha_render(orig, box, SCALE)
+            res = check(a, None, box, SCALE)
+            overlay(orig, res, box, SCALE, out / item / "원본.png")
+            rows["원본"] = res
+        for pose, figs in poses_of(Path(args.page).resolve(), item).items():
+            if args.poses and pose not in args.poses.split(","):
+                continue
+            box = bbox(figs["alone"])
+            if box is None:
+                continue
+            res = check(render(figs["visible"], box, SCALE), render(figs["alone"], box, SCALE), box, SCALE,
+                        render(figs["bones"], box, SCALE))
+            overlay(figs["drawn"], res, box, SCALE, out / item / f"{pose}.png")
+            rows[pose] = res
+        report[item] = rows
+        for pose, res in rows.items():
+            kinds = {}
+            for f in res["found"]:
+                kinds[f["kind"]] = kinds.get(f["kind"], 0) + 1
+            print(f"{item:12} {pose:6} 점 {res['anchors']:4}  " + ("  ".join(f"{k} {v}" for k, v in kinds.items()) or "문제 없음"))
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
