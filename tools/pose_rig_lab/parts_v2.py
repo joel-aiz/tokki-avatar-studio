@@ -26,7 +26,7 @@ from catalog_model import Catalog  # noqa: E402
 NS = "{http://www.w3.org/2000/svg}"
 LAB = (0.3665, 0.1116, 0.0956)  # studio canvas -> lab: scale, x, y (the studio face's xform, studio_motions.py)
 FAR = 400.0                      # canvas px: "off the arm" for the half planes cutting at the elbow
-CAP_STEPS = 24
+CIRCLE_K = 0.5522847  # a quarter circle's Bezier handles, × the radius
 TORSO, ARM_L, ARM_R = "1", "2", "3"
 
 
@@ -35,10 +35,16 @@ def lab(p):
 
 
 def circle(c, r):
+    """A round circle: four Bezier quarters. A 24-sided polygon stood for it, and an elbow bent past its cut showed
+    the polygon's corners round it, 15° each (the outline check: 각진 곡선)."""
+    k = r * CIRCLE_K
+    x, y = float(c[0]), float(c[1])
     p = pathops.Path()
-    for k in range(CAP_STEPS):
-        a = 2 * np.pi * k / CAP_STEPS
-        (p.moveTo if k == 0 else p.lineTo)(c[0] + r * np.cos(a), c[1] + r * np.sin(a))
+    p.moveTo(x + r, y)
+    p.cubicTo(x + r, y + k, x + k, y + r, x, y + r)
+    p.cubicTo(x - k, y + r, x - r, y + k, x - r, y)
+    p.cubicTo(x - r, y - k, x - k, y - r, x, y - r)
+    p.cubicTo(x + k, y - r, x + r, y - k, x + r, y)
     p.close()
     return p
 
@@ -242,10 +248,11 @@ def shoulder_cuts(geo, torso, outlines=None):
 EDGE_TOL = 0.3     # canvas px: a sleeve's edge is straight while its rows stay this near the line fitted to them
 EDGE_STEP = 0.05   # share of the upper arm between the rows read across the sleeve
 EDGE_MIN = 5       # rows at least of a straight edge
+CUT_PAST = 0.5     # canvas px past a sleeve's edge: the torso there, the edge is the studio's cut along it
 UPPER_PAST = 1.3   # share of the upper arm, from the elbow, the cut past the sleeve's inner edge runs up to
 
 
-def upper_edges(base, e, s, h, n):
+def upper_edges(base, e, s, h, n, torso=None):
     """(lo, hi): the sleeve's two edges as lines d = c0 + c1·t across the arm (n) over t from the elbow (0) to the
     shoulder joint (1, the hand at minus the forearm's length), each fitted to the longest stretch of it that runs
     straight, down the whole sleeve: the upper sleeve's inner edge is often not its own (top016's hugs the body's side,
@@ -258,8 +265,13 @@ def upper_edges(base, e, s, h, n):
         band = op(base, splitting._polygon([p + n * FAR + axis * 0.2, p - n * FAR + axis * 0.2,
                                             p - n * FAR - axis * 0.2, p + n * FAR - axis * 0.2]), pathops.PathOp.INTERSECTION)
         pts = np.array([q for _, qs in band for q in qs], float)
-        rows.append(((pts - p) @ n).min() if len(pts) else np.nan)
-        rows[-1] = (rows[-1], ((pts - p) @ n).max() if len(pts) else np.nan)
+        lo, hi = (((pts - p) @ n).min(), ((pts - p) @ n).max()) if len(pts) else (np.nan, np.nan)
+        # an edge the studio cut along the torso (the torso just past it) is not the sleeve's: top016's inner edge
+        # followed the body's side and its hem band's step, the sleeve's own edge showing only below that, by the cuff
+        if torso is not None:
+            lo = np.nan if torso.contains(tuple(p + n * (lo - CUT_PAST))) else lo
+            hi = np.nan if torso.contains(tuple(p + n * (hi + CUT_PAST))) else hi
+        rows.append((lo, hi))
     rows = np.array(rows)
     out, ends = [], []
     for k in (0, 1):
@@ -406,7 +418,7 @@ def convert(cat, head_box, slot, item):
             reach = mid_e - axis * np.linalg.norm(e - s)  # to the shoulder joint: higher showed over the shoulder
             sl["strip"] = splitting._polygon([mid_e + n * half_e, mid_e - n * half_e, reach - n * half_e, reach + n * half_e])
             sl["half"], sl["mid"] = half_e, mid_e
-            edges = upper_edges(base, e, s, h, n)
+            edges = upper_edges(base, e, s, h, n, torso)
             if edges:
                 # the strip along the sleeve's own edges, carried on straight to the shoulder joint: at the elbow's
                 # width it met the drawn sleeve (0.6px wider up the arm, top001) in a kink and a step under the arm
@@ -415,6 +427,10 @@ def convert(cat, head_box, slot, item):
                 (lo, hi), ends = edges
                 P = lambda t, d: e + (s - e) * t + n * (d[0] + d[1] * t)  # noqa: E731
                 sl["strip"] = splitting._polygon([P(0, hi), P(0, lo), P(1, lo), P(1, hi)])
+                # those edges for the page's round at a bent elbow (elbowFillet): each through the elbow's cut (t 0),
+                # up to the shoulder (t 1) and down to the hand (t -1)
+                for key, k in (("edgeLo", lo), ("edgeHi", hi)):
+                    sleeves[side][key] = [lab(P(0, k)), lab(P(1, k)), lab(P(-1, k))]
                 body_side = n @ (np.array([rig.geometry["torso_x"], e[1]]) - e) > 0
                 inner, sign = (hi, 1) if body_side else (lo, -1)
                 a, b = P(0, inner), P(UPPER_PAST, inner)
@@ -424,6 +440,24 @@ def convert(cat, head_box, slot, item):
                 t_end = min(ends)
                 if t_end < 0:
                     sl["fore_fill"] = splitting._polygon([P(t_end, hi), P(t_end, lo), P(0, lo), P(0, hi)])
+                    # there the sleeve is the fill alone: the studio's cut along the body stood out of it too (top016's
+                    # step at the hem band's top, a tooth under the forearm raised)
+                    a0, a1 = e + (s - e) * t_end, e
+                    sl["fore_slab"] = splitting._polygon([a0 + n * FAR, a0 - n * FAR, a1 - n * FAR, a1 + n * FAR])
+                elif t_end > 0:
+                    # both edges straight on up the upper arm: the upper sleeve that far is the strip alone. Drawn a
+                    # hair past the lines there, its corner at the elbow's cut met the bent elbow's round (touching
+                    # the lines) in a kink (top001, 동작01)
+                    a0, a1 = e, e + (s - e) * min(t_end, 1.0)
+                    sl["upper_slab"] = splitting._polygon([a0 + n * FAR, a0 - n * FAR, a1 - n * FAR, a1 + n * FAR])
+                # the shoulder's round between the lines, as wide as they are apart: from the sleeve drawn, it met
+                # them in a kink under the arm raised (동작03)
+                t1 = 1.0 - 1.0 / np.linalg.norm(s - e)
+                mid = ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2)
+                # (its radius square to them: across the arm, as they slant, it stood past them by the joint)
+                c = P(t1, mid)
+                off = lambda a, b: abs((b - a) @ np.array([-(c - a)[1], (c - a)[0]])) / np.linalg.norm(b - a)  # noqa: E731
+                sl["shoulder"] = (c, min(off(P(0, k), P(1, k)) for k in (lo, hi)))
         sleeve[side] = sl
 
     def arm_piece(sd, shape, is_base):
@@ -438,19 +472,19 @@ def convert(cat, head_box, slot, item):
         cap, upper_cap, fore_cap = sl["cap"], pathops.Path(), pathops.Path()
         if is_base:
             if sl.get("fore_fill") is not None and not splitting._empty(fore):
-                fore = op(fore, sl["fore_fill"], U)
-            if cap is not None:  # both halves drawn on round past the elbow, under each other
-                if not splitting._empty(upper):
-                    upper, upper_cap = op(upper, op(cap, sl["up"], I), U), op(cap, sl["fore"], I)
-                if not splitting._empty(fore):
-                    fore, fore_cap = op(fore, op(cap, sl["fore"], I), U), op(cap, sl["up"], I)
+                fore = op(op(fore, sl["fore_slab"], pathops.PathOp.DIFFERENCE), sl["fore_fill"], U)
+            # no round at the elbow: the page fills a bent elbow's outside with a round touching both halves' edges
+            # (rigSvg, elbowFillet). A circle on the elbow met edges not as wide as it, nor parallel to the arm, in a
+            # kink (7°) or a tooth, or left the cut's corner out bent far (top016)
             if sl["strip"] is not None and not splitting._empty(upper):
+                if sl.get("upper_slab") is not None:
+                    upper = op(upper, sl["upper_slab"], pathops.PathOp.DIFFERENCE)
                 upper = op(upper, sl["strip"], U)
             if not splitting._empty(upper):
-                top = span_across(upper, sl["s"] + sl["axis"] * 1.0, sl["axis"])
+                top = sl.get("shoulder") or span_across(upper, sl["s"] + sl["axis"] * 1.0, sl["axis"])
                 if top:  # the shoulder: round under the torso, so the arm turning out shows no corner
                     upper = op(upper, circle(top[0], top[1]), U)
-            return {"upper": upper, "fore": fore, "upperCap": upper_cap, "foreCap": fore_cap}
+            return {"upper": upper, "fore": fore}
         if cap is not None:  # a stripe across the elbow: plain in the caps it broke off at the cut (top005)
             upper_cap, fore_cap = op(shape, op(cap, sl["fore"], I), I), op(shape, op(cap, sl["up"], I), I)
         if sl["strip"] is not None and not splitting._empty(upper):
@@ -501,7 +535,9 @@ def convert(cat, head_box, slot, item):
         is_base = shape is sleeve[sd]["base"]
         for half, part in arm_piece(sd, shape, is_base).items():
             if not splitting._empty(part):
-                pieces.append({"bone": half.replace("Cap", "") + sd, "d": part, **paint, **({"capPast": True} if "Cap" in half else {})})
+                # the base marked: the page keeps the patterns' caps past the elbow's cut on it (elbowFillet)
+                flag = {"capPast": True} if half.endswith("Cap") else {"base": True} if is_base else {}
+                pieces.append({"bone": half.replace("Cap", "") + sd, "d": part, **paint, **flag})
         if is_base and not splitting._empty(fore_part := arm_piece(sd, shape, True)["fore"]):
             # the forearm sleeve's outline, as the studio's front copies' (auto_rig.ARM_FRONT_LINE): the page draws it
             # behind the forearm come in front. Not round the elbow's cap: it showed a circle drawn on the elbow

@@ -114,6 +114,49 @@ function worlds(st, useOff) {
   BONES.forEach(place);
   return W;
 }
+// The elbow filled. A bent elbow's outside, rounded: on each side of the sleeve where the forearm turns away, the corner between the
+// upper arm's edge and the forearm's (each from the elbow's cut, extended till they meet) filled by a round touching
+// both, as far from where they meet as the nearer cut corner, on to the farther along its edge (world coordinates: path data, one per shape).
+// The round meets both edges along them: a circle on the elbow met edges not as wide as it, nor parallel to the arm,
+// in a kink (7°) or a tooth, and laid with each half was an ellipse (the outline check, top001·top016)
+function elbowFillet(W, edges) {
+  if (!edges) return [];
+  const sd = edges.side, U = W["upper" + sd], F = W["fore" + sd];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const cross = (a, b) => a[0] * b[1] - a[1] * b[0], unit = (a) => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l]; };
+  const at = (p, d, t) => [p[0] + d[0] * t, p[1] + d[1] * t];
+  const d = [];  // each shape its own path: one path's shapes turning opposite ways left a hole where they overlap
+  for (const e of edges.lines) {
+    const u0 = apply(U, e.u0), u = unit(sub(apply(U, e.u1), u0)), f0 = apply(F, e.f0), f = unit(sub(apply(F, e.f1), f0));
+    const other = edges.lines.find((o) => o !== e), c = apply(U, other.u0);
+    const out = unit(sub(u0, at(c, u, dot(sub(u0, c), u))));  // this side, off the arm
+    if (dot(f, out) > -1e-3) continue;  // the forearm turns toward this side, or the arm is straight: no gap here
+    // where the two edges, carried on past the cut, meet: u0 - a·u = f0 - b·f
+    const den = cross(f, u);
+    if (Math.abs(den) < 1e-6) continue;
+    const g = sub(u0, f0), a = cross(f, g) / den, b = cross(u, g) / den;
+    if (!(a > 0 && b > 0)) continue;
+    // touching both as far from their meeting as the nearer cut corner: on to the farther along its edge
+    const x = at(u0, u, -a), len = Math.min(a, b), tu = at(x, u, len), tf = at(x, f, len);
+    const half = Math.acos(Math.max(-1, Math.min(1, dot(u, f)))) / 2, r = len * Math.tan(half);
+    const sweep = cross(sub(tu, x), sub(tf, x)) > 0 ? 0 : 1;
+    // from the middle of the upper arm's cut to the middle of the forearm's: closed at one, a sliver between the two showed
+    const mu = at(u0, sub(c, u0), 0.5), cf = apply(F, other.f0), mf = at(f0, sub(cf, f0), 0.5);
+    const P = (q) => `${f6(q[0])} ${f6(q[1])}`;
+    d.push(`M${P(mu)}L${P(u0)}L${P(tu)}A${f6(r)} ${f6(r)} 0 0 ${sweep} ${P(tf)}L${P(f0)}L${P(mf)}Z`);
+  }
+  // and inside, the skin arm's round at the elbow covered (past each half's cut it showed through, a wedge or a half
+  // disc of skin), no wider than the skin arm: the sleeve reaches SLEEVE_OVER past it, so the outline is the sleeve's
+  // and short of each half's edges: the lines' middle lies a little off the skin arm's (0.2, top001), and a round as
+  // wide as the skin arm stood past an edge, a kink by the bent elbow (동작01)
+  const c = apply(F, RIG.pivots["fore" + sd]);
+  const off = (p, a, b) => { const t = unit(sub(b, a)); return Math.abs(cross(t, sub(p, a))); };
+  const r = Math.min(edges.skin + SLEEVE_OVER / 2, ...edges.lines.flatMap((e) =>
+    [off(c, apply(U, e.u0), apply(U, e.u1)), off(c, apply(F, e.f0), apply(F, e.f1))]).map((v) => v - ELBOW_INSIDE));
+  d.push(`M${f6(c[0] + r)} ${f6(c[1])}A${f6(r)} ${f6(r)} 0 1 0 ${f6(c[0] - r)} ${f6(c[1])}A${f6(r)} ${f6(r)} 0 1 0 ${f6(c[0] + r)} ${f6(c[1])}Z`);
+  return d;
+}
+
 function rigSvg(st) {
   const W = worlds(st, $("useOffsets").checked);
   const FM = st.face ? faceMarkup(st.face) : null;
@@ -152,9 +195,20 @@ function rigSvg(st) {
           .map((o) => v2[o].replace(/transform="matrix\(/g, `transform="matrix(${W[o].map(f6).join(" ")}) matrix(`)).join("");
         line = `<defs><clipPath id="${id}">${under}</clipPath></defs><g clip-path="url(#${id})">${at(b, v2["line:" + b])}</g>`;
       }
-      return b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + at(b, v2[b]);
+      // marked for the outline check (tools/pose_rig_lab/outline_check.py: the outfit's pieces, apart from the body)
+      const sd = b[b.length - 1], round = b === "torso" ? [] : elbowFillet(W, v2["elbow" + sd]);  // with both halves: the skin of the arm drawn between them
+      const fill = round.map((d) => `<path d="${d}"${v2["paint:" + sd] || ""}/>`).join("");
+      return `<g data-v2="${b}">${b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + fill + at(b, v2[b])}</g>`;
     }
     return b ? at(b, (FM && FM[id]) || MARKUP[id]) : MARKUP[id]; };
+  // each arm bone's patterns' caps past the elbow's cut kept on the sleeve: its base pieces and the elbow's round, in
+  // the bone's own space (v2Placed)
+  if (v2) for (const b of ["upperL", "upperR", "foreL", "foreR"]) {
+    const sd = b[b.length - 1], into = inv(W[b]), round = elbowFillet(W, v2["elbow" + sd]);
+    const base = ["upper" + sd, "fore" + sd].map((o) => (v2["base:" + o] || "").replace(/transform="matrix\(/g,
+      `transform="matrix(${mul(into, W[o]).map(f6).join(" ")}) matrix(`)).join("");
+    s += `<defs><clipPath id="v2-cap-${b}">${base}${round.map((d) => `<path transform="matrix(${into.map(f6).join(" ")})" d="${d}"/>`).join("")}</clipPath></defs>`;
+  }
   const sf = st.studio && STUDIO_FACE && STUDIO_FACE.motions[st.studio.name];
   const faceLayer = (layer) => sf && sf.layers[layer] ?
     `<g transform="matrix(${mul(W.head, mul(studioTurn(st.face), STUDIO_FACE.xform)).map(f6).join(" ")})" fill="none">${studioFaceAt(sf, layer, st.studio.t)}</g>` : "";
@@ -509,6 +563,7 @@ function armAxis(id, toward) {
   return { d, half, hand: [d[0] * t - d[1] * mid, d[1] * t + d[0] * mid] };
 }
 const SLEEVE_OVER = 0.3;  // px a sleeve reaches past the skin arm's edge each side (no skin hairline along it)
+const ELBOW_INSIDE = 0.05;  // px the elbow's inner round keeps inside the sleeve's edges (elbowFillet)
 const SKIN_FORE = { L: "body", R: "body_2" };  // the base's skin forearms (with the hand)
 // the torso's hem band bent by weights (as the studio bends arms and legs), so the shirt runs on into the trousers
 // whatever the torso, the pelvis and the thighs do: above HEM_BAND px over the waist joint a point follows the torso;
@@ -520,7 +575,7 @@ const SKIN_FORE = { L: "body", R: "body_2" };  // the base's skin forearms (with
 // Tried and dropped: a lift by the thighs alone, the hem cut in strips turned or sheared (a V at the middle, wings past
 // the sides, a pointed hem); it also left the seam broken where the torso leans or a thigh turns a little.
 const HEM_BAND = 10, HEM_THIGH = 0.5, HEM_STEP = 0.5, HEM_EXT = 3, SEAM_EXT = 4, SEAM_RAMP = 3, SEAM_TOL = 0.3;
-const PROFILE_STEP = 0.05, PROFILE_TOL = 0.05;  // px: a side's drawn shape read down, and kept to this near
+const PROFILE_STEP = 0.01, PROFILE_TOL = 0.005;  // px: a side's drawn shape read down, and kept to this near (0.05: a round corner showed in straight pieces, 25° apart: the outline check, top016)
 // a polyline kept to the points it turns at: none dropped farther than tol px from the line through those kept around it
 function simplify(pts, tol) {
   if (pts.length < 3) return pts;
@@ -716,12 +771,26 @@ function v2Placed(item) {
     // the forearm, the forearm's not), so a straight arm shows the stripes in it on the other half's (top005, 베이직)
     place["capupper" + side] = turn(sl.foreDir ?? dirOf(j.shoulder, j.elbow), dirOf([0, 0], lin(W["upper" + side], axis)), long);
     place["capfore" + side] = turn(sl.foreDir ?? dirOf(j.elbow, j.hand), dirOf([0, 0], lin(W["fore" + side], axis)));
+    // the sleeve's two edges through the elbow, each half's in its bone (elbowFillet rounds a bent elbow's outside on
+    // them): the upper arm's from the cut up, the forearm's from the cut down
+    if (sl.edgeLo && sl.edgeHi) {
+      const mu = mul(inv(W["upper" + side]), place["upper" + side]), mf = mul(inv(W["fore" + side]), place["fore" + side]);
+      out["elbow" + side] = { side, skin: half, lines: [sl.edgeLo, sl.edgeHi].map(([e0, eUp, eDown]) =>
+        ({ u0: apply(mu, e0), u1: apply(mu, eUp), f0: apply(mf, e0), f1: apply(mf, eDown) })) };
+    }
   }
   for (const p of item.pieces) {
     const m = mul(inv(W[p.bone]), place[(p.capPast ? "cap" : "") + p.bone]);
     const paint = ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("");
     const key = p.frontLine ? "line:" + p.bone : p.bone;  // a forearm's outline: drawn only when it comes in front
-    out[key] = (out[key] || "") + `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}/>`;
+    const path = `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}/>`;
+    // a pattern's cap past the elbow's cut kept on the sleeve (its base and the elbow's round, v2-cap-<bone>): laid as
+    // the other half is, it stood out past the base round a bent elbow (top005's stripes)
+    out[key] = (out[key] || "") + (p.capPast ? `<g clip-path="url(#v2-cap-${p.bone})">${path}</g>` : path);
+    if (p.base) {
+      out["base:" + p.bone] = (out["base:" + p.bone] || "") + path;
+      if (!out["paint:" + p.bone[p.bone.length - 1]]) out["paint:" + p.bone[p.bone.length - 1]] = `${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}`;
+    }
   }
   // the torso's side outlines' strips, laid as its pieces (rigSvg: an outline shows only over the arms)
   if ((item.outlineStrips || []).length) {
@@ -738,7 +807,7 @@ function outfitV2() {
   if (!id || !V2_PLACED[id]) return null;
   if (v2Cache && v2Cache.id === id && v2Cache.color === color) return v2Cache.v;
   const v = Object.fromEntries(Object.entries(V2_PLACED[id]).map(([b, m]) => [b,
-    color ? m.replace(/ fill="[^"]*"([^>]*data-color=)/g, ` fill="${color}"$1`) : m]));
+    color && typeof m === "string" ? m.replace(/ fill="[^"]*"([^>]*data-color=)/g, ` fill="${color}"$1`) : m]));
   v2Cache = { id, color, v };
   return v;
 }
