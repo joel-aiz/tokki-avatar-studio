@@ -25,7 +25,8 @@ BASE = "베이직"
 OUT = ROOT / "catalog" / "rig_test" / "index.html"
 FACE = ROOT / "build" / "rig_test_studio_motions.json"  # the studio's motions as last exported (--page-only reads it)
 PARTS_V2 = ROOT / "build" / "rig_test_parts_v2.json"     # the outfits converted to parts v2 (parts_v2.py), as last made
-V2_ITEMS = ["top/top001", "top/top005", "top/top016"]                                # the outfits worn as parts v2
+V2_ITEMS = ["top/top001", "top/top005", "top/top016",                                # the outfits worn as parts v2
+            "bottom/bottom002", "bottom/bottom009", "bottom/bottom024", "bottom/bottom001", "bottom/bottom004"]
 
 
 def studio_motions():

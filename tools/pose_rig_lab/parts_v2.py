@@ -600,7 +600,13 @@ def convert(cat, head_box, slot, item):
 def main(out, keys):
     cat = Catalog()
     head_box = catalog_rig.reference_head_box(cat)
-    items = [convert(cat, head_box, *k.split("/", 1)) for k in keys]
+    items = [convert(cat, head_box, *k.split("/", 1)) for k in keys if not k.startswith("bottom/")]
+    bottoms = [k for k in keys if k.startswith("bottom/")]
+    if bottoms:  # a bottom on the lab's legs (parts_v2_legs.py), and the body's skin legs to show below shorts
+        import parts_v2_legs
+        lab = parts_v2_legs.lab_legs()
+        items += [parts_v2_legs.convert(cat, head_box, "base", "-", lab)]
+        items += [parts_v2_legs.convert(cat, head_box, *k.split("/", 1), lab) for k in bottoms]
     Path(out).write_text(json.dumps(items, ensure_ascii=False))
     for it in items:
         print(it["id"], {b: sum(p["bone"] == b for p in it["pieces"]) for b in sorted({p["bone"] for p in it["pieces"]})})

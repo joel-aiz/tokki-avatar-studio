@@ -8,7 +8,9 @@ const puppeteer = require('puppeteer-core');
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SHAPES = 'path,circle,ellipse,rect,polygon,polyline,line,use,text,image';
-const BONE_GREY = { torso: 50, upperL: 90, upperR: 130, foreL: 170, foreR: 210 };
+// (a bottom's bones take the same greys: one outfit is checked at a time, the other the sample's)
+const BONE_GREY = { torso: 50, upperL: 90, upperR: 130, foreL: 170, foreR: 210,
+  pelvis: 50, thighL: 90, thighR: 130, calfL: 170, calfR: 210 };
 
 async function main() {
   const [file, outfit] = process.argv.slice(2);
@@ -23,7 +25,7 @@ async function main() {
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('file://' + file);
     const out = await page.evaluate(async (outfit, SHAPES, BONE_GREY) => {
-      const sel = document.getElementById('outfitV2');
+      const sel = document.getElementById(outfit.startsWith('bottom/') ? 'outfitV2Bottom' : 'outfitV2');
       if (![...sel.options].some((o) => o.value === outfit)) throw new Error('no such outfit: ' + outfit);
       sel.value = outfit;
       sel.dispatchEvent(new Event('input'));
