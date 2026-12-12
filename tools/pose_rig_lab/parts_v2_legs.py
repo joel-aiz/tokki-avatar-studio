@@ -33,6 +33,8 @@ SEAM_NEAR = 0.6   # lab: the seam's half on a leg shows only this near the other
 SHOE_IN = 2.0     # lab: the skin leg reaches this far into the lab's shoe
 HIP_ROUND = 0.6  # the hip's flare: 0 starts flat at the waist (a hip like a shoulder), 1 at once (pelvis_warp).
 # (1 stood the shorts' waist corner out in a point, 34°)
+SKIN_S = 1.0  # the skin legs across: as drawn (widened by the hips' S like the bottom, ~1.5, they stood as thick as the
+# lab's trousers' legs below shorts, 18 for the studio's 12)
 LAB_WAIST = 176.6  # lab: the top of the lab's own trousers (its pelvis piece): the skin's hips are warped from here
 I, U, D = pathops.PathOp.INTERSECTION, pathops.PathOp.UNION, pathops.PathOp.DIFFERENCE
 
@@ -216,6 +218,9 @@ def convert(cat, head_box, slot, item, lab):
     _, rig, _, owned = pv.catalog_rig.item_rig(cat, slot, item, head_box)
     geo = rig.geometry
     maps, cs = leg_maps(geo, lab)
+    if slot == "base":
+        for mp in maps.values():
+            mp["S"] = SKIN_S
     cl = lab["cx"]
     drawn = [(to_lab(s), paint, region, cut) for s, paint, region, cut in pv.drawn_paths(rig, owned)
              if region in (TORSO, LEG_L, LEG_R)]
