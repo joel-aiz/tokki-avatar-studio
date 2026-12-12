@@ -49,7 +49,10 @@
         색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
         <option value="#E0483E">빨강</option><option value="#3E9E5A">초록</option><option value="#F2C230">노랑</option>
         <option value="#2E2E2E">검정</option></select></label>
-      <label class="c">하의 <select id="outfitV2Bottom"></select></label>
+      <label class="c">하의 <select id="outfitV2Bottom"></select>
+        엉덩이 폭 <select id="hipMode"><option value="">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
+        <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select>
+        <span id="hipSaved" style="color:#888;font-size:12px"></span></label>
     </div>
   </div>
   <div class="card" style="max-width:560px">
@@ -880,9 +883,16 @@ function pelvisMove(W, L) {
   // 8px a lifted knee's slide up (12.9px) folded the pelvis over itself, over PELVIS_BAND + THIGH_BAND it does not)
   const P = A("pelvis"), T = { L: A("thighL"), R: A("thighR") };
   const ease = (v) => { const c = Math.min(1, Math.max(0, v)); return c * c * (3 - 2 * c); };
+  // 엉덩이 폭 1 (hipFit): narrowed across to the hem's width at its corner and above, eased back out to as now at the crotch
+  const fit = L.fit, narrow = (q) => {
+    const [x, y] = q, k = fit && y < yc ? fit[x < cx ? "L" : "R"] : 1;
+    if (k >= 1) return q;
+    const g = y <= fit.y ? k : 1 + (k - 1) * (1 - ease((y - fit.y) / (yc - fit.y)));
+    return [cx + (x - cx) * g, y];
+  };
   // q: a point at rest (the rest's coordinates); sd: its thigh (else by its side)
-  return (q, sd) => {
-    const [x, y] = q, s = sd || (x < cx ? "L" : "R");
+  return (q0, sd) => {
+    const q = narrow(q0), [x, y] = q, s = sd || (x < cx ? "L" : "R");
     let w = 1;
     if (y < bot) {
       const h = ease(Math.abs(x - cx) / PELVIS_MID), u = ease((y - yc) / THIGH_BAND);
@@ -988,10 +998,31 @@ function legPlaced(item) {
   return out;
 }
 const LEGS_PLACED = Object.fromEntries((PARTS_V2 || []).filter((it) => it.kind).map((it) => [it.id, legPlaced(it)]));
+// 엉덩이 폭: each bottom's own choice, as the designer picked it (tools/pose_rig_lab/hip_widths.json, built in; the studio's
+// /api/rig-test/hips reads and writes it: opened elsewhere, or in the app, the choices are only shown). half, orig:
+// converted so (parts_v2_legs.SPREADS, the ids' #mode, the skin legs as well); match: the hips as now, narrowed where
+// the worn top's hem meets them (hipFit)
+const HIP_WIDTHS = /*HIP_WIDTHS*/null;
+let hipModes = { ...(HIP_WIDTHS || {}) }, hipSaving = false;
 // the bottom chosen and the skin legs under it, or null for the sample's trousers
 function bottomV2() {
   const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
-  return id && LEGS_PLACED[id] ? { bottom: LEGS_PLACED[id], skin: LEGS_PLACED["base/legs"] || {} } : null;
+  if (!id || !LEGS_PLACED[id]) return null;
+  const mode = hipModes[id] || "", sfx = mode === "half" || mode === "orig" ? "#" + mode : "";
+  const bottom = LEGS_PLACED[id + sfx] || LEGS_PLACED[id];
+  const top = $("outfitV2").value && (PARTS_V2 || []).find((it) => it.id === $("outfitV2").value);
+  const fit = mode === "match" && top ? hipFit(top.hemSide, (PARTS_V2.find((it) => it.id === id) || {}).pelvisRows, bottom.crotch) : null;
+  return { bottom: fit ? { ...bottom, fit } : bottom, skin: LEGS_PLACED["base/legs" + sfx] || LEGS_PLACED["base/legs"] || {} };
+}
+// where the top's hem's side corner (at rest) is over the bottom's pelvis and the pelvis there is wider than the hem:
+// each side's share of its width to keep at that height ({y, L, R}, ≤ 1), or null
+function hipFit(hem, rows, crotch) {
+  if (!hem || !rows || !rows.length || hem[0] <= rows[0][0] || hem[0] >= crotch) return null;
+  const i = rows.findIndex((r) => r[0] >= hem[0]), [a, b] = [rows[Math.max(0, i - 1)], rows[i]];
+  const t = b[0] > a[0] ? (hem[0] - a[0]) / (b[0] - a[0]) : 0, cx = RIG.pivots.torso[0];
+  const x0 = a[1] + (b[1] - a[1]) * t, x1 = a[2] + (b[2] - a[2]) * t;
+  const fit = { y: hem[0], L: Math.min(1, (cx - hem[1]) / (cx - x0)), R: Math.min(1, (hem[2] - cx) / (x1 - cx)) };
+  return fit.L < 1 || fit.R < 1 ? fit : null;
 }
 // the outfit chosen ({bone: markup}) with the chosen color on its data-color paths, or null for the sample's shirt
 let v2Cache = null;
@@ -1006,8 +1037,28 @@ function outfitV2() {
 }
 if ($("outfitV2")) {
   $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => `<option value="${it.id}">${it.id} (파츠 v2)</option>`).join("");
-  $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom").map((it) => `<option value="${it.id}">${it.id} (파츠 v2)</option>`).join("");
-  for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom"]) $(id).addEventListener("input", () => { if (!playing) draw(); });
+  $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id} (파츠 v2)</option>`).join("");
+  $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipModes[$("outfitV2Bottom").value] || ""; });
+  $("hipMode").addEventListener("input", () => {
+    const id = $("outfitV2Bottom").value, mode = $("hipMode").value;
+    if (!id) return;
+    if (mode) hipModes[id] = mode; else delete hipModes[id];
+    if (!hipSaving) return;
+    $("hipSaved").textContent = "저장 중…";
+    fetch("/api/rig-test/hips", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: id, mode }) })
+      .then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.error || r.status); return d; }))
+      .then(() => { $("hipSaved").textContent = "저장됨"; })
+      .catch((e) => { $("hipSaved").textContent = "저장 못 함: " + e.message; });
+  });
+  fetch("/api/rig-test/hips").then((r) => r.ok ? r.json() : Promise.reject())
+    .then((got) => {
+      hipModes = got.saved || {}; hipSaving = !!got.canSave;
+      if (!hipSaving) $("hipSaved").textContent = "보기만(앱에서는 저장하지 않음)";
+      $("hipMode").value = hipModes[$("outfitV2Bottom").value] || "";
+      if (!playing) draw();
+    })
+    .catch(() => { $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
+  for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom", "hipMode"]) $(id).addEventListener("input", () => { if (!playing) draw(); });
 }
 // poses made with the rig (no designer file): arms crossed. The upper arms stay by the body and the forearms lie
 // level below the chest so the hands pass the middle (folded more than ~140° the hands only rise to the chest);

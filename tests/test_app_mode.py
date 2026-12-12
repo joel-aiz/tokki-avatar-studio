@@ -37,7 +37,8 @@ ALSO_BLOCKED = [("POST", "/api/check-ignores"), ("GET", "/api/models"), ("GET", 
 # item editor · 리깅 · 히스토리, the 카탈로그 menu and 설정): GETs answer 200, the POSTs are asked with nothing to do
 # (a refusal of 400 is an answer of the studio, 404 is the app's)
 KEPT_GETS = ["/app-mode.js", "/viewer.html", "/api/catalogs", "/api/manifest", "/api/sets", "/api/motion-types",
-             "/api/rig/options", "/api/jobs", "/api/motion-ai/settings", "/api/motion-drafts", "/api/item-drafts"]
+             "/api/rig/options", "/api/jobs", "/api/motion-ai/settings", "/api/motion-drafts", "/api/item-drafts",
+             "/api/rig-test/hips"]
 KEPT_POSTS = ["/api/rig", "/api/rig/package", "/api/timing", "/api/export/lottie", "/api/motion-create/preview",
               "/api/motion-create/face", "/api/motion-create/base-marks", "/api/motion-create/import",
               "/api/motion-create/revert", "/api/motion-create/export-gif", "/api/user-motions", "/api/export/reveal",
@@ -104,6 +105,14 @@ def test_the_left_out_features_answer_404_in_the_app(app_server):
         status, kind, _, raw = app_server.call(method, path, body)
         assert status == 404, (method, path, status)
         assert json.loads(raw) == REFUSAL and kind.startswith("application/json"), (method, path, raw)
+
+
+def test_the_app_shows_the_rig_tests_hip_widths_without_saving_them(app_server):
+    """리깅 테스트's 엉덩이 폭 are in a git file, in the app's bundle: read, not written."""
+    status, _, _, raw = app_server.call("GET", "/api/rig-test/hips")
+    assert status == 200 and json.loads(raw)["canSave"] is False
+    status, _, _, raw = app_server.call("PUT", "/api/rig-test/hips", {"item": "bottom/bottom024", "mode": "orig"})
+    assert (status, json.loads(raw)) == (404, REFUSAL)
 
 
 def test_jobs_of_left_out_features_are_refused_in_the_app(app_server):

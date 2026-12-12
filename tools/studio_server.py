@@ -58,6 +58,11 @@ API (JSON)
   GET  /api/motion-types      {"types": {id: name}, "default", "assigned": {special item: type}}
                               (also in /api/manifest as "motionTypes")
   PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
+  GET  /api/rig-test/hips     {"saved": {item: mode}, "canSave": bool}: the 리깅 테스트 page's 엉덩이 폭 chosen for each
+                              parts v2 bottom; the app only shows them ("canSave" false)
+  PUT  /api/rig-test/hips     {"item": "bottom/<id>", "mode": "" | "match" | "half" | "orig"} -> written to
+                              tools/pose_rig_lab/hip_widths.json (git: the page is built from it, docs/parts-v2.md);
+                              the app answers it as a left-out feature's (the file is in its bundle)
   POST /api/checks            {"kind": "motions", "selection": {...}, "motions"?: [...]} or
                               {"kind": "acting", "selection": {...}, "script": {...}} -> a job (as /api/jobs) whose
                               "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
@@ -3666,6 +3671,38 @@ def save_motion_type(item, body, catalog=None):
     return HTTPStatus.OK, motion_types_info()
 
 
+HIP_WIDTHS = ROOT / "tools" / "pose_rig_lab" / "hip_widths.json"  # (the app only reads it: it is in the app's bundle)
+HIP_MODES = ("match", "half", "orig")  # ("": as converted, not written)
+HIP_ITEM = re.compile(r"bottom/[A-Za-z0-9_]{1,40}")
+hip_widths_lock = threading.Lock()
+
+
+def hip_widths():
+    """GET /api/rig-test/hips: {bottom: mode} as saved ({} when there is no file or it is not one)."""
+    try:
+        saved = json.loads(HIP_WIDTHS.read_text())
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in saved.items() if HIP_ITEM.fullmatch(k) and v in HIP_MODES} if isinstance(saved, dict) else {}
+
+
+def save_hip_width(body):
+    """PUT /api/rig-test/hips {"item", "mode"}: a bottom's 엉덩이 폭 ("" takes it back to as converted) -> all of them."""
+    item, mode = (body.get("item"), body.get("mode")) if isinstance(body, dict) else (None, None)
+    if not isinstance(item, str) or not HIP_ITEM.fullmatch(item):
+        raise ValueError('item: "bottom/<아이템>"')
+    if mode not in ("", *HIP_MODES):
+        raise ValueError('mode: "", "match", "half", "orig" 중 하나')
+    with hip_widths_lock:
+        saved = hip_widths()
+        if mode:
+            saved[item] = mode
+        else:
+            saved.pop(item, None)
+        HIP_WIDTHS.write_text(json.dumps(dict(sorted(saved.items())), ensure_ascii=False, indent=1) + "\n")
+    return saved
+
+
 def pipeline_mtime():
     """Max mtime of pipeline/*.py: changes whenever a rig or motion edit is saved."""
     return max((p.stat().st_mtime for p in PIPELINE_DIR.glob("*.py")), default=0.0)
@@ -4376,6 +4413,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(chat_options())
         if path == "/api/motion-types":
             return self.send_json(motion_types_info())
+        if path == "/api/rig-test/hips":
+            return self.send_json({"saved": hip_widths(), "canSave": not APP_MODE})
         if path == "/api/rig/options":
             import rig_pose
             return self.send_json(rig_pose.options())
@@ -4632,6 +4671,19 @@ class Handler(SimpleHTTPRequestHandler):
                 if length <= 0 or length > MAX_BODY:
                     raise ValueError("body required")
                 return self.send_json(set_ignored(json.loads(self.rfile.read(length))))
+            except (ValueError, TypeError) as e:
+                return self.send_refusal(e)
+        if path == "/api/rig-test/hips":
+            if APP_MODE:
+                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
+            refused = self.foreign_origin()
+            if refused:
+                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                if length <= 0 or length > MAX_BODY:
+                    raise ValueError("body required")
+                return self.send_json(save_hip_width(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
         if path.startswith("/api/check-runs/") and path.endswith("/keep"):

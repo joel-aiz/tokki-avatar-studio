@@ -6,10 +6,13 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import catalog_rig
 import studio_server
+from test_motion_create_server import server  # noqa: E402,F401  (the studio in this process)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -420,3 +423,34 @@ def test_an_export_the_mac_does_not_let_the_studio_write_says_where_to_allow_it(
     monkeypatch.setattr(pathlib.Path, "mkdir", lambda *a, **k: (_ for _ in ()).throw(OSError(28, "No space left on device")))
     with pytest.raises(ValueError, match="내보내기 폴더.*를 만들지 못했습니다"):
         studio_server.export_folder()
+
+
+def test_the_rig_test_pages_hip_widths_are_kept_for_each_bottom(tmp_path, monkeypatch):
+    """리깅 테스트's 엉덩이 폭: the mode a designer picks for a parts v2 bottom is written to the lab's file ("" takes it out)."""
+    monkeypatch.setattr(studio_server, "HIP_WIDTHS", tmp_path / "hip_widths.json")
+    assert studio_server.hip_widths() == {}
+    assert studio_server.save_hip_width({"item": "bottom/bottom024", "mode": "orig"}) == {"bottom/bottom024": "orig"}
+    studio_server.save_hip_width({"item": "bottom/bottom004", "mode": "half"})
+    studio_server.save_hip_width({"item": "bottom/bottom024", "mode": ""})
+    assert studio_server.hip_widths() == {"bottom/bottom004": "half"}
+    for bad in ({"item": "top/top001", "mode": "half"}, {"item": "bottom/bottom004", "mode": "wide"},
+                {"item": "bottom/../x", "mode": "half"}, "half"):
+        with pytest.raises(ValueError):
+            studio_server.save_hip_width(bad)
+    (tmp_path / "hip_widths.json").write_text('{"bottom/bottom001": "wide", "x": "half"')
+    assert studio_server.hip_widths() == {}
+
+
+def test_the_rig_test_page_saves_a_hip_width_over_http(server, tmp_path, monkeypatch):  # noqa: F811
+    """The page's PUT and GET /api/rig-test/hips; a page of another site cannot write the file."""
+    from test_motion_create_server import _raw
+    monkeypatch.setattr(studio_server, "HIP_WIDTHS", tmp_path / "hip_widths.json")
+    body = json.dumps({"item": "bottom/bottom024", "mode": "orig"}).encode()
+    assert _raw(server, "PUT", "/api/rig-test/hips", body, {"Content-Type": "application/json",
+                                                            "Origin": "http://evil.example"})[0] == 403
+    assert not (tmp_path / "hip_widths.json").exists()
+    assert _raw(server, "PUT", "/api/rig-test/hips", body, {"Content-Type": "application/json"}) == \
+        (200, {"bottom/bottom024": "orig"})
+    assert _raw(server, "GET", "/api/rig-test/hips") == (200, {"saved": {"bottom/bottom024": "orig"}, "canSave": True})
+    assert _raw(server, "PUT", "/api/rig-test/hips", b'{"item": "bottom/x", "mode": "wide"}',
+                {"Content-Type": "application/json"})[0] == 400

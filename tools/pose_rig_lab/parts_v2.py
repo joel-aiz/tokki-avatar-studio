@@ -307,6 +307,9 @@ def sleeve_line(fore, e, h, axis, n=5):
     return {"foreDir": float(np.degrees(np.arctan2(d[1], d[0]))), "narrowest": float(min(r for _, r in spans) * LAB[0])}
 
 
+HEM_READ = 6.0  # lab: the hem's side corner is looked for this far up from the torso's lowest point
+
+
 def lab_d(path):
     """A pathops path as SVG path data in the lab's units."""
     out = []
@@ -587,7 +590,22 @@ def convert(cat, head_box, slot, item):
         if p.pop("_line", None) == "stroke":
             p["d"] = op(p["d"], paint_of.get(p["bone"], pathops.Path()), pathops.PathOp.INTERSECTION)
     pieces = [{**p, "d": lab_d(p["d"])} for p in pieces if not splitting._empty(p["d"])]
-    return {"id": f"{slot}/{item}",
+    # the hem's side corners at rest (its widest row in the torso's lowest HEM_READ): where a bottom under it meets it
+    body = pathops.Path()
+    for p in pieces:
+        if p["bone"] == "torso":
+            body = op(body, splitting._to_pathops(p["d"], None, (0, 0)), pathops.PathOp.UNION)
+    hem_side = None
+    if not splitting._empty(body):
+        b = body.bounds
+        best = None
+        for y in np.arange(b[3] - HEM_READ, b[3], 0.1):
+            xs = row_xs(body, float(y))
+            if len(xs) and (best is None or xs.max() - xs.min() > best[2] - best[1] + 1e-6):
+                best = (float(y), float(xs.min()), float(xs.max()))
+        if best:
+            hem_side = [round(v, 3) for v in best]
+    return {"id": f"{slot}/{item}", "hemSide": hem_side,
             "outlineStrips": [lab_d(st) for st in strips],
             "joints": {side: {k: lab(arms[side][k]) for k in ("shoulder", "elbow", "hand")} for side in "LR"},
             # each sleeve's middle across the elbow, its own axes (degrees) and narrowest half width: the page lays the
@@ -605,8 +623,9 @@ def main(out, keys):
     if bottoms:  # a bottom on the lab's legs (parts_v2_legs.py), and the body's skin legs to show below shorts
         import parts_v2_legs
         lab = parts_v2_legs.lab_legs()
-        items += [parts_v2_legs.convert(cat, head_box, "base", "-", lab)]
-        items += [parts_v2_legs.convert(cat, head_box, *k.split("/", 1), lab) for k in bottoms]
+        for mode in (None, *parts_v2_legs.SPREADS):  # each hip width the page compares (엉덩이 폭)
+            items += [parts_v2_legs.convert(cat, head_box, "base", "-", lab, mode)]
+            items += [parts_v2_legs.convert(cat, head_box, *k.split("/", 1), lab, mode) for k in bottoms]
     Path(out).write_text(json.dumps(items, ensure_ascii=False))
     for it in items:
         print(it["id"], {b: sum(p["bone"] == b for p in it["pieces"]) for b in sorted({p["bone"] for p in it["pieces"]})})

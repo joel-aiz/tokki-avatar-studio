@@ -75,8 +75,13 @@ def affine(a, c, e, d, f):
     return (a, 0.0, c, d, e, f)
 
 
-def leg_maps(geo, lab):
-    """{side: (S, thigh map, calf map, crotch y, studio hip, studio knee)} in lab units."""
+SPREADS = {"half": 0.5, "orig": 0.0}  # the lab page's hip widths to compare (엉덩이 폭): the widening S - 1 halved, none
+
+
+def leg_maps(geo, lab, spread=None):
+    """{side: (S, thigh map, calf map, crotch y, studio hip, studio knee)} in lab units.
+    spread: the share of the hips' widening kept (SPREADS; None: all). Less, the leg is narrower and its middle at the
+    crotch where its own hip is (the legs meet in the middle), straight from there down to the lab's sole."""
     cs = pv.lab((geo["torso_x"], 0))[0]
     out = {}
     for sd in "LR":
@@ -85,6 +90,9 @@ def leg_maps(geo, lab):
         H, K, F = lab[sd]["hip"], lab[sd]["knee"], lab[sd]["sole"]
         S = (H[0] - lab["cx"]) / (hs[0] - cs)
         yc = hs[1]
+        if spread is not None:
+            S = 1 + spread * (S - 1)
+            H = np.array([lab["cx"] + S * (hs[0] - cs), H[1]])
         sy = (K[1] - yc) / (ks[1] - hs[1])
         g1 = (K[0] - H[0]) / (K[1] - yc)
         thigh = affine(S, g1 * sy, H[0] - S * hs[0] - g1 * sy * hs[1], sy, yc - sy * hs[1])
@@ -99,8 +107,9 @@ def leg_maps(geo, lab):
         # by the knee stood off them farther up, kinks 3-6°)
         sy = (F[1] - yc) / (fs[1] - yc)
         out[sd] = {"S": S, "thigh": thigh, "calf": calf, "yc": yc, "hs": hs, "sy": sy, "H": H, "K": K, "F": F,
+                   "straight": spread is not None,
                    "ks": np.array([hs[0], yc + (K[1] - yc) / sy]),  # the knee's cut, in the studio's
-                   "g1": float((K[0] - H[0]) / (K[1] - yc))}  # the leg's lean at the crotch (pelvis_warp)
+                   "g1": float(((F[0] - H[0]) / (F[1] - yc)) if spread is not None else (K[0] - H[0]) / (K[1] - yc))}  # the leg's lean at the crotch (pelvis_warp)
     return out, cs
 
 
@@ -110,6 +119,8 @@ def leg_warp(mp):
 
     def f(p):
         y = yc + sy * (p[1] - yc)
+        if mp.get("straight"):  # (bent at the knee, its edges kinked there: 2-6°)
+            return (H[0] + (F[0] - H[0]) * (y - yc) / (F[1] - yc) + S * (p[0] - x0), y)
         a, b = (H, K) if y < K[1] else (K, F)
         mid = a[0] + (b[0] - a[0]) * (y - yc if a is H else y - K[1]) / (b[1] - (yc if a is H else K[1]))
         return (mid + S * (p[0] - x0), y)
@@ -213,11 +224,12 @@ def d_of(path):
     return "".join(out)
 
 
-def convert(cat, head_box, slot, item, lab):
-    """A bottom (or the base body's legs: slot "base") as parts v2 on the lab's legs."""
+def convert(cat, head_box, slot, item, lab, mode=None):
+    """A bottom (or the base body's legs: slot "base") as parts v2 on the lab's legs. mode: a key of SPREADS (its id
+    then ends #mode)."""
     _, rig, _, owned = pv.catalog_rig.item_rig(cat, slot, item, head_box)
     geo = rig.geometry
-    maps, cs = leg_maps(geo, lab)
+    maps, cs = leg_maps(geo, lab, SPREADS.get(mode))
     if slot == "base":
         for mp in maps.values():
             mp["S"] = SKIN_S
@@ -355,8 +367,14 @@ def convert(cat, head_box, slot, item, lab):
             ring.convertConicsToQuads()
             near.append({"bone": bone, "d": pv.op(ring, body, U), "near": True})
     pieces += near
-    return {"id": f"{slot}/{item}" if slot != "base" else "base/legs", "kind": "legs" if legs_only else "bottom",
-            "hem": hem, "crotch": round(float(yc), 3),
+    rows_ = []
+    if not legs_only and not splitting._empty(hips):  # the pelvis across, down to the crotch (the page's 맞닿는 곳 맞춤)
+        for y in np.arange(math.ceil(hips.bounds[1] * 2) / 2, yc, 0.5):
+            r_ = row(hips, float(y))
+            if r_:
+                rows_.append([round(float(y), 3), round(float(r_[0]), 3), round(float(r_[1]), 3)])
+    return {"id": (f"{slot}/{item}" if slot != "base" else "base/legs") + (f"#{mode}" if mode else ""),
+            "kind": "legs" if legs_only else "bottom", "hem": hem, "crotch": round(float(yc), 3), "pelvisRows": rows_,
             # the pelvis's half width at the crotch as worn (the page bends it toward the thighs out to there)
             "half": round(float((row(hips, yc - 0.3)[1] - row(hips, yc - 0.3)[0]) / 2), 3) if not legs_only and row(hips, yc - 0.3) else None,
             "knees": {sd: {**k, "lines": [{q: [round(float(v), 3) for v in p] for q, p in ln.items()} for ln in k["lines"]],
