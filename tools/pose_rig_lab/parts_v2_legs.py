@@ -25,6 +25,7 @@ from solve import solve  # noqa: E402
 
 TORSO, LEG_L, LEG_R = "1", "4", "5"
 WARP_STEP = 1.0   # lab: a warped outline's pieces at most this long (the warp bends straight lines a little)
+KNEE_OVER = 0.5  # studio px a bottom's thigh and calf reach past the knee's cut, over the other
 EDGE_ROWS = (0.5, 2.5)  # lab from the knee: the rows a leg's two edges are read through, each way (the knee's round;
 # 1 and 6: the warped edges curve a little, and the round on lines read that far stood off them, kinks 3-6°)
 SKIN_UNDER = 5.0  # lab: the skin leg reaches this far up under the bottom's lowest point (it shows below the hem only;
@@ -281,8 +282,15 @@ def convert(cat, head_box, slot, item, lab, mode=None):
             if rows_:
                 ya, (xa0, xa1) = min(rows_, key=lambda q: q[1][1] - q[1][0])
                 s = pv.op(pv.op(s, above(ya), I), splitting._polygon([(xa0, ya - 0.1), (xa1, ya - 0.1), (xa1, ya + 40), (xa0, ya + 40)]), U)
-        th = warp_path(pv.op(s, above(mp["ks"][1]), I), leg_warp(mp))
-        cf = warp_path(pv.op(s, below(mp["ks"][1]), I), leg_warp(mp))
+        # a bottom's thigh and calf each reach KNEE_OVER past the knee's cut, over or under the other: the page bends the
+        # two alike round the knee, and only meeting, the background showed through their edges' soft pixels, a hairline
+        # across the knee. Their pattern twice as far, over the base's edge (else its soft pixels showed green across
+        # the yellow stripes of the half under it: either half may be drawn over the other). Not a see-through line
+        # (the seam): doubled, darker
+        thin = legs_only or paint.get("opacity") or paint.get("fill-opacity")
+        over = 0 if thin else KNEE_OVER * (1 if (extra or {}).get("base") else 2)
+        th = warp_path(pv.op(s, above(mp["ks"][1] + over), I), leg_warp(mp))
+        cf = warp_path(pv.op(s, below(mp["ks"][1] - over), I), leg_warp(mp))
         if legs_only:  # into the lab's shoe only
             cf = pv.op(cf, above(lab[sd]["shoe"] + SHOE_IN), I)
         for bone, part in (("thigh" + sd, th), ("calf" + sd, cf)):

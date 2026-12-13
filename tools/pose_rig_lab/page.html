@@ -218,32 +218,27 @@ function rigSvg(st) {
     return `<defs><clipPath id="${id}">${off}${arms}</clipPath></defs>` +
       markup.replace(/<path([^>]*data-outline="1"[^>]*?)\/?>/g, `<g clip-path="url(#${id})"><path$1/></g>`);
   };
-  // how far a calf has slid up its thigh (동작01's lifted knee: the thigh foreshortened), along the thigh, px: its
-  // pivot's move (not turned with it) seen from the thigh as at rest
-  const liftOf = (L, sd) => {
-    const c = "calf" + sd, t = "thigh" + sd;
-    if (!L || !L["rest:" + c]) return 0;
-    const now = apply(inv(mul(W[t], L["rest:" + t])), apply(W[c], RIG.pivots[c]));
-    return apply(inv(L["rest:" + c]), RIG.pivots[c])[1] - now[1];
-  };
+  const liftOf = (L, sd) => liftOfAt(W, L, sd);
   // a lifted knee's top (the designer's 동작01 draws the calf round on top, over the thigh): the thigh's pieces carried
   // on the calf as they lie at rest above its knee, as far as the calf has slid up and at most KNEE_CAP of the knee's
   // half width, in an ellipse as wide as the leg at the knee. A calf cut straight showed its top as a level edge.
   const kneeCap = (L, sd) => {
     const span = L["kneeSpan" + sd], c = "calf" + sd, lift = liftOf(L, sd);
-    if (!span || !L["thigh" + sd] || lift <= 0.05) return "";
+    if (!span || !L["thigh" + sd] || lift <= KNEE_LIFT) return "";
     const rx = (span[1] - span[0]) / 2, ry = Math.min(lift, rx * KNEE_CAP), id = `v2-cap-${c}-${++clipCount}`;
     return `<g transform="matrix(${mul(W[c], L["rest:" + c]).map(f6).join(" ")})"><defs><clipPath id="${id}"><ellipse ` +
       `cx="${f3((span[0] + span[1]) / 2)}" cy="${f3(span[2])}" rx="${f3(rx)}" ry="${f3(ry)}"/></clipPath></defs>` +
       `<g clip-path="url(#${id})"><g transform="matrix(${inv(L["rest:thigh" + sd]).map(f6).join(" ")})">${L["thigh" + sd]}</g></g></g>`;
   };
   // the pelvis after the last leg part, a lifted knee's calf aside (drawn over the shirt, over the pelvis too)
-  const liftedCalf = (b) => b.startsWith("calf") && liftOf(legs.skin, b[b.length - 1]) > 0.05;
+  const liftedCalf = (b) => b.startsWith("calf") && liftOf(legs.skin, b[b.length - 1]) > KNEE_LIFT;
   const lastPants = legs && [...st.order].reverse().find((id) => SAMPLE_PANTS.includes(id) && !liftedCalf(BONE_OF[id]));
   // a layer of the legs on bone b: the bottom's (mark: for the outline check), or the skin's below the bottom's hem
   // (hem: the rest's height it shows from; its knee only if the hem is over it)
   const legLayer = (L, b, mark, hem) => {
-    const sd = b[b.length - 1], knee = hem !== undefined && hem > (L["kneeY" + sd] ?? -1e9) ? null : L["knee" + sd];
+    // (no round on a knee bent by weights, the bottom's not lifted (pelvisMove): its halves meet)
+    const sd = b[b.length - 1], blended = hem === undefined && L["raw:calf" + sd] && liftOf(L, sd) <= KNEE_LIFT;
+    const knee = blended || (hem !== undefined && hem > (L["kneeY" + sd] ?? -1e9)) ? null : L["knee" + sd];
     const round = b === "pelvis" ? { fill: [], trim: [] } : elbowFillet(W, knee);
     // the knee's round once, under the half drawn first: drawn again with the calf, it lay plain over the thigh's
     // stripes, a disc on the knee (bottom024)
@@ -276,7 +271,7 @@ function rigSvg(st) {
       // trousers' thigh, showed its knee's round as a ring round the trousers' knee
       // (a lifted knee's skin calf with its own calf, drawn over the thigh: its round top shows over the shorts'
       // leg, as a knee brought up in front of it)
-      const sd = b[b.length - 1], hem = legs.bottom.hem[sd] ?? -1e9, lifted = liftOf(legs.skin, sd) > 0.05;
+      const sd = b[b.length - 1], hem = legs.bottom.hem[sd] ?? -1e9, lifted = liftOf(legs.skin, sd) > KNEE_LIFT;
       if (b !== "pelvis" && !done.has("skin" + sd)) {
         done.add("skin" + sd);
         out += legLayer(legs.skin, "thigh" + sd, false, hem);
@@ -869,13 +864,26 @@ function v2Torso(st, W, markup) {
 // Tried and dropped: the pelvis bent alone over 6-8px (the hip's side met a thigh turned in a corner (10°), the thigh's
 // top corner stood out past the hip and the stripes broke along it, a thigh kicked out left a hollow under the waist
 // (동작02)); a convex fill of that hollow (its edge met the thigh's side in a corner, 19-26°, where the thigh turned in)
-const PELVIS_BAND = 16, THIGH_BAND = 12, PELVIS_MID = 10, PELVIS_STEP = 0.1, KNEE_CAP = 0.7;  // px; the outline cut this fine (its round corners: no facets)
+const PELVIS_BAND = 16, THIGH_BAND = 12, PELVIS_MID = 10, PELVIS_STEP = 0.1, KNEE_CAP = 0.7, KNEE_BAND = 10;  // px; the outline cut this fine (its round corners: no facets)
 function v2Pelvis(W, L) {
   const move = pelvisMove(W, L);
   return cutRings(L.pelvisRaw, L.crotch - PELVIS_BAND, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
     "M" + r.map((q) => move(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("");
 }
+// a knee lifted (its calf drawn over the thigh, round capped) once its calf has slid this far up the thigh, px: 동작01's
+// 19.6. (At 0.05 a knee bent out to the side (동작02 0.3, 동작04 0.35) was taken for lifted, its halves drawn as cut
+// and its stripes broke across it)
+const KNEE_LIFT = 2;
+// how far a calf has slid up its thigh (동작01's lifted knee: the thigh foreshortened), along the thigh, px: its
+// pivot's move (not turned with it) seen from the thigh as at rest
+function liftOfAt(W, L, sd) {
+  const c = "calf" + sd, t = "thigh" + sd;
+  if (!L || !L["rest:" + c]) return 0;
+  const now = apply(inv(mul(W[t], L["rest:" + t])), apply(W[c], RIG.pivots[c]));
+  return apply(inv(L["rest:" + c]), RIG.pivots[c])[1] - now[1];
+}
 function pelvisMove(W, L) {
+  const liftOf = liftOfAt;
   const cx = RIG.pivots.torso[0], yc = L.crotch, top = yc - PELVIS_BAND, bot = yc + THIGH_BAND;
   const A = (b) => mul(W[b], L["rest:" + b]);
   // the pelvis and the thigh blended alike, the thigh's whole move (turned and slid): the two meet at every pose. (Its
@@ -890,15 +898,39 @@ function pelvisMove(W, L) {
     const g = y <= fit.y ? k : 1 + (k - 1) * (1 - ease((y - fit.y) / (yc - fit.y)));
     return [cx + (x - cx) * g, y];
   };
-  // q: a point at rest (the rest's coordinates); sd: its thigh (else by its side)
-  return (q0, sd) => {
+  // the knee bent alike (KNEE_BAND px each way of its cut): down the band a point turns about the knee from the
+  // thigh's to the calf's (the share of the calf's turn, and of its slide), so the two meet at every bend, the stripes
+  // run on round it and its outside is round. (The two moves blended as points cut the outside's round flat, corners
+  // where the band begins and ends, 8-14°.) Not a lifted knee's (동작01: the calf slid up over the thigh, drawn with
+  // its round cap): there each half as cut, what it reaches past the cut (KNEE_OVER) drawn back to it
+  const C = { L: A("calfL"), R: A("calfR") }, bent = {}, knee = {};
+  for (const s of ["L", "R"]) {
+    if (L["kneeY" + s] === undefined || !L["rest:calf" + s]) continue;
+    knee[s] = L["kneeY" + s];
+    if (liftOf(W, L, s) > KNEE_LIFT) continue;
+    const K = apply(inv(L["rest:calf" + s]), RIG.pivots["calf" + s]), R = mul(inv(T[s]), C[s]);
+    const t = apply(R, K);
+    bent[s] = { K, turn: Math.atan2(R[1], R[0]), slide: [t[0] - K[0], t[1] - K[1]] };
+  }
+  const legOf = (s, q, calf) => {
+    const k = knee[s], j = bent[s];
+    if (k === undefined) return apply((calf ? C : T)[s], q);
+    if (!j) return calf ? apply(C[s], [q[0], Math.max(q[1], k)]) : apply(T[s], [q[0], Math.min(q[1], k)]);
+    if (q[1] <= k - KNEE_BAND) return apply(T[s], q);
+    if (q[1] >= k + KNEE_BAND) return apply(C[s], q);
+    const v = ease((q[1] - (k - KNEE_BAND)) / (2 * KNEE_BAND)), a = j.turn * v, co = Math.cos(a), si = Math.sin(a);
+    const dx = q[0] - j.K[0], dy = q[1] - j.K[1];
+    return apply(T[s], [j.K[0] + co * dx - si * dy + j.slide[0] * v, j.K[1] + si * dx + co * dy + j.slide[1] * v]);
+  };
+  // q: a point at rest (the rest's coordinates); sd: its leg (else by its side); calf: a calf's piece
+  return (q0, sd, calf) => {
     const q = narrow(q0), [x, y] = q, s = sd || (x < cx ? "L" : "R");
     let w = 1;
     if (y < bot) {
       const h = ease(Math.abs(x - cx) / PELVIS_MID), u = ease((y - yc) / THIGH_BAND);
       w = ease((y - top) / (bot - top)) * (h + (1 - h) * u);
     }
-    const a = apply(P, q), b = apply(T[s], q);
+    const a = apply(P, q), b = legOf(s, q, calf);
     return [a[0] * (1 - w) + b[0] * w, a[1] * (1 - w) + b[1] * w];
   };
 }
@@ -908,7 +940,7 @@ function pelvisMove(W, L) {
 function v2Thigh(W, L, key, sd) {
   const move = pelvisMove(W, L);
   return cutRings(L["raw:" + key], -1e9, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
-    "M" + r.map((q) => move(q, sd).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("");
+    "M" + r.map((q) => move(q, sd, key.includes("calf")).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("");
 }
 function v2Placed(item) {
   const W = worlds(down, true), out = {};
@@ -977,7 +1009,7 @@ function legPlaced(item) {
     const paint = ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("");
     const key = (p.near ? "near:" : p.seam ? "seam:" : "") + p.bone;
     out[key] = (out[key] || "") + `<path transform="matrix(${inv(W[p.bone]).map(f6).join(" ")})" d="${p.d}"${paint}/>`;
-    if (item.crotch && p.bone.startsWith("thigh") && !p.near) out["raw:" + key] = (out["raw:" + key] || "") + `<path d="${p.d}"${paint}/>`;
+    if (item.crotch && /^(thigh|calf)/.test(p.bone) && !p.near) out["raw:" + key] = (out["raw:" + key] || "") + `<path d="${p.d}"${paint}/>`;
   }
   for (const b of ["thighL", "calfL", "thighR", "calfR", "pelvis"]) out["rest:" + b] = inv(W[b]);
   // the pelvis as written (the rest's coordinates), its points moved by weights (v2Pelvis)
