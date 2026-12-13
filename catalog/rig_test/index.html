@@ -864,7 +864,7 @@ function v2Torso(st, W, markup) {
 // Tried and dropped: the pelvis bent alone over 6-8px (the hip's side met a thigh turned in a corner (10°), the thigh's
 // top corner stood out past the hip and the stripes broke along it, a thigh kicked out left a hollow under the waist
 // (동작02)); a convex fill of that hollow (its edge met the thigh's side in a corner, 19-26°, where the thigh turned in)
-const PELVIS_BAND = 16, THIGH_BAND = 12, PELVIS_MID = 10, PELVIS_STEP = 0.1, KNEE_CAP = 0.7, KNEE_BAND = 10;  // px; the outline cut this fine (its round corners: no facets)
+const PELVIS_BAND = 16, THIGH_BAND = 12, PELVIS_MID = 10, PELVIS_STEP = 0.1, KNEE_CAP = 0.7, KNEE_BAND = 14;  // px; the outline cut this fine (its round corners: no facets)
 function v2Pelvis(W, L) {
   const move = pelvisMove(W, L);
   return cutRings(L.pelvisRaw, L.crotch - PELVIS_BAND, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
@@ -898,10 +898,12 @@ function pelvisMove(W, L) {
     const g = y <= fit.y ? k : 1 + (k - 1) * (1 - ease((y - fit.y) / (yc - fit.y)));
     return [cx + (x - cx) * g, y];
   };
-  // the knee bent alike (KNEE_BAND px each way of its cut): down the band a point turns about the knee from the
-  // thigh's to the calf's (the share of the calf's turn, and of its slide), so the two meet at every bend, the stripes
-  // run on round it and its outside is round. (The two moves blended as points cut the outside's round flat, corners
-  // where the band begins and ends, 8-14°.) Not a lifted knee's (동작01: the calf slid up over the thigh, drawn with
+  // the knee bent alike (KNEE_BAND px each way of the knee): the leg's middle line goes round an arc from the thigh's
+  // line to the calf's, each slice across it kept square to it and as wide, so the two meet at every bend, the stripes
+  // run on round it, its outside is round and the thigh and the calf are straight up and down from it. (The two moves
+  // blended as points cut the outside's round flat, corners where the band begins and ends, 8-14°. A point turned about
+  // the knee by its share of the turn bent the calf's top and its inside in an S (동작04), and over the thigh alone
+  // thinned the thigh. The arc at 10-12px folded its inside, 6-22° (동작02·04·05).) Not a lifted knee's (동작01: the calf slid up over the thigh, drawn with
   // its round cap): there each half as cut, what it reaches past the cut (KNEE_OVER) drawn back to it
   const C = { L: A("calfL"), R: A("calfR") }, bent = {}, knee = {};
   for (const s of ["L", "R"]) {
@@ -916,11 +918,20 @@ function pelvisMove(W, L) {
     const k = knee[s], j = bent[s];
     if (k === undefined) return apply((calf ? C : T)[s], q);
     if (!j) return calf ? apply(C[s], [q[0], Math.max(q[1], k)]) : apply(T[s], [q[0], Math.min(q[1], k)]);
-    if (q[1] <= k - KNEE_BAND) return apply(T[s], q);
-    if (q[1] >= k + KNEE_BAND) return apply(C[s], q);
-    const v = ease((q[1] - (k - KNEE_BAND)) / (2 * KNEE_BAND)), a = j.turn * v, co = Math.cos(a), si = Math.sin(a);
-    const dx = q[0] - j.K[0], dy = q[1] - j.K[1];
-    return apply(T[s], [j.K[0] + co * dx - si * dy + j.slide[0] * v, j.K[1] + si * dx + co * dy + j.slide[1] * v]);
+    const d = KNEE_BAND, y0 = j.K[1] - d;
+    if (q[1] <= y0) return apply(T[s], q);
+    if (q[1] >= j.K[1] + d) return apply(C[s], q);
+    // the leg's middle line bent round an arc from d over the knee to d under it, each slice across it kept square to
+    // it and as wide (r: the arc's radius, signed as the turn)
+    const t = (q[1] - y0) / (2 * d), th = j.turn, u = q[0] - j.K[0], e = ease(t);
+    let x, y;
+    if (Math.abs(th) < 1e-4) { x = j.K[0] + u; y = q[1]; }
+    else {
+      const r = d / Math.tan(th / 2), a = th * t;
+      x = j.K[0] + r * (Math.cos(a) - 1) + u * Math.cos(a);
+      y = y0 + r * Math.sin(a) + u * Math.sin(a);
+    }
+    return apply(T[s], [x + j.slide[0] * e, y + j.slide[1] * e]);
   };
   // q: a point at rest (the rest's coordinates); sd: its leg (else by its side); calf: a calf's piece
   return (q0, sd, calf) => {
