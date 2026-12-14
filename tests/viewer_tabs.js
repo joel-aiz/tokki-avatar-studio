@@ -20,7 +20,21 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await new Promise((r) => setTimeout(r, 400));
       tabs[m] = await page.evaluate(() => [...document.querySelectorAll('.panel')].filter((p) => !p.hidden).map((p) => p.id));
     }
-    process.stdout.write(JSON.stringify({ modes, tabs, errors }));
+    // the 연기 tab: 대화 picked on top, the tab still pressed; another tab and back: 대화 again
+    const shown = () => page.evaluate(() => ({
+      panels: [...document.querySelectorAll('.panel')].filter((p) => !p.hidden).map((p) => p.id),
+      tab: document.querySelector('#modes button[aria-pressed="true"]').dataset.mode,
+      view: [...document.querySelectorAll('.panel:not([hidden]) .acting-view button[aria-pressed="true"]')].map((b) => b.dataset.view) }));
+    await page.click('#modes button[data-mode="acting"]');
+    const script = await shown();
+    await page.click('#panel-acting .acting-view button[data-view="chat"]');
+    await new Promise((r) => setTimeout(r, 400));
+    const talk = await shown();
+    await page.click('#modes button[data-mode="motion"]');
+    await page.click('#modes button[data-mode="acting"]');
+    await new Promise((r) => setTimeout(r, 400));
+    const back = await shown();
+    process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back }, errors }));
   } finally {
     await browser.close();
   }

@@ -295,10 +295,15 @@ def every_tab_opens(server):
     shown = json.loads(out)
     assert shown["errors"] == []
     assert shown["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history",
-                              "acting", "chat", "check", "package", "rigtest"]
+                              "acting", "check", "package", "rigtest"]
     # (헤어, 악세사리 and 바디템: one panel, their own slots)
     panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in shown["tabs"].items()), shown["tabs"]
+    # 연기: one tab, 대본 (the acting) or 대화 (the chat) picked on top; the one used last opened again
+    acting = shown["acting"]
+    assert acting["script"] == {"panels": ["panel-acting"], "tab": "acting", "view": ["acting"]}, acting
+    assert acting["talk"] == {"panels": ["panel-chat"], "tab": "acting", "view": ["chat"]}, acting
+    assert acting["back"] == acting["talk"], acting
     base = server.rsplit("/", 1)[0]
     for path, cached in (("studio/main.js", False), ("rig_engine.js", False), ("vendor/lottie.min.js", True)):
         with urllib.request.urlopen(f"{base}/{path}", timeout=10) as r:

@@ -11,7 +11,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.setViewport({ width: 1200, height: 1000 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="chat"]');
+    await page.click('#modes button[data-mode="acting"]');  // (the 연기 tab, then its 대화)
+    await page.click('#panel-acting .acting-view button[data-view="chat"]');
     await page.waitForFunction(() => window.studioChatPrepared, { timeout: 300000 });  // made and rigged on entering
     const send = async (who, text, n) => {
       await page.click(`#chat-who button[data-who="${who}"]`);  // one input: 상대 / 나 picks who sends it

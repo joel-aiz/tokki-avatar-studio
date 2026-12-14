@@ -113,6 +113,7 @@
   .note.info::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
                        background: currentColor; vertical-align: middle; margin: -2px 7px 0 0; }
   .note.info:empty { display: none; }
+  .acting-view { margin-bottom: 10px; }
   .model-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* one line: the models that act the tab */
   /* 엔진 불러오기 (the acting model loaded from here: tools/model_loader.py): a line, the form under it when opened */
   .engine-load { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 4px 0 8px; font-size: 13px; }
@@ -902,8 +903,8 @@
       <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
       <button type="button" data-mode="history" aria-pressed="false">히스토리</button></div>
     <div class="mode-group"><span class="mode-group-label">연기</span>
-      <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
-      <button type="button" data-mode="chat" aria-pressed="false">채팅</button></div>
+      <!-- one tab: 대본 (the 액팅, panel-acting) and 대화 (the 채팅, panel-chat) picked on top of either (.acting-view) -->
+      <button type="button" data-mode="acting" aria-pressed="false">연기</button></div>
     <div class="mode-group"><span class="mode-group-label">출시</span>
       <button type="button" data-mode="check" aria-pressed="false">점검</button>
       <button type="button" data-mode="package" aria-pressed="false">릴리즈</button></div>
@@ -1090,6 +1091,10 @@
     </div>
 
     <div class="panel" id="panel-acting" hidden>
+      <div class="chips acting-view" role="group" aria-label="연기 방식">
+        <button type="button" data-view="acting" title="편집 중인 아바타가 대본을 혼자 말합니다(인상 1~4 비교, 새 대사, 점검)">대본</button>
+        <button type="button" data-view="chat" title="나와 상대, 두 아바타가 대화 창에서 실시간으로 연기합니다(중단, 대기, 연기 지시)">대화</button>
+      </div>
       <div class="warn" id="acting-offline" hidden>액팅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="warn need-note" id="acting-need" hidden>
         <span id="acting-need-text"></span>
@@ -1117,7 +1122,7 @@
       </div>
       <!-- the script picked (or written by 새 대사), kept here out of sight: its lines show in the list below -->
       <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본" hidden
-        placeholder="한 줄에 대사 하나. 캐릭터 혼자 말합니다(두 사람의 대화는 채팅 탭).&#10;헉, 진짜?! [웃음] 축하해!&#10;오늘은 맛있는 거 먹자!"></textarea>
+        placeholder="한 줄에 대사 하나. 캐릭터 혼자 말합니다(두 사람의 대화는 「대화」).&#10;헉, 진짜?! [웃음] 축하해!&#10;오늘은 맛있는 거 먹자!"></textarea>
       <div class="note info model-note" id="acting-model"></div>
       <div class="engine-load" id="acting-engine" hidden></div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
@@ -1149,6 +1154,10 @@
     </div>
 
     <div class="panel" id="panel-chat" hidden>
+      <div class="chips acting-view" role="group" aria-label="연기 방식">
+        <button type="button" data-view="acting" title="편집 중인 아바타가 대본을 혼자 말합니다(인상 1~4 비교, 새 대사, 점검)">대본</button>
+        <button type="button" data-view="chat" title="나와 상대, 두 아바타가 대화 창에서 실시간으로 연기합니다(중단, 대기, 연기 지시)">대화</button>
+      </div>
       <div class="warn" id="chat-offline" hidden>채팅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="warn need-note" id="chat-need" hidden>
         <span class="need-text" id="chat-need-text"></span>
@@ -1444,7 +1453,7 @@
       <h3>엔진 빌드</h3>
       <div class="check-opts">
         <label><input type="checkbox" id="package-ios" checked> iOS <span class="note" style="margin:0">(Swift 패키지 AvatarEngine)</span></label>
-        <label title="아이폰에서 연기 모델(AI)이 메시지의 표정·의도·세기를 고르고 유해 표현을 가립니다(스튜디오 채팅 탭과 같은 판정). 모델을 돌리는 Swift 패키지 ActingModel을 함께 만듭니다(처음 한 번은 몇 분 더). 끄면 단어 규칙으로 연기합니다"><input type="checkbox" id="package-model"> iOS에서 연기 모델 사용 <span class="note" style="margin:0">(끄면 단어 규칙으로 연기)</span></label>
+        <label title="아이폰에서 연기 모델(AI)이 메시지의 표정·의도·세기를 고르고 유해 표현을 가립니다(스튜디오 연기 탭 「대화」와 같은 판정). 모델을 돌리는 Swift 패키지 ActingModel을 함께 만듭니다(처음 한 번은 몇 분 더). 끄면 단어 규칙으로 연기합니다"><input type="checkbox" id="package-model"> iOS에서 연기 모델 사용 <span class="note" style="margin:0">(끄면 단어 규칙으로 연기)</span></label>
         <label title="연기 모델의 파일 두 개(베이스 gemma4-e2b-Q6_K-p4-v82k.gguf 2.09 GB와 연기 어댑터 acting-gemma-c3e2-f16.gguf 48 MB. 옆 저장소 tokki-models의 output/에 있는 것으로, 거기서 git lfs pull로 받는다)도 패키지에 넣습니다. 모델은 실행 패키지와 이 파일들이 모두 있어야 돕니다. 앱이 모델 파일을 따로 내려받게 할 때만 끕니다"><input type="checkbox" id="package-model-file" disabled> 모델 파일 포함 <span class="note" style="margin:0">(2.14 GB)</span></label>
         <label><input type="checkbox" id="package-android" checked> Android <span class="note" style="margin:0">(.so 3종과 Kotlin 바인딩)</span></label>
         <span class="spacer"></span>

@@ -29,7 +29,7 @@
     (`pipeline/catalog_art.py`), 새 아이템은 「신규」, 그림이 바뀌었는데 설정이 있는 아이템은 「다시 맞춰야 함」으로 표시한다.
     시험·엔진 기준 파일은 `tests/fixtures/catalog/`(0.52.5)로만 돈다(`AVATAR_CATALOG_DIR`, `tests/conftest.py`).
   - 감정 모션 전체 보기: `./run.sh --open` → `output/index.html`
-  - 스튜디오 **점검**: 모션 탭(이 아바타의 모든 모션)과 액팅 탭(지금 대본)의 `점검` 버튼. 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔·입 떨림을 찾는다(`pipeline/checks.py`). 모션·액팅을 고친 뒤 한 번 누른다.
+  - 스튜디오 **점검**: 모션 탭(이 아바타의 모든 모션)과 연기 탭 「대본」(지금 대본)의 `점검` 버튼. 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔·입 떨림을 찾는다(`pipeline/checks.py`). 모션·액팅을 고친 뒤 한 번 누른다.
   - 스튜디오 **점검 탭**: 파츠 v1의 파츠(의상 영역)·몸 앞 팔·모션(대표 조합 `catalog/check_combos.json`)·액팅(전체 감정 보기 × 인상 1~4)과
     파츠 v2의 외곽선(v2 옷 × 리깅 테스트 포즈, `tools/pose_rig_lab/outline_check.py`)을 한 번에(`tools/check_all.py`, 전체 약 5분, 빠른 점검 약 1분; 지난번과 같은 모션은 다시 그리지 않는다: `catalogs/<버전>/check_cache`). 대상만 다른 같은 문제(인상마다 같은 입 떨림, 색만 다른 옷)는 하나로 묶어 보인다. 기록마다 새로 생긴 문제를 표시하고, 문제 아님으로 숨긴 것은
     `catalog/check_ignores.json`에 남는다. 규칙·모션을 크게 바꾸면 빠른 점검, 끝낼 때 전체 점검.
@@ -247,14 +247,14 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 ## 얼굴 연기(액팅)
 
 얼굴 채널·표정·연기자(`pipeline/face_channels.py`, `pipeline/expressions.py`, `pipeline/acting.py`)와 스튜디오
-액팅 탭을 고치기 전에 `docs/face-acting.md`를 읽는다. 자주 틀린 규칙:
+연기 탭(「대본」 · 「대화」, 옛 액팅 · 채팅 탭)을 고치기 전에 `docs/face-acting.md`를 읽는다. 자주 틀린 규칙:
 
 - 액팅의 감정 표정은 감정 모션의 얼굴에서 가져온다(`expressions.py`). 새로 그리지 않고, 모션에 없는 것만 채널로 보탠다.
   모션 표정을 고치면 액팅도 바뀌니 `tools/face_sheet.py --expressions`로 함께 본다.
 - 표정은 말보다 먼저 들어온다. 시선은 기본이 듣는 사람이고, 피했다가 말 차례를 넘길 때 돌아온다.
 - 오래 유지하는 강한 표정(`^ ^` 눈 등)은 짧게 쓰고, 유지 구간은 약하게(가는 눈) 둔다.
 - 층(감정·시선·입…)마다 곡선을 따로 두고 더한다. 한 층의 키가 다른 층의 곡선을 끊지 않게 한다.
-- 채널·감정·규칙을 바꾸면 가이드의 표도 고치고, 액팅 탭에서 샘플 대본으로 인상 1~4를 본다.
+- 채널·감정·규칙을 바꾸면 가이드의 표도 고치고, 연기 탭 「대본」에서 샘플 대본으로 인상 1~4를 본다.
 
 ## 실시간 엔진 (`engine/`)
 
@@ -275,7 +275,7 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 
   함수도 같이 고친다.
 - 메시지를 이어 붙이는 규칙(`engine/core/src/chat.rs`, `actor/live.rs`)은 파이썬에 없고 엔진에만 있다. 고치면
   `engine/README.md`의 규칙 표도 고친다.
-- 연기 중단(`chat.interrupt`, 채팅 탭 「중단」)의 섞기는 엔진(`engine/core/src/controls.rs`의 `mix`)과 스튜디오
+- 연기 중단(`chat.interrupt`, 연기 탭 「대화」의 「중단」)의 섞기는 엔진(`engine/core/src/controls.rs`의 `mix`)과 스튜디오
   (`pipeline/chat_interrupt.py`의 `mix`)에 따로 있다. 한쪽의 섞는 규칙을 고치면 다른 쪽도 고친다. 섞는 시간은
   `acting.INTERRUPT_BLEND` 한 곳이다.
 - 아이폰의 모델 실행(`engine/apple/ActingModel`)은 스튜디오의 llama-server와 같은 답을 내도록 그 서버와 같은 llama.cpp
