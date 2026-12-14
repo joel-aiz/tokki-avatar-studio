@@ -171,6 +171,8 @@ def stop():
     """The server this studio started stopped (and ACTING_URL with it)."""
     global _proc
     pid = owned_pid()
+    if not pid and _proc is not None and _proc.poll() is None:  # (started here, its pid no longer in the environment)
+        pid = _proc.pid
     if pid:
         try:
             os.kill(pid, signal.SIGTERM)
