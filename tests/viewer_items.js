@@ -46,6 +46,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.evaluate(() => [...document.querySelectorAll('#tabs button')].find((b) => b.textContent === '헤어').click());
     await page.waitForFunction(() => [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === 'hair017'));
     out.editBadges = await badges('#grid', ['hair017', 'hair005']);
+    // (편집's avatar wears hair017: the silhouettes below have a hair to show or leave out)
+    await page.evaluate(() => [...document.querySelectorAll('#grid .cell')]
+      .find((c) => c.querySelector('.name')?.textContent === 'hair017').click());
+    out.hairWorn = await page.evaluate(() => selectedItemId('hair', selection));
     await page.click('#modes button[data-mode="bodyitems"]');
     await page.waitForSelector('#items-slots button');
     out.slots = await page.$$eval('#items-slots button', (bs) => bs.map((b) => b.textContent));
@@ -58,6 +62,17 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
                hint: hint.hidden ? null : hint.textContent };
     });
     out.empty = await emptyPreview();
+    // 헤어 with nothing picked: the same silhouette (편집's avatar whole, its hair too) as 바디템's
+    // (what is drawn once the silhouette settles, as the size of its markup: drawAvatar fills its layers as their parts come)
+    const drawn = async () => { await new Promise((r) => setTimeout(r, 1500));
+                                return page.evaluate(() => document.getElementById('frame').innerHTML.length); };
+    const bodyDrawn = await drawn();
+    await page.click('#modes button[data-mode="hairitems"]');
+    await page.waitForFunction(() => document.getElementById('frame').classList.contains('ghost'));
+    const hairDrawn = await drawn();
+    out.emptyHair = { ...(await emptyPreview()), sameAsBody: hairDrawn === bodyDrawn && hairDrawn > 0 };
+    await page.click('#modes button[data-mode="bodyitems"]');
+    await page.waitForSelector('#items-slots button');
     out.filterRight = { slots: await filterAtRight() };
     await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '백아이템').click());
     await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'backitem004'));

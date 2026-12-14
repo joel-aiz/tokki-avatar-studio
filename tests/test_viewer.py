@@ -217,6 +217,9 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     # (nothing picked: a grey silhouette of 편집's avatar, not a white box; gone once an item is picked)
     assert out["empty"] == {"ghost": True, "layers": True, "flat": True,
                             "hint": "아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다"}, out["empty"]
+    # (헤어's with nothing picked is 바디템's: 편집's avatar whole, its hair not taken off)
+    assert out["hairWorn"] == "hair017", out["hairWorn"]
+    assert out["emptyHair"] == {**out["empty"], "sameAsBody": True}, out["emptyHair"]
     assert out["ghostAfterPick"] is False, out
     assert out["filterRight"] == {"slots": True, "hair": True}, out["filterRight"]  # (the filter at the row's right end)
     # (the list: the item picked playing alone in the preview column, the bar of the item picked, the grid all shown)

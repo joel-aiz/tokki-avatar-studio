@@ -207,13 +207,13 @@
   // to its area; a hair on 편집's avatar in the motion the server picks), its player under it, a line under it when it
   // does not move (no motion, a hair too short to bend); while it is asked and made, its still picture with the ring
   // over it (drawItemStill); or a line alone when there is none to show (nothing picked, failed). With nothing picked
-  // (ghost), the place is not left white: 편집's avatar as a flat grey silhouette (.frame.ghost) where the item will go, without
-  // its hair in 헤어. The one playing is not asked again
+  // (ghost), the place is not left white: 편집's avatar as a flat grey silhouette (.frame.ghost) where the item will go, the
+  // same in every tab (헤어 too, with 편집's hair). The one playing is not asked again
   function sayListPreview(text, ghost = false) {
     frameBusy(false);
     destroyAvatar($("frame"));
     if (ghost) {
-      drawAvatar($("frame"), { ...itemsAvatar(), ...(mode === "hairitems" ? { hair: null } : {}) }, { emoji: false });
+      drawAvatar($("frame"), itemsAvatar(), { emoji: false });
       $("frame").classList.add("ghost");
     }
     $("frame").style.background = "#fff";
