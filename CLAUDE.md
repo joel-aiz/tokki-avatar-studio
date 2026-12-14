@@ -138,6 +138,8 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 팔꿈치를 몸 앞으로 접으면 리깅 탭의 엔진(`catalog/rig_engine.js`)과 같은 규칙으로 그 팔의 앞 사본을 켠다.
 각도를 직접 돌려 보던 화면(관절 각도)은 뺐다.
 
+- 상단에서 파츠 v2를 고르면 모아보기는 이 페이지 대신 리깅 테스트 페이지의 모아보기(`catalog/rig_test/index.html?view=grid`, `tools/pose_rig_lab/page.html`)를
+  연다: v2로 바꾼 옷(상의는 샘플 바지, 하의는 샘플 셔츠와)을 리깅 테스트의 포즈로 2열에 그린다. 서버 없이도 열린다.
 - 자세 목록은 `catalog/studio/rig.js`의 `RIG_ARMS`·`RIG_LEGS`와 페이지에 같은 내용으로 있다. 한쪽을 고치면
   다른 쪽도 고친다(`tests/test_lab.py`가 다르면 실패한다).
 

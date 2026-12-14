@@ -34,6 +34,7 @@
     tabView.rig = partsSystem === "v2" ? "rigtest" : "rig";
     if (tabOf(mode) === "rig") setMode(tabView.rig);
     else renderPartsNote();
+    if (mode === "lab") openLab();
     if (mode === "motion") { renderMotionActions(); markNewMotionCard(); }
     if (itemsMode()) renderItemsActions();
   }
@@ -106,9 +107,12 @@
   document.querySelectorAll("#parts-pick button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.parts === partsSystem)));
 
   // ---------------------------------------------------------------- 모아보기
-  // The avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a
+  // 파츠 v1: the avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a
   // frame; its poses are this page's RIG_ARMS and RIG_LEGS): the frame says it is ready, then it is sent the
   // selection, and again each time the tab is opened. An outfit that cannot be rigged says so in its own row.
+  // 파츠 v2: the 리깅 테스트's page as a grid (rig_test/index.html?view=grid): the v2 outfits in its poses; it needs no
+  // server and is sent nothing.
+  const LAB_PAGES = { v1: "lab/joints/?embed", v2: "rig_test/index.html?view=grid" };
   let labReady = false;
   const labSend = () => {
     const frame = $("lab-frame");
@@ -116,12 +120,12 @@
     frame.contentWindow.postMessage({ type: "joint-lab:avatar", selection: effectiveSelection(selection) }, location.origin);
   };
   function openLab() {
-    $("lab-offline").hidden = SERVER;
-    const frame = $("lab-frame");
-    frame.hidden = !SERVER;
-    if (!SERVER) return;
-    if (!frame.getAttribute("src")) { labReady = false; frame.src = "lab/joints/?embed"; }  // made the first time only
-    else labSend();
+    const frame = $("lab-frame"), page = LAB_PAGES[partsSystem], v2 = partsSystem === "v2";
+    $("lab-offline").hidden = SERVER || v2;
+    frame.hidden = !SERVER && !v2;
+    if (frame.hidden) return;
+    if (frame.getAttribute("src") !== page) { labReady = false; frame.src = page; }  // made the first time (or parts changed)
+    else if (!v2) labSend();
   }
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow) return;

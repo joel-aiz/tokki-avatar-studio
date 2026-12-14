@@ -51,6 +51,16 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForSelector('#motion-cards .card.new-motion', { timeout: 30000 });
     await new Promise((r) => setTimeout(r, 400));
     const motionV2 = await parts();
+    // 모아보기 with v2: the 리깅 테스트's grid, the v2 outfits in its poses
+    await page.click('#modes button[data-mode="lab"]');
+    await page.waitForFunction(() => document.querySelector('#lab-frame').contentDocument?.querySelectorAll('#gridRows .row').length > 0,
+                               { timeout: 30000 });
+    const labV2 = await page.evaluate(() => {
+      const d = document.querySelector('#lab-frame').contentDocument;
+      return { src: document.querySelector('#lab-frame').getAttribute('src'),
+               rows: [...d.querySelectorAll('#gridRows .row')].map((r) => [r.dataset.row, r.querySelectorAll('figure svg').length]),
+               poses: [...d.querySelectorAll('#gridPoses button')].map((b) => b.dataset.pose) };
+    });
     await page.reload({ waitUntil: 'networkidle0' });
     await page.evaluate(() => window.studioSetsReady);
     await page.click('#modes button[data-mode="rig"]');
@@ -60,7 +70,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await new Promise((r) => setTimeout(r, 400));
     const backV1 = { ...(await shown()), ...(await parts()) };
     process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back },
-                                          rig: { v1, v2, frame, motionV2, reloaded, backV1 }, errors }));
+                                          rig: { v1, v2, frame, motionV2, labV2, reloaded, backV1 }, errors }));
   } finally {
     await browser.close();
   }
