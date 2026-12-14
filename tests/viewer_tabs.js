@@ -34,18 +34,33 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#modes button[data-mode="acting"]');
     await new Promise((r) => setTimeout(r, 400));
     const back = await shown();
+    // 파츠 시스템 (the header): v1 at first; v2 shows the 리깅 tab's 리깅 테스트, says the motion tabs show v1 alone and
+    // shuts their makes; kept over a reload; v1 again opens them
+    const parts = () => page.evaluate(() => ({
+      pressed: [...document.querySelectorAll('#parts-pick button[aria-pressed="true"]')].map((b) => b.dataset.parts),
+      note: document.querySelector('#parts-note').hidden ? '' : document.querySelector('#parts-note').textContent,
+      plus: document.querySelector('#motion-cards .card.new-motion')?.classList.contains('blocked') ?? null }));
     await page.click('#modes button[data-mode="rig"]');
     await new Promise((r) => setTimeout(r, 400));
-    const v1 = await shown();
-    await page.click('#panel-rig .tab-view button[data-view="rigtest"]');
+    const v1 = { ...(await shown()), ...(await parts()) };
+    await page.click('#parts-pick button[data-parts="v2"]');
     await new Promise((r) => setTimeout(r, 400));
-    const v2 = await shown();
+    const v2 = { ...(await shown()), ...(await parts()) };
     const frame = await page.$eval('#rigtest-frame', (f) => f.getAttribute('src'));
-    await page.click('#modes button[data-mode="edit"]');
+    await page.click('#modes button[data-mode="motion"]');
+    await page.waitForSelector('#motion-cards .card.new-motion', { timeout: 30000 });
+    await new Promise((r) => setTimeout(r, 400));
+    const motionV2 = await parts();
+    await page.reload({ waitUntil: 'networkidle0' });
+    await page.evaluate(() => window.studioSetsReady);
     await page.click('#modes button[data-mode="rig"]');
     await new Promise((r) => setTimeout(r, 400));
-    const rigBack = await shown();
-    process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back }, rig: { v1, v2, frame, back: rigBack }, errors }));
+    const reloaded = { ...(await shown()), ...(await parts()) };
+    await page.click('#parts-pick button[data-parts="v1"]');
+    await new Promise((r) => setTimeout(r, 400));
+    const backV1 = { ...(await shown()), ...(await parts()) };
+    process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back },
+                                          rig: { v1, v2, frame, motionV2, reloaded, backV1 }, errors }));
   } finally {
     await browser.close();
   }

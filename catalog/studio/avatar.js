@@ -3,6 +3,16 @@
 // declares at its top level the others use.
 "use strict";
 
+  // ---------------------------------------------------------------- 파츠 시스템 (the header's 파츠 v1 / v2)
+  // The parts system the studio makes and keeps motions with, picked in the header (main.js setParts) and kept in this
+  // browser. The pipeline and the engine read v1 alone (catalog_rig.PARTS): with v2 picked the v1 motions and items
+  // still show and play (a v2 view shows v1 among them), but nothing is made or changed, so the two never mix; the
+  // 리깅 tab shows the v2 outfits' 리깅 테스트. partsBlocked: why a make or a change is shut now, or "".
+  const PARTS_KEY = "avatar-studio.parts";
+  let partsSystem = (() => { try { return localStorage.getItem(PARTS_KEY) === "v2" ? "v2" : "v1"; } catch { return "v1"; } })();
+  const PARTS_V2_NOTE = "파츠 v2 모션은 아직 만들 수 없습니다(v2 파이프라인 준비 중). 만들기·고치기는 상단에서 파츠 v1을 고른 뒤 합니다";
+  const partsBlocked = () => (partsSystem === "v2" ? PARTS_V2_NOTE : "");
+
   const $ = (id) => document.getElementById(id);
   if (!RAW) {  // (not met through boot.js: with no catalog it loads catalogs.js alone, whose 「카탈로그 없음」 says what to do)
     document.body.innerHTML = "<p style='padding:20px'>viewer-data.js 가 없습니다. <code>python3 tools/build_catalog_viewer.py</code> 를 먼저 실행하세요.</p>";

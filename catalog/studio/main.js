@@ -13,16 +13,35 @@
     APP_LEFT_OUT_MODES.forEach((m) => document.querySelector(`#modes button[data-mode="${m}"]`)?.remove());
     document.querySelectorAll("#modes .mode-group").forEach((g) => { if (!g.querySelector("button")) g.remove(); });
   }
-  // tabs of two views picked on top (.tab-view): 연기's 대본 ("acting") or 대화 ("chat"), 리깅's 파츠 v1 ("rig") or
-  // 파츠 v2 ("rigtest"); the tab's button opens the view used last
+  // tabs of two views: 연기's 대본 ("acting") or 대화 ("chat") picked on top (.tab-view), the one used last opened again;
+  // 리깅's 파츠 v1 ("rig") or 파츠 v2 ("rigtest"), as the header's parts system says (setParts)
   const TAB_VIEWS = { acting: ["acting", "chat"], rig: ["rig", "rigtest"] };
-  const tabView = { acting: "acting", rig: "rig" };
+  const tabView = { acting: "acting", rig: partsSystem === "v2" ? "rigtest" : "rig" };
+  // the tabs that make and keep motions: with 파츠 v2 they say they show v1 alone and make nothing (partsBlocked)
+  const PARTS_NOTE_MODES = ["motion", "hairitems", "accitems", "bodyitems", "acting", "chat"];
   const tabOf = (m) => Object.keys(TAB_VIEWS).find((t) => TAB_VIEWS[t].includes(m)) || m;
+  function renderPartsNote() {
+    const note = $("parts-note");
+    note.hidden = partsSystem !== "v2" || !PARTS_NOTE_MODES.includes(mode);
+    note.textContent = note.hidden ? "" : `파츠 v2: 보이는 모션과 아이템은 모두 v1입니다. ${PARTS_V2_NOTE}.`;
+  }
+  // the header's pick: kept in this browser; the 리깅 tab shows the parts' own view, the tabs that make motions open or
+  // shut their makes (their bars and cards drawn again)
+  function setParts(next) {
+    partsSystem = next === "v2" ? "v2" : "v1";
+    try { localStorage.setItem(PARTS_KEY, partsSystem); } catch { /* (a private window: for this page only) */ }
+    document.querySelectorAll("#parts-pick button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.parts === partsSystem)));
+    tabView.rig = partsSystem === "v2" ? "rigtest" : "rig";
+    if (tabOf(mode) === "rig") setMode(tabView.rig);
+    else renderPartsNote();
+    if (mode === "motion") { renderMotionActions(); markNewMotionCard(); }
+    if (itemsMode()) renderItemsActions();
+  }
   function setMode(next) {
     if (window.AVATAR_APP && APP_LEFT_OUT_MODES.includes(next)) next = "edit";
     const was = mode;
     mode = next;
-    if (TAB_VIEWS[tabOf(mode)]) tabView[tabOf(mode)] = mode;
+    if (tabOf(mode) === "acting") tabView.acting = mode;
     document.querySelectorAll(".tab-view button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === mode)));
     // 모션 만들기 ("create", the '+' card's) is the 아바타 tab's, the item editor ("itemedit") its list's: their buttons stay
     // pressed. Leaving the item editor drops its state (itemedit.js asked first: the tab buttons below)
@@ -47,6 +66,7 @@
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";
+    renderPartsNote();
     // (헤어 · 악세사리 · 바디템's list: shown by items.js once the item picked plays)
     $("player").hidden = !["motion", "acting", "rig", "create", "itemedit"].includes(mode);
     $("motion-perf").hidden = mode !== "motion";
@@ -81,6 +101,9 @@
     setMode(tabView[b.dataset.mode] || b.dataset.mode);
   }; });
   document.querySelectorAll(".tab-view button").forEach((b) => { b.onclick = () => setMode(b.dataset.view); });
+  document.querySelectorAll("#parts-pick button").forEach((b) => { b.onclick = () => setParts(b.dataset.parts); });
+  $("parts-pick").hidden = false;
+  document.querySelectorAll("#parts-pick button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.parts === partsSystem)));
 
   // ---------------------------------------------------------------- 모아보기
   // The avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a

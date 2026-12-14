@@ -23,6 +23,8 @@
 // what it does once the server told it (asked once a hair); the editor shows it on the avatar by default, in a motion
 // picked in a box (#itemedit-motion); the settings go to the version folder's hair_motion.json.
 "use strict";
+  // why a make or a change is shut by the header's 파츠 v2 (avatar.js partsBlocked; not loaded in the node tests)
+  const itemsPartsBlocked = () => (typeof partsBlocked === "function" ? partsBlocked() : "");
 
   // the tabs (their modes) and the slots each shows, in 편집's order
   const ITEM_TABS = { hairitems: ["hair"], accitems: ["headwear", "headitem", "faceitem"], bodyitems: ["bddeco", "bditem"] };
@@ -273,7 +275,7 @@
     const edit = $("btn-items-edit"), del = $("btn-items-delete"), rec = $("btn-items-recommend");
     del.disabled = itemsDeleting;
     rec.hidden = isHair(slot) || moves;  // (a hair bends by default: nothing to recommend)
-    const blocked = typeof createBlocked === "function" ? createBlocked() : "";
+    const blocked = itemsPartsBlocked() || (typeof createBlocked === "function" ? createBlocked() : "");
     rec.disabled = !!blocked || !!itemsJob || !!createJob;
     rec.title = blocked || (rec.disabled ? "다른 연출안이나 모션을 만드는 중입니다. 끝나면 다시 할 수 있습니다"
       : "Claude가 아이템 그림을 보고 어울리는 움직임을 연출안으로 하나 만듭니다. 편집 화면에서 보고 고른 뒤 저장합니다");
@@ -286,16 +288,18 @@
         : failed !== undefined ? `불러오지 못했습니다: ${failed}` : "불러오는 중…");
       edit.textContent = info && places.length && !bends ? "생성" : "수정";
       // (shut while it is asked and for a hair too short to bend; open when it was not told: the editor asks again)
-      edit.disabled = info ? !places.length : failed === undefined;
-      edit.title = info && edit.disabled ? "이 헤어는 짧아서 휘는 곳이 없습니다"
-        : info && !bends ? "이 헤어의 움직임을 편집 화면에서 다시 만듭니다" : "이 헤어의 움직임을 편집 화면에서 고칩니다";
+      edit.disabled = (info ? !places.length : failed === undefined) || !!itemsPartsBlocked();
+      edit.title = itemsPartsBlocked() || (info && edit.disabled ? "이 헤어는 짧아서 휘는 곳이 없습니다"
+        : info && !bends ? "이 헤어의 움직임을 편집 화면에서 다시 만듭니다" : "이 헤어의 움직임을 편집 화면에서 고칩니다");
       del.hidden = !bends;
+      del.disabled = itemsDeleting || !!itemsPartsBlocked();
       return;
     }
-    edit.disabled = false;
+    edit.disabled = !!itemsPartsBlocked();
+    del.disabled = itemsDeleting || !!itemsPartsBlocked();
     $("items-actions-state").textContent = lead + (moves ? `모션 있음 · ${accessoryMotionText(itemsPicked)}` : "모션 없음");
     edit.textContent = moves ? "수정" : "생성";
-    edit.title = moves ? "이 아이템의 모션을 편집 화면에서 고칩니다" : "이 아이템에 모션을 편집 화면에서 만듭니다";
+    edit.title = itemsPartsBlocked() || (moves ? "이 아이템의 모션을 편집 화면에서 고칩니다" : "이 아이템에 모션을 편집 화면에서 만듭니다");
     del.hidden = !moves;
   }
   $("btn-items-actions-close").onclick = () => { itemsActionsClosed = true; renderItemsActions(); };

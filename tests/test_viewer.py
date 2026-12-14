@@ -304,11 +304,15 @@ def every_tab_opens(server):
     assert acting["script"] == {"panels": ["panel-acting"], "tab": "acting", "view": ["acting"]}, acting
     assert acting["talk"] == {"panels": ["panel-chat"], "tab": "acting", "view": ["chat"]}, acting
     assert acting["back"] == acting["talk"], acting
-    # 리깅: 파츠 v1 (the rig) or 파츠 v2 (the 리깅 테스트, its page in a frame)
+    # 파츠 시스템 in the header: 리깅 shows 파츠 v1 (the rig) or 파츠 v2 (the 리깅 테스트, its page in a frame); with v2 the
+    # motion tab says it shows v1 alone and its '+' card is shut; the pick kept over a reload
     rig = shown["rig"]
-    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": ["rig"]}, rig
-    assert rig["v2"] == {"panels": ["panel-rigtest"], "tab": "rig", "view": ["rigtest"]}, rig
-    assert rig["frame"] == "rig_test/index.html" and rig["back"] == rig["v2"], rig
+    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "note": "", "plus": False}, rig
+    assert rig["v2"]["panels"] == ["panel-rigtest"] and rig["v2"]["tab"] == "rig" and rig["v2"]["pressed"] == ["v2"], rig
+    assert rig["v2"]["note"] == "" and rig["frame"] == "rig_test/index.html", rig  # (the rig tab makes no motion)
+    assert rig["motionV2"]["plus"] is True and "파츠 v2" in rig["motionV2"]["note"] and "v1" in rig["motionV2"]["note"], rig
+    assert rig["reloaded"]["panels"] == ["panel-rigtest"] and rig["reloaded"]["pressed"] == ["v2"], rig
+    assert rig["backV1"]["panels"] == ["panel-rig"] and rig["backV1"]["pressed"] == ["v1"], rig
     base = server.rsplit("/", 1)[0]
     for path, cached in (("studio/main.js", False), ("rig_engine.js", False), ("vendor/lottie.min.js", True)):
         with urllib.request.urlopen(f"{base}/{path}", timeout=10) as r:

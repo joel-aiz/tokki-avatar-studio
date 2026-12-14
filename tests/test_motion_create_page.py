@@ -171,7 +171,7 @@ def test_the_history_tab_comes_after_the_joints_lab():
     html = (ROOT / "catalog" / "viewer.html").read_text()
     modes = re.findall(r'<button type="button" data-mode="(\w+)"', html)
     assert modes == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history", "acting",
-                     "chat", "check", "package", "rigtest"], modes
+                     "check", "package"], modes  # (연기: 대본 · 대화 in one tab; 리깅: 파츠 v1 · v2 by the header's pick)
     assert '<button type="button" data-mode="history" aria-pressed="false">히스토리</button>' in html
     assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
     boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()  # (the scripts' order: boot.js puts them in)

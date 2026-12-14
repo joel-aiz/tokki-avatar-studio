@@ -2,6 +2,8 @@
 // One of the studio's scripts (catalog/viewer.html loads them in order): they share one scope, so what one
 // declares at its top level the others use.
 "use strict";
+  // why a make or a change is shut by the header's 파츠 v2 (avatar.js partsBlocked; not loaded in the node tests)
+  const partsNow = () => (typeof partsBlocked === "function" ? partsBlocked() : "");
 
   // ---------------------------------------------------------------- 모션: the rigged store (tools/studio_server.py)
   // catalog/rigged holds per motion the bone tracks (_tracks/<motion>.json, pivot-free), per item
@@ -525,8 +527,9 @@
     add.title = "말로 부탁해 새 모션을 만듭니다";
     add.innerHTML = `<div class="thumbwrap"><div class="plus" aria-hidden="true">+</div></div>` +
       `<div class="name">새 모션 만들기</div><div class="dur">말로 부탁해 만듭니다</div>`;
-    add.onclick = openCreate;
+    add.onclick = () => { if (partsNow()) toast(partsNow()); else openCreate(); };
     cards.replaceChildren(add, ...built.map((b) => b.card));
+    markNewMotionCard();
     await drawMotionThumbs(built, sel, () => token === rigToken);
   }
 
@@ -691,6 +694,13 @@
   // 선택 picks motions (the cards mean something else then), or for a name the manifest lacks.
   // Its ✕ closes it till a card is picked again
   let rigActionsClosed = false;
+  // the '+' card shut with 파츠 v2 (partsBlocked: v2 motions are not made yet)
+  function markNewMotionCard() {
+    const add = document.querySelector("#motion-cards .card.new-motion");
+    if (!add) return;
+    add.classList.toggle("blocked", !!partsNow());
+    add.title = partsNow() || "말로 부탁해 새 모션을 만듭니다";
+  }
   function renderMotionActions() {
     const bar = $("motion-actions"), name = rigMotion;
     bar.hidden = !manifest?.motions?.[name] || rigEditing || rigActionsClosed;
@@ -700,6 +710,9 @@
     const trash = $("btn-motion-trash");
     trash.disabled = !mine;  // (the motions of the code are not deleted)
     trash.title = mine ? "휴지통으로 옮깁니다. 휴지통에서 복구할 수 있습니다" : "기본 모션은 지울 수 없습니다";
+    const edit = $("btn-motion-edit");
+    edit.disabled = !!partsNow();
+    edit.title = partsNow() || "이 모션을 베이스로 새 모션을 만듭니다";
     const gen = $("btn-motion-gen");
     gen.textContent = made ? "다시 생성" : "생성";
     gen.disabled = !rigCtx.faceOk || !!rigCtx.busy;

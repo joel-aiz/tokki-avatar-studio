@@ -469,6 +469,9 @@
   .catalog-menu > button, .work-menu > button, header .header-actions > button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
   /* the catalog menu beside the version (catalogs.js): its button, what it is doing, and the list it opens */
   .catalog-menu { position: relative; display: flex; gap: 8px; align-items: center; }
+  .parts-pick { display: flex; gap: 2px; margin-left: 8px; }
+  .parts-pick > button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
+  .card.new-motion.blocked { opacity: 0.45; cursor: not-allowed; }
   .catalog-status { color: var(--muted); font-size: 13px; }
   .catalog-status.bad { color: var(--danger); }
   .catalog-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 3000; min-width: 280px; max-width: calc(100vw - 32px);
@@ -872,6 +875,11 @@
 <body>
 <header><h1>Avatar Studio</h1><span id="meta"></span>
   <div class="catalog-menu" id="catalog-menu"></div>
+  <!-- 파츠 시스템 (avatar.js partsSystem, main.js setParts): the parts the motions are made and kept with -->
+  <div class="chips parts-pick" id="parts-pick" role="group" aria-label="파츠 시스템" hidden>
+    <button type="button" data-parts="v1" title="지금 파이프라인·엔진이 쓰는 파츠: 모션을 만들고 고칩니다">파츠 v1</button>
+    <button type="button" data-parts="v2" title="v2로 바꾼 파츠: 리깅 탭에서 리깅 테스트를 봅니다. v2 모션은 아직 만들 수 없고, v1 모션·아이템은 보기만 합니다">파츠 v2</button>
+  </div>
   <div class="header-end header-actions">
     <!-- 작업 ▾ (work.js): the designer's work out to others (작업 내보내기) and in from them (작업 가져오기), the exports made -->
     <div class="work-menu" id="work-menu">
@@ -899,7 +907,7 @@
       <button type="button" data-mode="hairitems" aria-pressed="false">헤어</button>
       <button type="button" data-mode="accitems" aria-pressed="false">악세사리</button>
       <button type="button" data-mode="bodyitems" aria-pressed="false">바디템</button>
-      <!-- one tab: 파츠 v1 (the rig, panel-rig) and 파츠 v2 (the 리깅 테스트, panel-rigtest) picked on top (.tab-view) -->
+      <!-- one tab: panel-rig with 파츠 v1, panel-rigtest (the 리깅 테스트) with 파츠 v2 picked in the header (#parts-pick) -->
       <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
       <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
       <button type="button" data-mode="history" aria-pressed="false">히스토리</button></div>
@@ -957,6 +965,7 @@
   </aside>
 
   <section class="editor">
+    <div class="warn" id="parts-note" hidden></div>
 
     <div class="panel" id="panel-edit">
       <div class="warn need-note" id="edit-fail" hidden><span class="need-text"></span></div>
@@ -1130,10 +1139,6 @@
     </div>
 
     <div class="panel" id="panel-rig" hidden>
-      <div class="chips tab-view" role="group" aria-label="파츠 시스템">
-        <button type="button" data-view="rig" title="지금 파이프라인·엔진이 쓰는 파츠: 편집 중인 아바타의 리깅을 보고 각도 룰을 미리 봅니다">파츠 v1</button>
-        <button type="button" data-view="rigtest" title="v2로 바꾼 옷의 리깅 테스트: 포즈, 모션 샘플, 관절 각도">파츠 v2</button>
-      </div>
       <div class="warn" id="rig-offline" hidden>리깅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="warn need-note" id="rig-need" hidden>
         <span id="rig-need-text"></span>
@@ -1373,10 +1378,6 @@
     </div>
 
     <div class="panel" id="panel-rigtest" hidden>
-      <div class="chips tab-view" role="group" aria-label="파츠 시스템">
-        <button type="button" data-view="rig" title="지금 파이프라인·엔진이 쓰는 파츠: 편집 중인 아바타의 리깅을 보고 각도 룰을 미리 봅니다">파츠 v1</button>
-        <button type="button" data-view="rigtest" title="v2로 바꾼 옷의 리깅 테스트: 포즈, 모션 샘플, 관절 각도">파츠 v2</button>
-      </div>
       <iframe class="lab-frame rigtest-frame" id="rigtest-frame" title="리깅 테스트"></iframe>
     </div>
     <div class="panel" id="panel-lab" hidden>
