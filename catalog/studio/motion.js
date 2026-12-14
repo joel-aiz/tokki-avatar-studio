@@ -9,8 +9,8 @@
   // composeMotion mirrors fragments.compose_layers + catalog_rig.compose.
   const FACE_PREFIXES = ["faceexpression001-", "faceexpression002-", "faceexpression003-", "faceexpression004-"];  // faces the rig's effects are fitted to (인상 1-4)
   const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
-  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;  // rigEditing: 내보내기 or 마킹 (cards picked with checkboxes)
-  let rigManaging = false;  // 마킹: the picked cards are marked 테스트 / 릴리즈
+  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;  // rigEditing: 내보내기 or 태깅 (cards picked with checkboxes)
+  let rigManaging = false;  // 태깅: the picked cards are marked 테스트 / 릴리즈
   let rigJob = null, rigToken = 0, rigPaused = false;
   const jsonCache = new Map();
 
@@ -439,70 +439,49 @@
     })));
   }
 
-  async function renderMotionCards(sel, ready) {
-    const token = ++rigToken;
-    const cards = $("motion-cards");
-    cards.classList.toggle("editing", rigEditing);
-    cards.querySelectorAll(".frame").forEach(destroyAvatar);
-    const names = Object.keys(manifest.motions || {}).filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
-    const built = names.map((name) => {
-      const info = manifest.motions[name];
-      const card = document.createElement("div");
-      const playable = ready(name);
-      card.className = "card" + (isPicked(name) ? " selected" : "") + (playable ? "" : " pending");
-      card.dataset.motion = name;
-      const wrap = document.createElement("div");
-      wrap.className = "thumbwrap";
-      const frame = document.createElement("div");
-      frame.className = "frame mini";
-      wrap.appendChild(frame);
-      if (!playable) wrap.insertAdjacentHTML("beforeend", `<span class="need">생성 필요</span>`);
-      // 마킹's mark (catalog_rig.store_info "stage"): 릴리즈 goes into the engine package and the 릴리즈 tab, 테스트 does not
-      const stage = info.stage === "release" ? "release" : "test";
-      wrap.insertAdjacentHTML("beforeend", stage === "release"
-        ? `<span class="stage release" title="릴리즈: 서비스에 쓰입니다(릴리즈 탭, 엔진 패키지)">릴리즈</span>`
-        : `<span class="stage test" title="테스트: 서비스에 쓰이지 않습니다. 마킹에서 릴리즈로 바꿉니다">테스트</span>`);
-      const pick = document.createElement("label");
-      pick.className = "pick";
-      pick.title = "선택";
-      pick.innerHTML = `<input type="checkbox" aria-label="${esc(motionLabel(name))} 선택"${rigChecked.has(name) ? " checked" : ""}>`;
-      pick.onclick = (e) => e.stopPropagation();
-      pick.querySelector("input").onchange = (e) => {
-        e.target.checked ? rigChecked.add(name) : rigChecked.delete(name);
-        card.classList.toggle("checked", e.target.checked);
-        updatePickButtons();
-      };
-      wrap.appendChild(pick);
-      if (rigChecked.has(name)) card.classList.add("checked");
-      card.appendChild(wrap);
-      const mt = motionTypeOf(sel).type;
-      // (legfix: only the motions that turn a leg differ from the person's)
-      const differs = mt === "legfix" ? info.variants?.[mt] !== info.motionHash : DEDICATED_VERSIONS.has(name);
-      const version = mt !== "human" && differs
-        ? ` · ${esc(manifest.motionTypes?.types?.[mt] || mt)} 버전` : "";
-      card.insertAdjacentHTML("beforeend", `<div class="name">${esc(motionLabel(name))}</div>` +
-        `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초 · ${esc(info.parts || "v1")}${version}</div>`);  // (parts: catalog_rig.PARTS; a manifest rigged before it, v1)
-      card.onclick = () => {
-        if (rigEditing) { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); return; }
-        if (isPicked(name)) { rigActionsClosed = true; renderMotionActions(); markPicked(); return; }  // (picked again: let go, the preview as it is)
-        rigMotion = name; rigActionsClosed = false;  // (a card picked brings the bar back after its ✕)
-        renderMotion();  // (one not generated yet too: the bar under the cards makes it, the preview rests)
-      };
-      if (!playable) card.title = "생성하면 재생할 수 있습니다";
-      return { name, card, frame, playable };
-    });
-    // the '+' card, first whatever the filter: the maker of a new motion (create.js)
-    const add = document.createElement("div");
-    add.className = "card new-motion";
-    add.title = "말로 부탁해 새 모션을 만듭니다";
-    add.innerHTML = `<div class="thumbwrap"><div class="plus" aria-hidden="true">+</div></div>` +
-      `<div class="name">새 모션 만들기</div><div class="dur">말로 부탁해 만듭니다</div>`;
-    add.onclick = openCreate;
-    cards.replaceChildren(add, ...built.map((b) => b.card));
-    for (const b of built.filter((x) => !x.playable)) drawAvatar(b.frame, sel, { emoji: false });  // the still combination
-    for (const b of built.filter((x) => x.playable)) {  // one after another: fetch + compose + a still (or playing) thumbnail
+  // a motion's card, the 아바타 tab's and the 릴리즈 tab's (package.js): its thumbnail frame, 「생성 필요」 when this avatar has
+  // not got its pieces, the pick checkbox (checked: picked; onCheck(on) as it changes), the 태깅 badge, its name and length.
+  // version: what the length's line says after it (the 아바타 tab's special items' version). -> {name, card, frame, playable, pick}
+  function motionCard(name, { playable, checked, onCheck, version = "" }) {
+    const info = manifest.motions[name];
+    const card = document.createElement("div");
+    card.className = "card" + (playable ? "" : " pending") + (checked ? " checked" : "");
+    card.dataset.motion = name;
+    const wrap = document.createElement("div");
+    wrap.className = "thumbwrap";
+    const frame = document.createElement("div");
+    frame.className = "frame mini";
+    wrap.appendChild(frame);
+    if (!playable) wrap.insertAdjacentHTML("beforeend", `<span class="need">생성 필요</span>`);
+    // 태깅's mark (catalog_rig.store_info "stage"): 릴리즈 goes into the engine package and the 릴리즈 tab, 테스트 does not
+    const stage = info.stage === "release" ? "release" : "test";
+    wrap.insertAdjacentHTML("beforeend", stage === "release"
+      ? `<span class="stage release" title="릴리즈: 서비스에 쓰입니다(릴리즈 탭, 엔진 패키지)">릴리즈</span>`
+      : `<span class="stage test" title="테스트: 서비스에 쓰이지 않습니다. 태깅에서 릴리즈로 바꿉니다">테스트</span>`);
+    const pick = document.createElement("label");
+    pick.className = "pick";
+    pick.title = "선택";
+    pick.innerHTML = `<input type="checkbox" aria-label="${esc(motionLabel(name))} 선택"${checked ? " checked" : ""}>`;
+    pick.onclick = (e) => e.stopPropagation();
+    pick.querySelector("input").onchange = (e) => {
+      card.classList.toggle("checked", e.target.checked);
+      onCheck(e.target.checked);
+    };
+    wrap.appendChild(pick);
+    card.appendChild(wrap);
+    card.insertAdjacentHTML("beforeend", `<div class="name">${esc(motionLabel(name))}</div>` +
+      `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초 · ${esc(info.parts || "v1")}${version}</div>`);  // (parts: catalog_rig.PARTS; a manifest rigged before it, v1)
+    if (!playable) card.title = "생성하면 재생할 수 있습니다";
+    const toggle = () => { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); };
+    return { name, card, frame, playable, toggle };
+  }
+  // the cards' thumbnails on this avatar: the still combination for the ones not made, then one after another a still of
+  // the made ones (live(): false once the cards are drawn again, and the rest is left)
+  async function drawMotionThumbs(built, sel, live) {
+    for (const b of built.filter((x) => !x.playable)) drawAvatar(b.frame, sel, { emoji: false });
+    for (const b of built.filter((x) => x.playable)) {  // one after another: fetch + compose + a still thumbnail
       const { data, background } = await composeMotion(sel, b.name);
-      if (token !== rigToken) return;
+      if (!live()) return;
       b.frame.style.background = background || "#fff";
       if (!data) continue;
       const holder = document.createElement("div");
@@ -512,6 +491,43 @@
       anim.goToAndStop(Math.floor(data.op / 2), true);  // a still thumbnail
       b.frame._anims = [anim];
     }
+  }
+
+  async function renderMotionCards(sel, ready) {
+    const token = ++rigToken;
+    const cards = $("motion-cards");
+    cards.classList.toggle("editing", rigEditing);
+    cards.querySelectorAll(".frame").forEach(destroyAvatar);
+    const names = Object.keys(manifest.motions || {}).filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
+    const mt = motionTypeOf(sel).type;
+    const built = names.map((name) => {
+      const info = manifest.motions[name];
+      // (legfix: only the motions that turn a leg differ from the person's)
+      const differs = mt === "legfix" ? info.variants?.[mt] !== info.motionHash : DEDICATED_VERSIONS.has(name);
+      const version = mt !== "human" && differs
+        ? ` · ${esc(manifest.motionTypes?.types?.[mt] || mt)} 버전` : "";
+      const b = motionCard(name, { playable: ready(name), checked: rigChecked.has(name), version, onCheck: (on) => {
+        on ? rigChecked.add(name) : rigChecked.delete(name);
+        updatePickButtons();
+      } });
+      if (isPicked(name)) b.card.classList.add("selected");
+      b.card.onclick = () => {
+        if (rigEditing) { b.toggle(); return; }
+        if (isPicked(name)) { rigActionsClosed = true; renderMotionActions(); markPicked(); return; }  // (picked again: let go, the preview as it is)
+        rigMotion = name; rigActionsClosed = false;  // (a card picked brings the bar back after its ✕)
+        renderMotion();  // (one not generated yet too: the bar under the cards makes it, the preview rests)
+      };
+      return b;
+    });
+    // the '+' card, first whatever the filter: the maker of a new motion (create.js)
+    const add = document.createElement("div");
+    add.className = "card new-motion";
+    add.title = "말로 부탁해 새 모션을 만듭니다";
+    add.innerHTML = `<div class="thumbwrap"><div class="plus" aria-hidden="true">+</div></div>` +
+      `<div class="name">새 모션 만들기</div><div class="dur">말로 부탁해 만듭니다</div>`;
+    add.onclick = openCreate;
+    cards.replaceChildren(add, ...built.map((b) => b.card));
+    await drawMotionThumbs(built, sel, () => token === rigToken);
   }
 
   // the picked card's mark goes with its bar: no mark while the bar is closed (✕, the card picked again, the '+' card)
@@ -633,15 +649,16 @@
   });
   $("loop").onchange = () => { const a = currentPlayer(); if (a) a.loop = $("loop").checked; };
   // 선택: the cards picked with checkboxes, the bar over them doing it to the picked ones (생성, Lottie 내보내기, 초기화).
-  // 마킹 picks them the same way, its bar marking them 테스트 or 릴리즈 (markMotions). One of the two at a time.
-  const PICK_ONLY = ["btn-gen-picked", "btn-export-picked", "btn-export-picked-gif", "btn-release-picked", "btn-del-picked"];
+  // 태깅 picks them the same way, its bar marking them 테스트 or 릴리즈 (markMotions). One of the two at a time.
+  const PICK_ONLY = ["btn-gen-picked", "btn-export-picked", "btn-export-picked-gif", "btn-export-picked-data",
+                     "btn-del-picked"];
   const MANAGE_ONLY = ["btn-mark-test", "btn-mark-release"];
   function setPicking(on, manage = false) {
     rigEditing = on;
     rigManaging = on && manage;
     $("btn-pick-motions").textContent = on && !manage ? "내보내기 끝내기" : "내보내기";
     $("btn-pick-motions").setAttribute("aria-pressed", String(on && !manage));
-    $("btn-manage-motions").textContent = rigManaging ? "마킹 끝내기" : "마킹";
+    $("btn-manage-motions").textContent = rigManaging ? "태깅 끝내기" : "태깅";
     $("btn-manage-motions").setAttribute("aria-pressed", String(rigManaging));
     PICK_ONLY.forEach((id) => { $(id).hidden = rigManaging; });
     MANAGE_ONLY.forEach((id) => { $(id).hidden = !rigManaging; });
@@ -709,7 +726,7 @@
     if (mode === "motion") renderMotion();
   }
 
-  // 마킹: the picked motions marked 테스트 or 릴리즈 (the server's mark_motions); the cards drawn again with their badges.
+  // 태깅: the picked motions marked 테스트 or 릴리즈 (the server's mark_motions); the cards drawn again with their badges.
   // A designer motion that draws a graphic of its own is refused 릴리즈 (the engine cannot draw it yet): the toast says so
   async function markMotions(stage) {
     const names = [...rigChecked];

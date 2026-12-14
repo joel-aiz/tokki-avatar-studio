@@ -9,11 +9,11 @@ label  what the motion tab calls it: not blank, at most LABEL_MAX characters (a 
 kind   "동작" or "감정": where the motion tab lists it
 motion the Motion as motion_data writes it: every frame is in the file, so the file alone plays
 edit, request, base   what made it (the edit layer, what the designer asked, the base motion's name or None)
-release true when the designer marked it 릴리즈 (the motion tab's 마킹: set_release): the engine bundle holds it
+release true when the designer marked it 릴리즈 (the motion tab's 태깅: set_release): the engine bundle holds it
        (released). Only on a motion that draws no graphic of its own (the engine cannot draw those yet). No key: 테스트,
        which every save makes it (a motion made or changed is to be tried first); an import and a restore keep it.
 
-The code's motions are 릴리즈 unless this Mac marked them 테스트 (마킹): user_motions/.marks/code.json {"test": [name]}
+The code's motions are 릴리즈 unless this Mac marked them 테스트 (태깅): user_motions/.marks/code.json {"test": [name]}
 (code_tests, set_code_stage). The folder is not a motion's file, so no listing below reads it.
 
 The graphics a motion draws for itself (motion_graphics) are in "motion" as the Motion keeps them. A file handed in
@@ -57,7 +57,7 @@ _TRASH_STAMP = "%Y%m%dT%H%M%S%f"
 _NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"
 RELEASE_GRAPHICS = "새 그림이 있는 모션은 아직 엔진에 넣을 수 없습니다"
 RELEASE_UNREADABLE = "모션 파일을 읽지 못했습니다"
-STAGES = ("test", "release")  # 마킹: 테스트, 릴리즈
+STAGES = ("test", "release")  # 태깅: 테스트, 릴리즈
 RELEASE_FPS = 30  # the engine's motions' (engine_bundle.MOTION_FPS: not imported here, it pulls in the whole pipeline)
 
 
@@ -216,7 +216,7 @@ def _code_marks_path():
 
 
 def code_tests():
-    """The names of the code's motions this Mac marked 테스트 (마킹); every other code motion is 릴리즈. A file that is
+    """The names of the code's motions this Mac marked 테스트 (태깅); every other code motion is 릴리즈. A file that is
     not there or cannot be read marks none (the code's motions stay as they were: all 릴리즈)."""
     try:
         data = json.loads(_code_marks_path().read_text(encoding="utf-8"))
@@ -240,20 +240,30 @@ def set_code_stage(name, stage):
     _write_atomic(_code_marks_path(), _dumps({"test": sorted(tests)}))
 
 
-def released(folder=None):
+def released(folder=None, names=None):
     """({name: Motion}, {name: why left out}) of the motions marked for release (a "release" of true) in `folder`
-    (the motions' folder when None), in the order of their names. Left out with why: one that draws a graphic of its
-    own (RELEASE_GRAPHICS), one not at RELEASE_FPS, one marked whose record or motion cannot be read
-    (RELEASE_UNREADABLE: the reason goes on to the package tab, so what the file holds stays out of it; the cause is
-    printed on stderr). A file that is no JSON object is not known to be marked: not listed."""
+    (the motions' folder when None), in the order of their names; with `names`, those motions whatever their mark
+    (the motion tab's 데이터 내보내기: a motion tried in the engine before it is released; a name with no file is left
+    out as unreadable). Left out with why: one that draws a graphic of its own (RELEASE_GRAPHICS), one not at
+    RELEASE_FPS, one whose record or motion cannot be read (RELEASE_UNREADABLE: the reason goes on to the package tab,
+    so what the file holds stays out of it; the cause is printed on stderr). A file that is no JSON object is not
+    known to be marked: not listed."""
     folder = USER_MOTIONS_DIR if folder is None else Path(folder)
     motions, left = {}, {}
-    for path in sorted(p for p in folder.glob("*.json") if p.is_file()):
+    if names is None:
+        paths = sorted(p for p in folder.glob("*.json") if p.is_file())
+    else:
+        paths = [folder / f"{_check_name(n)}.json" for n in sorted(set(names))]
+    for path in paths:
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            if names is not None:
+                left[path.stem] = RELEASE_UNREADABLE
             continue
-        if not isinstance(raw, dict) or raw.get("release") is not True:
+        if not isinstance(raw, dict) or (names is None and raw.get("release") is not True):
+            if names is not None:
+                left[path.stem] = RELEASE_UNREADABLE
             continue
         try:
             motion = _motion_of(_read(path))

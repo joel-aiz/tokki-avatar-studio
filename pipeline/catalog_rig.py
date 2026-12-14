@@ -153,7 +153,7 @@ def store_info(motions=None, catalog=None):
                                  "faceSpan": list(m.face_span) if m.face_span else None,
                                  # the motion's version per motion type (special items): its tracks' hash
                                  "variants": {t: motion_hash(v) for t, v in motion_types.variants_of(m).items()},
-                                 # 마킹's mark: "release" (the engine bundle holds it) or "test" (a designer motion
+                                 # 태깅's mark: "release" (the engine bundle holds it) or "test" (a designer motion
                                  # not marked, a code motion this Mac marked 테스트); and one that draws a graphic of
                                  # its own (it cannot be released yet): no key otherwise
                                  "stage": stage(m.name),

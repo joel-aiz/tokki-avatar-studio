@@ -14,7 +14,7 @@ usage: .venv/bin/python pipeline/engine_bundle.py                    (the test b
                                                  every code motion, none with a bare --motions)
 With --all/--items the designer motions of this Mac marked 릴리즈 (user_motions.released) go in too, as the
 user's (motions/u_<name>.json), and the code's motions it marked 테스트 stay out (user_motions.code_tests: the motion
-tab's 마킹); the test bundle takes every code motion and the ones of tests/fixtures/user_motions alone (USER_FIXTURES).
+tab's 태깅); the test bundle takes every code motion and the ones of tests/fixtures/user_motions alone (USER_FIXTURES).
 """
 import argparse
 import copy
@@ -2405,6 +2405,9 @@ def main():
                     help=f"the code's motions written whole with --all/--items (default: every code motion, "
                          f"{len(CODE_MOTIONS)}, but the ones this Mac marked 테스트; none with a bare --motions). This picks the code's alone: the designer "
                          f"motions put into the release always go in (user_motions.released)")
+    ap.add_argument("--user", nargs="*", metavar="NAME", default=None,
+                    help="the designer motions written with --all/--items, whatever their mark (the motion tab's 데이터 "
+                         "내보내기); default: the ones marked 릴리즈 (user_motions.released)")
     args = ap.parse_args()
     note_reads()
     catalog = Catalog()
@@ -2414,7 +2417,7 @@ def main():
         if unknown:
             ap.error(f"not in the catalog: {' '.join(unknown)}")
         keys = known if args.all else ["base/-"] + [k for k in args.items if k != "base/-"]
-        # (by default the code's motions this Mac has not marked 테스트 on the motion tab's 마킹: user_motions.code_tests)
+        # (by default the code's motions this Mac has not marked 테스트 on the motion tab's 태깅: user_motions.code_tests)
         tests = user_motions.code_tests()
         motions = tuple(n for n in CODE_MOTIONS if n not in tests) if args.motions is None else tuple(args.motions)
         try:
@@ -2422,7 +2425,10 @@ def main():
                 code_motion(name)
         except KeyError as e:
             ap.error(f"not a motion of the code: {e.args[0]}")
-        user, left_out = user_motions.released()  # (this Mac's motions put into the release)
+        try:  # (this Mac's motions marked 릴리즈, or the ones named)
+            user, left_out = user_motions.released(names=args.user)
+        except ValueError as e:
+            ap.error(f"not a designer motion's name: {e}")
         raise SystemExit(1 if export(catalog, keys, args.out or ROOT / "build" / "engine_bundle", motions, user,
                                      left_out) else 0)
     out = args.out or ROOT / "engine" / "fixtures" / "out"

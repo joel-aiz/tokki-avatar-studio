@@ -1572,9 +1572,9 @@ def test_saving_in_the_item_editor_keeps_the_card():
 
 
 def test_an_item_saved_in_the_app_points_to_the_work_export_not_the_package_tab():
-    """The app has no 패키지 tab: its save says to hand the work over with 「작업 내보내기」; the studio says as before."""
+    """The app has no 릴리즈 tab: its save says to hand the work over with 「작업 내보내기」; the studio says as before."""
     studio, app = run("itemedit-save")["after"]["toast"], run("itemedit-save", "app")["after"]["toast"]
-    assert studio.startswith("backitem004 저장함 · 아이템을 다시 생성합니다. 앱에 넣으려면 패키지 탭에서 다시 만듭니다"), studio
+    assert studio.startswith("backitem004 저장함 · 아이템을 다시 생성합니다. 앱에 넣으려면 릴리즈 탭에서 엔진을 다시 빌드합니다"), studio
     assert app.startswith("backitem004 저장함 · 아이템을 다시 생성합니다. 개발자에게 넘기려면 상단 「작업 ▾」의 「작업 내보내기」를 누르세요"), app
     assert "패키지" not in app
 

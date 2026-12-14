@@ -338,7 +338,7 @@
   .card .thumbwrap .need { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 1000;
                        font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: var(--fg); color: var(--bg);
                        white-space: nowrap; }
-  /* 마킹's mark of every motion, top right of its card: 릴리즈 (the engine bundle's, the 릴리즈 tab's) or 테스트 */
+  /* 태깅's mark of every motion, top right of its card: 릴리즈 (the engine bundle's, the 릴리즈 tab's) or 테스트 */
   .card .thumbwrap .stage { position: absolute; right: 6px; top: 6px; z-index: 1000; font-size: 11.5px; padding: 1px 7px;
                             border-radius: 99px; color: #fff; white-space: nowrap; }
   .card .thumbwrap .stage.release { background: var(--accent); }
@@ -371,6 +371,9 @@
                background: var(--bg); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; }
   .check-log:empty { display: none; }
   /* 패키지 tab (tools/engine_package.py): what was made, a platform a box */
+  .release-section { margin-bottom: 22px; }
+  .release-section > h3 { margin: 0 0 6px; font-size: 15px; }
+  #release-cards:empty::before { content: "릴리즈로 표시한 모션이 없습니다. 움직임 > 아바타의 「태깅」에서 릴리즈로 표시하세요"; color: var(--muted); font-size: 13px; }
   .package-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
   .package-platform { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .package-platform h3 { margin: 0 0 4px; font-size: 14px; }
@@ -888,7 +891,7 @@
       <button type="button" data-mode="chat" aria-pressed="false">채팅</button></div>
     <div class="mode-group"><span class="mode-group-label">출시</span>
       <button type="button" data-mode="check" aria-pressed="false">점검</button>
-      <button type="button" data-mode="package" aria-pressed="false">패키지</button></div>
+      <button type="button" data-mode="package" aria-pressed="false">릴리즈</button></div>
     <div class="mode-group"><span class="mode-group-label">테스트</span>
       <button type="button" data-mode="rigtest" aria-pressed="false">리깅 테스트</button></div>
   </nav>
@@ -963,18 +966,13 @@
             <button type="button" class="danger" id="btn-reset-inline">초기화</button>
           </span>
         </div>
-        <!-- 「Lottie 릴리즈」 (jobs.js releasePicked): why a release did not start; stays till closed or the next press -->
-        <div class="warn need-note" id="release-note" hidden>
-          <span class="need-text"></span>
-          <span class="need-acts"><button type="button" id="btn-release-note-close" aria-label="안내 닫기" title="이 안내를 닫습니다">✕</button></span>
-        </div>
         <div class="note info" id="motion-summary"></div>
         <div class="status-chips" id="motion-items"></div>
         <div class="filter-row">
           <nav class="chips" id="motion-filter"></nav>
           <nav class="chips motion-type" id="motion-type" hidden></nav>
-          <button type="button" id="btn-pick-motions" aria-pressed="false" title="모션을 여러 개 골라 한 번에 생성 · Lottie 내보내기 · GIF로 내보내기 · Lottie 릴리즈 · 초기화합니다">내보내기</button>
-          <button type="button" id="btn-manage-motions" aria-pressed="false" title="모션을 여러 개 골라 테스트 또는 릴리즈로 표시합니다. 릴리즈로 표시한 모션이 서비스에 쓰입니다. 새로 만들거나 고친 모션은 테스트가 됩니다">마킹</button>
+          <button type="button" id="btn-pick-motions" aria-pressed="false" title="모션을 여러 개 골라 한 번에 생성 · Lottie 내보내기 · GIF로 내보내기 · 데이터 내보내기 · 초기화합니다">내보내기</button>
+          <button type="button" id="btn-manage-motions" aria-pressed="false" title="모션을 여러 개 골라 테스트 또는 릴리즈로 표시합니다. 릴리즈로 표시한 모션이 서비스에 쓰입니다. 새로 만들거나 고친 모션은 테스트가 됩니다">태깅</button>
           <button type="button" id="btn-trash" aria-pressed="false" title="지운 디자이너 모션을 복구하거나 영구 삭제합니다">휴지통 (0)</button>
         </div>
         <div class="checks trash" id="motion-trash" hidden></div>
@@ -985,9 +983,9 @@
           <button type="button" class="primary" id="btn-gen-picked" title="선택한 모션을 생성합니다. 이미 있으면 덮어씁니다">생성</button>
           <button type="button" class="primary" id="btn-export-picked" title="선택한 모션을 미리보기에서 재생되는 그대로 output/&lt;날짜_번호&gt;/&lt;모션&gt;.json 에 저장합니다. 생성되지 않은 모션은 뺍니다">Lottie 내보내기</button>
           <button type="button" class="primary" id="btn-export-picked-gif" title="선택한 모션을 미리보기에서 재생되는 그대로 output/&lt;날짜_번호&gt;/&lt;모션&gt;.gif 에 저장합니다. 공유해서 확인하는 용도이고 다시 가져올 수는 없습니다. 생성되지 않은 모션은 뺍니다">GIF로 내보내기</button>
-          <button type="button" class="primary" id="btn-release-picked" title="고른 모션을 모든 아이템의 파츠 Lottie와 서비스용 목록으로 저장합니다. 지금 편집 중인 조합과 상관없습니다">Lottie 릴리즈</button>
+          <button type="button" class="primary" id="btn-export-picked-data" title="선택한 모션을 엔진이 읽는 데이터로 output/&lt;날짜_번호&gt;/data 에 저장합니다. 지금 아바타의 아이템만 담고, 테스트 표시인 모션도 담습니다(새 그림이 있는 모션은 엔진이 아직 그리지 못해 뺍니다)">데이터 내보내기</button>
           <button type="button" class="danger" id="btn-del-picked" title="선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)">초기화</button>
-          <!-- 마킹 (motion.js markMotions): the picked motions marked 테스트 or 릴리즈; shown in place of the ones above -->
+          <!-- 태깅 (motion.js markMotions): the picked motions marked 테스트 or 릴리즈; shown in place of the ones above -->
           <button type="button" id="btn-mark-test" hidden title="고른 모션을 테스트로 표시합니다. 릴리즈 탭과 엔진 패키지에 들어가지 않습니다">테스트</button>
           <button type="button" class="primary" id="btn-mark-release" hidden title="고른 모션을 릴리즈로 표시합니다. 릴리즈 탭에 나오고 엔진 패키지에 들어갑니다. 새 그림이 있는 디자이너 모션은 아직 릴리즈할 수 없습니다">릴리즈</button>
         </div>
@@ -1388,15 +1386,42 @@
     </div>
 
     <div class="panel" id="panel-package" hidden>
-      <div class="warn" id="package-offline" hidden>패키지는 스튜디오 서버로 열어야 만들 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div class="warn" id="package-offline" hidden>릴리즈는 스튜디오 서버로 열어야 할 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="warn need-note" id="package-fail" hidden><span class="need-text"></span></div>
+      <!-- 모션 릴리즈 (package.js renderReleaseCards, jobs.js releasePicked): the motions tagged 릴리즈 on the 아바타 tab, each
+           of every face and every item, as Lottie or as the engine's data -->
+      <section class="release-section" id="release-motions">
+        <h3>모션 릴리즈</h3>
+        <div class="note info">움직임 &gt; 아바타의 「태깅」에서 릴리즈로 표시한 모션입니다. 고른 모션을 모든 인상과 모든 아이템(파츠)으로 내보냅니다.
+          카드는 지금 편집 중인 아바타로 보입니다.</div>
+        <div class="edit-bar" id="release-bar">
+          <label class="select-all"><input type="checkbox" id="release-all"> 전체 선택</label>
+          <span class="pick-count" id="release-count"></span>
+          <span class="spacer"></span>
+          <span class="acting-label">형식</span>
+          <span class="chips" id="release-format" role="group" aria-label="릴리즈 형식">
+            <button type="button" data-format="lottie" aria-pressed="true" title="모든 아이템의 파츠 Lottie와 서비스용 목록으로 저장합니다">Lottie</button>
+            <button type="button" data-format="data" aria-pressed="false" title="엔진이 읽는 데이터(모든 아이템)로 저장합니다. 앱의 엔진이 이 데이터로 모션을 재생합니다">데이터</button>
+          </span>
+          <button type="button" class="primary" id="btn-release-picked" title="고른 모션을 모든 인상과 모든 아이템으로 내보냅니다. 지금 편집 중인 조합과 상관없습니다">릴리즈</button>
+        </div>
+        <!-- why a release did not start or did not go (jobs.js releasePicked); stays till closed or the next press -->
+        <div class="warn need-note" id="release-note" hidden>
+          <span class="need-text"></span>
+          <span class="need-acts"><button type="button" id="btn-release-note-close" aria-label="안내 닫기" title="이 안내를 닫습니다">✕</button></span>
+        </div>
+        <div class="cards" id="release-cards"></div>
+      </section>
+      <!-- 엔진 빌드 (package.js: tools/engine_package.py): the engine for iOS and Android with the whole catalog's data -->
+      <section class="release-section" id="release-engine">
+      <h3>엔진 빌드</h3>
       <div class="check-opts">
         <label><input type="checkbox" id="package-ios" checked> iOS <span class="note" style="margin:0">(Swift 패키지 AvatarEngine)</span></label>
         <label title="아이폰에서 연기 모델(AI)이 메시지의 표정·의도·세기를 고르고 유해 표현을 가립니다(스튜디오 채팅 탭과 같은 판정). 모델을 돌리는 Swift 패키지 ActingModel을 함께 만듭니다(처음 한 번은 몇 분 더). 끄면 단어 규칙으로 연기합니다"><input type="checkbox" id="package-model"> iOS에서 연기 모델 사용 <span class="note" style="margin:0">(끄면 단어 규칙으로 연기)</span></label>
         <label title="연기 모델의 파일 두 개(베이스 gemma4-e2b-Q6_K-p4-v82k.gguf 2.09 GB와 연기 어댑터 acting-gemma-c3e2-f16.gguf 48 MB. 옆 저장소 tokki-models의 output/에 있는 것으로, 거기서 git lfs pull로 받는다)도 패키지에 넣습니다. 모델은 실행 패키지와 이 파일들이 모두 있어야 돕니다. 앱이 모델 파일을 따로 내려받게 할 때만 끕니다"><input type="checkbox" id="package-model-file" disabled> 모델 파일 포함 <span class="note" style="margin:0">(2.14 GB)</span></label>
         <label><input type="checkbox" id="package-android" checked> Android <span class="note" style="margin:0">(.so 3종과 Kotlin 바인딩)</span></label>
         <span class="spacer"></span>
-        <button type="button" class="primary" id="btn-package">패키지 만들기</button>
+        <button type="button" class="primary" id="btn-package">엔진 빌드</button>
       </div>
       <!-- the designer motions the next bundle holds (put into the release on the 모션 tab) and those it leaves out -->
       <div class="note" id="package-user-motions"></div>
@@ -1407,6 +1432,7 @@
       <!-- the package as it was last made (build/engine_package/package.json): a platform a box, its files and sizes -->
       <div class="check-results"><div class="check-line"><span class="check-label">폴더</span><code id="package-path"></code></div></div>
       <div class="package-result" id="package-result"></div>
+      </section>
     </div>
 
     <div class="panel" id="panel-saved" hidden>

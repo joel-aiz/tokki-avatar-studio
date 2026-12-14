@@ -163,7 +163,7 @@ def test_a_motion_is_exported_imported_and_deleted(server, tmp_path, monkeypatch
 
 
 def test_motions_are_marked_test_or_release_from_the_motion_tab(server, tmp_path):
-    """마킹: a designer motion and a code motion marked 테스트 or 릴리즈, the manifest saying so."""
+    """태깅: a designer motion and a code motion marked 테스트 or 릴리즈, the manifest saying so."""
     _keep(server, "u_hungry")
     listed = server.get("/api/manifest")["motions"]
     assert listed["u_hungry"]["stage"] == "test" and listed["smile"]["stage"] == "release"  # (made: 테스트; code: 릴리즈)

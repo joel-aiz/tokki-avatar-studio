@@ -304,7 +304,7 @@ def every_tab_opens(server):
 
 def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_the_app_lacks(store, tmp_path):  # noqa: F811
     """The server run with AVATAR_APP=1 (the Mac app) tells the page so (app-mode.js): no 연기 · 출시 group, no 모아보기
-    tab, no 점검 button in the 아바타 tab nor a badge on its cards (마킹 stays: it needs no Node); setMode sends a left-out tab to 편집; no request of the
+    tab, no 점검 button in the 아바타 tab nor a badge on its cards (태깅 stays: it needs no Node); setMode sends a left-out tab to 편집; no request of the
     page is answered 404 (tests/viewer_app_mode.js). The studio without the variable keeps every tab (the test of every
     tab's, above)."""
     (tmp_path / "drafts").mkdir()
@@ -522,7 +522,7 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert got["errors"] == [], got
     assert got["gone"] == {"importButton": False, "importFile": False, "userActs": 0, "sequence": False, "manage": False,
                            "export": False}, got["gone"]
-    assert got["row"] == ["내보내기", "마킹", "휴지통 (0)"], got["row"]  # (the row after the filters)
+    assert got["row"] == ["내보내기", "태깅", "휴지통 (0)"], got["row"]  # (the row after the filters)
     assert got["trashButtonFirst"] == "휴지통 (0)", got
     # the picked motion from the start is idle; the bar sticks to the panel's bottom
     start = got["noneYet"]
@@ -556,9 +556,9 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert idle["rigMotion"] == "idle" and idle["gen"]["text"] == "다시 생성" and not idle["gen"]["disabled"], idle
     assert idle["trash"]["disabled"] and idle["trash"]["title"] == "기본 모션은 지울 수 없습니다", idle
     assert got["editIdle"] == {"mode": "create", "base": "idle"}, got["editIdle"]
-    # 마킹: a designer motion made is 테스트, a code motion 릴리즈; marked 릴리즈 and back from the 마킹 bar
+    # 태깅: a designer motion made is 테스트, a code motion 릴리즈; marked 릴리즈 and back from the 태깅 bar
     assert got["stageBefore"] == {"mine": "stage test", "idle": "stage release"}, got["stageBefore"]
-    assert got["manageBar"] == {"shown": True, "buttons": ["테스트", "릴리즈"], "actions": False, "manage": "마킹 끝내기",
+    assert got["manageBar"] == {"shown": True, "buttons": ["테스트", "릴리즈"], "actions": False, "manage": "태깅 끝내기",
                                "count": "표시를 바꿀 카드를 눌러 고른 뒤 오른쪽에서 고릅니다 · 릴리즈: 서비스(엔진 패키지)에 들어갑니다 · "
                                         "테스트: 서비스에 들어가지 않습니다"}, got
     assert "1개를 릴리즈로 표시했습니다" in got["markedToast"], got["markedToast"]

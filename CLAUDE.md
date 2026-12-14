@@ -174,7 +174,7 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 
 - 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`에는
   들어가지 않는다. `catalog_rig.all_motions()`만 스튜디오 모션 탭과 리깅 작업에 더해 준다. 시험이나 도구가 이 폴더를 보게 만들지 않는다
-  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로). 엔진 묶음(패키지 탭, `engine_bundle.py --all`)에는 모션 탭 「마킹」에서 릴리즈로 표시한 것 중
+  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로). 엔진 묶음(릴리즈 탭의 엔진 빌드, `engine_bundle.py --all`)에는 모션 탭 「태깅」에서 릴리즈로 표시한 것 중
   새 그림이 없는 것만 들어간다(파일의 `"release": true`, `user_motions.released`). 새로 만들거나 고친 모션은 테스트가 된다. 코드 모션은 처음에 모두 릴리즈이고,
   테스트로 바꾼 것만 `user_motions/.marks/code.json`에 남아 묶음에서 빠진다. 엔진 기준 파일은 `tests/fixtures/user_motions/`
   (`tools/user_motion_fixtures.py`로 만듦)만 읽는다.
@@ -283,7 +283,7 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 
   `engine/scripts/build-llama-apple.sh`의 커밋을 서버 버전에 맞춘 뒤 `cd engine/apple/ActingModel && swift test`를 돌린다.
 - 유해 표현으로 걸러진 메시지는 엔진이 스튜디오보다 엄격하게 가린다(답이 깨졌어도 분류 줄이 있으면 가림, 답이 토큰 한도에
   잘리면 연기하지 않음). 이 차이는 일부러 둔 것이다. 판정 쪽을 고칠 때 느슨한 쪽으로 맞추지 않는다.
-- 앱 개발 쪽에 넘길 iOS·Android 패키지는 스튜디오 「패키지」 탭에서 만든다(`tools/engine_package.py` → `build/engine_package/`).
+- 앱 개발 쪽에 넘길 iOS·Android 패키지는 스튜디오 「릴리즈」 탭의 「엔진 빌드」로 만든다(`tools/engine_package.py` → `build/engine_package/`).
   빌드 스크립트가 만드는 파일의 위치나 이름을 바꾸면 `engine_package.py`의 모으는 곳과 `tests/test_engine_package.py`도 고친다.
 - 앱 개발 쪽이 읽는 문서는 `docs/engine-app-guide.md`다(상황별로 무엇을 부르는지, 패키지를 새로 받았을 때 할 일). 앱이 부르는 함수,
   앱이 지켜야 할 것, 묶음의 내용(아이템의 위치·모양)이 바뀌면 그 문서의 해당 절과 「바뀐 것과 앱이 할 일」 표에 한 줄을 더하고, 문서

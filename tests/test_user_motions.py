@@ -484,7 +484,7 @@ def test_a_motion_that_draws_is_not_released(tmp_user_motions):
 
 
 def test_a_save_is_a_change_and_marks_it_test(tmp_user_motions):
-    """마킹: a motion made or changed is 테스트 till it is marked 릴리즈 again; a caller that keeps a mark (an import of
+    """태깅: a motion made or changed is 테스트 till it is marked 릴리즈 again; a caller that keeps a mark (an import of
     the work zip) says so."""
     name = plain("u_flame")
     assert user_motions.release_marks() == set()  # (made: 테스트)
@@ -587,3 +587,15 @@ def test_an_import_keeps_the_release(tmp_path, monkeypatch):
     monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path / "b")
     assert user_motions.import_(data) == "u_hungry"
     assert list(user_motions.released()[0]) == ["u_hungry"]
+
+
+def test_released_takes_the_motions_named_whatever_their_mark(tmp_user_motions):
+    """데이터 내보내기: the motions named go whatever their mark; one that draws, or has no file, is left out with why."""
+    plain()
+    drawing()
+    motions, left = user_motions.released(names=["u_hungry", "u_flame", "u_none"])
+    assert list(motions) == ["u_hungry"]
+    assert left == {"u_flame": user_motions.RELEASE_GRAPHICS, "u_none": user_motions.RELEASE_UNREADABLE}
+    assert user_motions.released(names=[]) == ({}, {})
+    with pytest.raises(ValueError):
+        user_motions.released(names=["smile"])

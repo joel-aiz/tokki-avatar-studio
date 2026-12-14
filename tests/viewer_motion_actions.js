@@ -45,7 +45,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       importFile: !!document.getElementById('import-motion-file'), userActs: document.querySelectorAll('.user-acts').length,
       sequence: !!document.getElementById('btn-sequence'), manage: !!document.getElementById('btn-edit-motions'),
       export: !!document.getElementById('btn-export-motions') }));
-    // the row's buttons after the filters: 내보내기, 마킹, 휴지통
+    // the row's buttons after the filters: 내보내기, 태깅, 휴지통
     out.row = await page.$$eval('#motion-main .filter-row > button',
       (bs) => bs.filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.textContent));
     out.trashButtonFirst = await page.$eval('#btn-trash', (e) => e.textContent);
@@ -110,7 +110,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
     out.againBack = await bar();
 
-    // 마킹: a designer motion made is 테스트, a code motion 릴리즈; marked from the 마킹 bar (the bar under the cards gives way)
+    // 태깅: a designer motion made is 테스트, a code motion 릴리즈; marked from the 태깅 bar (the bar under the cards gives way)
     const stage = (m) => page.$eval(`${card(m)} .stage`, (e) => e.className);
     out.stageBefore = { mine: await stage(mine), idle: await stage('idle') };
     await page.click('#btn-manage-motions');

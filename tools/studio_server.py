@@ -271,6 +271,11 @@ API (JSON)
                               release.json is in is never written again). 400 (in Korean, a line for each motion, no job
                               made) when a motion is not "ok" in the check, 409 while a release is queued or running. The
                               environment variable AVATAR_RELEASE_ITEMS ("slot/item,slot/item", tests only) limits the items
+  POST /api/export/data       {"items": [[slot, item], ...] | "all": true, "motions": [name, ...]} -> a job (action "data", the general
+                              queue): the motions as the engine reads them, for those items alone (engine_bundle.py
+                              --items, the designer motions whatever their mark), into a new output/<YYYY-MM-DD_NN>/data;
+                              its "result" {"path", "folder", "folderName", "leftOut", "notRigged"}. 400 for a motion that
+                              is none, 409 while one is going (the motion tab's 데이터 내보내기: run_data_export)
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
                               the avatar (as /api/rig: its items made first); {"base", "selection"} with no draft: the
                               base as it is (the maker plays the base chosen while no draft is shown)
@@ -308,7 +313,7 @@ API (JSON)
                               {"action": "trashed"} -> {"items": [{"id", "name", "label", "kind", "trashed"}]};
                               {"action": "restore", "id"} -> {"name"}; {"action": "purge", "id"} -> {"purged"};
                               {"action": "import", "data"} -> {"name"}; {"action": "mark", "names", "stage": "test"|"release"}
-                              -> {"marked", "refused"} (마킹: mark_motions)
+                              -> {"marked", "refused"} (태깅: mark_motions)
   GET  /api/user-motions/<name>/export  the motion's file (user_motions.export), for import elsewhere
                               (모션 만들기's requests above and the drafts' GETs: 403 for an Origin that is not this server's own, and their
                               POSTs 415 unless the body is said to be application/json: a page of another site must
@@ -1662,7 +1667,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif",
                 "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
-                "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/import/work/check",
+                "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
@@ -3965,7 +3970,7 @@ def user_motion_action(body):
     {"action": "purge", "id"} -> {"purged": id}: a trashed motion removed for good;
     {"action": "import", "data": a motion file} -> {"name"}: kept under its name, or name_2... when that is taken;
     {"action": "mark", "names": [name, ...], "stage": "test" | "release"} -> {"marked": [name], "refused": [{"name",
-        "reason"}]}: 마킹's mark of motions, the code's (user_motions.set_code_stage) and the designers' (set_release:
+        "reason"}]}: 태깅's mark of motions, the code's (user_motions.set_code_stage) and the designers' (set_release:
         the engine bundle takes the 릴리즈 ones); one that draws a graphic of its own is refused 릴리즈, the rest go on.
     ValueError (Korean) otherwise; for a file of the trash or of the motions' folder that cannot be read a fixed sentence
     (what the file holds, which the checks quote, is never sent back)."""
@@ -4029,7 +4034,7 @@ def user_motion_action(body):
 
 
 def mark_motions(names, stage):
-    """마킹: motions marked 테스트 ("test") or 릴리즈 ("release") -> {"marked": [name], "refused": [{"name", "reason"}]}.
+    """태깅: motions marked 테스트 ("test") or 릴리즈 ("release") -> {"marked": [name], "refused": [{"name", "reason"}]}.
     A name that is no motion of the code's nor a designer's file is a ValueError before anything is marked; a designer
     motion that draws a graphic of its own is refused 릴리즈 (the engine cannot draw it yet) and the others go on."""
     if stage not in user_motions.STAGES:
@@ -4521,6 +4526,12 @@ def worker(source=None):
                 job.update(state="done", finished=time.time(), fraction=1, message="패키지 완료")
                 print(f"[job {job_id}] 패키지 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
+            if job["action"] == "data":
+                job["result"] = run_data_export(job, progress)
+                left = len(job["result"]["leftOut"]) + len(job["result"]["notRigged"])
+                job.update(state="done", finished=time.time(), message="완료" if not left else f"완료 (빠진 것 {left}개)")
+                print(f"[job {job_id}] 데이터 내보내기 완료: 빠진 것 {left}개 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
             if job["action"] == "release":
                 job["result"] = run_release(job, progress)
                 failed = {(f["slot"], f["item"]) for f in job["result"]["summary"]["failed"]}
@@ -4924,6 +4935,88 @@ def run_release(job, progress):
             "folderName": folder, "summary": built}
 
 
+# ---------------------------------------------------------------- 데이터 내보내기 (the 아바타 tab's 내보내기 bar) and 데이터 릴리즈
+# The picked motions as the engine reads them: pipeline/engine_bundle.py --items (the avatar being edited's items; the
+# 릴리즈 tab's: --all, every item) --motions (the code's picked) --user (the designers' picked, whatever their mark) in a
+# fresh process, into a new output/<YYYY-MM-DD_NN>/data (a job on the general queue, action "data").
+DATA_DIR = "data"
+DATA_ITEMS_MAX = 64
+DATA_PROGRESS = re.compile(r"^\s+(\d+)/(\d+) (\S+)")
+
+
+def clean_data_export(body):
+    """([(slot, item)] or None, [motion name]) of a POST /api/export/data body {"items": [[slot, item], ...], "motions":
+    [name, ...]} (the 아바타 tab's) or {"all": true, "motions"} (the 릴리즈 tab's: every item, None): the avatar's items
+    (each a pair of names) and one or more motions of the studio's (the code's or a designer motion's file), each once.
+    ValueError, Korean, otherwise."""
+    body = body if isinstance(body, dict) else {}
+    items, names = body.get("items"), body.get("motions")
+    name_ok = lambda x: isinstance(x, str) and MOTION_NAME.fullmatch(x)  # noqa: E731
+    if body.get("all") is True and items is None:
+        pass
+    elif not isinstance(items, list) or not items or len(items) > DATA_ITEMS_MAX or not all(
+            isinstance(i, list) and len(i) == 2 and all(name_ok(x) for x in i) for i in items):
+        raise ValueError(f'items: 아바타의 아이템 [슬롯, 아이템] 목록이어야 합니다({DATA_ITEMS_MAX}개까지)')
+    if not isinstance(names, list) or not names or not all(name_ok(n) for n in names) or len(set(names)) != len(names):
+        raise ValueError("motions: 내보낼 모션 이름의 목록이어야 합니다(같은 모션은 한 번)")
+    code = lottie_release.code_motion_names()
+    unknown = [n for n in names if n not in code and not (user_motions.is_user_name(n)
+                                                          and (user_motions.USER_MOTIONS_DIR / f"{n}.json").is_file())]
+    if unknown:
+        raise ValueError(f"그런 모션이 없습니다: {', '.join(unknown[:5])}")
+    return (None if items is None else [tuple(i) for i in dict.fromkeys(tuple(i) for i in items)]), names
+
+
+def start_data_export(body):
+    """POST /api/export/data -> (the job's summary, 202). 409 while one is queued or running."""
+    items, names = clean_data_export(body)
+    with release_lock:
+        with lock:
+            going = any(j["action"] == "data" and j["state"] in ("queued", "running") for j in jobs.values())
+        if going:
+            return {"error": "이미 데이터를 내보내고 있습니다. 끝난 뒤에 다시 해 주세요."}, HTTPStatus.CONFLICT
+        job = new_job(items or [], names, False, f"데이터 {'릴리즈' if items is None else '내보내기'}: {len(names)}개 모션",
+                      "data")
+        job["all"] = items is None
+    return summary(job), HTTPStatus.ACCEPTED
+
+
+def run_data_export(job, progress, popen=subprocess.Popen):
+    """A 데이터 내보내기 job: engine_bundle.py in a fresh process into a new dated folder. -> {"path", "folder",
+    "folderName", "leftOut": [{"motion", "reason"}] (a designer motion the engine cannot play yet), "notRigged": [key]}.
+    The progress is the bundle's items. A bundle that stops (a code other than 0, or 1 for items not rigged) fails the
+    job with its last line, and the folders made for it are not left empty."""
+    code = lottie_release.code_motion_names()
+    names = job["motions"]
+    keys = [f"{slot}/{item}" for slot, item in job["items"]]
+    folder = export_folder()
+    out = OUTPUT_DIR / folder / DATA_DIR
+    cmd = [sys.executable, str(ROOT / "pipeline" / "engine_bundle.py"), *(["--all"] if job.get("all") else ["--items", *keys]),
+           "--motions", *[n for n in names if n in code], "--user", *[n for n in names if n not in code],
+           "--out", str(out)]
+    proc = popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    left, not_rigged = [], []
+    for line in proc.stdout:
+        found = DATA_PROGRESS.match(line)
+        if found:
+            progress(int(found[1]), int(found[2]), f"아이템 {found[1]}/{found[2]}")
+        elif line.startswith("  left out: "):
+            motion, _, reason = line[len("  left out: "):].rstrip("\n").partition(": ")
+            left.append({"motion": motion, "reason": reason})
+        elif line.startswith("  not rigged: "):
+            not_rigged.append(line[len("  not rigged: "):].partition(": ")[0])
+    err = proc.stderr.read()
+    if proc.wait() not in (0, 1):  # (1: items not rigged, listed above)
+        for empty in (out, out.parent):
+            try:
+                empty.rmdir()  # (only when empty)
+            except OSError:
+                pass
+        raise JobFailed(err.strip().splitlines()[-1] if err.strip() else f"exit {proc.returncode}")
+    return {"path": f"{OUTPUT_DIR.name}/{folder}/{DATA_DIR}", "folder": f"{OUTPUT_DIR.name}/{folder}",
+            "folderName": folder, "leftOut": left, "notRigged": not_rigged}
+
+
 def served_inside(base, rel):
     """The file a request's path (rel, still %-quoted) names under base, when it stays there: a .., an absolute path
     (%2F..., a leading //) or a link out of base names base/__invalid__ instead (not found)."""
@@ -5219,6 +5312,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(release_check(body))
             if self.path == "/api/lottie-release":
                 answer, status = start_release(body)
+                return self.send_json(answer, status)
+            if self.path == "/api/export/data":
+                answer, status = start_data_export(body)
                 return self.send_json(answer, status)
             if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)

@@ -1,6 +1,6 @@
-"""The studio page's 「Lottie 릴리즈」: the button in the 모션 tab's 선택 bar, the note that says why a release did not start or
-did not go (and stays till it is closed) and the notice that says where it went (catalog/studio/jobs.js `releasePicked`,
-tests/viewer_release.js drives the page in Chrome).
+"""The studio page's 릴리즈 tab: the cards of the motions tagged 릴리즈, the format (Lottie or 데이터) and its button, the
+note that says why a release did not start or did not go (and stays till it is closed) and the notice that says where it
+went (catalog/studio/package.js `releasePicked`, tests/viewer_release.js drives the page in Chrome).
 The server it talks to is the real one (tools/studio_server.py, its pieces from the store the equivalence tests made, its
 output folder and the items it releases the test's own: AVATAR_OUTPUT_DIR, AVATAR_RELEASE_ITEMS)."""
 import json
@@ -23,8 +23,8 @@ from test_viewer import CHROME, ROOT, run_server
 
 pytestmark = pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
 
-RELEASE_TITLE = "고른 모션을 모든 아이템의 파츠 Lottie와 서비스용 목록으로 저장합니다. 지금 편집 중인 조합과 상관없습니다"
-BAR = ["btn-gen-picked", "btn-export-picked", "btn-export-picked-gif", "btn-release-picked", "btn-del-picked"]
+RELEASE_TITLE = "고른 모션을 모든 인상과 모든 아이템으로 내보냅니다. 지금 편집 중인 조합과 상관없습니다"
+BAR = ["lottie", "data", "btn-release-picked"]
 FOLDER = re.compile(r"output/\d{4}-\d{2}-\d{2}_\d{2}")
 CHECK, START = "/api/lottie-release/check", "/api/lottie-release"
 # (the page the studio is opened on is one avatar, the face2 set: a release is of every item, whatever this avatar wears)
@@ -53,11 +53,14 @@ class Served:
 
 
 def user_motions_folder(root):
-    """A folder with one motion a designer made (u_x, 엑스): a Lottie 릴리즈 does not make those yet."""
+    """A folder with two motions a designer made: u_x (엑스) tagged 릴리즈 (a Lottie 릴리즈 does not make those yet) and u_y
+    (와이) left 테스트, which the 릴리즈 tab does not list; and talk tagged 테스트 (a code motion: not listed either)."""
     folder = root / "user_motions"
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(user_motions, "USER_MOTIONS_DIR", folder)
-        user_motions.save("u_x", "엑스", "동작", Motion("u_x", 30, 30), {}, "", None)
+        user_motions.save("u_x", "엑스", "동작", Motion("u_x", 30, 30), {}, "", None, release=True)
+        user_motions.save("u_y", "와이", "동작", Motion("u_y", 30, 30), {}, "", None)
+        user_motions.set_code_stage("talk", "test")
     return folder
 
 
@@ -92,15 +95,30 @@ def label(name):
     return catalog_rig.motion_labels()[name][1]
 
 
+def test_the_tab_lists_the_motions_tagged_release_all_picked(wave_and_smile):
+    """The cards are of the motions tagged 릴리즈 (the code's but talk, tagged 테스트; the designer's u_x, not u_y), each
+    picked as it comes."""
+    shown = wave_and_smile
+    code = [n for n in catalog_rig.motion_labels() if not n.startswith("u_")]
+    listed = shown["listed"]
+    assert "u_x" in listed and "u_y" not in listed and "talk" not in listed, listed
+    assert set(listed) == {*code, "u_x"} - {"talk"}, listed
+    assert shown["pickedAtFirst"] == listed
+
+
 def test_the_release_button_is_off_without_a_pick(wave_and_smile):
     shown = wave_and_smile
-    # next to the two export buttons (and 생성, 초기화), its own button
+    # the format chips (Lottie pressed at first) and the button
     assert shown["bar"] == BAR
-    assert shown["opened"]["release"] == {"text": "Lottie 릴리즈", "disabled": True, "title": RELEASE_TITLE}, shown["opened"]
+    assert shown["opened"]["format"] == [{"format": "lottie", "pressed": "true"}, {"format": "data", "pressed": "false"}]
+    n = len(shown["listed"])
+    assert shown["opened"]["release"] == {"text": "릴리즈", "disabled": True, "title": RELEASE_TITLE}, shown["opened"]
+    assert shown["opened"]["count"] == f"0/{n}개 선택" and shown["opened"]["all"] == {"checked": False, "indeterminate": False}
     # pressed with nothing picked: nothing is asked of the server, no note
     assert shown["unpicked"] == {"requests": 0, "note": {"hidden": True}}, shown["unpicked"]
-    # a pick opens it, and it says how many are picked as the other buttons do
-    assert shown["picked"]["release"] == {"text": "Lottie 릴리즈 (2)", "disabled": False, "title": RELEASE_TITLE}, shown["picked"]
+    # a pick opens it, and it says how many are picked
+    assert shown["picked"]["release"] == {"text": "릴리즈 (2)", "disabled": False, "title": RELEASE_TITLE}, shown["picked"]
+    assert shown["picked"]["count"] == f"2/{n}개 선택" and shown["picked"]["all"] == {"checked": False, "indeterminate": True}
 
 
 def test_a_blocked_motion_starts_nothing_and_says_why(served):
@@ -163,7 +181,7 @@ def test_a_possible_motion_is_released_and_the_notice_says_where(served):
     assert all(step["disabled"] for step in going), going
     assert all(re.fullmatch(r"Lottie 릴리즈 중 · (대기 중|시작|(생성|조립) \d+/\d+)", step["text"]) for step in going), going
     assert shown["polls"] >= 3
-    assert shown["after"] == {"text": "Lottie 릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
+    assert shown["after"] == {"text": "릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
     # the notice: what was saved and where (the dated folder: the release's folder is in it)
     assert len(shown["notice"]) == 1
     notice = shown["notice"][0]
@@ -202,7 +220,7 @@ def test_a_release_the_server_refuses_says_why_in_the_note(served):
     assert shown["note"] == {"hidden": False, "text": f"Lottie 릴리즈를 하지 못했습니다: {error}"}, shown["note"]
     assert shown["toast"] == FAILED_TOAST and error not in shown["toast"], shown["toast"]
     assert shown["notice"] == []
-    assert shown["after"] == {"text": "Lottie 릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
+    assert shown["after"] == {"text": "릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
 
 
 def test_the_note_of_a_failed_release_stays_after_the_toast_is_gone(served):
@@ -230,7 +248,7 @@ def test_a_release_that_fails_says_why_in_the_note(store, tmp_path):  # noqa: F8
     assert "실패:" not in shown["note"]["text"]
     assert shown["toast"] == FAILED_TOAST, shown["toast"]
     assert shown["notice"] == []
-    assert shown["after"] == {"text": "Lottie 릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
+    assert shown["after"] == {"text": "릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
 
 
 def test_losing_the_progress_does_not_say_the_release_failed(served):
@@ -242,7 +260,7 @@ def test_losing_the_progress_does_not_say_the_release_failed(served):
     assert "하지 못했습니다" not in shown["note"]["text"] and "하지 못했습니다" not in shown["toast"], shown
     assert shown["toast"] and shown["notice"] == []
     assert shown["polls"] == 1  # (asked once: it does not go on asking a server that does not answer)
-    assert shown["after"] == {"text": "Lottie 릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
+    assert shown["after"] == {"text": "릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
 
 
 @pytest.mark.parametrize("fails", ["400", "abort"])
@@ -256,7 +274,7 @@ def test_a_check_that_fails_says_the_release_did_not_start(served, fails):
     reason = error if fails == "400" else "Failed to fetch"  # (a refused request reads so in Chrome)
     assert shown["note"]["text"] == f"Lottie 릴리즈를 시작하지 못했습니다: {reason}", shown["note"]
     assert shown["toast"] == NOT_STARTED_TOAST and shown["notice"] == [] and shown["confirms"] == [], shown
-    assert shown["after"] == {"text": "Lottie 릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
+    assert shown["after"] == {"text": "릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
 
 
 @pytest.mark.parametrize("broken", ["render", "manifest"])
@@ -266,7 +284,7 @@ def test_a_page_that_fails_after_the_release_was_saved_does_not_call_it_a_failur
     shown = press(served.url, ["smile"], RELEASE_FAKE_FAILED="[]", RELEASE_BREAK=broken)
     assert shown["notice"] == [{"text": "Lottie 릴리즈 1개 모션을 저장했습니다", "path": "output/2020-01-01_01"}], shown["notice"]
     assert shown["note"]["hidden"] is True and "하지 못했습니다" not in shown["toast"], shown
-    assert shown["after"] == {"text": "Lottie 릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
+    assert shown["after"] == {"text": "릴리즈 (1)", "disabled": False, "title": RELEASE_TITLE}, shown["after"]
     assert any(f"{broken} broke" in line for line in shown["consoleErrors"]), shown["consoleErrors"]  # (not silent)
 
 
@@ -284,19 +302,16 @@ def test_the_confirmation_counts_the_items_that_need_generating(store, tmp_path)
     assert "몇 분 걸립니다" in ask and "생성은 필요 없고" not in ask, ask
 
 
-def test_the_other_export_buttons_say_what_they_said(wave_and_smile):
-    """The wording of the buttons that were there (생성, Lottie 내보내기, GIF로 내보내기, 초기화) with nothing picked and with
-    two picked, and their titles, are as they were; a release pressed (and cancelled) changes none of them."""
-    shown = wave_and_smile
-    titles = {
-        "gen": "선택한 모션을 생성합니다. 이미 있으면 덮어씁니다",
-        "export": "선택한 모션을 미리보기에서 재생되는 그대로 output/<날짜_번호>/<모션>.json 에 저장합니다. 생성되지 않은 모션은 뺍니다",
-        "gif": ("선택한 모션을 미리보기에서 재생되는 그대로 output/<날짜_번호>/<모션>.gif 에 저장합니다. 공유해서 확인하는 용도이고 "
-                "다시 가져올 수는 없습니다. 생성되지 않은 모션은 뺍니다"),
-        "del": "선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)"}
-    none = {"gen": "생성", "export": "Lottie 내보내기", "gif": "GIF로 내보내기", "del": "초기화"}
-    two = {"gen": "생성 (2)", "export": "Lottie 내보내기 (2)", "gif": "GIF로 내보내기 (2)", "del": "초기화 (2)"}
-    for state, words, off in (("opened", none, True), ("picked", two, False), ("afterBar", two, False)):
-        for key, text in words.items():
-            assert shown[state][key] == {"text": text, "disabled": off, "title": titles[key]}, (state, key, shown[state][key])
-    assert [r["path"] for r in shown["requests"]] == [CHECK]  # (the confirmation cancelled: no job, nothing else asked)
+def test_a_data_release_asks_for_every_items_data_and_says_where(served):
+    """데이터 pressed: the confirmation says what it makes, the job asked for is every item's data of the picked motions, and
+    the notice says how many motions went and which were left out. (The job is made up by the script: the server's own is in
+    tests/test_data_export_server.py.)"""
+    left = [{"motion": "smile", "reason": "엔진이 아직 재생하지 못합니다"}]
+    shown = press(served.url, ["smile", "wave"], RELEASE_FORMAT="data", RELEASE_FAKE_FAILED=json.dumps(left))
+    assert shown["opened"]["format"] == [{"format": "lottie", "pressed": "false"}, {"format": "data", "pressed": "true"}]
+    assert shown["requests"] == [{"method": "POST", "path": "/api/export/data",
+                                  "body": {"all": True, "motions": ["smile", "wave"]}}], shown["requests"]
+    assert len(shown["confirms"]) == 1 and "데이터 릴리즈를 시작할까요?" in shown["confirms"][0], shown["confirms"]
+    assert shown["notice"] == [{"text": f"데이터 릴리즈 1개 모션을 저장했습니다 (엔진이 아직 재생하지 못하는 모션 1개는 뺐습니다: {label('smile')})",
+                                "path": "output/2020-01-01_01"}], shown["notice"]
+    assert shown["note"]["hidden"] is True and shown["after"]["disabled"] is False
