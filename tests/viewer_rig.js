@@ -89,7 +89,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#rig-nav button[data-tab="rules"]');
     await step('rules', () => slide('rule:foldR', 100));
     const ruled = await page.evaluate(() => ({ warn: document.querySelector('#rig-pane .warn').textContent,
-      reset: !document.querySelector('#btn-rig-rules-reset').disabled }));
+      reset: !document.querySelector('#btn-rig-rules-reset').disabled,
+      save: !!document.querySelector('#btn-rig-rules-save') && !document.querySelector('#btn-rig-rules-save').disabled }));
     await page.click('#rig-nav button[data-tab="arms"]');
     ruled.armMax = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input', (i) => i.max);
     await page.click('#rig-nav button[data-tab="rules"]');

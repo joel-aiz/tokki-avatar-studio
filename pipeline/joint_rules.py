@@ -16,15 +16,33 @@ What is drawn over what while the limbs move (ORDER): the body, the legs (the sc
 screen-left arm, the screen-right arm. At rest the picture is as it is drawn; the order is taken on when a motion needs
 it (an arm folding in front of the body).
 """
+import json
+import os
+from pathlib import Path
+
 import numpy as np
 
 SHOULDER_SWAY = 2.5   # degrees an upper arm sways out at the most, with a breath (motions.BREATH_ARMS)
-# forearm_L: + raises it outward, - folds it in front of the body; forearm_R the other way round (the screen-right
-# arm turns clockwise to fold in)
-ELBOW = {"L": (-160.0, 150.0), "R": (-150.0, 160.0)}
-HIP_OUT = 20.0        # degrees a thigh opens outward (15 looks natural, 20 is a jump's; 30 creases a short's hip)
-HIP_IN = 10.0         # and closes inward (at 15 the legs lie over each other)
-KNEE = 30.0           # degrees a knee bends either way (60 looks like a kick)
+
+# How far the elbows, the hips and the knees turn: catalog/joint_rules.json (a git file; the studio's 리깅 tab 각도 룰
+# writes it, save_rules), read once as this module is imported (the studio server runs itself again after a save).
+# ELBOW: forearm_L + raises it outward, - folds it in front of the body; forearm_R the other way round (the
+# screen-right arm turns clockwise to fold in). HIP_OUT: a thigh opens outward (15 looks natural, 20 is a jump's; 30
+# creases a short's hip); HIP_IN: closes inward (at 15 the legs lie over each other); KNEE: either way (60 looks like
+# a kick). AVATAR_JOINT_RULES: another file (tests).
+RULES_FILE = Path(os.environ.get("AVATAR_JOINT_RULES") or Path(__file__).resolve().parent.parent / "catalog" / "joint_rules.json")
+# what the studio may set, degrees each way: (the 리깅 tab's names, the most): an elbow folded in or raised out, the
+# hips opened or closed, a knee bent
+EDITABLE = {"foldL": 180, "raiseL": 180, "raiseR": 180, "foldR": 180, "hipOut": 60, "hipIn": 45, "knee": 90}
+
+
+def _read(path=None):
+    data = json.loads(Path(path or RULES_FILE).read_text(encoding="utf-8"))
+    elbow = {s: (float(data["elbow"][s][0]), float(data["elbow"][s][1])) for s in "LR"}
+    return elbow, float(data["hipOut"]), float(data["hipIn"]), float(data["knee"])
+
+
+ELBOW, HIP_OUT, HIP_IN, KNEE = _read()
 FOLD_FROM = 0.5       # degrees an elbow folds in from which the arm is in front of the body (its copies shown)
 FRONT_LINE_FROM = 40.0  # degrees folded past which the copies' outline shows (at rest a line popped up round the arm)
 ORDER = ("body", "leg_L", "leg_R", "arm_L", "arm_R")  # back to front, while the limbs move
@@ -212,3 +230,34 @@ def leg_limits(rig, canvas, names):
     inward = widest(HIP_IN, lambda d: _leg_motion(-d, 0))
     bend = min(widest(KNEE, lambda d: _leg_motion(0, d)), widest(KNEE, lambda d: _leg_motion(0, -d)))
     return {"hipOut": out, "hipIn": inward, "knee": bend}
+
+
+def editable():
+    """The rules as the 리깅 tab's 각도 룰 sets them: {foldL, raiseL, raiseR, foldR, hipOut, hipIn, knee} (degrees)."""
+    return {"foldL": -ELBOW["L"][0], "raiseL": ELBOW["L"][1], "raiseR": -ELBOW["R"][0], "foldR": ELBOW["R"][1],
+            "hipOut": HIP_OUT, "hipIn": HIP_IN, "knee": KNEE}
+
+
+def clean_rules(body):
+    """The 각도 룰 a request sets, checked (ValueError with the reason in Korean): every one of EDITABLE, a whole number
+    of degrees from 0 to its most."""
+    if not isinstance(body, dict) or set(body) != set(EDITABLE):
+        raise ValueError(f"각도 룰은 {', '.join(EDITABLE)}을 모두 보내야 합니다")
+    out = {}
+    for k, most in EDITABLE.items():
+        v = body[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not 0 <= v <= most:
+            raise ValueError(f"{k}: 0에서 {most} 사이의 정수(도)여야 합니다")
+        out[k] = int(v)
+    return out
+
+
+def save_rules(rules, path=None):
+    """catalog/joint_rules.json with the 각도 룰 (clean_rules') in place, its note kept; read on the next import."""
+    path = Path(path or RULES_FILE)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["elbow"] = {"L": [-float(rules["foldL"]), float(rules["raiseL"])], "R": [-float(rules["raiseR"]), float(rules["foldR"])]}
+    data.update(hipOut=float(rules["hipOut"]), hipIn=float(rules["hipIn"]), knee=float(rules["knee"]))
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)

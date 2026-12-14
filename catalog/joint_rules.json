@@ -1,0 +1,7 @@
+{
+  "about": "How far the elbows, the hips and the knees turn, in degrees (pipeline/joint_rules.py reads it; the studio's 리깅 tab, 파츠 v1 · 각도 룰, writes it). forearm_L: + raises it outward, - folds it in front of the body; forearm_R the other way round. A change goes to every motion made after it and to the engine's bundle: make the fragments again (모두 생성) and the engine's references (engine/scripts/fixtures.sh, then cargo test).",
+  "elbow": {"L": [-160.0, 150.0], "R": [-150.0, 160.0]},
+  "hipOut": 20.0,
+  "hipIn": 10.0,
+  "knee": 30.0
+}

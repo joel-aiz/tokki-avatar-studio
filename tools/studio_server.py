@@ -335,6 +335,9 @@ Chrome, the model servers or the Rust build). The page does not draw them (catal
   /api/acting*            액팅 (POST /api/acting, /api/acting/write)
   /api/chat*              채팅 (POST /api/chat, /api/chat/prepare, GET /api/chat/options)
   /api/models             the model servers' addresses, which 액팅 and 채팅 show and nothing else asks
+  POST /api/joint-rules   {foldL, raiseL, raiseR, foldR, hipOut, hipIn, knee} (degrees: joint_rules.EDITABLE) -> the
+                              리깅 tab's 각도 룰 written to catalog/joint_rules.json and the server run again (restart) to
+                              read them; 400 for a value out of range, 409 while a job goes. Not in the app (its bundle's file)
   POST /api/models/acting {"model", "adapter"?} -> 202: the acting model loading on a llama-server this studio starts
                               (액팅 · 채팅 「엔진 불러오기」, tools/model_loader.py; GET /api/models "load" says how it went);
                               400 for no such file, 409 while one loads or for a model the studio was started with
@@ -1677,7 +1680,8 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
-                "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting")
+                "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
+                "/api/joint-rules")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -1687,7 +1691,7 @@ APP_MODE = os.environ.get("AVATAR_APP") == "1"
 ENGINE_BUILD = os.environ.get("AVATAR_ENGINE_BUILD") == "1" and not APP_MODE
 ENGINE_BUILD_OFF = "엔진 빌드가 꺼져 있습니다. ./studio.sh --engine-build로 켜거나 .env.local에 AVATAR_ENGINE_BUILD=1을 둡니다"
 APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<git short hash>`; none from a checkout)
-APP_LEFT_OUT = ("/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
+APP_LEFT_OUT = ("/api/joint-rules", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
                 "/api/check-ignores", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
 APP_LEFT_OUT_ACTIONS = ("check", "checkall", "package")  # the jobs of the 점검 and 패키지 tabs (new_job's action)
 APP_REFUSAL = {"error": "앱에 없는 기능입니다"}
@@ -5332,6 +5336,14 @@ class Handler(SimpleHTTPRequestHandler):
             if self.path == "/api/export/data":
                 answer, status = start_data_export(body)
                 return self.send_json(answer, status)
+            if self.path == "/api/joint-rules":  # (리깅 tab 각도 룰: a git file written, the server run again)
+                if jobs_going():
+                    return self.send_json({"error": JOBS_GOING}, HTTPStatus.CONFLICT)
+                import joint_rules
+                rules = joint_rules.clean_rules(body)
+                joint_rules.save_rules(rules)
+                self.send_json({"restarting": True, "rules": rules})
+                return restart(self.server)
             if self.path == "/api/models/acting":  # (「엔진 불러오기」: it starts a program on this Mac)
                 import model_loader
                 try:

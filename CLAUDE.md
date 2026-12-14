@@ -105,7 +105,8 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
   범위를 넘는 키는 범위 끝으로 잘린다. 새 모션은 처음부터 범위 안의 각도로 만든다. 범위를 넘는 값을 넣고 자동으로 잘리게 두지 않는다.
 - 저장되는 모션의 다리 각도는 모든 치마·코트에서 다리가 옷 밖으로 나오지 않아야 한다(아이템마다 따로 구워져 조합별로
   줄일 수 없다). 다리 모션을 만들거나 고치면 `tools/outfit_check.py`의 "옷 밖으로 나온 다리"로 확인한다.
-- 규칙을 바꾸면(리깅 탭 「각도 룰」에서 먼저 미리 볼 수 있다, 저장은 하지 않는다) 리깅 탭의 팔·손, 다리 탭에서 대표 아바타(바지·치마·원피스·로브)로 보고, 엔진과 파이프라인 그림이 같은지
+- 팔꿈치·엉덩이·무릎의 범위는 `catalog/joint_rules.json`에 있다(리깅 탭 「각도 룰」에서 미리 보고 「저장」하면 이 파일을 쓰고 서버가 다시 켜진다).
+  규칙을 바꾸면 리깅 탭의 팔·손, 다리 탭에서 대표 아바타(바지·치마·원피스·로브)로 보고, 엔진과 파이프라인 그림이 같은지
   (`tests/test_viewer.py`의 `test_the_rig_engine_draws_what_the_pipeline_draws`) 확인한다.
 
 ## 몸 앞으로 오는 팔 (턱 괴기)
@@ -263,7 +264,7 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 
 `engine/README.md`를 읽는다. 자주 틀릴 규칙:
 
 - `pipeline/face_channels.py`, `acting.py`, `chat_classify.py`, `expressions.py`, 몸짓·기호·효과 모션과 정해진 모션 클립(`motions.py`, 묶음의 `motions/`),
-  `motion_types.py`, `joint_rules.py`, 얼굴 아이템 흐림(`fragments.py`의 `EYE_COVER_FADE`·`FACE_ITEM_FADE`, `catalog/fixes.json`의 `coversEyes`), 아이템 보조 모션(`accessories.py`, git의 `catalog/accessory_parts.json`: 기준 파일은 이 파일로 만든다), 헤어 휨(`hair_motion.py`, git의 `catalog/hair_motion.json`), 시험용 디자이너 모션(`tests/fixtures/user_motions/`), `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
+  `motion_types.py`, `joint_rules.py`(범위는 `catalog/joint_rules.json`), 얼굴 아이템 흐림(`fragments.py`의 `EYE_COVER_FADE`·`FACE_ITEM_FADE`, `catalog/fixes.json`의 `coversEyes`), 아이템 보조 모션(`accessories.py`, git의 `catalog/accessory_parts.json`: 기준 파일은 이 파일로 만든다), 헤어 휨(`hair_motion.py`, git의 `catalog/hair_motion.json`), 시험용 디자이너 모션(`tests/fixtures/user_motions/`), `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
   `engine/scripts/fixtures.sh` → `cd engine && cargo test`를 돌린다. `pytest`만으로는 엔진과 어긋난 것이 드러나지 않는다.
   기준 파일을 다시 만들지 않고 `cargo test`만 돌리면 「기준이 소스보다 낡았다」는 시험이 바뀐 파일을 알려 주며 실패한다.
 - 값만 바꾼 것(표정 세기, 클립, 상수, 단어 목록, 레시피)은 다시 내보내면 끝난다. 로직을 바꾼 것은 시험이 알려 주는

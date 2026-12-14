@@ -144,6 +144,33 @@
     renderRigSummary();
     rigHold();
   }
+  // 저장 (POST api/joint-rules): catalog/joint_rules.json written and the server run again to read it; the page reloaded
+  // once the server answers with the rules saved (the old one answers a moment longer with the old)
+  async function saveRigRules() {
+    const r = rigRules, b = rigRulesBase;
+    const names = { foldL: "왼팔 접기", raiseL: "왼팔 들기", raiseR: "오른팔 들기", foldR: "오른팔 접기", hipOut: "엉덩이 벌리기",
+                    hipIn: "엉덩이 모으기", knee: "무릎" };
+    const changes = Object.keys(r).filter((k) => r[k] !== b[k]).map((k) => `${names[k]} ${b[k]}° → ${r[k]}°`);
+    if (!confirm(`각도 룰을 저장합니다.\n\n${changes.join("\n")}\n\n` +
+      "· 범위에 걸리는 모션은 조각이 낡은 것이 되어 모션 탭에서 다시 생성해야 합니다.\n" +
+      "· 다리 범위를 넓히면 치마·코트 밖으로 다리가 나오는지 tools/outfit_check.py로 확인합니다.\n" +
+      "· 엔진 기준 파일을 다시 만들어야 합니다(engine/scripts/fixtures.sh → cargo test).\n" +
+      "· catalog/joint_rules.json(git 파일)이 바뀝니다. 서버가 다시 켜집니다.")) return;
+    $("btn-rig-rules-save").disabled = true;
+    try {
+      await fetchJson("api/joint-rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) });
+    } catch (e) { toast("각도 룰을 저장하지 못했습니다: " + e.message); $("btn-rig-rules-save").disabled = false; return; }
+    rigStatus("각도 룰을 저장했습니다. 서버가 다시 켜집니다…");
+    const asked = Date.now();
+    while (Date.now() - asked < 60000) {
+      await new Promise((res) => setTimeout(res, 500));
+      try {
+        const now = rigRulesOf((await fetchJson("api/rig/options")).joints);
+        if (Object.keys(r).every((k) => now[k] === r[k])) { location.reload(); return; }
+      } catch { /* (down while it starts again) */ }
+    }
+    toast("서버가 돌아오지 않습니다");
+  }
   async function rigEnsureEngine() {
     const key = JSON.stringify(effectiveSelection(selection));
     if (rigEngine && rigEngineSel === key) return rigEngine;
@@ -377,13 +404,17 @@
         <div class="note">몸짓은 몸만 움직이고, 얼굴은 다른 탭에서 정한 그대로 둡니다. 머리 동작은 시선·머리 탭, 손 흔들기는 팔·손 탭에 있어요.</div>`;
       case "rules": {
         const r = rigRules, b = rigRulesBase;
-        const rule = (k, label, hi) => rigSlider(`rule:${k}`, `${label} (지금 ${b[k]}°)`, { lo: 0, hi, step: 1, value: r[k], fmt: (v) => `${v}°` });
+        const rule = (k, label, hi) => rigSlider(`rule:${k}`, `${label} (저장된 값 ${b[k]}°)`, { lo: 0, hi, step: 1, value: r[k], fmt: (v) => `${v}°` });
         const changed = Object.keys(r).some((k) => r[k] !== b[k]);
-        return `<div class="warn" style="margin:0 0 10px">미리보기만 합니다. 저장하지 않고, 모션 생성·▶ 재생·엔진·다른 탭은 지금 값(<code>pipeline/joint_rules.py</code>)을 씁니다.</div>
+        const app = !!window.AVATAR_APP;
+        return `<div class="warn" style="margin:0 0 10px">저장하기 전에는 미리보기입니다. 모션 생성·▶ 재생·엔진·다른 탭은 저장된 값(<code>catalog/joint_rules.json</code>)을 씁니다.${
+            app ? " 앱에서는 저장할 수 없습니다(스튜디오 개발 환경에서 저장합니다)." : ""}</div>
           <h3>팔꿈치</h3><div class="rig-side"><div><h4>왼팔 (화면 왼쪽)</h4>${rule("foldL", "몸 앞으로 접기", 180)}${rule("raiseL", "바깥으로 들기", 180)}</div>
             <div><h4>오른팔 (화면 오른쪽)</h4>${rule("foldR", "몸 앞으로 접기", 180)}${rule("raiseR", "바깥으로 들기", 180)}</div></div>
           <h3>다리</h3><div class="rig-sliders">${rule("hipOut", "엉덩이 벌리기", 60)}${rule("hipIn", "엉덩이 모으기", 45)}${rule("knee", "무릎 굽히기", 90)}</div>
-          <div class="row" style="margin-top:10px"><button type="button" id="btn-rig-rules-reset"${changed ? "" : " disabled"}>지금 값으로</button></div>
+          <div class="row" style="margin-top:10px"><button type="button" id="btn-rig-rules-reset"${changed ? "" : " disabled"}>저장된 값으로</button>
+            ${app ? "" : `<button type="button" class="primary" id="btn-rig-rules-save"${changed ? "" : " disabled"}
+              title="모든 모션과 엔진이 쓰는 각도 룰을 바꿉니다. 서버가 다시 켜집니다">저장</button>`}</div>
           <div class="note">바꾼 범위는 팔·손, 다리 탭의 슬라이더 끝과 이 프리뷰에 바로 적용됩니다. 치마·코트 아래 다리는 그 옷의 한계(<code>leg_limits</code>)가 더 좁으면 그 한계까지만 움직입니다. 어깨는 고정입니다.</div>`;
       }
     }
@@ -480,6 +511,7 @@
     if (look) wireJoy(look, (x, y) => { rigState.look.x = x; rigState.look.y = y; renderRigSummary(); rigHold(); });
     if (head) wireJoy(head, (x, y) => { rigState.face.head_turn = x; rigState.face.head_pitch = y; renderRigSummary(); rigHold(); });
     if ($("btn-rig-rules-reset")) $("btn-rig-rules-reset").onclick = () => { rigRules = { ...rigRulesBase }; rigApplyRules(); renderRigPane(); };
+    if ($("btn-rig-rules-save")) $("btn-rig-rules-save").onclick = saveRigRules;
     if ($("btn-rig-front")) $("btn-rig-front").onclick = () => {
       rigState.look = { ...rigState.look, x: 0, y: 0 }; delete rigState.face.head_turn; delete rigState.face.head_pitch;
       renderRigPane(); renderRigSummary(); rigHold();

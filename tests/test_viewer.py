@@ -794,7 +794,7 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert "feel" not in shown["tabs"] and shown["tabs"][-1] == "rules"
     assert "오른팔 팔꿈치 100°" in steps["rules"]["summary"]
     ruled = shown["ruled"]
-    assert "미리보기만" in ruled["warn"] and ruled["reset"] and ruled["armMax"] == "100" and ruled["armMaxBack"] == "160"
+    assert "미리보기" in ruled["warn"] and ruled["reset"] and ruled["save"] and ruled["armMax"] == "100" and ruled["armMaxBack"] == "160"
     assert "legs" in shown["tabs"] and "어깨" in " ".join(shown["limits"])  # the joints' rules (joint_rules)
     assert shown["exclusive"]["on"]["disabled"] and "하트 눈" in shown["exclusive"]["on"]["title"]  # one in the pupils' place
     assert not shown["exclusive"]["off"]["disabled"]
