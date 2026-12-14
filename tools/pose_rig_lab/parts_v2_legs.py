@@ -37,6 +37,15 @@ HIP_ROUND = 0.6  # the hip's flare: 0 starts flat at the waist (a hip like a sho
 SKIN_S = 1.0  # the skin legs across: as drawn (widened by the hips' S like the bottom, ~1.5, they stood as thick as the
 # lab's trousers' legs below shorts, 18 for the studio's 12)
 LAB_WAIST = 176.6  # lab: the top of the lab's own trousers (its pelvis piece): the skin's hips are warped from here
+# the crotch as the lab's own trousers part (parts_v2_template.svg): the legs apart by a slot, its top the pelvis's
+# round bottom. Each leg's inside cut back this far (lab), at the crotch and at the knee (on down the calf as at the
+# knee): the sample's slot is 1.25 at the crotch and 0.6 wider than the studio's legs at the knee. (As drawn, the
+# studio's legs met in a point at the crotch and parted in a sharp V, the legs spread or not)
+CROTCH_GAP = (0.6, 0.3)
+# the pelvis's bottom from the middle out (lab, from the crotch): the sample's (its Union_4), a cubic from the
+# middle to its side, then up its side. Out past it the thighs, carried up under the pelvis, show (as the sample's)
+BRIEF = ((0.0, 0.738), (5.171, 0.738), (9.362, -1.443), (9.362, -3.229))
+BRIEF_REACH = 1.0  # lab: how far the pelvis's pieces are carried down to reach the round (they end 0.4 over its middle)
 I, U, D = pathops.PathOp.INTERSECTION, pathops.PathOp.UNION, pathops.PathOp.DIFFERENCE
 
 
@@ -211,6 +220,41 @@ def pelvis_warp(maps, cs, cl, y0, sides):
     return lambda p: (cl + (p[0] - cs) * s(p[0], p[1]), p[1])
 
 
+def brief(cx, yc):
+    """What of the pelvis is kept: all above its round bottom (BRIEF, both ways from the middle)."""
+    (_, y0), (a1, b1), (a2, b2), (a3, b3) = BRIEF
+    p = pathops.Path()
+    p.moveTo(cx - pv.FAR, yc - pv.FAR)
+    p.lineTo(cx + pv.FAR, yc - pv.FAR)
+    p.lineTo(cx + pv.FAR, yc + b3)
+    p.lineTo(cx + a3, yc + b3)
+    p.cubicTo(cx + a2, yc + b2, cx + a1, yc + b1, cx, yc + y0)
+    p.cubicTo(cx - a1, yc + b1, cx - a2, yc + b2, cx - a3, yc + b3)
+    p.lineTo(cx - pv.FAR, yc + b3)
+    p.close()
+    return p
+
+
+def apart(leg_, sd, yc, knee_y, top):
+    """What of a leg is kept: all out from its inside (as drawn, at rest) cut back by CROTCH_GAP, the inside read
+    down the leg row by row and carried on straight up from the crotch to top (the thigh carried up under the pelvis)."""
+    j, k = (1, -1) if sd == "L" else (0, 1)
+    b = leg_.bounds
+    ys = [y for y in np.arange(yc + 0.25, b[3], 0.25)]
+    pts = []
+    for y in ys:
+        r_ = row(leg_, float(y))
+        if r_:
+            g = CROTCH_GAP[0] + (CROTCH_GAP[1] - CROTCH_GAP[0]) * min(1.0, (y - yc) / (knee_y - yc))
+            pts.append((r_[j] + k * g, float(y)))
+    if len(pts) < 16:
+        return None
+    (xa, ya), (xb, yb) = pts[0], pts[15]
+    up = (xa + (xb - xa) * (top - ya) / (yb - ya), top)
+    far = b[0] - pv.FAR if sd == "L" else b[2] + pv.FAR
+    return splitting._polygon([(far, top), up, *pts, (pts[-1][0], b[3] + pv.FAR), (far, b[3] + pv.FAR)])
+
+
 def row(shape, y):
     xs = pv.row_xs(shape, y)
     return (xs.min(), xs.max()) if len(xs) else None
@@ -317,23 +361,47 @@ def convert(cat, head_box, slot, item, lab, mode=None):
         sd = "L" if r == LEG_L else "R"
         leg(sd, s, paint, {"base": True} if base.get(sd, (None,))[0] is s else None)
 
-    knees = {}
     for sd, (s, paint) in base.items():
         mp = maps[sd]
         # the thigh carried up from the crotch to its joint, under the pelvis (drawn over the thighs): a thigh turned
-        # shows no corner of its top. Kept inside the hips as warped, so the rest is as drawn
+        # shows no corner of its top. Kept inside the hips as warped, so the rest is as drawn; out past the pelvis's
+        # round bottom (BRIEF) it shows, as the sample's thighs do up its sides
         # (not the skin's: it shows below shorts only, and its hips, wider than the bottom's, showed past them)
         xr = row(s, yc + 0.3)
         if xr and not legs_only and not splitting._empty(hips):
             jy = studio_y(mp, lab[sd]["hip"][1])  # the joint's height, in the studio's
-            mid, half = (xr[0] + xr[1]) / 2, (xr[1] - xr[0]) / 2
-            # (its inner half only: the pelvis's side bends with the thigh (the page's v2Pelvis), and the hip's
-            # curve carried on the thigh stood out past it turned, a corner)
-            x0_, x1_ = (mid, xr[1]) if sd == "L" else (xr[0], mid)
+            # (the whole hip, out to the hips' side: the page moves its points as the pelvis's there (pelvisMove).
+            # Its inner half only was carried up while the pelvis went down to the crotch all across)
+            x0_, x1_ = (xr[0] - pv.FAR, xr[1]) if sd == "L" else (xr[0], xr[1] + pv.FAR)
             up = warp_path(splitting._polygon([(x0_, jy), (x1_, jy), (x1_, yc + 0.3), (x0_, yc + 0.3)]), leg_warp(mp))
             ext = pv.op(up, hips, I)
             if not splitting._empty(ext):
-                pieces.append({"bone": "thigh" + sd, "d": ext, **paint, "base": True})
+                pieces.append({"bone": "thigh" + sd, "d": ext, **paint, "base": True, "ext": True})
+    if not legs_only:
+        # the legs apart at the crotch (CROTCH_GAP) and the pelvis's bottom round (BRIEF), as the sample's
+        for sd in base:
+            own = pathops.Path()
+            for p in pieces:
+                if p["bone"] in ("thigh" + sd, "calf" + sd) and p.get("base") and not p.get("seam") and not p.get("ext"):
+                    own = pv.op(own, p["d"], U)
+            keep = apart(own, sd, yc, lab[sd]["knee"][1], y0 - 5) if not empty(own) else None
+            if keep is not None:
+                for p in pieces:
+                    if p["bone"] in ("thigh" + sd, "calf" + sd):
+                        p["d"] = pv.op(p["d"], keep, I)
+        # (the drawn pelvis ends flat 0.4 over the round's middle: cut by it alone, the crotch's top ran flat in the
+        # middle and round at its sides, a step where they met. Each piece carried down a little first, its stripes
+        # running on, so it reaches the round all across)
+        cut = brief(cl, yc)
+        down = pv.op(cut, below(yc - 1), I)
+        for p in pieces:
+            if p["bone"] == "pelvis":
+                p["d"] = pv.op(pv.op(p["d"], pv.op(p["d"].transform(1, 0, 0, 1, 0, BRIEF_REACH), down, I), U), cut, I)
+        pieces = [p for p in pieces if not empty(p["d"])]
+
+    knees = {}
+    for sd, (s, paint) in base.items():
+        mp = maps[sd]
         # the knee's round (the page's elbowFillet): the leg's two edges through the knee, each half's
         K = lab[sd]["knee"]
         th = [p["d"] for p in pieces if p["bone"] == "thigh" + sd and p.get("base") and not p.get("seam")]

@@ -936,10 +936,13 @@ function pelvisMove(W, L) {
   // q: a point at rest (the rest's coordinates); sd: its leg (else by its side); calf: a calf's piece
   return (q0, sd, calf) => {
     const q = narrow(q0), [x, y] = q, s = sd || (x < cx ? "L" : "R");
+    // near the middle the pelvis stays and a thigh goes with its bone, so the legs part under the pelvis's round
+    // bottom as the sample's do (parts_v2_legs.CROTCH_GAP, BRIEF). (The thigh's crotch kept with the pelvis down to
+    // the crotch, going over to the thigh under it, the legs parted in a sharp V however far they spread)
     let w = 1;
     if (y < bot) {
-      const h = ease(Math.abs(x - cx) / PELVIS_MID), u = ease((y - yc) / THIGH_BAND);
-      w = ease((y - top) / (bot - top)) * (h + (1 - h) * u);
+      const h = ease(Math.abs(x - cx) / PELVIS_MID), band = ease((y - top) / (bot - top));
+      w = sd ? band * h + (1 - h) : band * (h + (1 - h) * ease((y - yc) / THIGH_BAND));
     }
     const a = apply(P, q), b = legOf(s, q, calf);
     return [a[0] * (1 - w) + b[0] * w, a[1] * (1 - w) + b[1] * w];
