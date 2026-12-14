@@ -47,7 +47,7 @@
   select { font: inherit; color: var(--fg); background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2374747c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center / 10px 6px;
            border: 1px solid var(--line); border-radius: 8px; padding: 5px 30px 5px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
-  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; }
   header span { color: var(--muted); font-size: 13px; }
   .layout { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; padding: 20px; max-width: 1400px; margin: 0 auto; }
@@ -447,11 +447,12 @@
   .ask .row { display: flex; gap: 8px; justify-content: flex-end; margin: 0; }
   #ask-yes-title { font-size: 14.5px; }
   #ask-yes-text { margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-line; }
-  header .header-end { margin-left: auto; align-self: center; }
-  header .header-actions { display: flex; gap: 10px; }
+  header .header-end { margin-left: auto; }
+  header .header-actions { display: flex; gap: 10px; align-items: center; }
+  /* the header's buttons (카탈로그, ⚠, 작업 ▾, 설정): one size, centred on the title's line with the version text */
+  .catalog-menu > button, .work-menu > button, header .header-actions > button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
   /* the catalog menu beside the version (catalogs.js): its button, what it is doing, and the list it opens */
-  .catalog-menu { position: relative; align-self: center; display: flex; gap: 8px; align-items: center; }
-  .catalog-menu > button { padding: 3px 9px; font-size: 13px; }
+  .catalog-menu { position: relative; display: flex; gap: 8px; align-items: center; }
   .catalog-status { color: var(--muted); font-size: 13px; }
   .catalog-status.bad { color: var(--danger); }
   .catalog-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 3000; min-width: 280px; max-width: calc(100vw - 32px);
@@ -477,7 +478,6 @@
   .no-catalog .catalog-status { min-height: 1.6em; }
   /* 작업 ▾ (work.js): at the header's end, its list opening leftward */
   .work-menu { position: relative; }
-  .work-menu > button { padding: 3px 9px; font-size: 13px; }
   .work-list { left: auto; right: 0; min-width: 300px; }
   .work-recent-title { color: var(--muted); font-size: 12px; margin: 2px 6px 0; }
   .work-recent { display: grid; gap: 2px; max-height: 40vh; overflow-y: auto; }
