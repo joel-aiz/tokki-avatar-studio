@@ -74,7 +74,7 @@
     if (!SERVER) return;
     let models;
     try { models = await fetchJson("api/models"); } catch { return; }
-    const acting = modelLine("연기 분류", models.acting, "단어 규칙으로 연기(./studio.sh --model=gemma4-e2b-Q6_K-p4-v82k --adapter=acting-gemma-c3e2-f16)");
+    const acting = modelLine("연기 분류", models.acting, "단어 규칙으로 연기(아래 「엔진 불러오기」)");
     const writer = modelLine("대사 작성", models.writer, "새 대사 불가(./studio.sh --writer)");
     const show = (id, rows) => {
       $(id).textContent = rows.map((r) => r[0]).join("  |  ");  // (one line: the rest on the hover)
@@ -83,6 +83,65 @@
     show("acting-model", [acting, writer]);
     show("chat-model", [acting]);
     window.studioModels = models;  // tests/viewer_acting.js
+    renderEngineLoad(models);
+  }
+  // 엔진 불러오기 (POST api/models/acting, tools/model_loader.py): with no acting model, a file to load on a llama-server
+  // the studio starts (a path, or one of the files found in tokki-models and build/models); one loaded here may be
+  // replaced. A model the studio was started with (./studio.sh --model) is only shown. Loading: asked again until done.
+  let engineFormOpen = false, enginePoll = null, engineWas = null;
+  function renderEngineLoad(models) {
+    const load = models.load || { state: "idle", found: [] }, acting = models.acting || {};
+    const on = acting.state === "on";
+    if (engineWas === "loading" && load.state !== "loading") toast(on && load.state === "idle" ? "엔진을 불러왔습니다" : "엔진을 불러오지 못했습니다");
+    engineWas = load.state;
+    const base = (p) => (p || "").split("/").pop();
+    for (const id of ["acting-engine", "chat-engine"]) {
+      const box = $(id);
+      const bits = [];
+      if (load.state === "loading") {
+        bits.push(`<span class="engine-state">엔진을 불러오는 중… ${esc(base(load.model))}${load.adapter ? ` + ${esc(base(load.adapter))}` : ""}</span>`);
+      } else {
+        if (load.state === "failed") bits.push(`<span class="engine-state failed">불러오지 못했습니다: ${esc(load.message || "")}</span>`);
+        else if (!on) bits.push(`<span class="engine-state">연기 엔진이 없습니다</span>`);
+        if (!on || load.owned) {
+          bits.push(`<button type="button" class="engine-open" aria-expanded="${engineFormOpen}">${on ? "다른 엔진 불러오기" : "엔진 불러오기"}</button>`);
+        }
+        if (engineFormOpen && (!on || load.owned)) bits.push(engineForm(id, load));
+      }
+      box.innerHTML = bits.join("");
+      box.hidden = !bits.length;
+      box.querySelector(".engine-open")?.addEventListener("click", () => { engineFormOpen = !engineFormOpen; renderEngineLoad(models); });
+      const form = box.querySelector("form");
+      if (form) {
+        form.querySelector(".engine-cancel").onclick = () => { engineFormOpen = false; renderEngineLoad(models); };
+        form.onsubmit = (e) => { e.preventDefault(); loadEngine(form); };
+      }
+    }
+    clearTimeout(enginePoll);
+    if (load.state === "loading") enginePoll = setTimeout(renderModels, 1500);
+  }
+  function engineForm(id, load) {
+    const files = load.found || [];
+    const options = (adapter) => files.filter((f) => f.adapter === adapter)
+      .map((f) => `<option value="${esc(f.path)}">${esc(f.name)} · ${(f.size / 1e9).toFixed(1)}GB</option>`).join("");
+    const last = load.state === "failed" ? load : {};
+    return `<form autocomplete="off">` +
+      `<input type="text" name="model" list="${id}-models" placeholder="모델 파일(.gguf) 경로 또는 이름" value="${esc(last.model || "")}" aria-label="모델 파일" required>` +
+      `<datalist id="${id}-models">${options(false)}</datalist>` +
+      `<input type="text" name="adapter" list="${id}-adapters" placeholder="어댑터(.gguf, 없으면 비움)" value="${esc(last.adapter || "")}" aria-label="어댑터 파일">` +
+      `<datalist id="${id}-adapters">${options(true)}</datalist>` +
+      `<button type="submit" class="primary"${load.server ? "" : " disabled"}>불러오기</button><button type="button" class="engine-cancel">취소</button>` +
+      `<span class="note" style="margin:0">${load.server ? "tokki-models와 build/models에서 찾은 파일을 고르거나 경로를 적습니다. 스튜디오를 끄면 엔진도 꺼집니다"
+        : "llama-server가 없습니다. .env.local의 LLAMA_SERVER나 MODEL_PATH를 정합니다"}</span></form>`;
+  }
+  async function loadEngine(form) {
+    const model = form.elements.model.value.trim(), adapter = form.elements.adapter.value.trim();
+    try {
+      await fetchJson("api/models/acting", { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify({ model, adapter }) });
+      engineFormOpen = false;
+    } catch (e) { toast("엔진을 불러오지 못했습니다: " + e.message); return; }
+    renderModels();
   }
   function renderActing() {
     $("acting-offline").hidden = SERVER;

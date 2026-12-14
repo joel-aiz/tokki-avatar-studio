@@ -335,6 +335,9 @@ Chrome, the model servers or the Rust build). The page does not draw them (catal
   /api/acting*            액팅 (POST /api/acting, /api/acting/write)
   /api/chat*              채팅 (POST /api/chat, /api/chat/prepare, GET /api/chat/options)
   /api/models             the model servers' addresses, which 액팅 and 채팅 show and nothing else asks
+  POST /api/models/acting {"model", "adapter"?} -> 202: the acting model loading on a llama-server this studio starts
+                              (액팅 · 채팅 「엔진 불러오기」, tools/model_loader.py; GET /api/models "load" says how it went);
+                              400 for no such file, 409 while one loads or for a model the studio was started with
   /api/checks             the 점검 of the 아바타 tab and of the 액팅 tab (POST)
   /api/check-runs*, /api/check-kept, /api/check-ignores, /check-runs/*   the 점검 tab and its pictures
   /api/engine-package     the 릴리즈 tab's 엔진 빌드
@@ -1559,11 +1562,13 @@ def model_info(url, fmt=None):
 
 def models_info():
     """{"acting": the acting model that reads the lines' feelings (ACTING_URL, ACTING_FORMAT), "writer": the one
-    that writes 새 대사 (WRITER_URL)}: model_info of each, for the 액팅 and 채팅 tabs to say what acts them."""
+    that writes 새 대사 (WRITER_URL)}: model_info of each, for the 액팅 and 채팅 tabs to say what acts them; "load":
+    the 「엔진 불러오기」's state and the files it offers (model_loader.info)."""
     import chat_classify
+    import model_loader
     url = os.environ.get("ACTING_URL", "")
     return {"acting": model_info(url, chat_classify.fmt_of() if url else None),
-            "writer": model_info(os.environ.get("WRITER_URL", ""))}
+            "writer": model_info(os.environ.get("WRITER_URL", "")), "load": model_loader.info()}
 
 
 def mark_names():
@@ -1672,7 +1677,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
-                "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save")
+                "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -5327,6 +5332,12 @@ class Handler(SimpleHTTPRequestHandler):
             if self.path == "/api/export/data":
                 answer, status = start_data_export(body)
                 return self.send_json(answer, status)
+            if self.path == "/api/models/acting":  # (「엔진 불러오기」: it starts a program on this Mac)
+                import model_loader
+                try:
+                    return self.send_json(model_loader.load(body), HTTPStatus.ACCEPTED)
+                except model_loader.Busy as e:
+                    return self.send_json({"error": str(e)}, HTTPStatus.CONFLICT)
             if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)
                     going = create_going()
@@ -5650,6 +5661,8 @@ def main():
     if moved or pinned:
         return restart()  # (every module read its paths as it was imported: run again to read the pinned folder's)
     server = bind(args.port)
+    # (a stop by signal is an exit: the acting model this studio loaded stops with it, model_loader's atexit)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=create_worker, daemon=True).start()
     print(f"Avatar Studio: http://127.0.0.1:{args.port}/viewer.html  (Ctrl+C to stop)", flush=True)

@@ -1081,6 +1081,15 @@
   파일은 모델 서버가 알려 주는 것(`/props`)이라 이미 떠 있던 서버를 써도 맞다.
   모델이 없으면 "없음 — 단어 규칙으로 연기", 응답이 없으면 "응답 없음", 파일을 알려 주지 않는 서버면 "이름을 알 수 없는 모델"로 나온다.
   액팅 탭에는 새 대사를 쓰는 대사 작성 모델도 함께 나온다. 탭을 열 때마다 다시 묻는다.
+- **엔진 불러오기**(`tools/model_loader.py`, `POST /api/models/acting`): 연기 분류 모델 없이 켠 스튜디오에서, 액팅·채팅 탭의 모델 줄 아래
+  「엔진 불러오기」로 모델 파일(gguf)과 어댑터(없으면 비움)를 골라 켠다. `studio.sh --model --adapter`와 같은 일을 서버가 한다.
+  - 파일은 경로(절대 또는 저장소 기준)나 이름이다. 이름은 `studio.sh`의 `find_gguf`와 같은 곳(`$MODEL_PATH/output`, `output/lora`, `build/models`,
+    `$MODEL_PATH/base/models`)에서 찾고, 그곳의 파일은 목록으로도 고른다(`lora` 폴더나 이름에 lora·adapter가 든 것은 어댑터 칸). 1MB 미만(LFS 포인터)은 거절한다.
+  - llama-server(`LLAMA_SERVER` → PATH → `$MODEL_PATH/llama.cpp/build/bin/llama-server`)를 8092에 `studio.sh`와 같은 옵션으로 띄우고, 응답하면
+    `ACTING_URL`·`ACTING_FORMAT`(파일 이름으로, `.env.local`의 `ACTING_FORMAT`이 있으면 그것)을 서버 안에서 정한다. 로그는 `build/llama-8092.log`.
+  - 여기서 띄운 서버만 「다른 엔진 불러오기」로 바꾸고, 스튜디오가 꺼지면(Ctrl+C, SIGTERM) 함께 끈다. 스튜디오를 켤 때 정한 모델(`--model`, `ACTING_URL`)은
+    보이기만 하고 바꾸지 않는다. 8092에 다른 프로그램이 있으면 거절하고, 같은 파일을 가진 서버면 그대로 쓴다.
+  - 대사 작성 모델(`--writer`)은 여기서 켜지 않는다. 앱에는 액팅·채팅 탭이 없어 이 기능도 없다(`APP_LEFT_OUT`의 `/api/models`).
 - **채팅 라벨:** 말풍선 아래에 네 줄을 보인다.
   - **모델:** 문장별 감정·세기·cue. 확신이 낮아 안 한 cue도 표시한다. v4는 표정+의도·세기·확신(`①기쁨+감사 2 (0.83)`,
     확신이 문턱(`FACE_MIN_P`, 화남·두려움은 `FACE_MIN_P_FOR`)보다 낮으면 `약하게`, 누른 감정은 `누름`). v6는 거기에 모델의 몸짓과 그 확신(`손흔들기 (0.83)`), 거른 몸짓은 `(윙크: 안 씀)`.
