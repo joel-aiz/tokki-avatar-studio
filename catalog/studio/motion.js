@@ -475,7 +475,7 @@
       const version = mt !== "human" && differs
         ? ` · ${esc(manifest.motionTypes?.types?.[mt] || mt)} 버전` : "";
       card.insertAdjacentHTML("beforeend", `<div class="name">${esc(motionLabel(name))}</div>` +
-        `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초${version}</div>`);
+        `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초 · ${esc(info.parts || "v1")}${version}</div>`);  // (parts: catalog_rig.PARTS; a manifest rigged before it, v1)
       card.onclick = () => {
         if (rigEditing) { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); return; }
         if (isPicked(name)) { rigActionsClosed = true; renderMotionActions(); markPicked(); return; }  // (picked again: let go, the preview as it is)
