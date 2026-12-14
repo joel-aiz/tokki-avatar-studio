@@ -135,3 +135,17 @@ def test_what_was_found_is_kept_for_the_same_animation(tmp_path, monkeypatch):
     monkeypatch.setattr(checks, "CACHE", "off")
     checks.cached(["motion", checks.animation_key(a), "rest"], find)
     assert len(looks) == 5
+
+
+def test_the_acting_check_composes_without_wind(monkeypatch):
+    """The acting check composes the acting as the acting tab does: the hair follows the head without its wind."""
+    seen = []
+
+    def compose(catalog, selection, motion, head_box, rigs, **k):
+        seen.append(k.get("acting", False))
+        raise RuntimeError("stop here")
+    monkeypatch.setattr(catalog_rig, "live_compose", compose)
+    monkeypatch.setattr(catalog_rig, "reference_head_box", lambda catalog: None)
+    with pytest.raises(RuntimeError, match="stop here"):
+        checks.check_acting({}, {"lines": [{"speaker": "bot", "text": "안녕"}]})
+    assert seen == [True]

@@ -139,7 +139,7 @@ try {
   wasm = await init();
   samples = await getJson('chat_samples.json');
   const manifest = await getJson('bundle/manifest.json');
-  const files = ['manifest.json', 'catalog.json', 'shared.json', ...Object.values(manifest.items).map((i) => i.file)];
+  const files = ['manifest.json', 'catalog.json', 'shared.json', ...Object.values(manifest.items).map((i) => i.file), ...Object.values(manifest.motions ?? {}).map((m) => m.file)];
   const builder = new BundleBuilder();
   const blobs = await Promise.all(files.map((f) => getBytes('bundle/' + f)));
   files.forEach((f, i) => builder.addFile(f, blobs[i]));
@@ -195,8 +195,23 @@ try {
     $('motion').appendChild(o);
   }
   $('playMotion').addEventListener('click', () => direct($('motion').value));
+  // 「모션 그대로」: a fixed motion of the bundle played as it is by the avatar chosen, then back to waiting
+  for (const name of session.fixedMotions()) {
+    const o = document.createElement('option');
+    o.value = name;
+    o.textContent = name;
+    $('fixedMotion').appendChild(o);
+  }
+  $('playFixed').addEventListener('click', () => {
+    try {
+      session.playFixed($('directWho').value === 'me', $('fixedMotion').value);
+      clearError();
+    } catch (e) {
+      showMessage(inputOutcome(e).text);
+    }
+  });
   if (new URLSearchParams(location.search).get('autodemo') === '1') demo = new Autodemo(session, samples[0].lines, log);
-  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce', 'directWho', 'release', 'motion', 'playMotion']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
+  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce', 'directWho', 'release', 'motion', 'playMotion', 'fixedMotion', 'playFixed']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
   log('ready');
   requestAnimationFrame(loop);
 } catch (e) {

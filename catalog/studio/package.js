@@ -15,11 +15,18 @@
     let made;
     try { made = await fetchJson("api/engine-package"); } catch (e) { noteBox("package-fail", "패키지를 읽지 못했습니다: " + e.message); return; }
     $("package-path").textContent = made.path;
+    // the designer motions put into the release on the 모션 tab (the bundle holds them), and the ones marked but left out
+    const released = made.released || [], leftOut = made.leftOut || [];
+    $("package-user-motions").textContent = (released.length
+      ? `엔진에 넣을 디자이너 모션 ${released.length}개: ${released.map((m) => m.label).join(", ")}`
+      : "엔진에 넣을 디자이너 모션이 없습니다. 모션 탭에서 릴리즈에 넣으세요")
+      + (leftOut.length ? ` · 빠지는 모션: ${leftOut.map((m) => `${m.label}(${m.why})`).join(", ")}` : "");
     const when = (t) => new Date(t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
     const took = (s) => s >= 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s}초`;
     $("package-result").innerHTML = Object.keys(PACKAGE_PLATFORMS).filter((p) => made.platforms[p]).map((p) => {
       const m = made.platforms[p];
-      const about = [when(m.at), m.commit && `커밋 ${m.commit}`, `아이템 ${m.items}개`, took(m.seconds),
+      const about = [when(m.at), m.commit && `커밋 ${m.commit}`, `아이템 ${m.items}개`,
+                     m.userMotions && `디자이너 모션 ${m.userMotions.length}개`, took(m.seconds),
                      m.model && (m.modelFile ? "연기 모델 사용(파일 포함)" : "연기 모델 사용(모델 파일은 앱에서 따로)")].filter(Boolean);
       return `<section class="package-platform"><h3>${PACKAGE_PLATFORMS[p]}</h3><div class="note" style="margin:0">${esc(about.join(" · "))}</div>
         <table>${m.files.map((f) => `<tr><td>${esc(p + "/" + f.path)}</td><td>${megabytes(f.bytes)}</td></tr>`).join("")}</table></section>`;

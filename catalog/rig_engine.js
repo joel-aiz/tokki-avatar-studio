@@ -231,6 +231,8 @@
         const l = this.pkg.layers[li];
         let op = l.opacity;
         if (!l.fixed) op = (l.alias != null && l.alias in c.opacity) ? c.opacity[l.alias] : (l.name in c.opacity ? c.opacity[l.name] : l.opacity);
+        // a face item fading while a fixed motion's face is on: its opacity in place of the layer's (fragments.compose_layers)
+        if (c.itemOpacity && l.itemIndex in c.itemOpacity) op = c.itemOpacity[l.itemIndex];
         if (op <= 0.5) continue;
         const w = worlds[l.itemIndex], bone = w[l.bone] || I;
         let m, pts = null;

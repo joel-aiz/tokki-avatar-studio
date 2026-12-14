@@ -40,6 +40,7 @@ requested (the static fragment too).
 """
 import argparse
 import dataclasses
+import hashlib
 import json
 import os
 import shutil
@@ -143,12 +144,17 @@ def store_info(motions=None, catalog=None):
     """What the viewer needs to list and stack motions (also before anything is rigged)."""
     motions = motions or all_motions()
     labels = motion_labels()
+    released = user_motions.release_marks()
     return {"format": FORMAT, "canvas": list(CANVAS),
             "motions": {m.name: {"fps": m.fps, "frames": m.frames, "label": list(labels.get(m.name, ("", m.name))), "parts": PARTS,
                                  "motionHash": motion_hash(m),
                                  "faceSpan": list(m.face_span) if m.face_span else None,
                                  # the motion's version per motion type (special items): its tracks' hash
-                                 "variants": {t: motion_hash(v) for t, v in motion_types.variants_of(m).items()}}
+                                 "variants": {t: motion_hash(v) for t, v in motion_types.variants_of(m).items()},
+                                 # a designer motion put into the release (the engine bundle's), one that draws a
+                                 # graphic of its own (it cannot be put in yet): no key otherwise
+                                 **({"release": True} if m.name in released else {}),
+                                 **({"graphics": True} if m.graphics else {})}
                         for m in motions.values()},
             # the accessories' secondary motions (_tracks/_accessory.json), apart from the motions'
             "accessoryHash": motion_hash(accessory_motion(motions)),
@@ -727,6 +733,35 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
     return _stack(catalog, selection, tracks, fragments, face_span, manifest, fade, motion_name)
 
 
+def compose_stamp(catalog, selection, motion_name, manifest=None):
+    """A stamp of what compose(catalog, selection, motion_name) stacks: the bone tracks of the selection's motion type
+    (their motionHash), the accessories' stored tracks, and each item's static piece and its piece of the motion (when
+    and from what it was made). The same stamp later means compose makes the same Lottie again (Lottie 다시 가져오기
+    compares an edited one with it). None when the motion's tracks or any item's piece is not current."""
+    manifest = manifest or load_manifest()
+    motion_type, _, _ = motion_types.type_of_selection(catalog, selection)
+    path = variant_tracks_path(motion_name, motion_type)
+    acc = accessory_tracks_path()
+    try:
+        tracks_hash = json.loads(path.read_text()).get("motionHash")
+        acc_hash = json.loads(acc.read_text()).get("motionHash") if acc.exists() else None
+    except (OSError, ValueError):
+        return None
+    if tracks_hash is None:
+        return None
+    shared = shared_rigs(catalog)
+    pieces = []
+    for slot, item in catalog.selected_items(selection):
+        key = "/".join(rig_source(shared, slot, item))
+        entry = manifest.get("items", {}).get(key) or {}
+        if not is_current(manifest, key, motion_name):
+            return None
+        done = entry["motions"][motion_name]
+        pieces.append([slot, item, key, entry.get("static"), done.get("at"), done.get("motionHash")])
+    data = {"type": motion_type, "tracks": tracks_hash, "accessory": acc_hash, "pieces": pieces}
+    return hashlib.sha1(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
 # stored motions that move the face as the actor does: an item with its own layers in any of them (the
 # body, the face, hair bent with the head) is rigged for a live motion; the rest keep their static look
 LIVE_REFERENCE = ("talk", "smile", "angry", "cry", "shy", "surprised", "tease", "wave", "think", "hop", "scared", "celebrate")
@@ -745,11 +780,12 @@ def is_live(entry, src, legs=False, tracks=()):
         (legs and src[0] in LIMB_SLOTS) or any(t in tracks for t in entry.get("held") or ())
 
 
-def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True, only=None):
+def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True, only=None, acting=False):
     """Stack a selection moving by a motion made on the spot (the actor's, pipeline/acting.py), not stored.
     rigs: {(slot, item): item_rig(...)} kept between calls (rigging is the slow part). A hair is rigged for it whenever
     its settings bend it (hair_motion: before it is made again with them too). `only` (a (slot, item) source): that
-    item alone, the others left out and not said missing.
+    item alone, the others left out and not said missing. `acting` (the acting and chat tabs, the acting check): the
+    hair follows the head without its wind, as the engine plays a plan.
     Returns (lottie or None, missing: items without a stored static fragment: generate them first)."""
     manifest = manifest or load_manifest()
     legs = any(b in motion.bones for b in LEG_BONES)
@@ -773,7 +809,7 @@ def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade
         rig, owned = drawn_rig(src[0], rig, owned, motion)  # (a copy: the kept rig stays as it is)
         baked = accessories.with_tail_sway(motion) if "tailsway" in accessories.load().get(src[1], {}) else motion
         if hair is not None:
-            rig, baked = hair_motion.with_hair(rig, owned, baked, hair)  # (copies too)
+            rig, baked = hair_motion.with_hair(rig, owned, baked, hair, wind=not acting)  # (copies too)
         names = motion_layers(rig, baked, owned, static)
         if not names:
             return static, None

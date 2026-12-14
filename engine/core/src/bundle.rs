@@ -4,7 +4,11 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-pub const FORMAT_VERSION: u32 = 3;
+/// The bundle format this engine writes against. 4 adds the fixed motions (manifest "motions", motions/<name>.json) to
+/// 3; the engine reads every format from OLDEST_FORMAT on (a format only adds fields: a field taken out or changed in
+/// meaning is a new format).
+pub const FORMAT_VERSION: u32 = 4;
+pub const OLDEST_FORMAT: u32 = 3;
 
 fn one() -> f32 { 1.0 }
 fn butt() -> String { "butt".into() }
@@ -17,6 +21,154 @@ pub struct Manifest {
     pub items: BTreeMap<String, ManifestItem>,
     #[serde(default)]
     pub aliases: BTreeMap<String, String>,
+    /// the fixed motions (format 4; none in a format 3 bundle)
+    #[serde(default)]
+    pub motions: BTreeMap<String, ManifestMotion>,
+    /// how the face items fade while a fixed motion's face is on (none: they do not)
+    #[serde(rename = "faceFade", default)]
+    pub face_fade: Option<FaceFade>,
+    /// the hairs that bend (hair/<item>.json), by item (none: no hair bends)
+    #[serde(default)]
+    pub hair: BTreeMap<String, ManifestHair>,
+    /// each bending hair's settings (hair_motion.settings_for)
+    #[serde(rename = "hairSettings", default)]
+    pub hair_settings: BTreeMap<String, HairSettings>,
+    /// the constants of the hair's spring and gust (hair_motion; none when no hair bends)
+    #[serde(rename = "hairRules", default)]
+    pub hair_rules: Option<HairRules>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestHair {
+    pub file: String,
+}
+
+/// How one part (front or back) of a hair moves: its follow ("weak", "normal", "strong", "off") and its wind (none
+/// or a strength).
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct PartSettings {
+    pub follow: String,
+    #[serde(default)]
+    pub wind: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct HairSettings {
+    pub front: PartSettings,
+    pub back: PartSettings,
+}
+
+impl HairSettings {
+    pub fn part(&self, part: &str) -> &PartSettings { if part == "back" { &self.back } else { &self.front } }
+}
+
+/// hair_motion's constants, by their Python names.
+#[derive(Debug, Clone, Deserialize)]
+#[allow(non_snake_case)]
+pub struct HairRules {
+    pub REACH: BTreeMap<String, f64>,
+    pub LIFT: [f64; 2],
+    pub SWING: BTreeMap<String, f64>,
+    pub TIP_SLOWER: f64,
+    pub DAMPING: f64,
+    pub SETTLE: f64,
+    pub STEP: f64,
+    pub PROBE: f64,
+    pub WIND_SPAN: [f64; 4],
+    pub WIND_MOST: f64,
+    pub FLUTTER: [f64; 2],
+    pub WIND_LIFT: f64,
+    pub WIND_LAG: f64,
+    pub FOLLOW_TIMES: BTreeMap<String, f64>,
+    pub WIND_TIMES: BTreeMap<String, f64>,
+}
+
+impl HairRules {
+    /// The spring's steps a frame (1 / STEP) and the probe's (PROBE / STEP): whole numbers, as check() requires.
+    pub fn per(&self) -> usize { (1.0 / self.STEP).round() as usize }
+    pub fn half(&self) -> usize { (self.PROBE / self.STEP).round() as usize }
+
+    /// How many head values a motion of `frames` whole frames (0..frames) gives the spring: every step from -PROBE
+    /// to the end + PROBE.
+    pub fn grid_len(&self, frames: usize) -> usize { frames * self.per() + 2 * self.half() + 1 }
+
+    /// What the spring cannot run on: a step or probe that is no whole part of a frame (the grid is counted in
+    /// them), what divides being 0 or no number, a gust whose times do not go forward, a part without its numbers.
+    fn check(&self) -> Result<(), String> {
+        let whole = |v: f64| v.is_finite() && v >= 1.0 && (v - v.round()).abs() < 1e-9;
+        if !(self.STEP > 0.0 && whole(1.0 / self.STEP)) {
+            return Err(format!("hairRules: STEP {} is no whole part of a frame", self.STEP));
+        }
+        if !(self.PROBE > 0.0 && whole(self.PROBE / self.STEP)) {
+            return Err(format!("hairRules: PROBE {} is no whole number of steps", self.PROBE));
+        }
+        let positive = [("TIP_SLOWER", self.TIP_SLOWER), ("SETTLE", self.SETTLE), ("WIND_MOST", self.WIND_MOST), ("FLUTTER", self.FLUTTER[0])];
+        if let Some((name, v)) = positive.iter().find(|(_, v)| !(v.is_finite() && *v > 0.0)) {
+            return Err(format!("hairRules: {name} {v} is not above 0"));
+        }
+        let numbers = [self.DAMPING, self.LIFT[0], self.LIFT[1], self.FLUTTER[1], self.WIND_LIFT, self.WIND_LAG];
+        if !numbers.iter().chain(&self.WIND_SPAN).chain(self.FOLLOW_TIMES.values()).chain(self.WIND_TIMES.values()).all(|v| v.is_finite()) {
+            return Err("hairRules: a number that is none".into());
+        }
+        if !self.WIND_SPAN.windows(2).all(|w| w[0] < w[1]) {
+            return Err(format!("hairRules: the gust's times {:?} do not go forward", self.WIND_SPAN));
+        }
+        for part in ["front", "back"] {
+            let swing = self.SWING.get(part).copied().unwrap_or(f64::NAN);
+            let reach = self.REACH.get(part).copied().unwrap_or(f64::NAN);
+            if !(swing.is_finite() && swing > 0.0 && reach.is_finite()) {
+                return Err(format!("hairRules: the {part} hair's SWING or REACH is missing or not above 0"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Where a hair layer bends (hair_motion.span): its root line's y, its lowest y, its middle's x and what hangs.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+pub struct Span {
+    pub root: f64,
+    pub bottom: f64,
+    pub x: f64,
+    pub hang: f64,
+}
+
+/// A bending layer of a hair: its name, its part ("front" / "back"), the bone it hangs on and where it bends.
+#[derive(Debug, Clone, Deserialize)]
+pub struct HairChain {
+    pub layer: String,
+    pub part: String,
+    pub base: String,
+    pub span: Span,
+}
+
+/// A bending hair (engine_bundle.hair_pack): its bending layers skinned, the two bones each adds (`<layer>_mid` on
+/// the base, `<layer>_tip` on the mid) and where each bends.
+#[derive(Debug, Clone, Deserialize)]
+pub struct HairPack {
+    pub item: String,
+    pub layers: Vec<LayerSpec>,
+    pub bones: HashMap<String, Bone>,
+    pub chains: Vec<HairChain>,
+}
+
+/// A face item's fade (fragments.EYE_COVER_FADE, FACE_ITEM_FADE): down to `opacity` over `frames` frames before the
+/// face span, back over as many after it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Fade {
+    pub opacity: f64,
+    pub frames: f64,
+}
+
+/// The face items of `slot` fade by `eye_cover` when their item covers the eyes (ManifestItem::covers_eyes), by
+/// `face_item` when not.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FaceFade {
+    pub slot: String,
+    #[serde(rename = "eyeCover")]
+    pub eye_cover: Fade,
+    #[serde(rename = "faceItem")]
+    pub face_item: Fade,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -24,6 +176,88 @@ pub struct ManifestItem {
     pub file: String,
     #[serde(rename = "motionType", default)]
     pub motion_type: Option<String>,
+    /// a face item that hides the eyes (it fades nearly away while a fixed motion's face is on)
+    #[serde(rename = "coversEyes", default)]
+    pub covers_eyes: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestMotion {
+    pub file: String,
+    pub frames: usize,
+    /// "code" (motions.ALL) or "user" (a designer's)
+    #[serde(default)]
+    pub source: String,
+}
+
+/// A fixed motion's tracks for one motion type, a value a frame (engine_bundle.motion_clips): bones [tx, ty, rotate,
+/// sx, sy], shapes, opacities (0..100) and tints (color, amounts).
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct MotionClip {
+    #[serde(default)]
+    pub bones: BTreeMap<String, Vec<[f64; 5]>>,
+    #[serde(default)]
+    pub morphs: BTreeMap<String, BTreeMap<String, Vec<f64>>>,
+    #[serde(default)]
+    pub opacity: BTreeMap<String, Vec<f64>>,
+    #[serde(default)]
+    pub tints: BTreeMap<String, (String, Vec<f64>)>,
+    /// the bones from the root to the hair's (engine_bundle.HAIR_CHAIN) the clip moves, [tx, ty, rotate, sx, sy] at
+    /// every STEP of a frame from -PROBE to the end + PROBE (hair_motion._grid): the head's motion the hair's spring
+    /// reads (none: a bundle made before the hair bent)
+    #[serde(rename = "headChain", default)]
+    pub head_chain: BTreeMap<String, Vec<[f64; 5]>>,
+}
+
+/// A fixed motion played whole (AvatarEngine::play_motion): its clips and, for every motion type, which one it plays.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MotionClips {
+    pub name: String,
+    pub fps: f64,
+    /// frames 0..frames-1 (a motion of N frames has N + 1 values)
+    pub frames: usize,
+    #[serde(rename = "faceSpan", default)]
+    pub face_span: Option<[f64; 2]>,
+    pub types: BTreeMap<String, usize>,
+    pub clips: Vec<MotionClip>,
+}
+
+impl MotionClips {
+    /// What the engine needs of it: a frame or more, a positive fps, a human clip (what a type the motion has not
+    /// plays), every type's clip there, every track `frames` long.
+    pub fn check(&self) -> Result<(), String> {
+        if self.frames == 0 || !(self.fps.is_finite() && self.fps > 0.0) {
+            return Err(format!("{}: {} frames at {} fps", self.name, self.frames, self.fps));
+        }
+        if !self.types.contains_key("human") {
+            return Err(format!("{}: no human clip", self.name));
+        }
+        if let Some((t, i)) = self.types.iter().find(|(_, &i)| i >= self.clips.len()) {
+            return Err(format!("{}: type {t} plays clip {i} of {}", self.name, self.clips.len()));
+        }
+        let n = self.frames;
+        for c in &self.clips {
+            let long = c.bones.values().all(|v| v.len() == n) && c.opacity.values().all(|v| v.len() == n)
+                && c.morphs.values().all(|ts| ts.values().all(|v| v.len() == n))
+                && c.tints.values().all(|(_, v)| v.len() == n);
+            if !long {
+                return Err(format!("{}: a track is not {n} frames long", self.name));
+            }
+        }
+        Ok(())
+    }
+
+    /// The head's motion the hair reads: as many values as the rules' grid over the motion (every STEP of a frame
+    /// from -PROBE to the end + PROBE).
+    fn check_head_chain(&self, rules: &HairRules) -> Result<(), String> {
+        let want = rules.grid_len(self.frames - 1);
+        for c in &self.clips {
+            if let Some((b, v)) = c.head_chain.iter().find(|(_, v)| v.len() != want) {
+                return Err(format!("{}: the head chain's {b} has {} values, not {want}", self.name, v.len()));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -648,6 +882,10 @@ pub struct Bundle {
     /// shared by the engines drawn from the bundle (they clone the Arc, not the data)
     pub shared: Arc<Shared>,
     pub packs: HashMap<String, ItemPack>,
+    /// the fixed motions (format 4: motions/<name>.json), by name
+    pub motions: HashMap<String, Arc<MotionClips>>,
+    /// the bending hairs whose file the bundle has (hair/<item>.json), by item
+    pub hairs: HashMap<String, Arc<HairPack>>,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(files: &HashMap<String, Vec<u8>>, name: &str) -> Result<T, EngineError> {
@@ -695,7 +933,7 @@ impl Bundle {
     pub fn from_files(files: &HashMap<String, Vec<u8>>) -> Result<Bundle, EngineError> {
         let head: serde_json::Value = parse(files, "manifest.json")?;
         let version = head.get("formatVersion").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-        if version != FORMAT_VERSION {
+        if !(OLDEST_FORMAT..=FORMAT_VERSION).contains(&version) {
             return Err(EngineError::UnsupportedVersion(version));
         }
         let manifest: Manifest = parse(files, "manifest.json")?;
@@ -716,7 +954,48 @@ impl Bundle {
         }
         let shared: Shared = parse(files, "shared.json")?;
         check_shared(&shared)?;
-        Ok(Bundle { catalog, shared: Arc::new(shared), manifest, packs })
+        if let Some(rules) = &manifest.hair_rules {
+            rules.check().map_err(format)?;
+        }
+        let mut motions = HashMap::new();
+        for (name, entry) in &manifest.motions {
+            // (as an item: a motion whose file the bundle lacks is not loaded, one that is there must be read)
+            if !files.contains_key(&entry.file) {
+                continue;
+            }
+            let clips = parse::<MotionClips>(files, &entry.file)?;
+            clips.check().map_err(|m| format(format!("{}: {m}", entry.file)))?;
+            if let Some(rules) = &manifest.hair_rules {
+                clips.check_head_chain(rules).map_err(|m| format(format!("{}: {m}", entry.file)))?;
+            }
+            motions.insert(name.clone(), Arc::new(clips));
+        }
+        let mut hairs = HashMap::new();
+        for (item, entry) in &manifest.hair {
+            // (as an item: a hair whose file the bundle lacks stands as drawn; one that is there must be read, and
+            // it bends only with its settings and the spring's constants)
+            if !files.contains_key(&entry.file) || manifest.hair_rules.is_none() || !manifest.hair_settings.contains_key(item) {
+                continue;
+            }
+            let pack = parse::<HairPack>(files, &entry.file)?;
+            let mut bones: HashMap<String, Bone> = pack.bones.clone();
+            for c in &pack.chains {
+                bones.entry(c.base.clone()).or_insert(Bone { pivot: [0.0, 0.0], parent: None });
+            }
+            check_bones(&entry.file, &bones)?;
+            hairs.insert(item.clone(), Arc::new(pack));
+        }
+        Ok(Bundle { catalog, shared: Arc::new(shared), manifest, packs, motions, hairs })
+    }
+
+    /// A fixed motion of the bundle, by its name (None: not in it, or its file was not given).
+    pub fn motion(&self, name: &str) -> Option<&Arc<MotionClips>> { self.motions.get(name) }
+
+    /// The names of the fixed motions the bundle has, sorted.
+    pub fn motion_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.motions.keys().cloned().collect();
+        names.sort();
+        names
     }
 
     /// The pack of an item ("slot/item"), through the aliases (a face coloring drawn as its source).

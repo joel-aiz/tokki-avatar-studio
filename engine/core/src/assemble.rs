@@ -1,7 +1,7 @@
 // engine/core/src/assemble.rs
 //! A selection assembled from the bundle (engine_bundle.assemble): its items' bones, the layers it shows front to
 //! back, the palette painted, the skin's roles found, the limits and the motion type of the whole.
-use crate::bundle::{Arms, Bone, Bundle, LayerSpec};
+use crate::bundle::{Arms, Bone, Bundle, HairChain, HairSettings, LayerSpec};
 use crate::catalog::{hex_rgb, Catalog};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -19,7 +19,19 @@ pub struct SceneLayer {
     pub morph_delta: Option<HashMap<String, Vec<Vec<Option<Vec<[f32; 6]>>>>>>,
 }
 
+/// The catalog's slot of the hairs (hair_motion.HAIR_SLOT).
+pub const HAIR_SLOT: &str = "hair";
+
+/// A hair of the scene that bends (hair.rs): its item, where each of its shown layers bends, and how it moves.
+pub struct SceneHair {
+    pub item_index: usize,
+    pub chains: Vec<HairChain>,
+    pub settings: HairSettings,
+}
+
 pub struct Scene {
+    /// the bending hairs (none: the bundle has no hair/ file of the selection's hair, or it does not bend)
+    pub hair: Vec<SceneHair>,
     pub canvas: [f32; 2],
     pub items: Vec<SceneItem>,
     pub layers: Vec<SceneLayer>, // front to back
@@ -105,7 +117,7 @@ pub fn assemble(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Scene 
         visible.entry((l.slot, l.item)).or_default().insert(l.layer_key);
     }
     let face = cat.selected(face_slot, selection);
-    let (mut items, mut missing, mut stack) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut items, mut missing, mut stack, mut hair) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut roles, mut role_order, mut arms, mut leg_limits) = (HashMap::new(), Vec::<String>::new(), None, HashMap::new());
     for (slot, item) in cat.selected_items(selection) {
         let key = format!("{slot}/{item}");
@@ -131,11 +143,25 @@ pub fn assemble(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Scene 
         }
         let effects = slot != face_slot || face.as_deref() == Some(item.as_str());
         let shown = visible.get(&(slot.clone(), item.clone())).cloned().unwrap_or_default();
+        // a bending hair: its skinned layers in place of the pack's of the same names, its bones added
+        let source = bundle.manifest.aliases.get(&key).cloned().unwrap_or(key);
+        let bent = if slot == HAIR_SLOT { source.split_once('/').and_then(|(_, id)| bundle.hairs.get(id)) } else { None };
         let mut kept: Vec<&LayerSpec> = pack.layers.iter()
-            .filter(|l| (l.layer_key == "effect" && effects) || shown.contains(&l.layer_key)).collect();
+            .filter(|l| (l.layer_key == "effect" && effects) || shown.contains(&l.layer_key))
+            .map(|l| bent.and_then(|h| h.layers.iter().find(|s| s.name == l.name)).unwrap_or(l)).collect();
         kept.sort_by(|a, b| a.order.partial_cmp(&b.order).unwrap_or(std::cmp::Ordering::Equal)); // (stable)
         let index = items.len();
-        items.push(SceneItem { slot, item, bones: pack.bones.clone(), order: bone_order(&pack.bones) });
+        let mut bones = pack.bones.clone();
+        if let Some(h) = bent {
+            bones.extend(h.bones.iter().map(|(k, v)| (k.clone(), v.clone())));
+            let shown_names: HashSet<&str> = kept.iter().map(|l| l.name.as_str()).collect();
+            let chains: Vec<HairChain> = h.chains.iter().filter(|c| shown_names.contains(c.layer.as_str())).cloned().collect();
+            if let (false, Some(settings)) = (chains.is_empty(), source.split_once('/').and_then(|(_, id)| bundle.manifest.hair_settings.get(id))) {
+                hair.push(SceneHair { item_index: index, chains, settings: settings.clone() });
+            }
+        }
+        let order = bone_order(&bones);
+        items.push(SceneItem { slot, item, bones, order });
         for l in kept {
             let n = stack.len();
             stack.push((l.band, n, index, l.clone()));
@@ -164,6 +190,6 @@ pub fn assemble(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Scene 
         let morph_delta = morph_delta(&spec);
         SceneLayer { item_index, spec, morph_delta }
     }).collect();
-    Scene { canvas: bundle.shared.canvas, items, layers, roles, arms, leg_limits,
+    Scene { hair, canvas: bundle.shared.canvas, items, layers, roles, arms, leg_limits,
             motion_type: motion_type(bundle, &cat, selection), background: cat.background(selection).map(|h| hex_rgb(&h)), missing }
 }

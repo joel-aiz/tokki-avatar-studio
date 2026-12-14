@@ -17,10 +17,86 @@ fn a_bundle_reads_its_items_and_follows_aliases() {
 fn another_format_version_is_refused() {
     let mut files = common::bundle_files();
     let mut manifest: serde_json::Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
-    manifest["formatVersion"] = 4.into();
+    manifest["formatVersion"] = 5.into();
     files.insert("manifest.json".into(), serde_json::to_vec(&manifest).unwrap());
-    assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(4))));
-    assert_eq!(FORMAT_VERSION, 3);
+    assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(5))));
+    manifest["formatVersion"] = 2.into();
+    files.insert("manifest.json".into(), serde_json::to_vec(&manifest).unwrap());
+    assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(2))));
+    assert_eq!(FORMAT_VERSION, 4);
+}
+
+#[test]
+fn a_format_4_bundle_has_its_motions() {
+    let files = common::bundle_files();
+    let bundle = Bundle::from_files(&files).unwrap();
+    let manifest: serde_json::Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    let mut listed: Vec<String> = manifest["motions"].as_object().unwrap().keys().cloned().collect();
+    listed.sort();
+    assert_eq!(bundle.motion_names(), listed);
+    let smile = bundle.motion("smile").expect("smile");
+    assert_eq!(smile.frames as u64, manifest["motions"]["smile"]["frames"].as_u64().unwrap());
+    assert_eq!(smile.types.len(), smile.types.values().count());
+    assert!(smile.types.values().all(|&i| i < smile.clips.len()));
+}
+
+#[test]
+fn a_format_3_bundle_is_still_read_without_motions() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "manifest.json", |m| {
+        m["formatVersion"] = 3.into();
+        m.as_object_mut().unwrap().remove("motions");
+    });
+    files.retain(|name, _| !name.starts_with("motions/"));
+    let bundle = Bundle::from_files(&files).expect("a format 3 bundle loads");
+    assert!(bundle.motion_names().is_empty() && bundle.motion("smile").is_none());
+}
+
+#[test]
+fn a_motion_whose_file_is_missing_is_left_out() {
+    let mut files = common::bundle_files();
+    files.remove("motions/cry.json");
+    let bundle = Bundle::from_files(&files).expect("the bundle loads");
+    let names = bundle.motion_names();
+    // (the code's 37 and the test designer motion, cry left out)
+    assert!(!names.iter().any(|n| n == "cry") && names.len() == 37, "{names:?}");
+}
+
+#[test]
+fn a_motion_clip_of_the_wrong_length_is_refused() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| {
+        let bones = m["clips"][0]["bones"].as_object_mut().unwrap();
+        let first = bones.keys().next().unwrap().clone();
+        bones[&first].as_array_mut().unwrap().pop();
+    });
+    assert!(is_format(Bundle::from_files(&files)));
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| { m["types"]["human"] = 99.into(); });
+    assert!(is_format(Bundle::from_files(&files)));
+}
+
+#[test]
+fn a_bundle_without_face_fade_still_plays_motions() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "manifest.json", |m| { m.as_object_mut().unwrap().remove("faceFade"); });
+    let bundle = Bundle::from_files(&files).expect("a format 4 bundle of stage 1 loads");
+    let mut e = AvatarEngine::new(&bundle, &common::selection(&common::combo("mask"))).unwrap();
+    e.play_motion("smile", 0.0, 0.0).unwrap();
+    e.seek(1.0);
+    assert!(e.controls().item_opacity.is_empty());
+}
+
+#[test]
+fn a_motion_without_the_human_clip_is_refused() {
+    // no clip at all: the engine would read clips[0] for every type and panic
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| { m["types"] = serde_json::json!({}); m["clips"] = serde_json::json!([]); });
+    assert!(is_format(Bundle::from_files(&files)));
+    // a type the motion has not plays the human clip, so it must be there
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| { m["types"].as_object_mut().unwrap().remove("human"); });
+    assert!(is_format(Bundle::from_files(&files)));
 }
 
 #[test]
@@ -222,4 +298,92 @@ fn face_data_the_rules_cannot_read_is_a_format_error() {
         e.insert("joy@eyes".into(), joy);
     });
     assert!(is_format(Bundle::from_files(&files)));
+}
+
+// ---------------------------------------------------------------- the bending hairs (hair/<item>.json)
+#[test]
+fn the_bundle_reads_the_bending_hairs() {
+    let bundle = Bundle::from_files(&common::bundle_files_with_hair()).unwrap();
+    for item in ["hair001", "hair028"] {
+        let h = &bundle.hairs[item];
+        assert_eq!(h.item, item);
+        assert!(h.layers.iter().all(|l| l.skinned), "{item}");
+        assert!(h.chains.iter().any(|c| c.part == "front") && h.chains.iter().any(|c| c.part == "back"), "{item}");
+        assert!(bundle.manifest.hair_settings.contains_key(item), "{item}");
+    }
+    assert_eq!(bundle.manifest.hair_rules.as_ref().unwrap().STEP, 0.25);
+}
+
+#[test]
+fn a_hair_without_its_file_stands_as_drawn() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    assert!(!bundle.manifest.hair.is_empty() && bundle.hairs.is_empty());
+    let scene = avatar_engine::assemble(&bundle, &common::selection(&common::combo("basic")));
+    assert!(scene.hair.is_empty());
+    assert!(scene.layers.iter().filter(|l| l.spec.name.ends_with("_hair")).all(|l| !l.spec.skinned));
+}
+
+#[test]
+fn a_bundle_without_hair_bends_no_hair() {
+    let mut files = common::bundle_files_with_hair();
+    edit(&mut files, "manifest.json", |m| {
+        let m = m.as_object_mut().unwrap();
+        m.remove("hair");
+        m.remove("hairSettings");
+        m.remove("hairRules");
+    });
+    let bundle = Bundle::from_files(&files).unwrap();
+    assert!(bundle.hairs.is_empty());
+    let mut engine = AvatarEngine::new(&bundle, &common::selection(&common::combo("basic"))).unwrap();
+    engine.play_motion("smile", 0.0, 0.0).unwrap();
+    engine.seek(1.0);
+    assert!(!engine.controls().bones.keys().any(|b| b.ends_with("_mid") || b.ends_with("_tip")));
+}
+
+#[test]
+fn every_motion_clip_has_its_head_chain() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut moved = 0;
+    for (name, m) in &bundle.motions {
+        for c in &m.clips {
+            // (a clip that turns the head carries it; one that leaves it at rest has nothing to carry)
+            assert_eq!(c.head_chain.contains_key("head"), c.bones.contains_key("head"), "{name}");
+            assert!(c.head_chain.values().all(|v| v.len() == 4 * (m.frames - 1) + 5), "{name}");
+            moved += c.head_chain.len();
+        }
+    }
+    assert!(moved > 30, "{moved}");
+}
+
+#[test]
+fn a_head_chain_of_the_wrong_length_is_refused() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "motions/smile.json", |m| { m["clips"][0]["headChain"]["head"].as_array_mut().unwrap().pop(); });
+    assert!(is_format(Bundle::from_files(&files)));
+}
+
+/// Hair rules the spring cannot run on are refused as the face's are: a step or probe that is no whole part of a
+/// frame, a swing, settle or flutter of 0 (they divide), a gust whose times do not go forward, a part without its
+/// swing. A bundle with other rules that run is read, its head chains as long as those rules read.
+#[test]
+fn hair_rules_the_spring_cannot_run_on_are_a_format_error() {
+    let broken: [(&str, fn(&mut serde_json::Value)); 8] = [
+        ("a step over a frame", |r| r["STEP"] = 3.0.into()),
+        ("no step", |r| r["STEP"] = 0.0.into()),
+        ("a step no whole part of a frame", |r| r["STEP"] = 0.3.into()),
+        ("a probe no whole number of steps", |r| r["PROBE"] = 0.3.into()),
+        ("a swing of 0", |r| r["SWING"]["front"] = 0.0.into()),
+        ("no settle", |r| r["SETTLE"] = 0.0.into()),
+        ("a gust going back", |r| r["WIND_SPAN"] = serde_json::json!([0.1, 0.35, 0.3, 0.9])),
+        ("a part without its swing", |r| { r["SWING"].as_object_mut().unwrap().remove("back"); }),
+    ];
+    for (what, change) in broken {
+        let mut files = common::bundle_files_with_hair();
+        edit(&mut files, "manifest.json", |m| change(&mut m["hairRules"]));
+        assert!(is_format(Bundle::from_files(&files)), "{what}: read");
+    }
+    // (the head chains are as long as the rules read: a probe of a whole frame reads two steps more at each end)
+    let mut files = common::bundle_files_with_hair();
+    edit(&mut files, "manifest.json", |m| m["hairRules"]["PROBE"] = 1.0.into());
+    assert!(is_format(Bundle::from_files(&files)), "head chains shorter than the rules read");
 }

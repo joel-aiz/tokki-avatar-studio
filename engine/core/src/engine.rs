@@ -1,12 +1,14 @@
 use crate::accessory::{self, SceneAccessories};
 use crate::assemble::{assemble, Scene};
-use crate::bundle::{Bundle, Shared};
+use crate::bundle::{Bundle, FaceFade, HairRules, MotionClips, Shared};
+use crate::hair::HairRun;
 use crate::body::{self, Breath};
-use crate::controls::{channels_of, controls, mix, Controls};
+use crate::controls::{arcs_differ, blink_hold, channels_of, controls, cover, eyes_differ, mix, shut_of, Controls};
+use crate::motion;
 use crate::performance::Performance;
 use crate::pose::{clean_fore, clean_leg, ease, Pose};
 use crate::EngineError;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,35 +25,98 @@ pub struct AvatarEngine {
     /// the background is left clear (an app draws the avatar over its own screen)
     transparent: bool,
     playing: Option<Playing>,
+    /// the bundle's fixed motions (shared with it: the Arcs are cloned, not the clips)
+    motions: HashMap<String, Arc<MotionClips>>,
     /// the items' secondary motions this avatar has (accessory.rs)
     accessories: SceneAccessories,
     /// s the dials have been followed for (`tick`): the secondary motions' clock while no plan plays
     clock: f64,
+    /// the face items of this avatar and how they fade while a fixed motion's face is on (none: the bundle has no fade)
+    faces: Option<Faces>,
+    /// the constants of the hair's spring when this avatar has a bending hair (hair.rs; none: its hair stands as drawn)
+    hair_rules: Option<Arc<HairRules>>,
 }
 
-/// A performance being played: the plan, its prepared breath and the moment shown (on the app's clock: the plan's own
-/// time is that minus its origin).
+/// The scene's face items (index, covers the eyes) and the bundle's fade.
+struct Faces {
+    items: Vec<(usize, bool)>,
+    fade: FaceFade,
+}
+
+impl Faces {
+    fn of(bundle: &Bundle, scene: &Scene) -> Option<Faces> {
+        let fade = bundle.manifest.face_fade.clone()?;
+        let items: Vec<(usize, bool)> = scene.items.iter().enumerate().filter(|(_, it)| it.slot == fade.slot).map(|(i, it)| {
+            let key = format!("{}/{}", it.slot, it.item);
+            let key = bundle.manifest.aliases.get(&key).cloned().unwrap_or(key);
+            (i, bundle.manifest.items.get(&key).is_some_and(|m| m.covers_eyes))
+        }).collect();
+        if items.is_empty() { None } else { Some(Faces { items, fade }) }
+    }
+
+    /// The face items' opacity at a frame of a motion (motion::fade_at), into the controls.
+    fn apply(&self, clips: &MotionClips, frame: f64, c: &mut Controls) {
+        let last = clips.frames.saturating_sub(1) as f64;
+        for &(i, covers) in &self.items {
+            let fade = if covers { &self.fade.eye_cover } else { &self.fade.face_item };
+            if let Some(v) = motion::fade_at(clips.face_span, last, fade, frame) {
+                c.item_opacity.insert(i, v);
+            }
+        }
+    }
+}
+
+/// What is being played and the moment shown (on the app's clock): a performance (its own time is that minus its
+/// origin) or a fixed motion (its frame is that minus its start, times its fps). One or the other: the engine never
+/// plays both at once.
 struct Playing {
-    plan: Arc<Performance>,
-    breath: Breath,
+    what: Source,
     now: f64,
-    /// the plan this one took over from, still shown in part while the blend lasts
+    /// what this took over from (a plan or a motion), still shown in part while the blend lasts
     swap: Option<Swap>,
+    /// the bending hair over this plan or motion, worked out as far as the moment sought (none: no hair bends)
+    hair: Option<HairRun>,
 }
 
-/// A plan taken over from `old` at the moment `at` of the app's clock, blended in over `len` seconds. `old` may be
-/// blending itself (a second swap while the first one runs): what is on the screen goes on from where it is.
+impl Source {
+    /// The frame of this plan or motion at a moment of the app's clock (not held), and its last frame.
+    fn frame_at(&self, fps: f64, now: f64) -> (f64, usize) {
+        match self {
+            Source::Plan { plan, .. } => ((now - plan.origin()) * fps, (plan.duration() * fps).round_ties_even().max(0.0) as usize), // (as Python rounds)
+            Source::Motion { clips, at } => ((now - at) * clips.fps, clips.frames.saturating_sub(1)),
+        }
+    }
+}
+
+/// A frame (not held, maybe no number) as the whole frame it is in, within 0..=last.
+fn whole(frame: f64, last: usize) -> usize { if frame.is_finite() { (frame.floor().max(0.0) as usize).min(last) } else { 0 } }
+
+enum Source {
+    /// a performance and its prepared breath
+    Plan { plan: Arc<Performance>, breath: Breath },
+    /// a fixed motion (motion.rs) started at `at` of the app's clock
+    Motion { clips: Arc<MotionClips>, at: f64 },
+}
+
+/// A plan or motion taken over from `old` at the moment `at` of the app's clock, blended in over `len` seconds. `old`
+/// may be blending itself (a second swap while the first one runs): what is on the screen goes on from where it is.
 struct Swap {
     old: Box<Playing>,
     at: f64,
     len: f64,
+    /// the eyes shown at `at` and those after the blend are of another shape: a blink covers the change (controls::cover)
+    cover: bool,
+    /// the moment (s from `at`) the eyes after blink by themselves just after the cover blink (controls::blink_hold)
+    hold: Option<f64>,
+    /// ^ ^ arcs on one side: they go over to the open eyes with no lids coming down (controls::cover)
+    arcs: bool,
 }
 
 impl Playing {
-    /// The controls of this plan, and of those it is blending from, at a moment of the app's clock.
-    fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, now: f64) -> Controls {
-        let own = body::controls_at(shared, &self.plan, &self.breath, now - self.plan.origin(), motion_type, added)
-            .unwrap_or_else(|_| controls(shared, &Pose::default())); // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+    /// The controls of this plan or motion, and of those it is blending from, at a moment of the app's clock. The
+    /// dials (`added`) add to a plan's channels; a motion is played as it is.
+    fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, faces: Option<&Faces>, now: f64) -> Controls {
+        let own = self.own_at(shared, motion_type, added, faces, now);
         let Some(swap) = &self.swap else { return own };
         let k = (now - swap.at) / swap.len;
         if k >= 1.0 {
@@ -59,7 +124,58 @@ impl Playing {
         }
         let k = if k > 0.0 { k } else { 0.0 }; // (a moment before the swap shows the old plan; NaN too)
         let rest = |part: &str| shared.rest_opacity(part);
-        mix(&swap.old.controls_at(shared, motion_type, added, now), &own, k, &rest)
+        let old = swap.old.controls_at(shared, motion_type, added, faces, now);
+        let mut c = mix(&old, &own, k, &rest);
+        if swap.cover {
+            cover(&mut c, &old, &own, k, swap.len, swap.hold, swap.arcs, &shared.rules.eye_cover(), &rest);
+        }
+        c
+    }
+
+    /// The controls of this plan or motion alone (not what it blends from) at a moment of the app's clock.
+    fn own_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, faces: Option<&Faces>, now: f64) -> Controls {
+        match &self.what {
+            Source::Plan { plan, breath } => {
+                let mut c = body::controls_at(shared, plan, breath, now - plan.origin(), motion_type, added)
+                    .unwrap_or_else(|_| controls(shared, &Pose::default())); // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+                if let Some(h) = &self.hair {
+                    h.bones_at((now - plan.origin()) * shared.acting.fps, &mut c.bones);
+                }
+                c
+            }
+            Source::Motion { clips, at } => {
+                // (the face items fade in a motion only, not in acting; a blend mixes the fade with the plan's 100)
+                let frame = (now - at) * clips.fps;
+                let mut c = motion::controls_at(clips, motion_type, frame);
+                if let Some(f) = faces {
+                    f.apply(clips, frame, &mut c);
+                }
+                if let Some(h) = &self.hair {
+                    h.bones_at(frame, &mut c.bones);
+                }
+                c
+            }
+        }
+    }
+
+    /// Whether the blend this plays from covers the eyes with a blink: the eyes on the screen at its start (what it
+    /// takes over from) and this one's at its end are of another shape (the dials left out: they do not change the eyes'
+    /// shape).
+    /// And if so, when the cover blink waits for a blink of this one's own (controls::blink_hold).
+    fn covers(&self, shared: &Shared, motion_type: &str, faces: Option<&Faces>) -> (bool, Option<f64>, bool) {
+        let Some(swap) = &self.swap else { return (false, None, false) };
+        let none = BTreeMap::new();
+        let rest = |part: &str| shared.rest_opacity(part);
+        let eyes = shared.rules.eye_cover();
+        let own = |t: f64| self.own_at(shared, motion_type, &none, faces, swap.at + t);
+        let (before, after) = (swap.old.controls_at(shared, motion_type, &none, faces, swap.at), own(swap.len));
+        if !eyes_differ(&before, &after, &eyes, &rest) {
+            return (false, None, false);
+        }
+        if arcs_differ(&before, &after, &rest) {
+            return (true, None, true);
+        }
+        (true, blink_hold(&|t| shut_of(&own(t)), swap.len, eyes.blink, shared.acting.fps), false)
     }
 
     /// Drops the oldest plans blended from beyond `left` swaps deep (an app swapping again and again without a `seek`
@@ -80,6 +196,80 @@ impl Playing {
     }
 }
 
+/// The hair of a plan or motion (and of those it blends from, first) worked out to the frame after the moment it
+/// shows (`now`). The head's motion it reads: a motion's head chain (Python's eased keys, a quarter frame apart) mixed,
+/// while a blend lasts, with what it blends from; a plan's shown controls a whole frame at a time (the blend in them),
+/// read in a straight line between frames (Python's acting has a key a frame, linear).
+fn advance_hair(p: &mut Playing, shared: &Shared, scene: &Scene, rules: Option<&HairRules>) {
+    let now = p.now;
+    if let Some(swap) = &mut p.swap {
+        swap.old.now = now;
+        advance_hair(&mut swap.old, shared, scene, rules);
+    }
+    let (Some(rules), Some(mut run)) = (rules, p.hair.take()) else { return };
+    let fps = shared.acting.fps;
+    let mt = scene.motion_type.as_str();
+    let (frame, last) = p.what.frame_at(fps, now);
+    let upto = whole(frame, last) + 1;
+    let none = BTreeMap::new();
+    let rest = [0.0, 0.0, 0.0, 1.0, 1.0];
+    let bones_of = |c: Controls| -> HashMap<String, [f64; 5]> {
+        c.bones.into_iter().map(|(b, v)| (b, v.map(f64::from))).collect()
+    };
+    // the controls at a moment (by a key of that moment), kept for the steps that read it again: the last two (the
+    // steps go forward, reading a frame and the next), so that a long jump holds no more than a frame does
+    let cache: std::cell::RefCell<Vec<(i64, HashMap<String, [f64; 5]>)>> = Default::default();
+    let kept = |key: i64, make: &dyn Fn() -> Controls, b: &str| -> [f64; 5] {
+        let mut cache = cache.borrow_mut();
+        let i = match cache.iter().position(|(k, _)| *k == key) {
+            Some(i) => i,
+            None => {
+                if cache.len() == 2 {
+                    cache.remove(0);
+                }
+                cache.push((key, bones_of(make())));
+                cache.len() - 1
+            }
+        };
+        cache[i].1.get(b).copied().unwrap_or(rest)
+    };
+    let shown = |key: i64, t: f64, b: &str| -> [f64; 5] { kept(key, &|| p.controls_at(shared, mt, &none, None, t), b) };
+    let frames = run.frames();
+    match &p.what {
+        Source::Plan { plan, .. } => {
+            let origin = plan.origin();
+            run.advance(upto, scene, &|g, b| {
+                let t = crate::hair::grid_time(g, frames, rules);
+                let (i, u) = (t.floor(), t - t.floor());
+                let a = shown(i as i64, origin + i / fps, b);
+                if u == 0.0 {
+                    return Some(a);
+                }
+                let z = shown(i as i64 + 1, origin + (i + 1.0) / fps, b);
+                Some(std::array::from_fn(|k| a[k] + (z[k] - a[k]) * u))
+            });
+        }
+        Source::Motion { clips, at } => {
+            let clip = motion::clip(clips, mt);
+            let (start, cfps) = (*at, clips.fps);
+            let swap = p.swap.as_ref().map(|s| (s.at, s.len, &s.old));
+            run.advance(upto, scene, &|g, b| {
+                let own = clip.head_chain.get(b).and_then(|v| v.get(g).copied()).unwrap_or(rest);
+                let Some((sat, len, old)) = swap else { return Some(own) };
+                let t = start + crate::hair::grid_time(g, frames, rules) / cfps;
+                let k = (t - sat) / len;
+                if k >= 1.0 {
+                    return Some(own);
+                }
+                let k = if k > 0.0 { k } else { 0.0 };
+                let o = kept(g as i64, &|| old.controls_at(shared, mt, &none, None, t), b);
+                Some(std::array::from_fn(|j| o[j] + (own[j] - o[j]) * k))
+            });
+        }
+    }
+    p.hair = Some(run);
+}
+
 /// How many plans before the one playing are kept while swaps follow one another inside a blend.
 const MAX_DEPTH: usize = 4;
 
@@ -93,8 +283,11 @@ impl AvatarEngine {
     pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
         let scene = assemble(bundle, selection);
         let accessories = SceneAccessories::new(&bundle.shared.accessories, &scene);
+        let faces = Faces::of(bundle, &scene);
+        let hair_rules = if scene.hair.is_empty() { None } else { bundle.manifest.hair_rules.clone().map(Arc::new) };
         Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene, target: Pose::default(), pose: Pose::default(),
-                          follow: 0.06, pixmap: None, transparent: false, playing: None, accessories, clock: 0.0 })
+                          follow: 0.06, pixmap: None, transparent: false, playing: None,
+                          motions: bundle.motions.clone(), accessories, clock: 0.0, faces, hair_rules })
     }
 
     /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
@@ -155,9 +348,54 @@ impl AvatarEngine {
     pub fn play(&mut self, performance: Arc<Performance>) -> Result<(), EngineError> {
         let breath = self.prepared(&performance)?;
         let now = performance.origin();
-        self.playing = Some(Playing { plan: performance, breath, now, swap: None });
+        let what = Source::Plan { plan: performance, breath };
+        let hair = self.hair_run(&what, now, None);
+        self.playing = Some(Playing { what, now, swap: None, hair });
+        self.advance_hair();
         Ok(())
     }
+
+    /// Plays a fixed motion of the bundle whole, from the moment `at` of the app's clock (as a plan's origin): the
+    /// clip of this avatar's motion type, frame by frame, at rest on its last frame after its end. It stops a plan or
+    /// motion playing; with a `blend` above 0 the avatar goes from what was shown at `at` to the motion over that many
+    /// seconds, as `play_blended` mixes. A name the bundle has not, a moment that is no time, or a blend `play_blended`
+    /// refuses is an error, and what was playing (or not) stays as it was.
+    pub fn play_motion(&mut self, name: &str, at: f64, blend: f64) -> Result<(), EngineError> {
+        if !(0.0..=MAX_BLEND).contains(&blend) {
+            return Err(EngineError::Input(format!("a blend is 0 to {MAX_BLEND} seconds")));
+        }
+        if !at.is_finite() {
+            return Err(EngineError::Input("a motion starts at a moment of the clock".into()));
+        }
+        let clips = self.motions.get(name).cloned()
+            .ok_or_else(|| EngineError::Input(format!("no motion {name:?} in the bundle")))?;
+        let what = Source::Motion { clips, at };
+        let hair = self.hair_run(&what, at, self.playing.as_ref().filter(|_| blend > 0.0));
+        let swap = match self.playing.take() {
+            Some(mut old) if blend > 0.0 => {
+                old.now = at;
+                old.settle(at);
+                Some(Swap { old: Box::new(old), at, len: blend, cover: false, hold: None, arcs: false })
+            }
+            _ => None,
+        };
+        let mut new = Playing { what, now: at, swap, hair };
+        new.cap(MAX_DEPTH);
+        self.cover_eyes(&mut new);
+        self.playing = Some(new);
+        self.advance_hair();
+        Ok(())
+    }
+
+    /// The names of the fixed motions this engine can play (its bundle's), sorted.
+    pub fn motion_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.motions.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// A fixed motion's length in seconds (its last frame's moment), or None for a name the bundle has not.
+    pub fn motion_duration(&self, name: &str) -> Option<f64> { self.motions.get(name).map(|m| motion::duration(m)) }
 
     /// Takes up a new plan at the moment being played (the plan's own time at that moment of the app's clock, through
     /// its origin), and shows the avatar going from the old plan's controls to the new one's over `blend` seconds of the
@@ -176,11 +414,23 @@ impl AvatarEngine {
         if let Some(mut old) = self.playing.take() {
             let now = old.now;
             old.settle(now); // (blends over by the last moment sought are let go of first)
-            let mut new = Playing { plan: performance, breath, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend }) };
+            let what = Source::Plan { plan: performance, breath };
+            let hair = self.hair_run(&what, now, Some(&old));
+            let mut new = Playing { what, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend, cover: false, hold: None, arcs: false }), hair };
             new.cap(MAX_DEPTH);
+            self.cover_eyes(&mut new);
             self.playing = Some(new);
         }
+        self.advance_hair();
         Ok(())
+    }
+
+    /// Marks the blend a plan or motion just taken up plays from as covered by a blink when the eyes change shape.
+    fn cover_eyes(&self, new: &mut Playing) {
+        let (covers, hold, arcs) = new.covers(&self.shared, &self.scene.motion_type, self.faces.as_ref());
+        if let Some(swap) = &mut new.swap {
+            (swap.cover, swap.hold, swap.arcs) = (covers, hold, arcs);
+        }
     }
 
     /// The breath of a plan the motion type of this avatar can play (else why not).
@@ -198,15 +448,50 @@ impl AvatarEngine {
     /// made there still has a moment to blend from. A plan blended from is let go of once the blend is over.
     pub fn seek(&mut self, seconds: f64) {
         if let Some(p) = &mut self.playing {
-            p.now = if seconds.is_finite() { seconds } else { p.plan.origin() };
+            let start = match &p.what { Source::Plan { plan, .. } => plan.origin(), Source::Motion { at, .. } => *at };
+            p.now = if seconds.is_finite() { seconds } else { start };
             p.settle(p.now);
+        }
+        self.advance_hair();
+    }
+
+    /// The bending hair over a plan or motion that starts playing at the moment `now` (None: no hair bends): from
+    /// rest, as Python, or, taking over from `old` (a blend), from its springs at that moment, worked out from the frame
+    /// it is taken up at. Acting has no wind (the studio's acting tab has none either).
+    fn hair_run(&self, what: &Source, now: f64, old: Option<&Playing>) -> Option<HairRun> {
+        let rules = self.hair_rules.as_ref()?;
+        let fps = self.shared.acting.fps;
+        let (frame, last) = what.frame_at(fps, now);
+        let wind = matches!(what, Source::Motion { .. });
+        let start = old.and_then(|o| {
+            let (f, l) = o.what.frame_at(fps, now);
+            o.hair.as_ref().map(|h| h.springs_at(whole(f, l)))
+        });
+        let first = if old.is_some() { whole(frame, last) } else { 0 };
+        Some(match start {
+            Some(springs) => HairRun::new(&self.scene.hair, rules, wind, last, first, &|layer| springs.get(layer).copied()),
+            None => HairRun::new(&self.scene.hair, rules, wind, last, first, &|_| None),
+        })
+    }
+
+    /// Works the bending hair of what plays (and of what it blends from) out as far as the moment sought.
+    fn advance_hair(&mut self) {
+        if let Some(p) = &mut self.playing {
+            advance_hair(p, &self.shared, &self.scene, self.hair_rules.as_deref());
         }
     }
 
-    /// Stops the performance: the avatar is drawn from the dials again.
+    /// Stops the performance or motion: the avatar is drawn from the dials again.
     pub fn stop(&mut self) { self.playing = None; }
 
-    pub fn playing(&self) -> bool { self.playing.is_some() }
+    /// A plan is playing until stopped; a motion until the moment sought is past its end (it is then held at rest).
+    pub fn playing(&self) -> bool {
+        match &self.playing {
+            None => false,
+            Some(Playing { what: Source::Plan { .. }, .. }) => true,
+            Some(p @ Playing { what: Source::Motion { clips, at }, .. }) => p.now - at < motion::duration(clips),
+        }
+    }
 
     /// The rig controls of the shown pose, or of the performance's moment when one plays (the face, feeling and look
     /// dials add to the plan's; the arms and legs of the dials are not added), the items' secondary motions on them:
@@ -221,10 +506,16 @@ impl AvatarEngine {
             return c;
         };
         let added = channels_of(&self.shared, &self.pose);
-        let mut c = p.controls_at(&self.shared, &self.scene.motion_type, &added, p.now);
+        let mut c = p.controls_at(&self.shared, &self.scene.motion_type, &added, self.faces.as_ref(), p.now);
         if !self.accessories.is_empty() {
-            let origin = p.plan.origin();
-            let once = accessory::once_start(&p.plan, p.now - origin, accessory::once_length(acc, fps)).map(|s| s + origin);
+            // (what is done once: from the avatar's last line in a plan, from its start in a motion, as the studio does)
+            let once = match &p.what {
+                Source::Plan { plan, .. } => {
+                    let origin = plan.origin();
+                    accessory::once_start(plan, p.now - origin, accessory::once_length(acc, fps)).map(|s| s + origin)
+                }
+                Source::Motion { at, .. } => Some(*at),
+            };
             accessory::apply(acc, &self.accessories, &mut c, p.now, fps, once);
         }
         c

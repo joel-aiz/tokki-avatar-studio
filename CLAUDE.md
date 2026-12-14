@@ -72,7 +72,7 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 고치거나 스튜디오에서 저장한다. 고치기 전에 `docs/item-motion.md`를 읽는다.
 
 - 헤어(`pipeline/hair_motion.py`, `hair_plan.py`, 가이드 6절)는 모든 헤어가 기본으로 끝만 휘어 고개를 따라 출렁인다(정수리 · 이마 위는 고정, 0 · 마지막 프레임은
-  쉬는 모양). 설정은 `hair_motion.load()`로만 읽는다. `with_hair`는 리그 · 모션의 사본에만 더하고 `item_rig`에 넣지 않는다(엔진 묶음이 바뀌지 않게).
+  쉬는 모양). 설정은 `hair_motion.load()`로만 읽는다. `with_hair`는 리그 · 모션의 사본에만 더하고 `item_rig`에 넣지 않는다(엔진 묶음이 바뀌지 않게). 엔진은 묶음의 `hair/<아이템>.json`(`engine_bundle.hair_pack`)으로 같은 계산을 해서 휜다.
   움직임 계산을 바꾸면 `hair_motion.VERSION`을 올린다.
 - 아이템 전용 움직임(`u_<아이템>_<번호>`, `accessories.MOVES`)은 숫자 데이터다. 새 움직임 종류를 코드로 만들지 않고 `MOVES`에 더한다.
 - 프리뷰는 `accessories.overridden`으로 저장 전 설정을 쓴다. `load()`를 거치지 않고 설정 파일을 직접 읽는 곳을 만들지 않는다.
@@ -172,9 +172,11 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 `catalog/studio/create.js`·`plan.js`·`brief.js`·`settings.js`·`history.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
 자주 틀린 규칙:
 
-- 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`·엔진 묶음에는
+- 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`에는
   들어가지 않는다. `catalog_rig.all_motions()`만 스튜디오 모션 탭과 리깅 작업에 더해 준다. 시험이나 도구가 이 폴더를 보게 만들지 않는다
-  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로).
+  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로). 엔진 묶음(패키지 탭, `engine_bundle.py --all`)에는 모션 탭에서 「릴리즈에 넣기」를 한 것 중
+  새 그림이 없는 것만 들어간다(파일의 `"release": true`, `user_motions.released`). 엔진 기준 파일은 `tests/fixtures/user_motions/`
+  (`tools/user_motion_fixtures.py`로 만듦)만 읽는다.
 - 모션 탭은 카드를 누르면(만들지 않은 것도) 아래 바에 편집·삭제·생성이 뜬다. 디자이너 모션의 삭제는 `user_motions/.trash/`로 옮길 뿐이고 「휴지통」에서 복구·영구 삭제한다. 코드 모션은 지울 수 없다(단추가 막히고 서버는 400).
 - AI는 모션 데이터(편집 층)만 만든다. 코드를 실행하지 않고, 받은 것은 `clean_edit`을 거쳐야 `build`에 넣는다. 새 그림은 편집 층의 `graphics`(도형·키 숫자 데이터)로만
   받고 `motion_graphics.clean_graphics`가 팔레트 색, 면 또는 선 하나, 상한, 캔버스 안, 양 끝에서 숨김으로 맞춘다.
@@ -200,6 +202,7 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 - 히스토리 탭(움직임 묶음, 모아보기 뒤)은 서버가 남긴 시안(`build/motion_drafts`)과 아이템 버전(`build/item_drafts`)을 `from`으로 이은 작업 단위로 함께 보이고, 누르면
   만들기 화면(아이템 작업은 아이템 편집 화면)의 이력에 그 작업을 연다. 두 저장소의 작업 묶기는 `studio_server.works_of` 한 곳이다.
   시안 하나의 결과는 만들기 · 되돌리기 · 다시 열기 모두 `studio_server.draft_result` 한 곳에서 만든다. 결과에 칸을 더하면 여기서 더한다.
+- 「Lottie 다시 가져오기」(`pipeline/lottie_reimport.py`)는 원래 Lottie를 `catalog_rig.compose`로 다시 합쳐(표식의 조합 · 조각 도장이 같을 때만) 고친 곳만 읽고, 규칙은 고친 트랙에만 맞춘다. 고치지 않은 파일은 원래 모션 그대로 돌아와야 한다.
 - 가져온 Lottie가 베이스가 되면 그 이름은 `import:<id>`다(`build/motion_imports/`, 최근 20개). 베이스를 이름으로 찾는 곳은 모두 `studio_server.base_motion` 한 곳을 거치고 `all_motions()`로 직접 찾지 않는다.
 - AI의 답은 이미 돈이 들었다. 맞출 수 있는 것(범위·길이·겹침·관절)은 자르거나 빼고 「고친 곳」에 적는다. 거절은 모르는 이름과 형식이 틀린 값에만.
   관절 범위는 `clean_edit`이 베이스·몸짓과 더한 값으로 맞춘다. `build`의 `conform`이 조용히 자르게 두지 않는다. 처음부터 만드는 길이는 120프레임까지.
@@ -258,8 +261,8 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 
 요청과 답 읽기(`chat_classify.py`의 v4 경로)를 옮긴 것이다. 파이썬을 고치면 엔진과 어긋날 수 있다. 엔진을 고치기 전에
 `engine/README.md`를 읽는다. 자주 틀릴 규칙:
 
-- `pipeline/face_channels.py`, `acting.py`, `chat_classify.py`, `expressions.py`, 몸짓·기호·효과 모션(`motions.py`),
-  `motion_types.py`, `joint_rules.py`, 아이템 보조 모션(`accessories.py`, git의 `catalog/accessory_parts.json`: 기준 파일은 이 파일로 만든다), `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
+- `pipeline/face_channels.py`, `acting.py`, `chat_classify.py`, `expressions.py`, 몸짓·기호·효과 모션과 정해진 모션 클립(`motions.py`, 묶음의 `motions/`),
+  `motion_types.py`, `joint_rules.py`, 얼굴 아이템 흐림(`fragments.py`의 `EYE_COVER_FADE`·`FACE_ITEM_FADE`, `catalog/fixes.json`의 `coversEyes`), 아이템 보조 모션(`accessories.py`, git의 `catalog/accessory_parts.json`: 기준 파일은 이 파일로 만든다), 헤어 휨(`hair_motion.py`, git의 `catalog/hair_motion.json`), 시험용 디자이너 모션(`tests/fixtures/user_motions/`), `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
   `engine/scripts/fixtures.sh` → `cd engine && cargo test`를 돌린다. `pytest`만으로는 엔진과 어긋난 것이 드러나지 않는다.
   기준 파일을 다시 만들지 않고 `cargo test`만 돌리면 「기준이 소스보다 낡았다」는 시험이 바뀐 파일을 알려 주며 실패한다.
 - 값만 바꾼 것(표정 세기, 클립, 상수, 단어 목록, 레시피)은 다시 내보내면 끝난다. 로직을 바꾼 것은 시험이 알려 주는

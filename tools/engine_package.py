@@ -37,6 +37,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "pipeline"))
+import user_motions  # noqa: E402  (the designer motions put into the release: the bundle holds them)
+
 ENGINE = ROOT / "engine"
 BUNDLE = ROOT / "build" / "engine_bundle"
 OUT = Path(os.environ.get("AVATAR_ENGINE_PACKAGE") or ROOT / "build" / "engine_package")
@@ -125,13 +128,19 @@ def copy_model(target):
 
 
 def info():
-    """{"path", "platforms": {platform: {"at", "commit", "items", "seconds", "files", "model"?, "modelFile"?}}}: the
-    package as it was last made (package.json), none made yet: no platforms."""
+    """{"path", "platforms": {platform: {"at", "commit", "items", "seconds", "files", "userMotions", "model"?,
+    "modelFile"?}}, "released", "leftOut"}: the package as it was last made (package.json), none made yet: no platforms;
+    and the designer motions the next one would hold ("released": [{"name", "label"}]) and those marked for it that it
+    would leave out ("leftOut": [{"name", "label", "why"}]), as user_motions.released says now."""
     try:
         made = json.loads((OUT / "package.json").read_text())
     except (OSError, ValueError):
         made = {"platforms": {}}
-    return {"path": str(OUT), **made}
+    motions, left = user_motions.released()
+    labels = user_motions.labels()
+    label = lambda name: labels.get(name, ("", name))[1]  # noqa: E731
+    return {"path": str(OUT), **made, "released": [{"name": n, "label": label(n)} for n in motions],
+            "leftOut": [{"name": n, "label": label(n), "why": why} for n, why in left.items()]}
 
 
 def run(platforms, model=False, model_file=None, progress=None):
@@ -190,9 +199,11 @@ def run(platforms, model=False, model_file=None, progress=None):
     if GUIDE.exists():  # (after every step went through: a failed build leaves the guide of the package before)
         shutil.copyfile(GUIDE, OUT / GUIDE.name)
     made = info()["platforms"]
-    items = len(json.loads((BUNDLE / "manifest.json").read_text()).get("items", {}))
+    manifest = json.loads((BUNDLE / "manifest.json").read_text())
+    items = len(manifest.get("items", {}))
+    users = sorted(n for n, e in manifest.get("motions", {}).items() if e.get("source") == "user")
     for platform in platforms:
-        made[platform] = {"at": int(time.time()), "commit": commit(), "items": items,
+        made[platform] = {"at": int(time.time()), "commit": commit(), "items": items, "userMotions": users,
                           "seconds": round(time.time() - started), "files": listed(OUT / platform, platform)}
         if platform == "ios":
             made[platform].update(model=bool(model), modelFile=model_file)

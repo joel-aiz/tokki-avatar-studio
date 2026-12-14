@@ -232,3 +232,51 @@ def test_a_long_motion_has_one_gust_at_its_start(item_rigs):
     assert np.allclose(long[:most + 1], short)
     assert np.abs(long[most:]).max() == 0
     assert long[most // 2, 0] > 0
+
+
+# ---------------------------------------------------------------- acting: no wind
+def hair_tracks(motion):
+    return {n: [tuple(map(float, v)) for _, v in bm.translate.keys] for n, bm in motion.bones.items()
+            if n.endswith(("_mid", "_tip"))}
+
+
+def test_acting_has_no_wind(item_rigs):
+    _, rig, _, owned = item_rigs("hair", "hair001")
+    windy = {"front": {"follow": "normal", "wind": "strong"}, "back": {"follow": "normal", "wind": "strong"}}
+    still = {"front": {"follow": "normal", "wind": None}, "back": {"follow": "normal", "wind": None}}
+    _, without = hair_motion.with_hair(rig, owned, MOTIONS["smile"], windy, wind=False)
+    _, calm = hair_motion.with_hair(rig, owned, MOTIONS["smile"], still)
+    _, blown = hair_motion.with_hair(rig, owned, MOTIONS["smile"], windy)
+    assert hair_tracks(without) and hair_tracks(without) == hair_tracks(calm)
+    assert hair_tracks(blown) != hair_tracks(calm)
+
+
+def test_wind_alone_does_not_bend_while_acting(item_rigs):
+    _, rig, _, owned = item_rigs("hair", "hair001")
+    wind_only = {"front": {"follow": "off", "wind": "normal"}, "back": {"follow": "off", "wind": "normal"}}
+    got_rig, got = hair_motion.with_hair(rig, owned, MOTIONS["smile"], wind_only, wind=False)
+    assert got_rig is rig and got is MOTIONS["smile"]
+    assert hair_motion.chains_of(rig, owned, wind_only, wind=False) == []
+    assert len(hair_motion.chains_of(rig, owned, wind_only)) == 3
+
+
+def test_live_compose_acting_turns_the_wind_off(monkeypatch, catalog, head_box, tmp_path):
+    import catalog_rig
+    seen = []
+    real = hair_motion.with_hair
+
+    def spy(*a, **k):
+        seen.append(k.get("wind", True))
+        return real(*a, **k)
+    monkeypatch.setattr(hair_motion, "with_hair", spy)
+    # (only the hair's own fragment is made: its stored static stands in, nothing is drawn or stacked)
+    static = tmp_path / "static.json"
+    static.write_text("{}")
+    monkeypatch.setattr(catalog_rig, "static_path", lambda *src: static)
+    monkeypatch.setattr(catalog_rig, "motion_layers", lambda *a: set())
+    monkeypatch.setattr(catalog_rig, "_stack", lambda catalog, sel, tracks, fragments, *a: (fragments(("hair", "hair001"), {}), []))
+    sel = {"hair": "hair001"}
+    rest = Motion("rest", 30, 2)
+    catalog_rig.live_compose(catalog, sel, rest, head_box, {}, only=("hair", "hair001"), acting=True)
+    catalog_rig.live_compose(catalog, sel, rest, head_box, {}, only=("hair", "hair001"))
+    assert seen == [False, True]

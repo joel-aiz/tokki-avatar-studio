@@ -228,6 +228,20 @@ impl AvatarEngine {
     pub fn play_blended(&mut self, performance: &Performance, blend: f64) -> Result<(), JsValue> {
         self.inner.play_blended(performance.inner.clone(), blend).map_err(err)
     }
+    /// Plays a fixed motion of the bundle as it is (the studio's motion tab), from `at` of the app's clock, blended in
+    /// from what is on screen over `blend` seconds; it is held on its last frame after its end (`playing` is then
+    /// false; the dials stay off until the page calls `playBlended`, `play` or `stop`, which it must then do). Throws
+    /// "Refused" (nothing changes) for a name the bundle has not, an `at` that is no time or a `blend` out of range.
+    #[wasm_bindgen(js_name = playMotion)]
+    pub fn play_motion(&mut self, name: &str, at: f64, blend: f64) -> Result<(), JsValue> {
+        self.inner.play_motion(name, at, blend).map_err(err)
+    }
+    /// The names of the bundle's fixed motions as JSON, sorted: ["angry", "cry", ...].
+    #[wasm_bindgen(js_name = motionNamesJson)]
+    pub fn motion_names_json(&self) -> String { serde_json::Value::from(self.inner.motion_names()).to_string() }
+    /// A fixed motion's length in seconds, -1 for a name the bundle has not.
+    #[wasm_bindgen(js_name = motionDuration)]
+    pub fn motion_duration(&self, name: &str) -> f64 { self.inner.motion_duration(name).unwrap_or(-1.0) }
     /// Shows the moment `seconds` of the app's clock (the plan is read at `seconds` minus its origin).
     pub fn seek(&mut self, seconds: f64) { self.inner.seek(seconds) }
     pub fn stop(&mut self) { self.inner.stop() }

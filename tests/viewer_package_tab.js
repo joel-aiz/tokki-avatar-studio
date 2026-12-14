@@ -28,6 +28,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const listed = await page.$$eval('#package-result .package-platform h3', (e) => e.map((h) => h.textContent));
     const path = await page.$eval('#package-path', (e) => e.textContent);
     const files = await page.$eval('#package-result', (e) => e.textContent);
+    const userMotions = await page.$eval('#package-user-motions', (e) => e.textContent);
 
     // the acting model is iOS's, and its file goes with the model: a box is off (and unticked) without the one over it
     const off = (id) => page.$eval(id, (e) => e.disabled && !e.checked);
@@ -58,7 +59,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#btn-package');
     await page.waitForFunction(() => !document.querySelector('#package-fail').hidden, { timeout: 30000 });
     const failed = await state();
-    process.stdout.write(JSON.stringify({ listed, path, files, asked: asks[0], askedWithoutFile: asks[1], modelOffWithoutIos,
+    process.stdout.write(JSON.stringify({ listed, path, files, userMotions, asked: asks[0], askedWithoutFile: asks[1], modelOffWithoutIos,
                                           fileOffWithoutModel, going, done, failed, errors }));
   } finally {
     await browser.close();

@@ -344,7 +344,7 @@ def test_the_motion_tab_has_the_create_card_and_the_settings():
 STUDIO_SCRIPTS = ["rig_engine.js", "studio/avatar-core.js", "studio/avatar.js", "studio/motion.js", "studio/checks.js", "studio/acting.js",
                   "studio/rig.js", "studio/chat.js", "studio/jobs.js", "studio/settings.js", "studio/create.js",
                   "studio/plan.js", "studio/brief.js", "studio/history.js", "studio/package.js", "studio/items.js",
-                  "studio/itemedit.js", "studio/main.js"]
+                  "studio/itemedit.js", "studio/work.js", "studio/main.js"]
 
 
 def test_the_page_puts_its_scripts_in_through_boot_js():
@@ -555,6 +555,12 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert idle["rigMotion"] == "idle" and idle["gen"]["text"] == "다시 생성" and not idle["gen"]["disabled"], idle
     assert idle["trash"]["disabled"] and idle["trash"]["title"] == "기본 모션은 지울 수 없습니다", idle
     assert got["editIdle"] == {"mode": "create", "base": "idle"}, got["editIdle"]
+    # 릴리즈에 넣기 / 빼기: a designer motion's, its card's badge with it; none for the code's motions
+    assert got["releaseBefore"] == {"shown": True, "text": "릴리즈에 넣기", "disabled": False, "badge": False}, got
+    assert got["released"] == {"shown": True, "text": "릴리즈에서 빼기", "disabled": False, "badge": True}, got
+    assert "릴리즈에 넣었습니다" in got["releasedToast"], got["releasedToast"]
+    assert got["releaseAfter"] == got["releaseBefore"], got["releaseAfter"]
+    assert got["idleRelease"]["shown"] is False, got["idleRelease"]
     # the maker holds the motion edited while no draft is shown, not played by itself; ▶ plays it
     plays = got["editPlays"]
     assert plays["held"] == {"playing": False, "paused": True, "button": "▶"}, plays

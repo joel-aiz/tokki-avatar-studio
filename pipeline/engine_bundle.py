@@ -10,6 +10,10 @@ sources.json: what all of it was made from, so that references older than a rule
 usage: .venv/bin/python pipeline/engine_bundle.py                    (the test bundle and references: engine/fixtures/out)
        .venv/bin/python pipeline/engine_bundle.py --all              (every item: build/engine_bundle)
        .venv/bin/python pipeline/engine_bundle.py --items top/top003 hair/hair001 [--out DIR]
+       ... --all/--items [--motions NAME ...]   (the code's motions written whole: motions/<name>.json; default
+                                                 every code motion, none with a bare --motions)
+With --all/--items the designer motions of this Mac put into the release (user_motions.released) go in too, as the
+user's (motions/u_<name>.json); the test bundle takes the ones of tests/fixtures/user_motions alone (USER_FIXTURES).
 """
 import argparse
 import copy
@@ -18,15 +22,17 @@ import json
 from pathlib import Path
 
 import catalog_rig
+import hair_motion
 import joint_rules
 import motion_types
 import motions as motion_defs
 import regions
 import rig_package
+import user_motions
 from catalog_model import Catalog
 
 ROOT = Path(__file__).resolve().parent.parent
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4  # 4: the fixed motions (motions/<name>.json, manifest "motions"); 3 is read by the engine too
 COMBOS = ROOT / "catalog" / "check_combos.json"
 COMBO_IDS = ("basic", "coat", "gloves", "sleeveless")
 # the poses the reference renderer draws (the ones tests/test_viewer.py checks the prototype against the pipeline with)
@@ -340,6 +346,25 @@ def _gesture_clip(name, motion_type):
     return clip
 
 
+def gesture_of_clip(clip, name, frames):
+    """A fixed motion's clip (motion_clips(..)["clips"][i]) filtered by the gesture rules of `name` as _gesture_clip
+    filters the motion: what acting's clip of that gesture would be if it were taken from the motion clip."""
+    import acting
+    skip = acting.GESTURE_SKIP.get(name, set())
+    out = {"frames": frames,
+           "bones": {b: v for b, v in clip["bones"].items()
+                     if (acting.GESTURE_BONE.match(b) or acting.GESTURE_EFFECT.match(b)) and b not in skip},
+           "opacity": {}, "hidden": {}}
+    for part, v in clip["opacity"].items():
+        if part in skip:
+            continue
+        if acting.GESTURE_EFFECT.match(part):
+            out["opacity"][part] = v
+        elif part in acting.GESTURE_HIDES.get(name, ()):
+            out["hidden"][part] = v
+    return out
+
+
 def _mark_clip(name):
     import acting
     m, parts, f0, f1 = acting.mark_clip(name)
@@ -389,6 +414,116 @@ def _whole_face_clip(name, motion_type):
             "morphs": {p: {t: [_r5(float(tr.value(f))) for f in frames] for t, tr in ts.items()}
                        for p, ts in face["morphs"].items()},
             "opacity": {p: [_r5(float(tr.value(f))) for f in frames] for p, tr in face["opacity"].items()}}
+
+
+# ---------------------------------------------------------------- the fixed motions (format 4: motions/<name>.json)
+MOTION_FPS = 30
+_CODE = {}  # name -> the code's motion, made once (code_motion)
+
+
+def _code_motions():
+    if not _CODE:
+        for make in motion_defs.ALL:
+            m = make()
+            _CODE[m.name] = m
+    return _CODE
+
+
+CODE_MOTIONS = tuple(make().name for make in motion_defs.ALL)  # the motions the bundle carries: every code motion
+
+
+def code_motion(name):
+    """The code's motion of this name (motions.ALL), made once and kept; KeyError for a name it has not."""
+    return _code_motions()[name]
+
+
+# the designer motions the references are made with (tools/user_motion_fixtures.py), never the Mac's user_motions/
+USER_FIXTURES = ROOT / "tests" / "fixtures" / "user_motions"
+
+
+def _bundle_motion(name, user):
+    """The motion of this name the bundle holds: a designer's of `user` ({name: Motion}), else the code's."""
+    return user[name] if user and name in user else code_motion(name)
+
+
+HAIR_CHAIN = ("root", "head", "back_hair")  # the bones from the root to the ones a hair layer hangs on, of every hair
+HEAD_CHAIN_DIGITS = 7  # (head_chain's decimals)
+
+
+def head_chain(m):
+    """{bone: [[tx, ty, rotate, sx, sy] at every time of hair_motion._grid(frames)]} of the bones of HAIR_CHAIN the
+    motion has a track of: the head's motion the hair's spring reads, from the keys and their easing as Python reads
+    them (a frame's clip read in straight lines has no acceleration between frames). To 7 decimals, not the clips' 5:
+    the spring reads a second difference over half a frame, which made the 5th decimal 1e-3 px of the hair's bend."""
+    grid = hair_motion._grid(m.frames)
+    out = {}
+    r7 = lambda v: round(float(v), HEAD_CHAIN_DIGITS)
+    for b in HAIR_CHAIN:
+        bm = m.bones.get(b)
+        if bm is None:
+            continue
+        t = hair_motion._sample(bm.translate, grid, (0.0, 0.0))
+        r = hair_motion._sample(bm.rotate, grid, 0.0)
+        s = hair_motion._sample(bm.scale, grid, (100.0, 100.0))
+        out[b] = [[r7(t[k][0]), r7(t[k][1]), r7(r[k]), r7(s[k][0] / 100), r7(s[k][1] / 100)] for k in range(len(grid))]
+    return out
+
+
+def _motion_clip(m):
+    """A motion's tracks, every frame 0..frames, in the engine's control format: bones [tx, ty, rotate, sx, sy],
+    shapes, opacities, tints [color, values]. Only the names it has a track of. And its head chain (head_chain)."""
+    frames = range(m.frames + 1)
+    return {"bones": {b: [_bone_value(bm, f) for f in frames] for b, bm in sorted(m.bones.items())},
+            "morphs": {p: {t: [_r5(tr.value(f)) for f in frames] for t, tr in sorted(ts.items())}
+                       for p, ts in sorted(m.morphs.items())},
+            "opacity": {p: [_r5(tr.value(f)) for f in frames] for p, tr in sorted(m.opacity.items())},
+            "tints": {r: [color, [_r5(tr.value(f)) for f in frames]] for r, (color, tr) in sorted(m.tints.items())},
+            "headChain": head_chain(m)}
+
+
+HAIR_RULES = ("REACH", "LIFT", "SWING", "TIP_SLOWER", "DAMPING", "SETTLE", "STEP", "PROBE", "WIND_SPAN", "WIND_MOST",
+              "FLUTTER", "WIND_LIFT", "WIND_LAG", "FOLLOW_TIMES", "WIND_TIMES")
+
+
+def hair_rules():
+    """The constants the hair's spring and gust read (hair_motion), by their names: the engine's hair.rs."""
+    return {n: list(v) if isinstance(v, tuple) else v for n, v in ((n, getattr(hair_motion, n)) for n in HAIR_RULES)}
+
+
+def hair_pack(catalog, item, head_box):
+    """A bending hair as the engine reads it (hair/<item>.json), or None when nothing of it bends by its settings:
+    its bending layers skinned (rig_package._live_layers of with_hair's rig: the item pack's same layers, weighted to
+    the two bones it adds), those bones, and where each layer bends (hair_motion.chains_of)."""
+    from rig_model import Motion
+    _, rig, _, owned = catalog_rig.item_rig(catalog, hair_motion.HAIR_SLOT, item, head_box)
+    settings = hair_motion.settings_for(item)
+    chains = hair_motion.chains_of(rig, owned, settings)
+    if not chains:
+        return None
+    bent, _ = hair_motion.with_hair(rig, owned, Motion("rest", MOTION_FPS, 1), settings)
+    names = {p["name"] for p, _, _ in chains}
+    bones = {f"{n}_{k}": bent.bones[f"{n}_{k}"] for n in sorted(names) for k in ("mid", "tip")}
+    return {"item": item, "layers": [l for l in rig_package._live_layers(bent, owned) if l["name"] in names],
+            "bones": {n: {"pivot": [float(b.pivot[0]), float(b.pivot[1])], "parent": b.parent} for n, b in bones.items()},
+            "chains": [{"layer": p["name"], "part": which, "base": p["bone"], "span": sp} for p, which, sp in chains]}
+
+
+def motion_clips(motion):
+    """A fixed motion as the engine plays it whole (AvatarEngine::play_motion): its version for every motion type
+    (motion_types.variant) a frame at a time, each distinct clip once ("types": type -> its clip's index), and its face
+    span. What the motion's definition went through is in it as it is (the joints' limits, the held items, the arms'
+    front copies); the items' secondary motions and the hair are not (the engine adds them, as the studio does)."""
+    if motion.fps != MOTION_FPS:
+        raise ValueError(f"{motion.name}: {motion.fps} fps (the engine's motions are {MOTION_FPS})")
+    clips, types = [], {}
+    for t in motion_types.TYPES:
+        clip = _motion_clip(motion_types.variant(motion, t))
+        if clip not in clips:
+            clips.append(clip)
+        types[t] = clips.index(clip)
+    return {"name": motion.name, "fps": MOTION_FPS, "frames": motion.frames + 1,
+            "faceSpan": [float(v) for v in motion.face_span] if motion.face_span else None,
+            "types": types, "clips": clips}
 
 
 def acting_data():
@@ -517,7 +652,12 @@ def reference_frames(perf, motion_type, fps=30):
     engine's control format. Left out (they are rest): a bone [0, 0, 0, 1, 1], a morph of 0, a tint of 0; opacity is
     always written (its rest is the part's own)."""
     import acting
-    m = acting._motion(perf, "reference", fps, motion_type)
+    return motion_frames(acting._motion(perf, "reference", fps, motion_type))
+
+
+def motion_frames(m):
+    """[{bones, morphs, opacity, tints}] of every frame 0..frames of a motion, from its tracks, in the engine's control
+    format; what is at rest left out as reference_frames says."""
     n = m.frames
     bones = {}
     for b, bm in m.bones.items():
@@ -537,6 +677,185 @@ def reference_frames(perf, motion_type, fps=30):
             "opacity": {p: v[k] for p, v in opacity.items()},
             "tints": {role: [color, v[k]] for role, (color, v) in tints.items() if v[k]}})
     return frames
+
+
+MOTION_PICK_COMBOS = ("basic", "coat")  # the combinations the motions' pictures are compared on
+FADE_PICK_MOTIONS = ("smile", "cry", "angry")  # the motions the face items' fade is drawn on
+FADE_PICK_COMBOS = ("gloves", "mask")  # (glasses: dimmed as a face item; a mask over the eyes: nearly gone)
+
+
+def eye_cover_values(face_span, last, fade):
+    """The opacity of a face item fading by `fade` over a motion whose last frame is `last`, at every frame 0..last
+    (fragments.eye_cover_opacity's keys read in straight lines between them); None: no fade (no face span)."""
+    import fragments
+    prop = fragments.eye_cover_opacity(tuple(face_span) if face_span else None, last, fade)
+    if prop is None:
+        return None
+    if not prop["a"]:
+        return [prop["k"]] * (last + 1)
+    keys = [(k["t"], k["s"][0]) for k in prop["k"]]
+    out = []
+    for f in range(last + 1):
+        if f <= keys[0][0]:
+            out.append(keys[0][1])
+            continue
+        for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+            if t0 <= f <= t1:
+                out.append(v0 + (v1 - v0) * (f - t0) / (t1 - t0) if t1 > t0 else v1)
+                break
+        else:
+            out.append(keys[-1][1])
+    return out
+
+
+def motion_fade(m, manifest_fade=None):
+    """{"eyeCover": [...] or None, "faceItem": [...] or None}: a motion's fade of the face items, every frame."""
+    import fragments
+    fades = manifest_fade or {"eyeCover": fragments.EYE_COVER_FADE, "faceItem": fragments.FACE_ITEM_FADE}
+    return {k: eye_cover_values(m.face_span, m.frames, fades[k]) for k in ("eyeCover", "faceItem")}
+
+
+def fade_items(manifest, pkg):
+    """{item index: "eyeCover" | "faceItem"} of an assembled package's face items (the slot of the manifest's
+    faceFade), as the engine finds them."""
+    slot = manifest.get("faceFade", {}).get("slot")
+    out = {}
+    for i, it in enumerate(pkg["items"]):
+        if it["slot"] == slot:
+            key = f"{it['slot']}/{it['item']}"
+            entry = manifest["items"][manifest["aliases"].get(key, key)]
+            out[i] = "eyeCover" if entry.get("coversEyes") else "faceItem"
+    return out
+
+
+def motion_fixtures(out, motions=CODE_MOTIONS, fades=None, user=None):
+    """The fixed motions' references (out/motions/): <name>__<type>.frames.json, every frame of the motion's version
+    for the motion type from its tracks (motion_frames: not from the clip the bundle has), <name>.fade.json (the face
+    items' fade: motion_fade) and picks.json (motion_picks; fades: {combo: fade_items} of FADE_PICK_COMBOS). user: the
+    designer motions of the test bundle ({name: Motion}), after the code's."""
+    out = Path(out)
+    for name in (*motions, *(user or {})):
+        m = _bundle_motion(name, user)
+        for t in motion_types.TYPES:
+            _write(out / "motions" / f"{name}__{t}.frames.json",
+                   {"fps": MOTION_FPS, "frames": motion_frames(motion_types.variant(m, t))})
+        _write(out / "motions" / f"{name}.fade.json", motion_fade(m))
+    return motion_picks(out, motions, fades, user)
+
+
+def motion_picks(out, motions=CODE_MOTIONS, fades=None, user=None):
+    """[{"motion", "combo", "frame"}] of the frames the engine's pictures of the motions are compared at (written to
+    out/motions/picks.json): on each of MOTION_PICK_COMBOS, the first frame, the middle of the face span and the last.
+    With fades ({combo: fade_items}), FADE_PICK_MOTIONS on those combinations too, also halfway into the fade, each
+    with "itemOpacity": {item index: the face item's opacity at that frame}."""
+    picks = []
+    for name in (*motions, *(user or {})):
+        m = _bundle_motion(name, user)
+        on, off = m.face_span or (0, m.frames)
+        for combo in MOTION_PICK_COMBOS:
+            for frame in sorted({0, int(on + off) // 2, m.frames}):
+                picks.append({"motion": name, "combo": combo, "frame": frame})
+        if name not in FADE_PICK_MOTIONS:
+            continue
+        fade = motion_fade(m)
+        for combo, items in (fades or {}).items():
+            for frame in sorted({0, max(0, int(on) - 3), int(on + off) // 2, m.frames}):
+                opacity = {str(i): fade[kind][frame] for i, kind in items.items() if fade[kind] is not None}
+                picks.append({"motion": name, "combo": combo, "frame": frame, "itemOpacity": opacity})
+    _write(Path(out) / "motions" / "picks.json", picks)
+    return picks
+
+
+HAIR_MOTIONS = CODE_MOTIONS  # the motions the hair's bend is compared on (every test combination whose hair bends)
+HAIR_PICK_COMBOS = ("basic", "coat", "front", "wind")  # the combinations whose bent hair is drawn (refs/hair__*.png)
+HAIR_PICK_MOTIONS = ("smile", "cry", "angry")  # the motions it is drawn in
+
+
+def _r6(v):
+    return round(float(v), 6)
+
+
+def hair_values(rig, owned, motion, settings, wind=True):
+    """{"frames": N, "layers": {layer: {"mid": [[x, y]] , "tip": [[x, y]]}}} of a hair bent over a motion: the tracks
+    with_hair adds, every frame 0..N (the tip's as its track has it: from the mid bone). No layers: nothing bends."""
+    _, moved = hair_motion.with_hair(rig, owned, motion, settings, wind=wind)
+    layers = {}
+    for name, bm in sorted(moved.bones.items()):
+        if name.endswith(("_mid", "_tip")) and name not in motion.bones:
+            layer, point = name.rsplit("_", 1)
+            layers.setdefault(layer, {})[point] = [[_r6(v[0]), _r6(v[1])] for _, v in bm.translate.keys]
+    return {"frames": motion.frames, "layers": layers}
+
+
+def _hair_rig(catalog, selection, head_box):
+    item = catalog.selected(hair_motion.HAIR_SLOT, selection)
+    if not item:
+        return None, None
+    _, rig, _, owned = catalog_rig.item_rig(catalog, hair_motion.HAIR_SLOT, item, head_box)
+    return item, (rig, owned)
+
+
+def _most_bent(values):
+    """The frame whose tip is furthest from rest, of all the layers (the tip's place: mid + tip)."""
+    best, at = -1.0, 0
+    for v in values["layers"].values():
+        for f, (m, t) in enumerate(zip(v["mid"], v["tip"])):
+            d = ((m[0] + t[0]) ** 2 + (m[1] + t[1]) ** 2) ** 0.5
+            if d > best:
+                best, at = d, f
+    return at
+
+
+def hair_combos(catalog, combos, head_box=None):
+    """The ids of `combos` whose hair bends (hair_motion.chains_of: a hair layer hanging far enough whose part moves)."""
+    head_box = head_box or catalog_rig.reference_head_box(catalog)
+    bending = []
+    for cid, sel in combos.items():
+        item, rigged = _hair_rig(catalog, sel, head_box)
+        if item and hair_motion.chains_of(*rigged, hair_motion.settings_for(item)):
+            bending.append(cid)
+    return bending
+
+
+def hair_fixtures(out, catalog, combos, motions=HAIR_MOTIONS, pick_combos=HAIR_PICK_COMBOS,
+                  pick_motions=HAIR_PICK_MOTIONS, acting_picks=True, user=None):
+    """The hair's bend the engine is compared with (out/hair/): motion__<motion>__<combo>.json (hair_values of the
+    combination's hair over the motion's version for its motion type, its wind as set) for every combination of
+    `combos` whose hair bends, acting__<sample>__<who>.json (the sample's acting on PICK_COMBOS[who], without wind: the
+    acting tab's), and picks.json (the frames drawn: `pick_motions` on `pick_combos`, the acting's picks on theirs).
+    user: the designer motions of the test bundle ({name: Motion}), bent as the code's after them."""
+    import acting
+    out = Path(out)
+    head_box = catalog_rig.reference_head_box(catalog)
+    picks = []
+    for cid in hair_combos(catalog, combos, head_box):
+        item, rigged = _hair_rig(catalog, combos[cid], head_box)
+        mtype = motion_types.type_of_selection(catalog, combos[cid])[0]
+        settings = hair_motion.settings_for(item)
+        for name in (*motions, *(user or {})):
+            m = _bundle_motion(name, user)
+            values = hair_values(*rigged, motion_types.variant(m, mtype), settings)
+            _write(out / "hair" / f"motion__{name}__{cid}.json", values)
+            if cid in pick_combos and name in pick_motions:
+                on, off = m.face_span or (0, m.frames)
+                for frame in sorted({0, int(on + off) // 2, _most_bent(values), m.frames}):
+                    picks.append({"kind": "motion", "motion": name, "combo": cid, "frame": frame})
+    if not acting_picks:
+        _write(out / "hair" / "picks.json", picks)
+        return picks
+    acted = json.loads((out / "acting" / "picks.json").read_text(encoding="utf-8"))
+    for sample in SAMPLES:
+        for who, perf in sample_performances(sample).items():
+            cid = PICK_COMBOS[who]
+            item, rigged = _hair_rig(catalog, combos[cid], head_box)
+            values = hair_values(*rigged, acting._motion(perf, "reference", 30, "human"), hair_motion.settings_for(item),
+                                 wind=False)
+            _write(out / "hair" / f"acting__{sample}__{who}.json", values)
+            if cid in pick_combos and values["layers"]:
+                picks += [{"kind": "acting", "sample": sample, "who": who, "combo": cid, "frame": p["frame"]}
+                          for p in acted if p["sample"] == sample and p["who"] == who]
+    _write(out / "hair" / "picks.json", picks)
+    return picks
 
 
 def curve_cases(seed=11):
@@ -639,17 +958,36 @@ def all_keys(catalog):
                          if catalog.kind(slot) == "asset" and slot != "emoji" for item in spec.get("items", [])]
 
 
-def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None):
+def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None, motions=(), user=None, hair=True):
     """Write the bundle of these items ("slot/item") into out; returns the manifest. An item drawn as an earlier one
     of its group (a face's colorings: catalog_rig.shared_rigs) is written once and aliased.
 
     An item that cannot be rigged stops the export, unless a list is given as failed: then (key, error) is added to
     it, the item left out (the engine draws the rest and names it missing) and the others written. each(key) is
-    called as an item is written."""
+    called as an item is written. motions: the names of the code's motions written whole (motion_clips) in
+    motions/<name>.json; the other files are the same with them or without. user: the designer motions put into
+    the release ({name: Motion}, user_motions.released), written the same way after them, "source" "user". hair: each hair item that bends by its
+    settings in hair/<item>.json (hair_pack) and the manifest's "hair", "hairSettings" and "hairRules"; the other
+    files are the same with it or without (the engine bends the hair from these alone)."""
     out = Path(out)
     head_box = head_box or catalog_rig.reference_head_box(catalog)
     shared_rigs = catalog_rig.shared_rigs(catalog)
-    manifest = {"formatVersion": FORMAT_VERSION, "items": {}, "aliases": {}}
+    import fragments
+    manifest = {"formatVersion": FORMAT_VERSION, "items": {}, "aliases": {}, "motions": {},
+                # the face items give way while a fixed motion's face is on (fragments.eye_cover_opacity): one over the
+                # eyes ("coversEyes" of its item) nearly gone, the others dimmed
+                "faceFade": {"slot": catalog_rig.EYE_COVER_SLOT, "eyeCover": fragments.EYE_COVER_FADE,
+                             "faceItem": fragments.FACE_ITEM_FADE}}
+    for name in motions:
+        clip = motion_clips(code_motion(name))
+        file = f"motions/{name}.json"
+        manifest["motions"][name] = {"file": file, "sha256": _write(out / file, clip), "frames": clip["frames"],
+                                     "source": "code"}
+    for name, motion in (user or {}).items():
+        clip = motion_clips(motion)
+        file = f"motions/{name}.json"
+        manifest["motions"][name] = {"file": file, "sha256": _write(out / file, clip), "frames": clip["frames"],
+                                     "source": "user"}
     unriggable = set()
     for key in keys:
         source = shared_rigs.get(key, key)
@@ -672,8 +1010,25 @@ def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None):
             continue
         digest = _write(out / file, pack)
         manifest["items"][source] = {"file": file, "sha256": digest, "motionType": item_motion_type(catalog, slot, item)}
+        if slot == catalog_rig.EYE_COVER_SLOT:
+            scene = catalog_rig.item_rig(catalog, slot, item, head_box)[0]  # (the pack does not carry what it covers)
+            manifest["items"][source]["coversEyes"] = bool(catalog_rig.covers_eyes(scene, slot, item))
+        if hair and slot == hair_motion.HAIR_SLOT:
+            try:
+                bending = hair_pack(catalog, item, head_box)
+            except Exception as e:  # (as an item that cannot be rigged: the hair then stands as drawn)
+                if failed is None:
+                    raise
+                failed.append((f"hair:{source}", f"{type(e).__name__}: {e}"))
+                bending = None
+            if bending is not None:
+                file = f"hair/{item.replace('/', '_')}.json"
+                manifest.setdefault("hair", {})[item] = {"file": file, "sha256": _write(out / file, bending)}
+                manifest.setdefault("hairSettings", {})[item] = hair_motion.settings_for(item)
         if each:
             each(source)
+    if manifest.get("hair"):
+        manifest["hairRules"] = hair_rules()
     _write(out / "catalog.json", catalog.raw)  # (with catalog/fixes.json applied, as the pipeline reads it)
     _write(out / "shared.json", shared_data())
     _write(out / "manifest.json", manifest)
@@ -686,6 +1041,12 @@ def load_bundle(out):
     shared = json.loads((out / "shared.json").read_text(encoding="utf-8"))
     packs = {key: json.loads((out / entry["file"]).read_text(encoding="utf-8")) for key, entry in manifest["items"].items()}
     return manifest, shared, packs
+
+
+def load_hair(out, manifest):
+    """{item: hair_pack} of a written bundle's bending hairs."""
+    return {item: json.loads((Path(out) / entry["file"]).read_text(encoding="utf-8"))
+            for item, entry in manifest.get("hair", {}).items()}
 
 
 def motion_type(catalog, manifest, selection, shared):
@@ -703,9 +1064,11 @@ def motion_type(catalog, manifest, selection, shared):
     return "human"
 
 
-def assemble(catalog, manifest, shared, packs, selection):
+def assemble(catalog, manifest, shared, packs, selection, hair=None):
     """The rig package (format 1, as catalog/rig_engine.js reads it) of a selection from the bundle's items: what
-    rig_package.build makes, every item from its rig. The engine's assembly is tested against it."""
+    rig_package.build makes, every item from its rig. The engine's assembly is tested against it. hair ({item: its
+    hair_pack}): a bending hair's layers of the same names in place of its item pack's, and its two bones a layer
+    added to the item's bones (what the engine assembles from hair/<item>.json)."""
     from auto_rig import BROWS_PART, CHEEK_PART
     visible = {}
     for layer in catalog.layers(selection):
@@ -725,9 +1088,12 @@ def assemble(catalog, manifest, shared, packs, selection):
             roles, arms = pack["roles"], pack["arms"]
         effects = slot != face_slot or item == face
         shown = visible.get((slot, item), set())
-        kept = [copy.deepcopy(l) for l in pack["layers"] if (l["layerKey"] == "effect" and effects) or l["layerKey"] in shown]
+        bent = (hair or {}).get(manifest["aliases"].get(key, key).split("/", 1)[1]) if slot == hair_motion.HAIR_SLOT else None
+        swap = {l["name"]: l for l in bent["layers"]} if bent else {}
+        kept = [copy.deepcopy(swap.get(l["name"], l)) for l in pack["layers"]
+                if (l["layerKey"] == "effect" and effects) or l["layerKey"] in shown]
         index = len(items)
-        items.append({"slot": slot, "item": item, "bones": pack["bones"]})
+        items.append({"slot": slot, "item": item, "bones": {**pack["bones"], **bent["bones"]} if bent else pack["bones"]})
         for l in sorted(kept, key=lambda l: l["order"]):
             l["itemIndex"] = index
             stack.append((l["band"], len(stack), l))
@@ -753,13 +1119,17 @@ def assemble(catalog, manifest, shared, packs, selection):
 
 
 def fixture_combos(catalog):
-    """{id: selection} the engine is tested with: some of catalog/check_combos.json and a face coloring sharing the
-    basic face's rig (catalog_rig.shared_rigs)."""
+    """{id: selection} the engine is tested with: some of catalog/check_combos.json, a face coloring sharing the
+    basic face's rig (catalog_rig.shared_rigs), a face item over the eyes, a hair only the front of which bends and a
+    hair whose wind blows."""
     listed = {c["id"]: c["selection"] for c in json.loads(COMBOS.read_text(encoding="utf-8"))["combos"]}
     combos = {i: dict(listed[i]) for i in COMBO_IDS}
     face = combos["basic"]["faceexpression"]
     alias = next(k for k, v in sorted(catalog_rig.shared_rigs(catalog).items()) if v == f"faceexpression/{face}")
     combos["coloring"] = {**combos["basic"], "faceexpression": alias.split("/", 1)[1]}
+    combos["mask"] = {**combos["basic"], "faceitem": "faceitem015"}  # (over the eyes: catalog/fixes.json coversEyes)
+    combos["front"] = {**combos["basic"], "hair": "hair002"}  # (a hair only the front of which bends)
+    combos["wind"] = {**combos["basic"], "hair": "hair004"}  # (its wind blown: catalog/hair_motion.json)
     return combos
 
 
@@ -1922,17 +2292,27 @@ def write_fixtures(catalog, out):
     out = Path(out)
     combos = fixture_combos(catalog)
     keys = sorted({f"{s}/{i}" for sel in combos.values() for s, i in catalog.selected_items(sel)} | set(ACCESSORY_ITEMS))
-    write_bundle(catalog, keys, out / "bundle")
+    user, _ = user_motions.released(USER_FIXTURES)
+    write_bundle(catalog, keys, out / "bundle", motions=CODE_MOTIONS, user=user)
     manifest, shared, packs = load_bundle(out / "bundle")
+    hairs = load_hair(out / "bundle", manifest)
+    fades = {}
     for cid, sel in combos.items():
         pkg = assemble(catalog, manifest, shared, packs, sel)
+        if cid in FADE_PICK_COMBOS:
+            fades[cid] = fade_items(manifest, pkg)
+        bent = assemble(catalog, manifest, shared, packs, sel, hair=hairs)
         _write(out / "combos" / f"{cid}.json", {
             "selection": sel, "package": pkg, "missing": pkg["missing"], "motionType": pkg["motionType"],
-            "background": pkg["background"], "order": [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]]})
+            "background": pkg["background"], "order": [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]],
+            # (the hair bent: what the engine draws with the bundle's hair/; only when the combination's hair bends)
+            **({"hairPackage": bent} if bent != pkg else {})})
     _write(out / "poses.json", POSES)
     _write(out / "tables.json", rig_package.channel_tables())  # (the prototype, catalog/rig_engine.js, draws with these)
     _write(out / "face_cases.json", face_cases())
     acting_fixtures(out, catalog)
+    motion_fixtures(out, fades=fades, user=user)
+    hair_fixtures(out, catalog, combos, user=user)
     planner_fixtures(out)
     judge_fixtures(out)
 
@@ -1983,26 +2363,33 @@ def source_hashes(out, root=ROOT):
     return dict(sorted(hashes.items()))
 
 
-def bundle_size(out):
-    """(files, bytes, bytes gzipped file by file) of a bundle: what an app holds and what it downloads."""
+def bundle_size(out, only=None):
+    """(files, bytes, bytes gzipped file by file) of a bundle: what an app holds and what it downloads. only: a folder
+    of it alone ("motions")."""
     import gzip
-    files = [p for p in Path(out).rglob("*.json")]
+    files = [p for p in (Path(out) / only if only else Path(out)).rglob("*.json")]
     return len(files), sum(p.stat().st_size for p in files), sum(len(gzip.compress(p.read_bytes())) for p in files)
 
 
-def export(catalog, keys, out):
+def export(catalog, keys, out, motions=CODE_MOTIONS, user=None, left_out=None):
     """Write the bundle of these items alone (no test references), saying how it went; returns the items that could
-    not be rigged."""
+    not be rigged. user: the designer motions put into the release ({name: Motion}); left_out: {name: why} of the ones
+    marked but left out (user_motions.released), said."""
     import time
     failed, start = [], time.time()
     def each(key):
         print(f"  {len(seen) + 1}/{len(keys)} {key}  {time.time() - start:.0f}s", flush=True)
         seen.append(key)
     seen = []
-    manifest = write_bundle(catalog, keys, out, failed=failed, each=each)
+    manifest = write_bundle(catalog, keys, out, failed=failed, each=each, motions=motions, user=user)
     files, size, packed = bundle_size(out)
     print(f"bundle -> {out}: {len(manifest['items'])} items, {len(manifest['aliases'])} drawn as another, "
           f"{files} files, {size / 1e6:.1f} MB ({packed / 1e6:.1f} MB gzipped), {time.time() - start:.0f}s")
+    m_files, m_size, m_packed = bundle_size(out, "motions")
+    print(f"  motions: {m_files}, {m_size / 1e6:.2f} MB ({m_packed / 1e6:.2f} MB gzipped)")
+    print(f"  designer motions: {', '.join(user) if user else 'none'}")
+    for name, why in (left_out or {}).items():
+        print(f"  left out: {name}: {why}")
     for key, error in failed:
         print(f"  not rigged: {key}: {error}")
     return failed
@@ -2013,6 +2400,10 @@ def main():
     ap.add_argument("--out", help="where to write (default: engine/fixtures/out, or build/engine_bundle with --all/--items)")
     ap.add_argument("--all", action="store_true", help="the bundle of every item of the catalog, without test references")
     ap.add_argument("--items", nargs="+", metavar="SLOT/ITEM", help="the bundle of these items (and the base) alone")
+    ap.add_argument("--motions", nargs="*", metavar="NAME", default=None,
+                    help=f"the code's motions written whole with --all/--items (default: every code motion, "
+                         f"{len(CODE_MOTIONS)}; none with a bare --motions). This picks the code's alone: the designer "
+                         f"motions put into the release always go in (user_motions.released)")
     args = ap.parse_args()
     note_reads()
     catalog = Catalog()
@@ -2022,7 +2413,15 @@ def main():
         if unknown:
             ap.error(f"not in the catalog: {' '.join(unknown)}")
         keys = known if args.all else ["base/-"] + [k for k in args.items if k != "base/-"]
-        raise SystemExit(1 if export(catalog, keys, args.out or ROOT / "build" / "engine_bundle") else 0)
+        motions = CODE_MOTIONS if args.motions is None else tuple(args.motions)
+        try:
+            for name in motions:
+                code_motion(name)
+        except KeyError as e:
+            ap.error(f"not a motion of the code: {e.args[0]}")
+        user, left_out = user_motions.released()  # (this Mac's motions put into the release)
+        raise SystemExit(1 if export(catalog, keys, args.out or ROOT / "build" / "engine_bundle", motions, user,
+                                     left_out) else 0)
     out = args.out or ROOT / "engine" / "fixtures" / "out"
     write_fixtures(catalog, out)
     # (last: what the references above were made from, for the engine's test that they are not older than it)

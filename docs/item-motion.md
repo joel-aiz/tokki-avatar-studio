@@ -216,6 +216,10 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
 - 세기: 따라 출렁 약하게 0.5 · 보통 1 · 세게 1.6배, 바람 약하게 0.6 · 보통 1 · 세게 1.4배. 숫자는 `hair_motion.py` 위쪽 상수 한 곳에 있다
   (시안의 값. 스튜디오에서 보고 조정한다). 계산을 바꾸면 `hair_motion.VERSION`을 올린다: 헤어 조각이 모두 낡은 것이 되어 다시 생성된다.
 - 0프레임과 마지막 프레임은 늘 쉬는 모양이다. 뿌리 선 위의 점은 어느 프레임에도 움직이지 않는다(`tests/test_hair_motion.py`).
+- 연기(액팅 · 채팅 탭, 연기 점검: `catalog_rig.live_compose(acting=True)`, 엔진의 연기 계획)에서는 바람이 없다. 헤어는 고개만 따른다.
+- 엔진(`engine/core/src/hair.rs`)도 같은 계산을 한다. 묶음의 `hair/<아이템>.json`(`engine_bundle.hair_pack`: 나눠 그린 스킨 레이어, 뼈, 늘어진 길이)과
+  manifest의 `hairSettings`(`settings_for`) · `hairRules`(이 파일 위쪽 상수)를 읽는다. 계산이나 상수를 바꾸면 `engine/scripts/fixtures.sh` → `cd engine && cargo test`로
+  엔진과 같은지 본다(`engine/README.md`).
 - 액팅은 헤어를 대본마다 실시간으로 굽는다. 그래서 헤어 트랙은 프레임 번호로 값을 바로 찾고(`_FrameTrack`), 굽기 전에 리그 사본의 뼈 행렬 캐시를
   모든 프레임에 대해 한 번에 채운다(`Rig.world_matrix`는 트랙의 키를 처음부터 찾아서, 그대로 두면 대본 길이의 제곱으로 느려졌다: 2,820프레임 2.2초 → 0.8초).
 

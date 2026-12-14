@@ -4,6 +4,8 @@ import pytest
 
 import catalog_rig
 import engine_bundle
+import hair_motion
+import user_motions
 from catalog_model import Catalog
 
 BASIC = {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"}
@@ -20,7 +22,7 @@ def bundle(tmp_path_factory):
 
 def test_the_bundle_has_a_file_per_item_and_the_shared_data(bundle):
     cat, out, manifest = bundle
-    assert manifest["formatVersion"] == engine_bundle.FORMAT_VERSION == 3
+    assert manifest["formatVersion"] == engine_bundle.FORMAT_VERSION == 4
     for key in ("base/-", "faceexpression/faceexpression001-01", "hair/hair001", "top/top003", "bottom/bottom001"):
         source = manifest["aliases"].get(key, key)
         entry = manifest["items"][source]
@@ -97,7 +99,7 @@ def test_an_item_that_cannot_be_rigged_is_reported_and_the_rest_written(tmp_path
 def test_the_test_combinations_include_a_face_coloring_sharing_its_rig():
     cat = Catalog()
     combos = engine_bundle.fixture_combos(cat)
-    assert set(combos) == {"basic", "coat", "gloves", "sleeveless", "coloring"}
+    assert set(combos) == {"basic", "coat", "gloves", "sleeveless", "coloring", "mask", "front", "wind"}
     face = combos["coloring"]["faceexpression"]
     assert face != combos["basic"]["faceexpression"]
     assert catalog_rig.shared_rigs(cat)[f"faceexpression/{face}"] == f"faceexpression/{combos['basic']['faceexpression']}"
@@ -800,3 +802,355 @@ def test_a_sentence_read_alone_in_v6_takes_its_gesture_from_the_answer_alone(jud
     assert threat["label"]["beats"][0]["cue"] == "fist" and threat["line"]["beats"][0]["cue"] == "none"
     looked = cases["v6 looked away"]
     assert looked["label"]["beats"][0]["cue"] == "look_away" and looked["line"]["beats"][0]["cue"] == "look_away"
+
+
+# ---------------------------------------------------------------- the fixed motions (format 4: motions/<name>.json)
+def test_a_motion_clip_is_the_motion_sampled_a_frame_for_every_motion_type():
+    import motion_types
+    m = engine_bundle.code_motion("smile")
+    got = engine_bundle.motion_clips(m)
+    assert got["name"] == "smile" and got["fps"] == 30 and got["frames"] == m.frames + 1
+    assert got["faceSpan"] == ([float(v) for v in m.face_span] if m.face_span else None)
+    assert set(got["types"]) == set(motion_types.TYPES)
+    assert len(got["clips"]) == len({json.dumps(c, sort_keys=True) for c in got["clips"]})  # (each distinct clip once)
+    frames = range(m.frames + 1)
+    for t, i in got["types"].items():
+        v = motion_types.variant(m, t)
+        clip = got["clips"][i]
+        assert set(clip["bones"]) == set(v.bones)
+        for b, bm in v.bones.items():
+            assert clip["bones"][b] == [engine_bundle._bone_value(bm, f) for f in frames], (t, b)
+        for p, tr in v.opacity.items():
+            assert clip["opacity"][p] == [engine_bundle._r5(tr.value(f)) for f in frames], (t, p)
+        for p, ts in v.morphs.items():
+            assert clip["morphs"][p] == {k: [engine_bundle._r5(tr.value(f)) for f in frames] for k, tr in ts.items()}
+        for role, (color, tr) in v.tints.items():
+            assert clip["tints"][role] == [color, [engine_bundle._r5(tr.value(f)) for f in frames]]
+
+
+def test_the_fixtures_carry_every_code_motion():
+    import motions
+    assert engine_bundle.CODE_MOTIONS == tuple(make().name for make in motions.ALL) and len(engine_bundle.CODE_MOTIONS) == 37
+
+
+def test_code_motion_is_made_once():
+    assert engine_bundle.code_motion("smile") is engine_bundle.code_motion("smile")
+
+
+def test_an_unknown_code_motion_is_a_key_error():
+    with pytest.raises(KeyError):
+        engine_bundle.code_motion("no_such_motion")
+
+
+def test_the_bundle_keeps_its_old_files_byte_for_byte_with_the_motions(tmp_path):
+    cat = Catalog()
+    keys = [f"{s}/{i}" for s, i in cat.selected_items(BASIC)]
+    engine_bundle.write_bundle(cat, keys, tmp_path / "a")
+    engine_bundle.write_bundle(cat, keys, tmp_path / "b", motions=engine_bundle.CODE_MOTIONS)
+    old = ["shared.json", "catalog.json"] + [p.relative_to(tmp_path / "a").as_posix()
+                                             for p in (tmp_path / "a" / "items").rglob("*.json")]
+    for f in old:
+        assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes(), f
+    man = json.loads((tmp_path / "b" / "manifest.json").read_text())
+    assert man["formatVersion"] == 4 and set(man["motions"]) == set(engine_bundle.CODE_MOTIONS)
+    for name, e in man["motions"].items():
+        assert e["frames"] == engine_bundle.code_motion(name).frames + 1, name
+    entry = man["motions"]["smile"]
+    clip = json.loads((tmp_path / "b" / entry["file"]).read_text())
+    assert entry["file"] == "motions/smile.json" and entry["source"] == "code" and entry["frames"] == clip["frames"]
+    assert json.loads((tmp_path / "a" / "manifest.json").read_text())["motions"] == {}
+
+
+def test_the_motions_references_leave_the_acting_ones_as_they_are(tmp_path):
+    """The motions' references are written beside the acting ones and change none of them (compared by their values:
+    the key order of these files differs from run to run, a set's order)."""
+    cat = Catalog()
+    engine_bundle.acting_fixtures(tmp_path, cat)
+    before = {p.relative_to(tmp_path).as_posix(): json.loads(p.read_text())
+              for sub in ("performances", "acting") for p in (tmp_path / sub).glob("*.json")}
+    picks = engine_bundle.motion_fixtures(tmp_path)
+    after = {p.relative_to(tmp_path).as_posix(): json.loads(p.read_text())
+             for sub in ("performances", "acting") for p in (tmp_path / sub).glob("*.json")}
+    assert after == before and len(before) > 50
+    assert {p["motion"] for p in picks} == set(engine_bundle.CODE_MOTIONS)
+    frames = json.loads((tmp_path / "motions" / "smile__human.frames.json").read_text())
+    assert len(frames["frames"]) == engine_bundle.code_motion("smile").frames + 1
+
+
+MASK = {**BASIC, "faceitem": "faceitem015"}  # (catalog/fixes.json: it covers the eyes)
+
+
+def _mask_bundle(tmp_path):
+    cat = Catalog()
+    keys = [f"{s}/{i}" for s, i in cat.selected_items(MASK)] + ["faceitem/faceitem001"]
+    manifest = engine_bundle.write_bundle(cat, keys, tmp_path / "b")
+    return cat, manifest
+
+
+def test_the_manifest_tells_the_face_items_and_their_fade(tmp_path):
+    import fragments
+    _, man = _mask_bundle(tmp_path)
+    assert man["items"]["faceitem/faceitem015"]["coversEyes"] is True
+    assert man["items"]["faceitem/faceitem001"]["coversEyes"] is False  # (glasses: dimmed less, as a face item)
+    assert all("coversEyes" not in e for k, e in man["items"].items() if not k.startswith("faceitem/"))
+    assert man["faceFade"] == {"slot": "faceitem", "eyeCover": fragments.EYE_COVER_FADE, "faceItem": fragments.FACE_ITEM_FADE}
+    assert json.loads((tmp_path / "b" / "manifest.json").read_text())["faceFade"] == man["faceFade"]
+
+
+def test_eye_cover_values_follow_the_fade_keys():
+    fade = {"opacity": 10, "frames": 6}
+    assert engine_bundle.eye_cover_values(None, 60, fade) is None
+    v = engine_bundle.eye_cover_values([10, 40], 60, fade)
+    assert len(v) == 61
+    assert v[:5] == [100] * 5 and v[10:41] == [10] * 31 and v[46:] == [100] * 15
+    assert abs(v[7] - 55) < 1e-9 and abs(v[43] - 55) < 1e-9
+    assert engine_bundle.eye_cover_values([0, 60], 60, fade) == [10] * 61
+
+
+def test_the_fade_picks_carry_the_face_items_opacity(tmp_path):
+    cat, man = _mask_bundle(tmp_path)
+    manifest, shared, packs = engine_bundle.load_bundle(tmp_path / "b")
+    pkg = engine_bundle.assemble(cat, manifest, shared, packs, MASK)
+    faces = engine_bundle.fade_items(manifest, pkg)
+    index = next(i for i, it in enumerate(pkg["items"]) if it["slot"] == "faceitem")
+    assert faces == {index: "eyeCover"}
+    picks = engine_bundle.motion_fixtures(tmp_path, ("smile", "idle"), {"mask": faces})
+    fade = json.loads((tmp_path / "motions" / "smile.fade.json").read_text())
+    assert json.loads((tmp_path / "motions" / "idle.fade.json").read_text()) == {"eyeCover": None, "faceItem": None}
+    masked = [p for p in picks if p["combo"] == "mask"]
+    assert masked and all(p["motion"] in engine_bundle.FADE_PICK_MOTIONS for p in masked)
+    for p in masked:
+        assert p["itemOpacity"] == {str(index): fade["eyeCover"][p["frame"]]}
+    assert any(p["itemOpacity"][str(index)] < 100 for p in masked) and any(p["itemOpacity"][str(index)] == 100 for p in masked)
+    assert all("itemOpacity" not in p for p in picks if p["combo"] in engine_bundle.MOTION_PICK_COMBOS)
+
+
+# the acting gestures whose clip is not what the rules filter out of the motion clip it comes from:
+# (gesture, motion type or "*", the first field apart). Not fixed here: the next stage sorts them out (the design, 6).
+GESTURES_APART = set()
+
+
+def test_the_acting_gestures_are_part_of_the_motion_clips():
+    import acting
+    import motion_types
+    apart, names = set(), engine_bundle._gesture_names()
+    assert len(names) >= 28  # (every gesture acting plays)
+    for name in names:
+        base = acting.gesture_motion(name).name
+        if base not in engine_bundle.CODE_MOTIONS:
+            apart.add((name, "*", "no code motion"))
+            continue
+        clips = engine_bundle.motion_clips(engine_bundle.code_motion(base))
+        for t in motion_types.TYPES:
+            want = engine_bundle._gesture_clip(name, t)
+            got = engine_bundle.gesture_of_clip(clips["clips"][clips["types"][t]], name, want["frames"])
+            if got == want:
+                continue
+            fields = ["frames"] if got["frames"] != want["frames"] else []
+            for kind in ("bones", "opacity", "hidden"):
+                fields += [f"{kind}:{k}" for k in sorted(set(got[kind]) | set(want[kind])) if got[kind].get(k) != want[kind].get(k)]
+            apart.add((name, t, fields[0]))
+    assert apart == GESTURES_APART
+
+
+def test_bundle_size_counts_a_folder_alone(tmp_path):
+    cat = Catalog()
+    engine_bundle.write_bundle(cat, ["base/-"], tmp_path, motions=("smile", "cry", "angry"))
+    files, size, packed = engine_bundle.bundle_size(tmp_path, "motions")
+    assert files == 3 and 0 < packed < size
+    assert engine_bundle.bundle_size(tmp_path)[0] > files
+
+
+# ---------------------------------------------------------------- the hair (the engine bends it: hair.rs)
+HAIR_RULES = ("REACH", "LIFT", "SWING", "TIP_SLOWER", "DAMPING", "SETTLE", "STEP", "PROBE", "WIND_SPAN", "WIND_MOST",
+              "FLUTTER", "WIND_LIFT", "WIND_LAG", "FOLLOW_TIMES", "WIND_TIMES")
+
+
+def test_the_hair_rules_carry_every_constant_the_spring_reads():
+    import hair_motion
+    rules = engine_bundle.hair_rules()
+    assert set(rules) == set(HAIR_RULES)
+    for name in HAIR_RULES:
+        v = getattr(hair_motion, name)
+        assert rules[name] == (list(v) if isinstance(v, tuple) else v), name
+    json.dumps(rules)
+
+
+def test_every_moving_hair_hangs_on_the_hair_chain(catalog, item_rigs):
+    import hair_motion
+    for item in hair_motion.moving_hairs(catalog):
+        _, rig, _, owned = item_rigs("hair", item)
+        for part, _, _ in hair_motion.chains_of(rig, owned, hair_motion.settings_for(item)):
+            assert {b.name for b in rig.chain(part["bone"])} <= set(engine_bundle.HAIR_CHAIN), (item, part["name"])
+
+
+def test_a_hair_pack_has_its_bending_layers_skinned(catalog, head_box, item_rigs):
+    import hair_motion
+    pack = engine_bundle.hair_pack(catalog, "hair001", head_box)
+    names = {l["name"] for l in pack["layers"]}
+    assert pack["item"] == "hair001" and names == {"front_hair", "core_hair", "back_hair"}
+    for l in pack["layers"]:
+        assert l["skinned"] and {f"{l['name']}_mid", f"{l['name']}_tip"} <= set(l["skinBones"]), l["name"]
+        assert pack["bones"][f"{l['name']}_tip"]["parent"] == f"{l['name']}_mid"
+    _, rig, _, owned = item_rigs("hair", "hair001")
+    want = {p["name"]: (which, p["bone"], sp) for p, which, sp in hair_motion.chains_of(rig, owned, hair_motion.DEFAULT)}
+    assert {c["layer"]: (c["part"], c["base"], c["span"]) for c in pack["chains"]} == want
+    assert pack["bones"]["back_hair_mid"]["parent"] == want["back_hair"][1]
+    assert engine_bundle.hair_pack(catalog, "hair032", head_box) is None  # (turned off in the tests' settings)
+
+
+def test_the_bundle_files_are_the_same_with_hair_or_without(tmp_path):
+    cat = Catalog()
+    keys = [f"{s}/{i}" for s, i in cat.selected_items(BASIC)]
+    with_hair = engine_bundle.write_bundle(cat, keys, tmp_path / "a", motions=("smile",))
+    without = engine_bundle.write_bundle(cat, keys, tmp_path / "b", motions=("smile",), hair=False)
+    files = lambda root: {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*.json")}
+    a, b = files(tmp_path / "a"), files(tmp_path / "b")
+    assert {k: v for k, v in a.items() if not k.startswith("hair/") and k != "manifest.json"} == \
+        {k: v for k, v in b.items() if k != "manifest.json"}
+    assert set(a) - set(b) == {"hair/hair001.json"}
+    assert with_hair["hair"]["hair/hair001".split("/")[1]]["file"] == "hair/hair001.json"
+    assert with_hair["hairSettings"] == {"hair001": engine_bundle.hair_motion.settings_for("hair001")}
+    assert with_hair["hairRules"] == engine_bundle.hair_rules()
+    assert not {"hair", "hairSettings", "hairRules"} & set(without)
+    assert {k: v for k, v in with_hair.items() if not k.startswith("hair")} == without
+
+
+def test_the_motion_clips_carry_the_head_chain_on_the_spring_grid():
+    import hair_motion
+    m = engine_bundle.code_motion("smile")
+    clips = engine_bundle.motion_clips(m)
+    grid = hair_motion._grid(m.frames)
+    for c in clips["clips"]:
+        assert set(c["headChain"]) <= set(engine_bundle.HAIR_CHAIN)
+        assert all(len(v) == len(grid) == 4 * m.frames + 5 for v in c["headChain"].values())
+    head = clips["clips"][clips["types"]["human"]]["headChain"]["head"]
+    want = hair_motion._sample(m.bones["head"].rotate, grid, 0.0)
+    assert [v[2] for v in head] == [round(float(x), 7) for x in want]
+
+
+def test_the_hair_values_are_the_with_hair_tracks(item_rigs):
+    import hair_motion
+    _, rig, _, owned = item_rigs("hair", "hair001")
+    smile = engine_bundle.code_motion("smile")
+    got = engine_bundle.hair_values(rig, owned, smile, hair_motion.DEFAULT)
+    _, moved = hair_motion.with_hair(rig, owned, smile, hair_motion.DEFAULT)
+    assert got["frames"] == smile.frames and set(got["layers"]) == {"front_hair", "core_hair", "back_hair"}
+    for layer, v in got["layers"].items():
+        for point in ("mid", "tip"):
+            track = moved.bones[f"{layer}_{point}"].translate
+            assert v[point] == [[round(float(x), 6) for x in track.value(f)] for f in range(smile.frames + 1)]
+            assert v[point][0] == [0.0, 0.0] and v[point][-1] == [0.0, 0.0]
+    assert max(abs(x) for v in got["layers"].values() for p in v["tip"] for x in p) > 0.5
+
+
+def test_the_acting_hair_values_have_no_wind(item_rigs):
+    import hair_motion
+    _, rig, _, owned = item_rigs("hair", "hair001")
+    smile = engine_bundle.code_motion("smile")
+    windy = {"front": {"follow": "normal", "wind": "strong"}, "back": {"follow": "normal", "wind": "strong"}}
+    assert engine_bundle.hair_values(rig, owned, smile, windy, wind=False) == \
+        engine_bundle.hair_values(rig, owned, smile, hair_motion.DEFAULT)
+    assert engine_bundle.hair_values(rig, owned, smile, windy) != engine_bundle.hair_values(rig, owned, smile, hair_motion.DEFAULT)
+
+
+def test_the_hair_package_swaps_the_bending_layers(tmp_path):
+    cat = Catalog()
+    keys = [f"{s}/{i}" for s, i in cat.selected_items(BASIC)]
+    engine_bundle.write_bundle(cat, keys, tmp_path, motions=())
+    manifest, shared, packs = engine_bundle.load_bundle(tmp_path)
+    hairs = engine_bundle.load_hair(tmp_path, manifest)
+    plain = engine_bundle.assemble(cat, manifest, shared, packs, BASIC)
+    bent = engine_bundle.assemble(cat, manifest, shared, packs, BASIC, hair=hairs)
+    order = lambda pkg: [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]]
+    assert order(bent) == order(plain)
+    hair_index = next(i for i, it in enumerate(bent["items"]) if it["slot"] == "hair")
+    shown = [l for l in bent["layers"] if l["itemIndex"] == hair_index and l["name"] in ("front_hair", "core_hair", "back_hair")]
+    assert shown and all(l["skinned"] for l in shown)
+    assert {"front_hair_mid", "back_hair_tip"} <= set(bent["items"][hair_index]["bones"])
+    assert not any(l.get("skinned") for l in plain["layers"] if l["itemIndex"] == hair_index)
+
+
+def test_the_hair_fixtures_and_picks(tmp_path):
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    (tmp_path / "acting").mkdir()
+    (tmp_path / "acting" / "picks.json").write_text(json.dumps(
+        [{"sample": "greeting", "who": "me", "combo": "basic", "frame": 30}]))
+    picks = engine_bundle.hair_fixtures(tmp_path, cat, combos, motions=("smile",))
+    smile = engine_bundle.code_motion("smile")
+    values = json.loads((tmp_path / "hair" / "motion__smile__basic.json").read_text())
+    frames = {p["frame"] for p in picks if p["kind"] == "motion" and p["combo"] == "basic"}
+    assert engine_bundle._most_bent(values) in frames and {0, smile.frames} <= frames
+    assert all(0 <= p["frame"] <= smile.frames for p in picks if p["kind"] == "motion")
+    assert {"kind": "acting", "sample": "greeting", "who": "me", "combo": "basic", "frame": 30} in picks
+    assert (tmp_path / "hair" / "acting__greeting__other.json").exists()
+
+
+def test_the_hair_fixtures_cover_every_code_motion():
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    assert engine_bundle.HAIR_MOTIONS == engine_bundle.CODE_MOTIONS
+    bending = engine_bundle.hair_combos(cat, combos)
+    assert set(bending) == {"basic", "coat", "gloves", "sleeveless", "coloring", "mask", "front", "wind"}
+    assert set(engine_bundle.HAIR_PICK_COMBOS) == {"basic", "coat", "front", "wind"}
+
+
+def test_the_front_hair_bends_only_its_front(tmp_path):
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    engine_bundle.hair_fixtures(tmp_path, cat, {"front": combos["front"]}, motions=("smile",), acting_picks=False)
+    values = json.loads((tmp_path / "hair" / "motion__smile__front.json").read_text())
+    assert set(values["layers"]) <= {"front_hair", "core_hair"} and "front_hair" in values["layers"]
+
+
+def test_the_wind_hair_blows_in_a_motion():
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    head_box = catalog_rig.reference_head_box(cat)
+    item, rigged = engine_bundle._hair_rig(cat, combos["wind"], head_box)
+    assert item == "hair004"
+    settings = hair_motion.settings_for(item)
+    assert settings["front"]["wind"] == "normal" and settings["back"]["wind"] == "normal"
+    smile = engine_bundle.code_motion("smile")
+    blown = engine_bundle.hair_values(*rigged, smile, settings)
+    still = engine_bundle.hair_values(*rigged, smile, settings, wind=False)
+    assert any(blown["layers"][l]["tip"] != still["layers"][l]["tip"] for l in blown["layers"])
+
+
+# ---------------------------------------------------------------- the designer motions marked for release
+def test_a_released_designer_motion_is_in_the_bundle_as_the_users(tmp_path):
+    user, left = user_motions.released(engine_bundle.USER_FIXTURES)
+    assert list(user) == ["u_fixture_hungry"]
+    assert left == {"u_fixture_flame": user_motions.RELEASE_GRAPHICS}
+    manifest = engine_bundle.write_bundle(Catalog(), ["base/-"], tmp_path, motions=("smile",), user=user, hair=False)
+    assert manifest["motions"]["u_fixture_hungry"]["source"] == "user"
+    assert manifest["motions"]["u_fixture_hungry"]["file"] == "motions/u_fixture_hungry.json"
+    assert manifest["motions"]["smile"]["source"] == "code"
+    clip = json.loads((tmp_path / "motions" / "u_fixture_hungry.json").read_text())
+    assert clip == json.loads(json.dumps(engine_bundle.motion_clips(user["u_fixture_hungry"])))
+
+
+def test_without_released_motions_the_bundle_is_the_codes(tmp_path):
+    cat = Catalog()
+    a = engine_bundle.write_bundle(cat, ["base/-"], tmp_path / "a", motions=("smile",), hair=False)
+    b = engine_bundle.write_bundle(cat, ["base/-"], tmp_path / "b", motions=("smile",), user={}, hair=False)
+    assert a == b and {e["source"] for e in a["motions"].values()} == {"code"}
+    files = lambda d: sorted(p.relative_to(d).as_posix() for p in d.rglob("*.json"))
+    assert files(tmp_path / "a") == files(tmp_path / "b")
+
+
+def test_the_help_says_the_released_designer_motions_go_in_whatever_motions_says():
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, str(engine_bundle.ROOT / "pipeline" / "engine_bundle.py"), "--help"],
+                         capture_output=True, text=True, check=True).stdout
+    assert "designer motions put into the release always go in" in " ".join(out.split())
+
+
+def test_the_fixtures_play_the_released_fixture_motion(tmp_path):
+    user, _ = user_motions.released(engine_bundle.USER_FIXTURES)
+    picks = engine_bundle.motion_fixtures(tmp_path, motions=("smile",), user=user)
+    assert (tmp_path / "motions" / "u_fixture_hungry__human.frames.json").is_file()
+    assert (tmp_path / "motions" / "u_fixture_hungry.fade.json").is_file()
+    assert {p["motion"] for p in picks} == {"smile", "u_fixture_hungry"}

@@ -1,3 +1,4 @@
 {
+ "hair004": {"front": {"follow": "normal", "wind": "normal"}, "back": {"follow": "normal", "wind": "normal"}},
  "hair032": {"front": {"follow": "off", "wind": null}, "back": {"follow": "off", "wind": null}}
 }

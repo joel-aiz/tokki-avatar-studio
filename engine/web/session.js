@@ -57,6 +57,7 @@ export class ChatSession {
     this.frames = [];
     this.frameClock = 0;
     this.error = null;
+    this.fixed = null; // {key, name, at, len}: the avatar playing a fixed motion of the bundle (「모션 그대로」), or null
   }
 
   // a new, empty chat (the old one is freed); the avatars act its first plans from the start
@@ -151,11 +152,43 @@ export class ChatSession {
     return this.chat ? JSON.parse(this.chat.presetsJson(group)) : [];
   }
 
+  // the names of the bundle's fixed motions (the studio's motion tab, played as they are)
+  fixedMotions() {
+    return JSON.parse(this.engines.me.motionNamesJson());
+  }
+
+  // 「모션 그대로」: an avatar (`mine`) plays a fixed motion of the bundle as it is, blended in from what it shows now; when
+  // the motion is over it goes back to the chat's plan (waiting). Acting and a fixed motion never play at once: a message,
+  // a direction or an interrupt ends the motion, only the 30 s re-plan leaves it. Throws the engine's error ("Refused"
+  // for a name the bundle has not) and changes nothing. Returns the motion's length in seconds.
+  playFixed(mine, name) {
+    const key = mine ? 'me' : 'other';
+    const engine = this.engines[key];
+    engine.seek(this.now);
+    engine.playMotion(name, this.now, BLEND);
+    if (this.fixed && this.fixed.key !== key) this.#endFixed();
+    this.fixed = { key, name, at: this.now, len: engine.motionDuration(name) };
+    this.log(`fixed motion ${name} (${key}, ${this.fixed.len.toFixed(2)} s, at ${this.now.toFixed(1)} s)`);
+    return this.fixed.len;
+  }
+
+  // the avatar of the fixed motion goes back to the chat's plan (none yet: it is stopped, at rest)
+  #endFixed() {
+    const { key, name } = this.fixed;
+    this.fixed = null;
+    const engine = this.engines[key];
+    engine.seek(this.now);
+    if (this.current) engine.playBlended(this.current[key], BLEND);
+    else engine.stop();
+    this.log(`fixed motion done: ${name} (${key}, at ${this.now.toFixed(1)} s)`);
+  }
+
   // the clock moves by `dt` seconds (clamped); the plans are made again every REPLAN_EVERY seconds. A failing re-plan is
   // told to onError and logged; the avatars go on with their plans and the next try is REPLAN_EVERY seconds later.
   advance(dt) {
     if (!(dt > 0)) return;
     this.now += Math.min(dt, MAX_STEP);
+    if (this.fixed && this.now - this.fixed.at >= this.fixed.len) this.#endFixed();
     if (this.chat && this.now - this.lastPlanAt >= REPLAN_EVERY) {
       this.lastPlanAt = this.now;
       try {
@@ -172,18 +205,21 @@ export class ChatSession {
   // handle is freed once: the new ones when they are not kept, the old ones when the new ones took over.
   #replan(t0, why, blend = BLEND) {
     this.lastPlanAt = this.now;
+    // the avatar playing a fixed motion keeps it through the 30 s re-plan (it takes the new plan when the motion ends);
+    // anything else ends the motion
+    const keep = why === 're-plan' && this.fixed ? this.fixed.key : null;
     const handles = this.chat.plans(this.now);
     let me = null, other = null;
     try {
       me = handles.takeMe();
       other = handles.takeOther();
       for (const k of ['other', 'me']) this.engines[k].seek(this.now);
-      this.engines.other.playBlended(other, blend);
+      if (keep !== 'other') this.engines.other.playBlended(other, blend);
       try {
-        this.engines.me.playBlended(me, blend);
+        if (keep !== 'me') this.engines.me.playBlended(me, blend);
       } catch (e) {
         // the other avatar goes back to the plan it had (none yet, as in a new chat: it is stopped, at rest)
-        try {
+        if (keep !== 'other') try {
           if (this.current) this.engines.other.playBlended(this.current.other, BLEND);
           else this.engines.other.stop();
         } catch (rollback) {
@@ -192,6 +228,10 @@ export class ChatSession {
         throw e;
       }
       const old = this.current;
+      if (!keep && this.fixed) {
+        this.log(`fixed motion cut: ${this.fixed.name} (${this.fixed.key}, ${why})`);
+        this.fixed = null;
+      }
       this.current = { me, other };
       me = other = null;
       if (old) { old.me.free(); old.other.free(); }
@@ -251,6 +291,7 @@ export class ChatSession {
     this.chat = null;
     if (this.current) { this.current.me.free(); this.current.other.free(); }
     this.current = null;
+    this.fixed = null;
   }
 }
 
