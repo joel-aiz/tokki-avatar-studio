@@ -66,7 +66,7 @@ API (JSON)
   POST /api/checks            {"kind": "motions", "selection": {...}, "motions"?: [...]} or
                               {"kind": "acting", "selection": {...}, "script": {...}} -> a job (as /api/jobs) whose
                               "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
-  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting"], "quick": bool} -> a job running
+  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting", "outline"], "quick": bool} -> a job running
                               tools/check_all.py (the 점검 tab); its "result": {"run": id, ...}
   GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups", "kept"}], newest first: the runs
                               (build/check_runs) and the ones kept (check_kept)

@@ -78,9 +78,10 @@
 
   // ---------------------------------------------------------------- 점검 tab: every check at once
   // (tools/check_all.py as a job, POST api/check-runs): parts, the arm in front, the representative combinations'
-  // motions and the sample scripts; each run kept, its issues new or not against the last, dismissible
-  const CHECK_GROUPS = { parts: "파츠", arm: "몸 앞 팔", motions: "모션", acting: "액팅" };
-  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역" };
+  // motions and the sample scripts (parts v1), the v2 outfits' outlines in the 리깅 테스트 poses (parts v2); each run
+  // kept, its issues new or not against the last, dismissible
+  const CHECK_GROUPS = { parts: "파츠", arm: "몸 앞 팔", motions: "모션", acting: "액팅", outline: "외곽선" };
+  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선" };
   let checkRuns = [], checkRun = null, checkFilter = { group: null, show: "open" };
   async function renderCheckTab() {
     $("check-offline").hidden = SERVER;
@@ -170,9 +171,10 @@
       .sort((a, b) => rank(a) - rank(b));
     const day = (t) => new Date(t * 1000).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
     $("check-issues").innerHTML = shown.length ? shown.map((it) => {
-      const where = it.mode === "acting" ? `${it.t.toFixed(1)}초` : it.motion ? `${motionLabel(it.motion)}${it.frame != null ? ` · ${it.frame}프레임` : ""}` : "";
-      // the part at fault: parts and the arm check one item (the target); a motion or an acting, a combination: its items
-      const one = (it.group === "parts" || it.group === "arm") && it.target.includes("/");
+      const where = it.mode === "acting" ? `${it.t.toFixed(1)}초` : it.mode === "pose" ? `리깅 테스트 · ${it.pose} 포즈` : it.motion ? `${motionLabel(it.motion)}${it.frame != null ? ` · ${it.frame}프레임` : ""}` : "";
+      // the part at fault: parts, the arm and the outline check one item (the target); a motion or an acting, a
+      // combination: its items
+      const one = ["parts", "arm", "outline"].includes(it.group) && it.target.includes("/");
       const parts = one ? [it.target.split("/")] : selectedItems(it.selection || {}).filter(([s]) => s !== "base");
       const thumbs = parts.map(([s, i]) => {
         const src = THUMBS[`${s}/${i}`];
@@ -180,9 +182,11 @@
       }).join("");
       const named = (i) => (one ? itemName(...i.target.split("/")) : i.target);
       const name = named(it);
+      // (the outline's: one outfit at the same place in other poses)
+      const alsoName = (a) => (it.mode === "pose" ? `${a.pose} 포즈` : named(a));
       // the same problem on other targets (check_all.fold): listed under the one shown
       const also = it.also?.length ? `<div class="where">같은 문제: ${it.also.map((a) =>
-        `<span title="${esc(a.message)}">${esc(named(a))}</span>`).join(", ")}</div>` : "";
+        `<span title="${esc(a.message)}">${esc(alsoName(a))}</span>`).join(", ")}</div>` : "";
       return `<div class="check-issue${it.ignored || it.hiddenBefore ? " ignored" : ""}${one ? "" : " combo"}" data-id="${esc(it.id)}">` +
         `<div class="part">${thumbs || `<div class="none">미리보기 없음</div>`}</div>` +
         `<div class="what"><div class="tags">` +

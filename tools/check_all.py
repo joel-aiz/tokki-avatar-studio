@@ -1,6 +1,6 @@
 """The studio's 점검 tab: every check at once, kept as a run to look through and compare with the last.
 
-usage: .venv/bin/python tools/check_all.py [--groups parts arm motions acting] [--quick] [--workers 4] [--progress-json]
+usage: .venv/bin/python tools/check_all.py [--groups parts arm motions acting outline] [--quick] [--workers 4] [--progress-json]
   -> build/check_runs/<run id>/summary.json (+ images/): the issues found, each marked new (not in the last run
      that checked its group) or ignored (catalog/check_ignores.json: dismissed in the studio as no problem), and
      against the checklist (mark): the same case hidden in an earlier run, or once fixed (catalog/check_fixed.json)
@@ -16,13 +16,20 @@ groups
            flickers, jumps, not starting / ending at rest, the arm in front)
   acting   the sample scripts (catalog/acting_samples.json) x a combination of each face (pipeline/checks.py:
            flickers, jumps, a trembling mouth)
---quick: the items once fixed (arm: QUICK, parts: REGRESSIONS), the quick combinations, 3 scripts on one face.
+  outline  (parts v2) the outfits worn as parts v2 x the 리깅 테스트 poses (tools/pose_rig_lab/outline_check.py: kinks,
+           steps, gaps, specks and curves drawn as polygons in the outline, as a person tracing it with a pen finds
+           them)
+The groups are of a parts system each (PARTS): v1's are of the items as the pipeline rigs them, v2's of the outfits
+converted for the 리깅 테스트; a v1 item is not checked in v2's poses.
+--quick: the items once fixed (arm: QUICK, parts: REGRESSIONS), the quick combinations, 3 scripts on one face, a top
+and a bottom of v2.
 The motions and the acting are made in a store of their own (build/check_store, AVATAR_CHECK_STORE): made once,
 then only what changed, and never the studio's.
 """
 import argparse
 import base64
 import json
+import math
 import os
 import shutil
 import sys
@@ -47,9 +54,11 @@ IGNORES = Path(os.environ.get("AVATAR_CHECK_IGNORES") or ROOT / "catalog" / "che
 FIXED = Path(os.environ.get("AVATAR_CHECK_FIXED") or ROOT / "catalog" / "check_fixed.json")  # written as they are fixed
 CHECKLIST = Path(os.environ.get("AVATAR_CHECKLIST") or ROOT / "docs" / "check-checklist.md")  # made from the two
 SAMPLES = ROOT / "catalog" / "acting_samples.json"
-GROUPS = {"parts": "파츠", "arm": "몸 앞 팔", "motions": "모션", "acting": "액팅"}
+GROUPS = {"parts": "파츠", "arm": "몸 앞 팔", "motions": "모션", "acting": "액팅", "outline": "외곽선"}
+PARTS = {"parts": "v1", "arm": "v1", "motions": "v1", "acting": "v1", "outline": "v2"}  # each group's parts system
+OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet"}  # (outline_check's)
 ALL_KINDS = {"pop": "깜빡임", "jump": "급변", "rest": "시작·끝 자세", "arm": "몸 앞 팔", "mouth": "입 떨림",
-             "parts": "의상 영역"}  # (as the 점검 tab names them)
+             "parts": "의상 영역", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)
 QUICK_PARTS = ["top/top005", "top/top011", "top/top013", "top/top021", "top/top025", "top/top029", "top/top034",
                "setup/setup011", "setup/setup018", "setup/setup019", "setup/setup033"]
 CHECKED_SAMPLE = "all"  # the full check's acting: 전체 감정 보기, every emotion tag in one script
@@ -59,19 +68,31 @@ PART_LABELS = {"drag": "팔 모션에서 어긋난 픽셀", "poke": "다리 벌�
                "left_sliver": "몸통에 남는 가는 조각", "cut_line": "길이 방향으로 잘린 선", "arm_hem": "팔을 따라가는 하의·손 아래 조각",
                "skirt_move": "움직이는 치마 허리·가운데"}
 SAME_PLACE = 0.6  # the arm in front: two items' changes are one problem when this share of the smaller is in the other
+OUTLINE_SAME = 2.0  # lab units (the asset's 200 x 280): an outfit's finding this near another pose's is the same one
+OUTLINE_CELL = 2.0  # lab: where an outline finding is, in cells this big (a fix may move it a little)
+OUTLINE_SHOT = 10.0  # lab each way of a finding: its picture
+QUICK_OUTLINE = ["top/top001", "bottom/bottom001"]
 
 
 def fingerprint(issue):
-    """What makes an issue the same one in the next run (its frame in steps of 5: a fix may move it a little)."""
-    frame = issue.get("frame")
-    return "|".join(str(x) for x in (issue["group"], issue["target"], issue.get("motion") or "", issue["kind"],
-                                     "" if frame is None else frame // 5))
+    """What makes an issue the same one in the next run (its frame in steps of 5, an outline's place in cells of
+    OUTLINE_CELL: a fix may move it a little)."""
+    frame, at = issue.get("frame"), issue.get("at")
+    place = "" if frame is None else frame // 5
+    if at is not None:
+        place = f"{int(at[0] // OUTLINE_CELL)},{int(at[1] // OUTLINE_CELL)}"
+    return "|".join(str(x) for x in (issue["group"], issue["target"], _motion(issue), issue["kind"], place))
+
+
+def _motion(issue):
+    """The motion an issue is in, or the pose (the outline's)."""
+    return issue.get("motion") or issue.get("pose") or ""
 
 
 def case_of(issue):
-    """The case an issue is, whatever its frame: the same group, target, motion and kind (a hidden or fixed case
-    coming back is the same one even when a later change moved its frame)."""
-    return "|".join(str(x) for x in (issue["group"], issue["target"], issue.get("motion") or "", issue["kind"]))
+    """The case an issue is, whatever its frame: the same group, target, motion (or pose) and kind (a hidden or fixed
+    case coming back is the same one even when a later change moved its frame)."""
+    return "|".join(str(x) for x in (issue["group"], issue["target"], _motion(issue), issue["kind"]))
 
 
 def _same(a, b):
@@ -83,6 +104,8 @@ def _same(a, b):
         return False
     if a["group"] in ("motions", "acting"):
         return all(a.get(k) == b.get(k) for k in ("motion", "sample", "frame", "message"))
+    if a["group"] == "outline":  # one outfit's, at the same place in other poses
+        return a["target"] == b["target"] and math.dist(a["at"], b["at"]) <= OUTLINE_SAME
     wa, wb = a.get("where"), b.get("where")
     if not wa or not wb or wa["side"] != wb["side"] or not wa["cells"] or not wb["cells"]:
         return False
@@ -466,6 +489,68 @@ def run_acting(run, quick, workers, progress):
     return len(todo)
 
 
+def v2_outfits():
+    """The outfits worn as parts v2 (the 리깅 테스트's, tools/pose_rig_lab/build.py V2_ITEMS)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("rig_test_build", ROOT / "tools" / "pose_rig_lab" / "build.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return list(mod.V2_ITEMS)
+
+
+def outline_message(f):
+    """A finding of outline_check in words (lengths in the asset's units)."""
+    return {"꺾임": lambda: f"선이 {f.get('deg')}° 꺾임 (매끄러운 선에서 {f.get('off')} 벗어남)",
+            "각진 곡선": lambda: f"곡선이 꺾인 점 {f.get('corners')}개로 그려짐 ({f['deg'][0]}~{f['deg'][1]}°)",
+            "턱": lambda: f"꺾인 점 둘이 {f.get('length')} 사이로 붙어 턱이나 혹이 됨",
+            "틈": lambda: f"조각 사이로 바탕이 보임 (넓이 {f.get('area')})",
+            "조각": lambda: f"옷에서 떨어진 작은 조각 (넓이 {f.get('area')})"}[f["kind"]]()
+
+
+def _outline_job(item):
+    """An outfit in every pose of the 리깅 테스트 page: its findings, each with a picture round it (PNG, base64)."""
+    sys.path.insert(0, str(ROOT / "tools" / "pose_rig_lab"))
+    import cv2
+    import outline_check as oc
+    found = []
+    for pose, figs in oc.poses_of(oc.DEFAULT_PAGE, item).items():
+        checked = oc.check_pose(figs)
+        if checked is None:
+            continue
+        res, box = checked
+        svg = oc.overlay_svg(figs["drawn"], res, box)
+        for f in res["found"]:
+            x, y = f["at"]
+            r = OUTLINE_SHOT
+            here = f'<circle cx="{x}" cy="{y}" r="2.4" fill="none" stroke="#ff00c8" stroke-width="0.4"/>'
+            png = cv2.imencode(".png", oc.render_color(svg + here, (x - r, y - r, 2 * r, 2 * r), 12))[1]
+            found.append({"pose": pose, "finding": f,
+                          "image": base64.b64encode(png.tobytes()).decode()})
+    return found
+
+
+def run_outline(run, quick, workers, progress):
+    todo = QUICK_OUTLINE if quick else v2_outfits()
+    done = 0
+    progress(0, len(todo), f"외곽선: v2 옷 {len(todo)}벌 × 리깅 테스트 포즈")
+    with ProcessPoolExecutor(min(workers, len(todo))) as pool:
+        jobs = {pool.submit(_outline_job, item): item for item in todo}
+        for job in as_completed(jobs):
+            item = jobs[job]
+            done += 1
+            progress(done, len(todo), f"외곽선 {item}")
+            try:
+                found = job.result()
+            except Exception as e:  # noqa: BLE001
+                run.summary["failed"].append({"group": "outline", "target": item, "error": str(e)[:300]})
+                continue
+            for x in found:
+                f = x["finding"]
+                run.add({"group": "outline", "target": item, "kind": OUTLINE_KINDS[f["kind"]], "mode": "pose",
+                         "pose": x["pose"], "at": f["at"], "message": outline_message(f)}, x["image"])
+    return len(todo)
+
+
 _no_user_motions = None  # the empty folder isolate_stores points the designers' motions at (removed when we exit)
 
 
@@ -506,8 +591,10 @@ def main():
         checked = {"parts": lambda: run_parts(run, args.quick, args.workers, progress),
                    "arm": lambda: run_arm(run, args.quick, args.workers, progress),
                    "motions": lambda: run_motions(run, args.quick, args.workers, progress),
-                   "acting": lambda: run_acting(run, args.quick, args.workers, progress)}[group]()
-        run.summary["groups"][group] = {"checked": checked, "seconds": round(time.time() - started)}
+                   "acting": lambda: run_acting(run, args.quick, args.workers, progress),
+                   "outline": lambda: run_outline(run, args.quick, args.workers, progress)}[group]()
+        run.summary["groups"][group] = {"checked": checked, "seconds": round(time.time() - started),
+                                        "parts": PARTS[group]}
         run.save()  # (the 점검 tab shows each group as it is done)
     summary = run.finish()
     result = {"run": run.id, "groups": summary["groups"], "failed": len(summary["failed"])}

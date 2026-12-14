@@ -229,6 +229,8 @@ AVATAR_CATALOG_DIR=tests/fixtures/catalog .venv/bin/python tools/pose_rig_lab/ou
   `build/outline_check/report.json`.
 - 시험: `tests/test_outline_check.py`(원·사각형은 깨끗, 24각형은 각진 곡선, 긴 직선의 작은 꺾임과 조각 사이 틈은 찾음).
 - 한계: 바깥 윤곽만 본다. 옷 안의 줄무늬·주름선과 겹친 팔 사이의 경계는 보지 않는다.
+- 스튜디오 점검 탭의 「파츠 v2 · 외곽선」 묶음이 이 판정을 `V2_ITEMS`의 옷 모두에 돌린다(`tools/check_all.py`의 `run_outline`). 원본(v1 그림)은 점검 탭에서 보지 않는다.
+  원본과 같은 높이의 꺾임(bottom001 허리 양옆 y≈196)도 포즈에서는 다리가 벌어져 자리가 옮겨 가므로 위치로 원본 것인지 가리지 않는다.
 
 이 점검으로 찾아 고친 것(공통 규칙):
 

@@ -399,6 +399,12 @@ def check(visible, alone, box, scale, bones=None):
 
 def overlay(drawn, result, box, scale, path):
     """The pose as drawn, faded, with its traced edges (blue), anchors (dots) and what was found (red)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path), render_color(overlay_svg(drawn, result, box), box, 12))
+
+
+def overlay_svg(drawn, result, box):
+    """overlay's picture as svg (the 점검 tab crops it round each finding: tools/check_all.py)."""
     x0, y0 = box[0], box[1]
     d = ""
     dots = ""
@@ -413,10 +419,8 @@ def overlay(drawn, result, box, scale, path):
             dots += f'<circle cx="{pts[0][0]}" cy="{pts[0][1]}" r="0.22" fill="#0050c8"/>'
     marks = "".join(f'<circle cx="{f["at"][0]}" cy="{f["at"][1]}" r="1.6" fill="none" stroke="#ff2020" stroke-width="0.3"/>'
                     for f in result["found"])
-    svg = (f'<rect x="{x0}" y="{y0}" width="{box[2]}" height="{box[3]}" fill="#fff"/><g opacity="0.35">{drawn}</g>'
-           f'<path d="{d}" fill="none" stroke="#0050c8" stroke-width="0.08"/>{dots}{marks}')
-    path.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(path), render_color(svg, box, 12))
+    return (f'<rect x="{x0}" y="{y0}" width="{box[2]}" height="{box[3]}" fill="#fff"/><g opacity="0.35">{drawn}</g>'
+            f'<path d="{d}" fill="none" stroke="#0050c8" stroke-width="0.08"/>{dots}{marks}')
 
 
 def poses_of(page, item):
@@ -427,6 +431,15 @@ def poses_of(page, item):
     if out["errors"]:
         raise RuntimeError(f"{item}: the page failed: {out['errors']}")
     return out["poses"]
+
+
+def check_pose(figs):
+    """(result, box) of one pose of poses_of, as main checks it; None when the outfit does not show."""
+    box = bbox(figs["alone"])
+    if box is None:
+        return None
+    return check(render(figs["visible"], box, SCALE), render(figs["alone"], box, SCALE), box, SCALE,
+                 render(figs["bones"], box, SCALE)), box
 
 
 def main():
@@ -451,11 +464,10 @@ def main():
         for pose, figs in poses_of(Path(args.page).resolve(), item).items():
             if args.poses and pose not in args.poses.split(","):
                 continue
-            box = bbox(figs["alone"])
-            if box is None:
+            checked = check_pose(figs)
+            if checked is None:
                 continue
-            res = check(render(figs["visible"], box, SCALE), render(figs["alone"], box, SCALE), box, SCALE,
-                        render(figs["bones"], box, SCALE))
+            res, box = checked
             overlay(figs["drawn"], res, box, SCALE, out / item / f"{pose}.png")
             rows[pose] = res
         report[item] = rows

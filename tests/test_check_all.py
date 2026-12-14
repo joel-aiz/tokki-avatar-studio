@@ -219,3 +219,74 @@ def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
     # 전체삭제: the kept copy gone, the run itself still listed (no longer starred)
     assert "★" not in shown["cleared"] and shown["clearOff"] and not list(check_all.KEPT.glob("*/summary.json"))
     assert (check_all.RUNS / "20260101-000000" / "summary.json").exists()
+
+
+def outline(item, pose, at, kind="kink"):
+    return {"group": "outline", "target": item, "kind": kind, "mode": "pose", "pose": pose, "at": at,
+            "message": "선이 7° 꺾임"}
+
+
+def test_each_parts_system_has_its_own_checks():
+    """v1's groups are of the items the pipeline rigs; the outline (parts v2) is of the 리깅 테스트's v2 outfits
+    alone, in its poses: a v1 item is never checked there."""
+    assert set(check_all.PARTS) == set(check_all.GROUPS)
+    assert [g for g, p in check_all.PARTS.items() if p == "v2"] == ["outline"]
+    outfits = check_all.v2_outfits()
+    assert outfits and all(o.split("/")[0] in ("top", "bottom") for o in outfits)
+    assert set(check_all.QUICK_OUTLINE) <= set(outfits)
+    assert all(check_all.ALL_KINDS[k] == v for v, k in check_all.OUTLINE_KINDS.items())
+
+
+def test_an_outfits_outline_problem_at_one_place_in_many_poses_is_listed_once(runs):
+    """The same kink of an outfit in other poses is one problem, the poses under it; another place, another kind or
+    another outfit is another. A fix moving it a little is still the same one in the next run."""
+    found = [outline("bottom/bottom001", "베이직", [80.5, 195.9]), outline("bottom/bottom001", "팔짱", [81.2, 196.4]),
+             outline("bottom/bottom001", "베이직", [119.2, 195.9]), outline("bottom/bottom001", "동작01", [80.5, 195.9], "step"),
+             outline("bottom/bottom002", "베이직", [80.5, 195.9])]
+    first = make_run("20260101-000000", found, groups=("outline",))
+    assert [(i["target"], i["pose"], [a["pose"] for a in i.get("also", [])]) for i in first["issues"]] == [
+        ("bottom/bottom001", "베이직", ["팔짱"]), ("bottom/bottom001", "베이직", []), ("bottom/bottom001", "동작01", []),
+        ("bottom/bottom002", "베이직", [])]
+    assert first["groups"]["outline"]["issues"] == 4
+    ids = {i["id"] for i in first["issues"]}
+    assert len(ids) == 4 and all("|베이직|" in i or "|동작01|" in i for i in ids)
+    second = make_run("20260102-000000", [outline("bottom/bottom001", "베이직", [80.9, 195.7])], groups=("outline",))
+    assert second["issues"][0]["new"] is False
+    assert check_all.case_of(second["issues"][0]) == "outline|bottom/bottom001|베이직|kink"
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_the_outline_check_runs_on_the_v2_outfits(runs):
+    """The quick outline check: a v2 top and bottom in every 리깅 테스트 pose, each finding with its pose, place,
+    words and a picture round it."""
+    run = check_all.Run(["outline"], quick=True)
+    checked = check_all.run_outline(run, True, 2, lambda *a: None)
+    assert checked == len(check_all.QUICK_OUTLINE) and run.summary["failed"] == []
+    found = run.summary["issues"]
+    assert found, "bottom001's waist kinks (as drawn) are found"
+    for i in found:
+        assert i["target"] in check_all.QUICK_OUTLINE and i["kind"] in check_all.OUTLINE_KINDS.values()
+        assert i["pose"] and len(i["at"]) == 2 and i["message"]
+        assert (run.dir / i["image"]).read_bytes()[:4] == b"\x89PNG"
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_the_check_tab_shows_the_checks_of_each_parts_system_and_the_outlines_poses(runs, tmp_path):
+    """The groups to check in a row for each parts system; an outline problem names its pose and the other poses
+    with it, and has no 열기 (no combination to open)."""
+    from test_viewer import run_server
+    make_run("20260101-000000", [outline("bottom/bottom001", "베이직", [80.5, 195.9]),
+                                 outline("bottom/bottom001", "팔짱", [81.2, 196.4])], groups=("outline",))
+    env = {"AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_KEPT": str(check_all.KEPT),
+           "AVATAR_CHECK_IGNORES": str(check_all.IGNORES),
+           "AVATAR_CHECK_FIXED": str(check_all.FIXED), "AVATAR_CHECKLIST": str(check_all.CHECKLIST)}
+    for url in run_server(tmp_path / "rigged", env):
+        out = subprocess.run(["node", str(ROOT / "tests" / "viewer_check_outline.js"), url], check=True,
+                             capture_output=True, text=True, cwd=ROOT, timeout=300).stdout
+        shown = json.loads(out)
+        break
+    assert shown["errors"] == []
+    assert shown["rows"] == {"v1": ["parts", "arm", "motions", "acting"], "v2": ["outline"]}
+    assert shown["cards"] == 1 and "외곽선" in shown["summary"]
+    assert "꺾임" in shown["tags"] and shown["where"] == "리깅 테스트 · 베이직 포즈"
+    assert "팔짱 포즈" in shown["also"] and not shown["open"]
