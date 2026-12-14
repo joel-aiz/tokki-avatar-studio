@@ -118,7 +118,18 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       buttons: [...document.querySelectorAll('#motion-edit-bar button')].filter((b) => !b.hidden).map((b) => b.textContent),
       actions: getComputedStyle(document.getElementById('motion-actions')).display !== 'none',
       manage: document.getElementById('btn-manage-motions').textContent,
+      pressed: document.getElementById('btn-manage-motions').getAttribute('aria-pressed'),
+      head: [document.getElementById('motion-edit-title').textContent, document.getElementById('motion-edit-note').textContent],
       count: document.getElementById('pick-count').textContent }));
+    // one box at a time: 휴지통 opened closes 태깅 (its button let go), 태깅 opened again closes 휴지통
+    const boxes = () => page.evaluate(() => ({ edit: !document.getElementById('motion-edit-bar').hidden,
+      trash: !document.getElementById('motion-trash').hidden,
+      pressed: ['btn-pick-motions', 'btn-manage-motions', 'btn-trash'].filter((id) => document.getElementById(id).getAttribute('aria-pressed') === 'true') }));
+    await page.click('#btn-trash');
+    out.trashOverTag = await boxes();
+    out.trashHead = await page.$eval('#motion-trash .tool-head', (e) => e.firstElementChild.textContent);
+    await page.click('#btn-manage-motions');
+    out.tagOverTrash = await boxes();
     await page.click(card(mine));
     await page.click('#btn-mark-release');
     await page.waitForFunction((m) => document.querySelector(`#motion-cards .card[data-motion="${m}"] .stage.release`), { timeout: 60000 }, mine);
@@ -170,13 +181,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.manage = { bar: await bar(), del: await page.$eval('#btn-del-picked', (e) => ({ text: e.textContent, title: e.title })),
                    buttons: await page.evaluate(() => ['btn-gen-picked', 'btn-export-picked', 'btn-del-picked']
                      .map((id) => { const b = document.getElementById(id); return [b.textContent, b.hidden]; })),
-                   label: await page.$eval('#btn-pick-motions', (e) => e.textContent), count: await page.$eval('#pick-count', (e) => e.textContent) };
+                   label: await page.$eval('#btn-pick-motions', (e) => e.textContent), count: await page.$eval('#pick-count', (e) => e.textContent),
+                   pressed: await page.$eval('#btn-pick-motions', (e) => e.getAttribute('aria-pressed')),
+                   title: await page.$eval('#motion-edit-title', (e) => e.textContent) };
     await page.click(card('idle'));  // (a pick, not a choice)
     out.manage.picked = await page.evaluate(() => {
       const text = (id) => document.getElementById(id).textContent;
       return { count: text('pick-count'), gen: text('btn-gen-picked'), export: text('btn-export-picked'), del: text('btn-del-picked') };
     });
-    await page.click('#btn-pick-motions');
+    await page.click('#btn-motion-edit-close');  // (its 닫기: as the button pressed again)
     out.manageClosed = { shown: (await bar()).shown, label: await page.$eval('#btn-pick-motions', (e) => e.textContent),
                          checked: await page.evaluate(() => rigChecked.size) };
 

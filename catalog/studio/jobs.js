@@ -52,11 +52,8 @@
     all.disabled = !names.length;
     all.checked = names.length > 0 && names.every((n) => rigChecked.has(n));
     all.indeterminate = !all.checked && names.some((n) => rigChecked.has(n));
-    // (태깅: what the two marks mean, beside the count)
-    const marks = "릴리즈: 서비스(엔진 패키지)에 들어갑니다 · 테스트: 서비스에 들어가지 않습니다";
-    $("pick-count").textContent = rigManaging
-      ? (picked.length ? `${picked.length}개 선택 · ${marks}` : `표시를 바꿀 카드를 눌러 고른 뒤 오른쪽에서 고릅니다 · ${marks}`)
-      : picked.length ? `${picked.length}개 선택` : "카드를 눌러 고릅니다";
+    // (what the two marks of 태깅 mean is the box's first line: motion.js TOOL_NOTES)
+    $("pick-count").textContent = picked.length ? `${picked.length}개 선택` : "카드를 눌러 고릅니다";
     $("btn-gen-picked").textContent = picked.length ? `생성 (${picked.length})` : "생성";
     $("btn-del-picked").textContent = picked.length ? `초기화 (${picked.length})` : "초기화";
     $("btn-gen-picked").disabled = !picked.length || !rigCtx.faceOk || rigCtx.busy;

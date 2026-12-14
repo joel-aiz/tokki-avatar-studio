@@ -562,9 +562,15 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert got["editIdle"] == {"mode": "create", "base": "idle"}, got["editIdle"]
     # 태깅: a designer motion made is 테스트, a code motion 릴리즈; marked 릴리즈 and back from the 태깅 bar
     assert got["stageBefore"] == {"mine": "stage test", "idle": "stage release"}, got["stageBefore"]
-    assert got["manageBar"] == {"shown": True, "buttons": ["테스트", "릴리즈"], "actions": False, "manage": "태깅 끝내기",
-                               "count": "표시를 바꿀 카드를 눌러 고른 뒤 오른쪽에서 고릅니다 · 릴리즈: 서비스(엔진 패키지)에 들어갑니다 · "
-                                        "테스트: 서비스에 들어가지 않습니다"}, got
+    # (its box: the title, what the two marks mean and 닫기 on the first line; the button keeps its words, pressed)
+    assert got["manageBar"] == {"shown": True, "buttons": ["닫기", "테스트", "릴리즈"], "actions": False, "manage": "태깅",
+                               "pressed": "true",
+                               "head": ["태깅", "릴리즈: 서비스(엔진 패키지 · 릴리즈 탭)에 들어갑니다 · 테스트: 서비스에 들어가지 않습니다"],
+                               "count": "카드를 눌러 고릅니다"}, got
+    # one box at a time: 휴지통 closes 태깅, 태깅 closes 휴지통; the 휴지통's first line as theirs
+    assert got["trashOverTag"] == {"edit": False, "trash": True, "pressed": ["btn-trash"]}, got["trashOverTag"]
+    assert got["trashHead"] == "휴지통", got["trashHead"]
+    assert got["tagOverTrash"] == {"edit": True, "trash": False, "pressed": ["btn-manage-motions"]}, got["tagOverTrash"]
     assert "1개를 릴리즈로 표시했습니다" in got["markedToast"], got["markedToast"]
     assert got["stageAfter"] == "stage test", got["stageAfter"]
     # the maker holds the motion edited while no draft is shown, not played by itself; ▶ plays it
@@ -579,7 +585,8 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert got["manage"]["bar"]["shown"] is False and got["manage"]["bar"]["hidden"] is True, got["manage"]
     assert got["manage"]["del"] == {"text": "초기화", "title": "선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)"}, got["manage"]
     assert got["manage"]["buttons"] == [["생성", False], ["Lottie 내보내기", False], ["초기화", False]], got["manage"]
-    assert got["manage"]["label"] == "내보내기 끝내기" and got["manage"]["count"] == "카드를 눌러 고릅니다", got["manage"]
+    assert got["manage"]["label"] == "내보내기" and got["manage"]["pressed"] == "true", got["manage"]
+    assert got["manage"]["title"] == "내보내기" and got["manage"]["count"] == "카드를 눌러 고릅니다", got["manage"]
     assert got["manage"]["picked"] == {"count": "1개 선택", "gen": "생성 (1)", "export": "Lottie 내보내기 (1)",
                                        "del": "초기화 (1)"}, got["manage"]
     assert got["manageClosed"] == {"shown": True, "label": "내보내기", "checked": 0}, got  # (the picks let go)
@@ -644,7 +651,7 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
                              check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["opened"] == {"open": True, "gen": True, "export": True, "text": "Lottie 내보내기", "disabled": True,
-                               "gif": {"text": "GIF로 내보내기", "disabled": True}, "label": "내보내기 끝내기"}
+                               "gif": {"text": "GIF로 내보내기", "disabled": True}, "label": "내보내기"}
     assert shown["picked"]["text"] == "Lottie 내보내기 (2)" and not shown["picked"]["disabled"]
     # where they went in a notice at the bottom right; pressed, the server opens that folder in the Finder and the bar goes
     assert shown["note"] == {"text": f"Lottie 2개를 저장했습니다output/{folder}클릭하면 Finder에서 엽니다✕", "bars": 1}, shown["note"]

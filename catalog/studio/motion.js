@@ -648,18 +648,25 @@
     $("speed").onchange();
   });
   $("loop").onchange = () => { const a = currentPlayer(); if (a) a.loop = $("loop").checked; };
-  // 선택: the cards picked with checkboxes, the bar over them doing it to the picked ones (생성, Lottie 내보내기, 초기화).
-  // 태깅 picks them the same way, its bar marking them 테스트 or 릴리즈 (markMotions). One of the two at a time.
+  // The row's 내보내기 · 태깅 · 휴지통 (setMotionTool): one open at a time, its button pressed (its words do not change),
+  // a box under the row with its title, what it does and 닫기. 내보내기: the cards picked with checkboxes, the box doing it
+  // to the picked ones (생성, Lottie · GIF · 데이터 내보내기, 초기화). 태깅 picks them the same way, its box marking them
+  // 테스트 or 릴리즈 (markMotions). 휴지통: the motions deleted (renderTrash).
   const PICK_ONLY = ["btn-gen-picked", "btn-export-picked", "btn-export-picked-gif", "btn-export-picked-data",
                      "btn-del-picked"];
   const MANAGE_ONLY = ["btn-mark-test", "btn-mark-release"];
+  const TOOL_NOTES = {
+    export: "카드를 골라 생성하거나 파일로 내보냅니다(output/<날짜_번호>). 초기화는 생성한 조각만 지웁니다",
+    tag: "릴리즈: 서비스(엔진 패키지 · 릴리즈 탭)에 들어갑니다 · 테스트: 서비스에 들어가지 않습니다",
+  };
   function setPicking(on, manage = false) {
     rigEditing = on;
     rigManaging = on && manage;
-    $("btn-pick-motions").textContent = on && !manage ? "내보내기 끝내기" : "내보내기";
+    if (on && trashOpen()) { $("btn-trash").setAttribute("aria-pressed", "false"); renderTrash(); }  // (one box at a time)
     $("btn-pick-motions").setAttribute("aria-pressed", String(on && !manage));
-    $("btn-manage-motions").textContent = rigManaging ? "태깅 끝내기" : "태깅";
     $("btn-manage-motions").setAttribute("aria-pressed", String(rigManaging));
+    $("motion-edit-title").textContent = rigManaging ? "태깅" : "내보내기";
+    $("motion-edit-note").textContent = TOOL_NOTES[rigManaging ? "tag" : "export"];
     PICK_ONLY.forEach((id) => { $(id).hidden = rigManaging; });
     MANAGE_ONLY.forEach((id) => { $(id).hidden = !rigManaging; });
     $("motion-edit-bar").hidden = !rigEditing;
@@ -677,6 +684,7 @@
   }
   $("btn-pick-motions").onclick = () => setPicking(!(rigEditing && !rigManaging));
   $("btn-manage-motions").onclick = () => setPicking(!rigManaging, true);
+  $("btn-motion-edit-close").onclick = () => setPicking(false);
 
   // ---------------------------------------------------------------- the picked motion's bar, and the 휴지통
   // The bar under the cards (편집 / 삭제 / 생성 of the picked motion, any card, also one not generated yet). Hidden while
@@ -765,7 +773,7 @@
     box.hidden = !trashOpen();
     if (box.hidden) return;
     const text = (tag, cls, value) => Object.assign(document.createElement(tag), { className: cls, textContent: value });
-    const head = text("div", "head", "");
+    const head = text("div", "tool-head", "");
     head.append(text("b", "", "휴지통"),
                 text("span", "note", "지운 디자이너 모션입니다. 복구하면 모션 목록에 다시 들어오고, 생성하면 재생됩니다"),
                 text("span", "spacer", ""),
@@ -788,6 +796,7 @@
     box.append(list);
   }
   $("btn-trash").onclick = () => {
+    if (!trashOpen() && rigEditing) setPicking(false);  // (one box at a time: 내보내기 or 태깅 closes, its picks let go)
     $("btn-trash").setAttribute("aria-pressed", String(!trashOpen()));
     renderTrash();
     if (trashOpen()) refreshTrash();  // (the list as the folder has it now)
