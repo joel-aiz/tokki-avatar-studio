@@ -31,7 +31,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // a tab sent to a left-out mode goes to 편집, its panel shown and its button pressed
     const sent = await page.evaluate(() => {
       const out = {};
-      for (const m of ['acting', 'chat', 'check', 'package', 'lab']) {
+      for (const m of ['acting', 'chat', 'check', 'lab']) {
         setMode(m);
         out[m] = [mode, [...document.querySelectorAll('.panel')].filter((p) => !p.hidden).map((p) => p.id),
                   [...document.querySelectorAll('#modes button[aria-pressed="true"]')].map((b) => b.dataset.mode)];

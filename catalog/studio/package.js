@@ -161,10 +161,15 @@
   // into one folder; the bar a step at a time (item by item within the bundle), the builds' last lines under it
   const PACKAGE_PLATFORMS = { ios: "iOS", android: "Android" };
   const megabytes = (bytes) => bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1e3)) + " KB";
+  // 엔진 빌드 is shown only when the server was started for it (window.AVATAR_ENGINE_BUILD, app-mode.js: ./studio.sh
+  // --engine-build or AVATAR_ENGINE_BUILD=1 in .env.local; never in the app); else the tab is the motions' release alone
+  const ENGINE_BUILD = window.AVATAR_ENGINE_BUILD === true;
   async function renderPackageTab() {
     $("package-offline").hidden = SERVER;
+    $("release-engine").hidden = !ENGINE_BUILD;
     if (!SERVER) return;
     renderReleaseCards().catch((e) => console.error("release: the cards were not drawn", e));
+    if (!ENGINE_BUILD) return;
     followGoingPackage();
     let made;
     try { made = await fetchJson("api/engine-package"); } catch (e) { noteBox("package-fail", "패키지를 읽지 못했습니다: " + e.message); return; }

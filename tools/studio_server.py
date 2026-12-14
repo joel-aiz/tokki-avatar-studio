@@ -322,10 +322,14 @@ API (JSON)
   POST /api/lab/joints/package {"selection"} -> its rig package (tools/joint_split/export.package: every item rigged
                               on the spot, the limb joints)
   GET  /app-mode.js           `window.AVATAR_APP = {"version": $APP_VERSION or ""};` in the app (AVATAR_APP=1), else
-                              `window.AVATAR_APP = null;`: the page (catalog/viewer.html) reads it before its scripts
+                              `window.AVATAR_APP = null;`, and `window.AVATAR_ENGINE_BUILD = true|false;` (ENGINE_BUILD):
+                              the page (catalog/viewer.html) reads it before its scripts
+
+The 릴리즈 tab's 엔진 빌드 (GET/POST /api/engine-package) is hidden and refused (404 {"error": ENGINE_BUILD_OFF}) unless
+AVATAR_ENGINE_BUILD=1 (./studio.sh --engine-build, or the line in .env.local); never in the app (no Rust build there).
 
 The Mac app (AVATAR_APP=1, APP_MODE: read once, as the module is imported) leaves some features out: the 연기 group (액팅,
-채팅), the 출시 group (점검, 패키지), and the 움직임 group's 모아보기 (they need Node and
+채팅), the 출시 group's 점검 (its 릴리즈 stays, without the 엔진 빌드), and the 움직임 group's 모아보기 (they need Node and
 Chrome, the model servers or the Rust build). The page does not draw them (catalog/studio/main.js) and app_blocked answers their requests, whatever the method, 404
 {"error": "앱에 없는 기능입니다"} before anything else is read (APP_LEFT_OUT):
   /api/acting*            액팅 (POST /api/acting, /api/acting/write)
@@ -333,7 +337,7 @@ Chrome, the model servers or the Rust build). The page does not draw them (catal
   /api/models             the model servers' addresses, which 액팅 and 채팅 show and nothing else asks
   /api/checks             the 점검 of the 아바타 tab and of the 액팅 tab (POST)
   /api/check-runs*, /api/check-kept, /api/check-ignores, /check-runs/*   the 점검 tab and its pictures
-  /api/engine-package     the 패키지 tab
+  /api/engine-package     the 릴리즈 tab's 엔진 빌드
   /api/lab/*, /lab/*      모아보기 (POST /api/lab/joints/package, GET /lab/joints/)
 and a POST /api/jobs of a kind of job the page would queue only from them (APP_LEFT_OUT_ACTIONS: "check", "checkall",
 "package"). What the tabs that stay call is never refused: /api/jobs (generate, delete), /api/manifest, /api/sets,
@@ -1673,6 +1677,10 @@ CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a q
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
 APP_MODE = os.environ.get("AVATAR_APP") == "1"
+# the 릴리즈 tab's 엔진 빌드, shown and served only when asked for (./studio.sh --engine-build or AVATAR_ENGINE_BUILD=1 in
+# .env.local); never in the app
+ENGINE_BUILD = os.environ.get("AVATAR_ENGINE_BUILD") == "1" and not APP_MODE
+ENGINE_BUILD_OFF = "엔진 빌드가 꺼져 있습니다. ./studio.sh --engine-build로 켜거나 .env.local에 AVATAR_ENGINE_BUILD=1을 둡니다"
 APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<git short hash>`; none from a checkout)
 APP_LEFT_OUT = ("/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
                 "/api/check-ignores", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
@@ -5047,7 +5055,8 @@ def app_blocked_job(body):
 
 def app_mode_script():
     """GET /app-mode.js: how the page learns it is the app's (the version) or not (null)."""
-    return f"window.AVATAR_APP = {json.dumps({'version': APP_VERSION}) if APP_MODE else 'null'};\n".encode()
+    return (f"window.AVATAR_APP = {json.dumps({'version': APP_VERSION}) if APP_MODE else 'null'};\n"
+            f"window.AVATAR_ENGINE_BUILD = {'true' if ENGINE_BUILD else 'false'};\n").encode()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -5213,6 +5222,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/check-runs":
             return self.send_json(check_runs())
         if path == "/api/engine-package":
+            if not ENGINE_BUILD:
+                return self.send_json({"error": ENGINE_BUILD_OFF}, HTTPStatus.NOT_FOUND)
             return self.send_json(engine_package.info())
         if path in MOTION_POSTS or path.startswith(("/api/user-motions/", "/api/motion-drafts", "/api/item-drafts")):
             refused = self.foreign_origin()
@@ -5411,6 +5422,8 @@ class Handler(SimpleHTTPRequestHandler):
             job = new_job([], None, False, label, "checkall", {"groups": groups, "quick": quick})
             return self.send_json(summary(job), HTTPStatus.ACCEPTED)
         if self.path == "/api/engine-package":
+            if not ENGINE_BUILD:
+                return self.send_json({"error": ENGINE_BUILD_OFF}, HTTPStatus.NOT_FOUND)
             try:
                 request, label = clean_package(json.loads(self.rfile.read(length)))
             except (ValueError, TypeError) as e:

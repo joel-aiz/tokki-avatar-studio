@@ -137,14 +137,34 @@ def test_the_kept_features_answer_in_the_app(app_server):
 def test_app_mode_js(app_server, server):  # noqa: F811
     status, kind, cache, raw = app_server.call("GET", "/app-mode.js")
     assert status == 200 and kind.startswith("text/javascript") and cache == "no-store", (status, kind, cache)
-    assert raw.decode() == f'window.AVATAR_APP = {{"version": "{VERSION}"}};\n'
+    assert raw.decode() == f'window.AVATAR_APP = {{"version": "{VERSION}"}};\nwindow.AVATAR_ENGINE_BUILD = false;\n'
     status, kind, _, raw = Studio(server.base).call("GET", "/app-mode.js")  # (the studio without the app mode)
     assert status == 200 and kind.startswith("text/javascript"), (status, kind)
-    assert raw.decode() == "window.AVATAR_APP = null;\n"
+    assert raw.decode() == "window.AVATAR_APP = null;\nwindow.AVATAR_ENGINE_BUILD = false;\n"
+
+
+def test_the_engine_build_is_off_unless_asked_for(server, monkeypatch):  # noqa: F811
+    """Without AVATAR_ENGINE_BUILD=1 the page hides the 릴리즈 tab's 엔진 빌드 and the server refuses it (GET and POST);
+    with it (./studio.sh --engine-build) both are there; in the app it stays off whatever the variable says."""
+    studio = Studio(server.base)
+    for method, body in (("GET", None), ("POST", {"platforms": ["ios"], "model": False})):
+        status, _, _, raw = studio.call(method, "/api/engine-package", body)
+        assert status == 404 and json.loads(raw)["error"] == studio_server.ENGINE_BUILD_OFF, (method, status, raw)
+    monkeypatch.setattr(studio_server, "ENGINE_BUILD", True)
+    assert studio_server.app_mode_script().decode().endswith("window.AVATAR_ENGINE_BUILD = true;\n")
+    status, _, _, raw = studio.call("GET", "/api/engine-package")
+    assert status == 200 and "platforms" in json.loads(raw), raw
+    # the rule, as the module reads it when it is imported (a server process): asked for and not the app
+    for app, asked, on in (("", "1", True), ("", "", False), ("1", "1", False)):
+        env = {**os.environ, "AVATAR_APP": app, "AVATAR_ENGINE_BUILD": asked}
+        said = subprocess.run([sys.executable, "-c", "import studio_server; print(studio_server.ENGINE_BUILD)"],
+                              cwd=ROOT / "tools", env=env, capture_output=True, text=True, check=True).stdout.strip()
+        assert said == str(on), (app, asked, said)
 
 
 def test_without_app_mode_nothing_is_blocked(server, monkeypatch):  # noqa: F811
     monkeypatch.setattr(studio_server, "APP_MODE", False)
+    monkeypatch.setattr(studio_server, "ENGINE_BUILD", True)  # (the 엔진 빌드 asked for: it has its own switch, below)
     studio = Studio(server.base)
     for method, path in BLOCKED:  # (no body: a POST with one would start a real 점검 or a package build in this process's worker)
         assert studio.status(method, path) != 404, (method, path)

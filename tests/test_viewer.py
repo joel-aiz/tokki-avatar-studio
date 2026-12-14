@@ -303,7 +303,7 @@ def every_tab_opens(server):
 
 
 def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_the_app_lacks(store, tmp_path):  # noqa: F811
-    """The server run with AVATAR_APP=1 (the Mac app) tells the page so (app-mode.js): no 연기 · 출시 group, no 모아보기
+    """The server run with AVATAR_APP=1 (the Mac app) tells the page so (app-mode.js): no 연기 group nor 점검, no 모아보기
     tab, no 점검 button in the 아바타 tab nor a badge on its cards (태깅 stays: it needs no Node); setMode sends a left-out tab to 편집; no request of the
     page is answered 404 (tests/viewer_app_mode.js). The studio without the variable keeps every tab (the test of every
     tab's, above)."""
@@ -319,11 +319,12 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
     assert out["errors"] == [] and out["notFound"] == [], out
     assert out["app"] == {"version": "20261124-abc1234"}, out["app"]
     assert out["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "history",
-                            "rigtest"], out["modes"]
-    assert out["groups"] == ["아바타", "움직임", "테스트"], out["groups"]  # (no 「연기」, no 「출시」; 리깅 테스트 is in the app)
+                            "package", "rigtest"], out["modes"]
+    # (no 「연기」; 「출시」 with 릴리즈 alone, its 엔진 빌드 hidden; 리깅 테스트 is in the app)
+    assert out["groups"] == ["아바타", "움직임", "출시", "테스트"], out["groups"]
     panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in out["tabs"].items()), out["tabs"]
-    assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "package", "lab")}, out["sent"]
+    assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "lab")}, out["sent"]
     assert out["lab"] is None, out  # (the 모아보기 page is never asked for)
     motion = out["motion"]
     assert motion["button"] is None and motion["badges"] == 0 and motion["cards"] > 1, motion

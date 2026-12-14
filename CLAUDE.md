@@ -283,7 +283,7 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 
   `engine/scripts/build-llama-apple.sh`의 커밋을 서버 버전에 맞춘 뒤 `cd engine/apple/ActingModel && swift test`를 돌린다.
 - 유해 표현으로 걸러진 메시지는 엔진이 스튜디오보다 엄격하게 가린다(답이 깨졌어도 분류 줄이 있으면 가림, 답이 토큰 한도에
   잘리면 연기하지 않음). 이 차이는 일부러 둔 것이다. 판정 쪽을 고칠 때 느슨한 쪽으로 맞추지 않는다.
-- 앱 개발 쪽에 넘길 iOS·Android 패키지는 스튜디오 「릴리즈」 탭의 「엔진 빌드」로 만든다(`tools/engine_package.py` → `build/engine_package/`).
+- 앱 개발 쪽에 넘길 iOS·Android 패키지는 스튜디오 「릴리즈」 탭의 「엔진 빌드」로 만든다(`tools/engine_package.py` → `build/engine_package/`). 엔진 빌드는 `./studio.sh --engine-build`나 `.env.local`의 `AVATAR_ENGINE_BUILD=1`로 켰을 때만 보인다(앱에는 없다).
   빌드 스크립트가 만드는 파일의 위치나 이름을 바꾸면 `engine_package.py`의 모으는 곳과 `tests/test_engine_package.py`도 고친다.
 - 앱 개발 쪽이 읽는 문서는 `docs/engine-app-guide.md`다(상황별로 무엇을 부르는지, 패키지를 새로 받았을 때 할 일). 앱이 부르는 함수,
   앱이 지켜야 할 것, 묶음의 내용(아이템의 위치·모양)이 바뀌면 그 문서의 해당 절과 「바뀐 것과 앱이 할 일」 표에 한 줄을 더하고, 문서

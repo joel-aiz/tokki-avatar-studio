@@ -345,7 +345,7 @@ def test_the_package_tab_shows_the_build_going_and_what_was_made(built, tmp_path
     finally:
         user_motions.USER_MOTIONS_DIR = old
     engine_package.run(["ios", "android"])
-    for url in run_server(tmp_path / "rigged", {"AVATAR_ENGINE_PACKAGE": str(built["out"]),
+    for url in run_server(tmp_path / "rigged", {"AVATAR_ENGINE_PACKAGE": str(built["out"]), "AVATAR_ENGINE_BUILD": "1",
                                                 "AVATAR_USER_MOTIONS_DIR": str(made)}):
         out = subprocess.run(["node", str(ROOT / "tests" / "viewer_package_tab.js"), url], check=True,
                              capture_output=True, text=True, cwd=ROOT, timeout=120).stdout
