@@ -295,7 +295,7 @@ def every_tab_opens(server):
     shown = json.loads(out)
     assert shown["errors"] == []
     assert shown["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history",
-                              "acting", "check", "package", "rigtest"]
+                              "acting", "check", "package"]
     # (헤어, 악세사리 and 바디템: one panel, their own slots)
     panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in shown["tabs"].items()), shown["tabs"]
@@ -304,6 +304,11 @@ def every_tab_opens(server):
     assert acting["script"] == {"panels": ["panel-acting"], "tab": "acting", "view": ["acting"]}, acting
     assert acting["talk"] == {"panels": ["panel-chat"], "tab": "acting", "view": ["chat"]}, acting
     assert acting["back"] == acting["talk"], acting
+    # 리깅: 파츠 v1 (the rig) or 파츠 v2 (the 리깅 테스트, its page in a frame)
+    rig = shown["rig"]
+    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": ["rig"]}, rig
+    assert rig["v2"] == {"panels": ["panel-rigtest"], "tab": "rig", "view": ["rigtest"]}, rig
+    assert rig["frame"] == "rig_test/index.html" and rig["back"] == rig["v2"], rig
     base = server.rsplit("/", 1)[0]
     for path, cached in (("studio/main.js", False), ("rig_engine.js", False), ("vendor/lottie.min.js", True)):
         with urllib.request.urlopen(f"{base}/{path}", timeout=10) as r:
@@ -327,9 +332,9 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
     assert out["errors"] == [] and out["notFound"] == [], out
     assert out["app"] == {"version": "20261124-abc1234"}, out["app"]
     assert out["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "history",
-                            "package", "rigtest"], out["modes"]
-    # (no 「연기」; 「출시」 with 릴리즈 alone, its 엔진 빌드 hidden; 리깅 테스트 is in the app)
-    assert out["groups"] == ["아바타", "움직임", "출시", "테스트"], out["groups"]
+                            "package"], out["modes"]
+    # (no 「연기」; 「출시」 with 릴리즈 alone, its 엔진 빌드 hidden; 리깅's 파츠 v2 (the 리깅 테스트) is in the app)
+    assert out["groups"] == ["아바타", "움직임", "출시"], out["groups"]
     panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in out["tabs"].items()), out["tabs"]
     assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "lab")}, out["sent"]
@@ -781,6 +786,11 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert {"눈꺼풀 일자 1", "일자 입 1"} <= set(steps["mouth"]["summary"])
     assert "전구" in steps["bulb"]["summary"]  # held by the engine (▶ 재생 plays it)
     assert {"오른팔 팔꿈치 140°", "손 위 하트"} <= set(steps["arms"]["summary"])
+    # no Mix, a 각도 룰 tab: a preview of the elbow's range, the arm kept within it, the rules now back with a press
+    assert "feel" not in shown["tabs"] and shown["tabs"][-1] == "rules"
+    assert "오른팔 팔꿈치 100°" in steps["rules"]["summary"]
+    ruled = shown["ruled"]
+    assert "미리보기만" in ruled["warn"] and ruled["reset"] and ruled["armMax"] == "100" and ruled["armMaxBack"] == "160"
     assert "legs" in shown["tabs"] and "어깨" in " ".join(shown["limits"])  # the joints' rules (joint_rules)
     assert shown["exclusive"]["on"]["disabled"] and "하트 눈" in shown["exclusive"]["on"]["title"]  # one in the pupils' place
     assert not shown["exclusive"]["off"]["disabled"]

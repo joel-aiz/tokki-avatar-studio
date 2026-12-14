@@ -12,7 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.setViewport({ width: 1200, height: 1200 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="acting"]');  // (the 연기 tab, then its 대화)
-    await page.click('#panel-acting .acting-view button[data-view="chat"]');
+    await page.click('#panel-acting .tab-view button[data-view="chat"]');
     await page.waitForSelector(`#chat-sample option[value="${sample}"]`, { timeout: 10000 });
     await page.select('#chat-sample', sample);  // picking it fills the chat,
     await page.click('#btn-chat-play');  // 재생 acts it and plays it

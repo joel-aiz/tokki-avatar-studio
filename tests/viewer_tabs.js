@@ -24,17 +24,28 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const shown = () => page.evaluate(() => ({
       panels: [...document.querySelectorAll('.panel')].filter((p) => !p.hidden).map((p) => p.id),
       tab: document.querySelector('#modes button[aria-pressed="true"]').dataset.mode,
-      view: [...document.querySelectorAll('.panel:not([hidden]) .acting-view button[aria-pressed="true"]')].map((b) => b.dataset.view) }));
+      view: [...document.querySelectorAll('.panel:not([hidden]) .tab-view button[aria-pressed="true"]')].map((b) => b.dataset.view) }));
     await page.click('#modes button[data-mode="acting"]');
     const script = await shown();
-    await page.click('#panel-acting .acting-view button[data-view="chat"]');
+    await page.click('#panel-acting .tab-view button[data-view="chat"]');
     await new Promise((r) => setTimeout(r, 400));
     const talk = await shown();
     await page.click('#modes button[data-mode="motion"]');
     await page.click('#modes button[data-mode="acting"]');
     await new Promise((r) => setTimeout(r, 400));
     const back = await shown();
-    process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back }, errors }));
+    await page.click('#modes button[data-mode="rig"]');
+    await new Promise((r) => setTimeout(r, 400));
+    const v1 = await shown();
+    await page.click('#panel-rig .tab-view button[data-view="rigtest"]');
+    await new Promise((r) => setTimeout(r, 400));
+    const v2 = await shown();
+    const frame = await page.$eval('#rigtest-frame', (f) => f.getAttribute('src'));
+    await page.click('#modes button[data-mode="edit"]');
+    await page.click('#modes button[data-mode="rig"]');
+    await new Promise((r) => setTimeout(r, 400));
+    const rigBack = await shown();
+    process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back }, rig: { v1, v2, frame, back: rigBack }, errors }));
   } finally {
     await browser.close();
   }

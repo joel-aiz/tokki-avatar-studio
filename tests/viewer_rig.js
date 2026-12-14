@@ -77,10 +77,25 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // 볼 올림 moves only a 볼 꾸미기 (facedeco): without one its slider is off, and says why
     const cheeks = await page.$eval('#rig-pane [data-slider="cheek_raise"]',
       (el) => ({ disabled: el.querySelector('input').disabled, title: el.title }));
+    const slide = (name, v) => page.$eval(`#rig-pane [data-slider="${name}"] input`, (i, v) => {
+      i.value = String(v); i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change'));
+    }, v);
     await step('arms', async () => {
       await page.click('#rig-nav button[data-tab="arms"]');
-      await page.click('#rig-pane [data-tile="arm:3"]');  // 가슴에 손 (and the heart)
+      await slide('arm_R_fore', 140);  // (no posture tiles: the elbow by its angle)
+      await page.click('#rig-pane [data-tile="heart"]');
     });
+    // 각도 룰 (a preview): the right elbow folding 100° at most, the arm set at 140° comes to 100°; back to the rules now
+    await page.click('#rig-nav button[data-tab="rules"]');
+    await step('rules', () => slide('rule:foldR', 100));
+    const ruled = await page.evaluate(() => ({ warn: document.querySelector('#rig-pane .warn').textContent,
+      reset: !document.querySelector('#btn-rig-rules-reset').disabled }));
+    await page.click('#rig-nav button[data-tab="arms"]');
+    ruled.armMax = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input', (i) => i.max);
+    await page.click('#rig-nav button[data-tab="rules"]');
+    await page.click('#btn-rig-rules-reset');
+    await page.click('#rig-nav button[data-tab="arms"]');
+    ruled.armMaxBack = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input', (i) => i.max);
     await step('play', () => page.click('#btn-rig-play'), { play: true });
     await step('reset', () => page.click('#btn-rig-reset'));
     await page.click('#btn-player-more');  // the player's settings opened under it
@@ -90,7 +105,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const e = window.studioRigEngine;
       return e ? { frames: e.frames || 0, drawMs: e.drawMs || 0 } : null;
     });
-    process.stdout.write(JSON.stringify({ steps, live, tabs, engine, exclusive, cheeks, limits }));
+    process.stdout.write(JSON.stringify({ steps, live, tabs, engine, exclusive, cheeks, limits, ruled }));
   } finally {
     await browser.close();
   }

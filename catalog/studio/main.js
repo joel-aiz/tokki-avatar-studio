@@ -13,18 +13,21 @@
     APP_LEFT_OUT_MODES.forEach((m) => document.querySelector(`#modes button[data-mode="${m}"]`)?.remove());
     document.querySelectorAll("#modes .mode-group").forEach((g) => { if (!g.querySelector("button")) g.remove(); });
   }
-  // the 연기 tab: 대본 ("acting") or 대화 ("chat"), the one used last opened again
-  let actingView = "acting";
+  // tabs of two views picked on top (.tab-view): 연기's 대본 ("acting") or 대화 ("chat"), 리깅's 파츠 v1 ("rig") or
+  // 파츠 v2 ("rigtest"); the tab's button opens the view used last
+  const TAB_VIEWS = { acting: ["acting", "chat"], rig: ["rig", "rigtest"] };
+  const tabView = { acting: "acting", rig: "rig" };
+  const tabOf = (m) => Object.keys(TAB_VIEWS).find((t) => TAB_VIEWS[t].includes(m)) || m;
   function setMode(next) {
     if (window.AVATAR_APP && APP_LEFT_OUT_MODES.includes(next)) next = "edit";
     const was = mode;
     mode = next;
-    if (mode === "acting" || mode === "chat") actingView = mode;
-    document.querySelectorAll(".acting-view button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === mode)));
+    if (TAB_VIEWS[tabOf(mode)]) tabView[tabOf(mode)] = mode;
+    document.querySelectorAll(".tab-view button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === mode)));
     // 모션 만들기 ("create", the '+' card's) is the 아바타 tab's, the item editor ("itemedit") its list's: their buttons stay
     // pressed. Leaving the item editor drops its state (itemedit.js asked first: the tab buttons below)
     if (mode !== "itemedit" && was === "itemedit") dropItem();
-    const tab = mode === "create" ? "motion" : mode === "itemedit" ? itemEditTab : mode === "chat" ? "acting" : mode;
+    const tab = mode === "create" ? "motion" : mode === "itemedit" ? itemEditTab : tabOf(mode);
     document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === tab)));
     $("panel-edit").hidden = mode !== "edit";
     $("panel-saved").hidden = mode !== "saved";
@@ -75,9 +78,9 @@
   // (out of the item editor only with its card's changes given up: itemedit.js's itemEditLeaveOk)
   document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => {
     if (mode === "itemedit" && !itemEditLeaveOk()) return;
-    setMode(b.dataset.mode === "acting" ? actingView : b.dataset.mode);
+    setMode(tabView[b.dataset.mode] || b.dataset.mode);
   }; });
-  document.querySelectorAll(".acting-view button").forEach((b) => { b.onclick = () => setMode(b.dataset.view); });
+  document.querySelectorAll(".tab-view button").forEach((b) => { b.onclick = () => setMode(b.dataset.view); });
 
   // ---------------------------------------------------------------- 모아보기
   // The avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a
