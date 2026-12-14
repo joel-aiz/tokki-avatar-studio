@@ -483,14 +483,32 @@ def test_a_motion_that_draws_is_not_released(tmp_user_motions):
         user_motions.set_release("u_none", True)
 
 
-def test_saving_again_keeps_the_release_unless_it_draws(tmp_user_motions):
+def test_a_save_is_a_change_and_marks_it_test(tmp_user_motions):
+    """마킹: a motion made or changed is 테스트 till it is marked 릴리즈 again; a caller that keeps a mark (an import of
+    the work zip) says so."""
     name = plain("u_flame")
+    assert user_motions.release_marks() == set()  # (made: 테스트)
     user_motions.set_release(name, True)
     plain("u_flame")
+    assert user_motions.released() == ({}, {}) and user_motions.release_marks() == set()
+    user_motions.save(name, "배고픔", "감정", hungry(name), {}, "허기져서…", None, release=True)
     assert list(user_motions.released()[0]) == [name]
     drawing("u_flame")
     assert "release" not in json.loads((tmp_user_motions / f"{name}.json").read_text())
-    assert user_motions.released() == ({}, {})
+
+
+def test_the_code_motions_are_released_till_this_mac_marks_them_test(tmp_user_motions):
+    assert user_motions.code_tests() == set()
+    user_motions.set_code_stage("smile", "test")
+    user_motions.set_code_stage("cry", "test")
+    user_motions.set_code_stage("cry", "release")
+    assert user_motions.code_tests() == {"smile"}
+    assert user_motions.load_all() == {} and user_motions.release_marks() == set()  # (no motion's file)
+    for bad in (("u_hungry", "test"), ("smile", "done"), (None, "test")):
+        with pytest.raises(ValueError):
+            user_motions.set_code_stage(*bad)
+    (tmp_user_motions / ".marks" / "code.json").write_text("{not json")
+    assert user_motions.code_tests() == set()
 
 
 def test_released_leaves_out_what_draws_and_what_is_not_true(tmp_user_motions):
@@ -551,13 +569,15 @@ def test_release_marks_reads_the_records(tmp_user_motions):
     assert user_motions.release_marks() == {"u_hungry", "u_flame"}
 
 
-def test_store_info_says_which_motions_draw_and_which_are_released(tmp_user_motions):
+def test_store_info_says_which_motions_draw_and_how_each_is_marked(tmp_user_motions):
     user_motions.set_release(plain(), True)
     drawing()
+    user_motions.set_code_stage("cry", "test")
     listed = catalog_rig.store_info()["motions"]
-    assert listed["u_hungry"]["release"] is True and "graphics" not in listed["u_hungry"]
-    assert listed["u_flame"]["graphics"] is True and "release" not in listed["u_flame"]
-    assert not {"release", "graphics"} & set(listed["smile"])
+    assert listed["u_hungry"]["stage"] == "release" and "graphics" not in listed["u_hungry"]
+    assert listed["u_flame"]["graphics"] is True and listed["u_flame"]["stage"] == "test"
+    assert listed["smile"]["stage"] == "release" and "graphics" not in listed["smile"]
+    assert listed["cry"]["stage"] == "test"
 
 
 def test_an_import_keeps_the_release(tmp_path, monkeypatch):

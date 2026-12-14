@@ -52,7 +52,11 @@
     all.disabled = !names.length;
     all.checked = names.length > 0 && names.every((n) => rigChecked.has(n));
     all.indeterminate = !all.checked && names.some((n) => rigChecked.has(n));
-    $("pick-count").textContent = picked.length ? `${picked.length}개 선택` : "카드를 눌러 고릅니다";
+    // (마킹: what the two marks mean, beside the count)
+    const marks = "릴리즈: 서비스(엔진 패키지)에 들어갑니다 · 테스트: 서비스에 들어가지 않습니다";
+    $("pick-count").textContent = rigManaging
+      ? (picked.length ? `${picked.length}개 선택 · ${marks}` : `표시를 바꿀 카드를 눌러 고른 뒤 오른쪽에서 고릅니다 · ${marks}`)
+      : picked.length ? `${picked.length}개 선택` : "카드를 눌러 고릅니다";
     $("btn-gen-picked").textContent = picked.length ? `생성 (${picked.length})` : "생성";
     $("btn-del-picked").textContent = picked.length ? `초기화 (${picked.length})` : "초기화";
     $("btn-gen-picked").disabled = !picked.length || !rigCtx.faceOk || rigCtx.busy;
@@ -65,6 +69,10 @@
     // (a release is of every item: it needs none of the picked motions made for this avatar, only a pick)
     if (!rigReleasing) $("btn-release-picked").textContent = picked.length ? `Lottie 릴리즈 (${picked.length})` : "Lottie 릴리즈";
     $("btn-release-picked").disabled = !picked.length || rigReleasing || rigExporting;
+    // (마킹: any motion can be marked, made or not)
+    $("btn-mark-test").textContent = picked.length ? `테스트 (${picked.length})` : "테스트";
+    $("btn-mark-release").textContent = picked.length ? `릴리즈 (${picked.length})` : "릴리즈";
+    $("btn-mark-test").disabled = $("btn-mark-release").disabled = !picked.length;
   }
   $("pick-all").onchange = (e) => {
     visibleMotionNames().forEach((n) => (e.target.checked ? rigChecked.add(n) : rigChecked.delete(n)));

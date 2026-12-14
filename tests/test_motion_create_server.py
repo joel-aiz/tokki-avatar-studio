@@ -162,53 +162,50 @@ def test_a_motion_is_exported_imported_and_deleted(server, tmp_path, monkeypatch
     assert server.post("/api/user-motions", {"action": "delete", "name": "idle"}, expect=400)["error"]
 
 
-def test_a_designer_motion_is_released_from_the_motion_tab(server, tmp_path):
+def test_motions_are_marked_test_or_release_from_the_motion_tab(server, tmp_path):
+    """마킹: a designer motion and a code motion marked 테스트 or 릴리즈, the manifest saying so."""
     _keep(server, "u_hungry")
-    assert server.post("/api/user-motions", {"action": "release", "name": "u_hungry", "on": True}) == \
-        {"name": "u_hungry", "release": True}
     listed = server.get("/api/manifest")["motions"]
-    assert listed["u_hungry"]["release"] is True and "graphics" not in listed["u_hungry"]
-    assert "release" not in listed["smile"] and "graphics" not in listed["smile"]
-    assert server.post("/api/user-motions", {"action": "release", "name": "u_hungry", "on": False}) == \
-        {"name": "u_hungry", "release": False}
-    assert "release" not in server.get("/api/manifest")["motions"]["u_hungry"]
+    assert listed["u_hungry"]["stage"] == "test" and listed["smile"]["stage"] == "release"  # (made: 테스트; code: 릴리즈)
+    assert server.post("/api/user-motions", {"action": "mark", "names": ["u_hungry", "smile"], "stage": "release"}) == \
+        {"marked": ["u_hungry", "smile"], "refused": []}
+    assert server.get("/api/manifest")["motions"]["u_hungry"]["stage"] == "release"
+    assert server.post("/api/user-motions", {"action": "mark", "names": ["u_hungry", "smile"], "stage": "test"}) == \
+        {"marked": ["u_hungry", "smile"], "refused": []}
+    listed = server.get("/api/manifest")["motions"]
+    assert listed["u_hungry"]["stage"] == "test" and listed["smile"]["stage"] == "test"
+    assert user_motions.code_tests() == {"smile"}
 
 
-def test_a_save_over_a_released_motion_says_whether_it_stays_released(server, monkeypatch):
-    """A save over a motion put into the release (replace: true) says so: it stays in the release ("release"), or it
-    leaves it as the new one draws a graphic ("releaseDropped"); a save of a motion never released says neither."""
-    import dataclasses
-
-    import motion_edit
-    from motion_graphics_samples import flame, from_rest
+def test_a_save_over_a_released_motion_makes_it_test_and_says_so(server):
+    """A save is a motion made or changed: 테스트. A save over one marked 릴리즈 says it is no more ("releaseDropped")."""
     _keep(server, "u_hungry")
-    server.post("/api/user-motions", {"action": "release", "name": "u_hungry", "on": True})
+    server.post("/api/user-motions", {"action": "mark", "names": ["u_hungry"], "stage": "release"})
     done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
     body = {"action": "save", "draftId": done["result"]["draftId"], "name": "u_hungry", "label": "배고픔",
             "kind": "감정", "replace": True}
-    assert server.post("/api/user-motions", body) == {"name": "u_hungry", "label": "배고픔", "kind": "감정", "release": True}
-    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
-    drawn = motion_edit.build(edit, None, "u_x")
-    read = studio_server.read_draft
-    monkeypatch.setattr(studio_server, "read_draft", lambda draft_id: (read(draft_id)[0], dataclasses.replace(drawn)))
     assert server.post("/api/user-motions", body) == {"name": "u_hungry", "label": "배고픔", "kind": "감정",
                                                       "releaseDropped": True}
+    assert server.get("/api/manifest")["motions"]["u_hungry"]["stage"] == "test"
     assert server.post("/api/user-motions", body) == {"name": "u_hungry", "label": "배고픔", "kind": "감정"}
 
 
-def test_release_is_refused_for_a_code_motion_a_drawing_one_and_a_bad_on(server, tmp_path):
+def test_marking_refuses_a_drawing_motion_release_and_an_unknown_name_or_stage(server, tmp_path):
     import motion_edit
     from motion_graphics_samples import flame, from_rest
     edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
     user_motions.save("u_flame", "불꽃", "동작", motion_edit.build(edit, None, "u_flame"), edit, "", None)
     assert server.get("/api/manifest")["motions"]["u_flame"]["graphics"] is True
-    error = server.post("/api/user-motions", {"action": "release", "name": "u_flame", "on": True}, expect=400)["error"]
-    assert error == user_motions.RELEASE_GRAPHICS
-    assert server.post("/api/user-motions", {"action": "release", "name": "smile", "on": True}, expect=400)["error"] == \
-        "스튜디오에서 만든 모션(u_로 시작)만 릴리즈에 넣을 수 있습니다"
-    assert server.post("/api/user-motions", {"action": "release", "name": "u_flame", "on": "yes"},
-                       expect=400)["error"] == "on은 true 또는 false여야 합니다"
-    assert server.post("/api/user-motions", {"action": "release", "name": "u_none", "on": True}, expect=400)["error"]
+    assert server.post("/api/user-motions", {"action": "mark", "names": ["u_flame", "smile"], "stage": "release"}) == \
+        {"marked": ["smile"], "refused": [{"name": "u_flame", "reason": user_motions.RELEASE_GRAPHICS}]}
+    assert server.post("/api/user-motions", {"action": "mark", "names": ["u_flame"], "stage": "test"}) == \
+        {"marked": ["u_flame"], "refused": []}
+    assert server.post("/api/user-motions", {"action": "mark", "names": ["u_none", "smile"], "stage": "test"},
+                       expect=400)["error"] == "그런 모션이 없습니다: u_none"
+    assert user_motions.code_tests() == set()  # (nothing marked when a name is unknown)
+    assert server.post("/api/user-motions", {"action": "mark", "names": ["smile"], "stage": "done"},
+                       expect=400)["error"] == 'stage는 "test" 또는 "release"여야 합니다'
+    assert server.post("/api/user-motions", {"action": "mark", "names": [], "stage": "test"}, expect=400)["error"]
 
 
 def _keep(server, name, label="배고픔", kind="감정"):

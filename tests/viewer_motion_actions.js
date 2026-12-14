@@ -45,7 +45,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       importFile: !!document.getElementById('import-motion-file'), userActs: document.querySelectorAll('.user-acts').length,
       sequence: !!document.getElementById('btn-sequence'), manage: !!document.getElementById('btn-edit-motions'),
       export: !!document.getElementById('btn-export-motions') }));
-    // the row's buttons after the filters: 선택, 점검, 휴지통
+    // the row's buttons after the filters: 내보내기, 마킹, 휴지통
     out.row = await page.$$eval('#motion-main .filter-row > button',
       (bs) => bs.filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.textContent));
     out.trashButtonFirst = await page.$eval('#btn-trash', (e) => e.textContent);
@@ -110,20 +110,24 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
     out.againBack = await bar();
 
-    // 릴리즈에 넣기 / 빼기 of a designer motion: its card's badge comes and goes (the code's motions have no button)
-    const rel = () => page.evaluate((m) => {
-      const b = document.getElementById('btn-motion-release');
-      return { shown: !b.hidden && getComputedStyle(b).display !== 'none', text: b.textContent, disabled: b.disabled,
-               badge: !!document.querySelector(`#motion-cards .card[data-motion="${m}"] .release`) };
-    }, mine);
-    out.releaseBefore = await rel();
-    await page.click('#btn-motion-release');
-    await page.waitForFunction((m) => document.querySelector(`#motion-cards .card[data-motion="${m}"] .release`), { timeout: 60000 }, mine);
-    out.released = await rel();
-    out.releasedToast = await toastText();
-    await page.click('#btn-motion-release');
-    await page.waitForFunction((m) => !document.querySelector(`#motion-cards .card[data-motion="${m}"] .release`), { timeout: 60000 }, mine);
-    out.releaseAfter = await rel();
+    // 마킹: a designer motion made is 테스트, a code motion 릴리즈; marked from the 마킹 bar (the bar under the cards gives way)
+    const stage = (m) => page.$eval(`${card(m)} .stage`, (e) => e.className);
+    out.stageBefore = { mine: await stage(mine), idle: await stage('idle') };
+    await page.click('#btn-manage-motions');
+    out.manageBar = await page.evaluate(() => ({ shown: !document.getElementById('motion-edit-bar').hidden,
+      buttons: [...document.querySelectorAll('#motion-edit-bar button')].filter((b) => !b.hidden).map((b) => b.textContent),
+      actions: getComputedStyle(document.getElementById('motion-actions')).display !== 'none',
+      manage: document.getElementById('btn-manage-motions').textContent,
+      count: document.getElementById('pick-count').textContent }));
+    await page.click(card(mine));
+    await page.click('#btn-mark-release');
+    await page.waitForFunction((m) => document.querySelector(`#motion-cards .card[data-motion="${m}"] .stage.release`), { timeout: 60000 }, mine);
+    out.markedToast = await toastText();
+    await page.click('#btn-mark-test');
+    await page.waitForFunction((m) => document.querySelector(`#motion-cards .card[data-motion="${m}"] .stage.test`), { timeout: 60000 }, mine);
+    await page.click('#btn-manage-motions');
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
+    out.stageAfter = await stage(mine);
 
     // 편집 of the not generated one: the maker, the base that motion
     await page.click('#btn-motion-edit');
@@ -137,7 +141,6 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => rigMotion === 'idle' && document.getElementById('frame-label').textContent !== '0.0초',
       { timeout: 60000 });
     out.idle = await bar();
-    out.idleRelease = await rel();
     await page.click('#btn-motion-edit');
     out.editIdle = await page.evaluate(() => ({ mode, base: document.getElementById('create-base').value }));
     // the maker holds that motion while no draft is shown (the base as it is, on this avatar), not played by itself; ▶ plays it

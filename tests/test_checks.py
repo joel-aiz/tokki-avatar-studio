@@ -95,18 +95,13 @@ def check_store(tmp_path_factory, catalog):
 
 
 @pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
-def test_the_studio_checks_the_motions_and_the_acting(check_store):
-    """모션 tab: 점검 checks every motion generated, lists what it found and badges each card; 액팅 tab: 점검 acts the
-    script and checks it."""
+def test_the_acting_tab_checks_its_script(check_store):
+    """액팅 tab: 점검 acts the script and checks it (the 모션 tab has no 점검 of its own: the 점검 tab checks the motions)."""
     from test_viewer import run_server
     for url in run_server(check_store / "rigged"):
         out = subprocess.run(["node", str(ROOT / "tests" / "viewer_checks.js"), url, json.dumps(SEL), "안녕! 반가워."],
                              check=True, capture_output=True, text=True, cwd=ROOT, timeout=1200).stdout
         shown = json.loads(out)
-        motions = shown["motions"]
-        assert set(motions["result"]["checked"]) >= {"idle", "wave", "think", "talk"}
-        assert motions["result"]["issues"] == motions["listed"] == 0 and "문제 없음" in motions["head"]
-        assert {m for m, _ in motions["badges"]} >= {"wave", "think"} and all(b == "✓" for _, b in motions["badges"])
         assert shown["acting"]["duration"] > 0 and "문제" in shown["acting"]["head"]
         break
 

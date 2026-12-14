@@ -231,7 +231,7 @@ API (JSON)
                               pieces composed again when the marker names them, else its bones alone), nothing written
   POST /api/motion-reimport/save  {"lottie", "as": "new" | "replace", "target"} -> {"name", "label", "trashId",
                               "deleteJob"}: kept as a new motion of mine or in place of mine (to the trash, its label,
-                              kind and release mark kept); 400 for nothing changed or no such motion of mine. Both JSON
+                              kind kept, marked 테스트); 400 for nothing changed or no such motion of mine. Both JSON
                               from this server's own page only
   GET  /api/export/recent     {"exports": [{"path", "kind": folder|work, "at"}]}: the newest 10 exports (dated folders
                               and work zips), for 작업 ▾ (the path is what POST /api/export/reveal takes)
@@ -307,8 +307,8 @@ API (JSON)
                               the delete job of its rigged fragments or null} (the file goes to the trash);
                               {"action": "trashed"} -> {"items": [{"id", "name", "label", "kind", "trashed"}]};
                               {"action": "restore", "id"} -> {"name"}; {"action": "purge", "id"} -> {"purged"};
-                              {"action": "import", "data"} -> {"name"}; {"action": "release", "name", "on": bool}
-                              -> {"name", "release"} (into the engine bundle's release or out of it)
+                              {"action": "import", "data"} -> {"name"}; {"action": "mark", "names", "stage": "test"|"release"}
+                              -> {"marked", "refused"} (마킹: mark_motions)
   GET  /api/user-motions/<name>/export  the motion's file (user_motions.export), for import elsewhere
                               (모션 만들기's requests above and the drafts' GETs: 403 for an Origin that is not this server's own, and their
                               POSTs 415 unless the body is said to be application/json: a page of another site must
@@ -320,9 +320,8 @@ API (JSON)
                               `window.AVATAR_APP = null;`: the page (catalog/viewer.html) reads it before its scripts
 
 The Mac app (AVATAR_APP=1, APP_MODE: read once, as the module is imported) leaves some features out: the 연기 group (액팅,
-채팅), the 출시 group (점검, 패키지), the 움직임 group's 모아보기 and the 점검 button of the 움직임 > 아바타 tab with the
-badges on its cards (they need Node and Chrome, the model servers or the Rust build). The page does not draw them
-(catalog/studio/main.js, checks.js) and app_blocked answers their requests, whatever the method, 404
+채팅), the 출시 group (점검, 패키지), and the 움직임 group's 모아보기 (they need Node and
+Chrome, the model servers or the Rust build). The page does not draw them (catalog/studio/main.js) and app_blocked answers their requests, whatever the method, 404
 {"error": "앱에 없는 기능입니다"} before anything else is read (APP_LEFT_OUT):
   /api/acting*            액팅 (POST /api/acting, /api/acting/write)
   /api/chat*              채팅 (POST /api/chat, /api/chat/prepare, GET /api/chat/options)
@@ -2516,7 +2515,7 @@ def reimport_save(body):
     {"name", "label", "trashId" (replace), "deleteJob" (replace: the replaced motion's pieces deleted, as 작업
     가져오기 does; null for none)}. The Lottie is read again (what the page sent of it is not taken). new: a motion of
     mine under u_<name> (its label and kind the marker's, made over the marker's motion); replace: mine of "target"
-    to the trash and this in its place, its label, kind and release mark kept. 400 for nothing changed, a target that
+    to the trash and this in its place, its label and kind kept, marked 테스트 (a change). 400 for nothing changed, a target that
     is none of mine (REIMPORT_NO_TARGET) and an "as" that is neither."""
     how = body.get("as") if isinstance(body, dict) else None
     if how not in ("new", "replace"):
@@ -2539,10 +2538,10 @@ def reimport_save(body):
         record = readable_user_motion(user_motions.USER_MOTIONS_DIR / f"{target}.json", target)
         if record is None:
             raise ValueError(REIMPORT_NO_TARGET)
-        marked = target in user_motions.release_marks()
         trash_id = user_motions.trash(target)
+        # (a change of the motion: 테스트, as any save, user_motions.save)
         user_motions.save(target, record["label"], record["kind"], dataclasses.replace(result.motion, name=target),
-                          {}, REIMPORT_REQUEST, base, release=marked)
+                          {}, REIMPORT_REQUEST, base)
     stale = [tuple(key.split("/", 1)) for key, entry in catalog_rig.load_manifest()["items"].items()
              if target in entry.get("motions", {})]
     delete_job = new_job(stale, [target], False, f"Lottie로 대체: {target}", "delete") if stale else None
@@ -3965,8 +3964,9 @@ def user_motion_action(body):
         taken (its rigged fragments were removed with the delete: they are made again like any motion's);
     {"action": "purge", "id"} -> {"purged": id}: a trashed motion removed for good;
     {"action": "import", "data": a motion file} -> {"name"}: kept under its name, or name_2... when that is taken;
-    {"action": "release", "name", "on": bool} -> {"name", "release"}: the motion put into the release (the engine
-        bundle takes it: user_motions.set_release) or taken out; one that draws a graphic of its own is refused.
+    {"action": "mark", "names": [name, ...], "stage": "test" | "release"} -> {"marked": [name], "refused": [{"name",
+        "reason"}]}: 마킹's mark of motions, the code's (user_motions.set_code_stage) and the designers' (set_release:
+        the engine bundle takes the 릴리즈 ones); one that draws a graphic of its own is refused 릴리즈, the rest go on.
     ValueError (Korean) otherwise; for a file of the trash or of the motions' folder that cannot be read a fixed sentence
     (what the file holds, which the checks quote, is never sent back)."""
     if not isinstance(body, dict):
@@ -3986,11 +3986,9 @@ def user_motion_action(body):
                                        dataclasses.replace(motion, name=name), draft["edit"], draft["request"],
                                        None if isinstance(base, str) and IMPORT_BASE.fullmatch(base) else base)
         note_saved(body["draftId"], name)  # (the 히스토리 tab's row says it was saved, and as what)
-        # a save over a motion put into the release says so: it stays in (the package holds what was saved now), or it
-        # left as the new one draws a graphic of its own (user_motions.save drops the mark then)
-        released = record.get("release") is True
-        return {**{k: record[k] for k in ("name", "label", "kind")}, **({"release": True} if released else {}),
-                **({"releaseDropped": True} if was_released and not released else {})}
+        # a save is a motion made or changed: 테스트 (user_motions.save). One that was 릴리즈 says it is no more
+        return {**{k: record[k] for k in ("name", "label", "kind")},
+                **({"releaseDropped": True} if was_released else {})}
     if action == "delete":
         name = body.get("name")
         if not user_motions.is_user_name(name):
@@ -4025,21 +4023,39 @@ def user_motion_action(body):
     if action == "import":
         with user_motions_lock:
             return {"name": user_motions.import_(body.get("data"))}
-    if action == "release":
-        name, on = body.get("name"), body.get("on")
-        if not user_motions.is_user_name(name):
-            raise ValueError("스튜디오에서 만든 모션(u_로 시작)만 릴리즈에 넣을 수 있습니다")
-        if not isinstance(on, bool):
-            raise ValueError("on은 true 또는 false여야 합니다")
-        with user_motions_lock:
+    if action == "mark":
+        return mark_motions(body.get("names"), body.get("stage"))
+    raise ValueError('action은 "save", "delete", "trashed", "restore", "purge", "import", "mark" 중 하나여야 합니다')
+
+
+def mark_motions(names, stage):
+    """마킹: motions marked 테스트 ("test") or 릴리즈 ("release") -> {"marked": [name], "refused": [{"name", "reason"}]}.
+    A name that is no motion of the code's nor a designer's file is a ValueError before anything is marked; a designer
+    motion that draws a graphic of its own is refused 릴리즈 (the engine cannot draw it yet) and the others go on."""
+    if stage not in user_motions.STAGES:
+        raise ValueError('stage는 "test" 또는 "release"여야 합니다')
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+        raise ValueError("names: 표시할 모션 이름의 목록이어야 합니다")
+    code = lottie_release.code_motion_names()
+    marked, refused = [], []
+    with user_motions_lock:
+        unknown = [n for n in names if n not in code and not (user_motions.is_user_name(n)
+                                                              and (user_motions.USER_MOTIONS_DIR / f"{n}.json").is_file())]
+        if unknown:
+            raise ValueError(f"그런 모션이 없습니다: {', '.join(unknown[:5])}")
+        for name in dict.fromkeys(names):
+            if name in code:
+                user_motions.set_code_stage(name, stage)
+                marked.append(name)
+                continue
             try:
-                user_motions.set_release(name, on)
+                user_motions.set_release(name, stage == "release")
+                marked.append(name)
             except ValueError as e:
-                if str(e) == user_motions.RELEASE_GRAPHICS or not (user_motions.USER_MOTIONS_DIR / f"{name}.json").is_file():
-                    raise
-                raise ValueError("모션 파일을 읽지 못했습니다") from None  # (as above: the file's content not echoed)
-        return {"name": name, "release": on}
-    raise ValueError('action은 "save", "delete", "trashed", "restore", "purge", "import", "release" 중 하나여야 합니다')
+                # (a file that cannot be read: what it holds, which the checks quote, is not sent back)
+                refused.append({"name": name, "reason": str(e) if str(e) == user_motions.RELEASE_GRAPHICS
+                                else user_motions.RELEASE_UNREADABLE})
+    return {"marked": marked, "refused": refused}
 
 
 def rig_package(body):

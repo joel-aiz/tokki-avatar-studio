@@ -6,8 +6,8 @@
   // ---------------------------------------------------------------- modes + toolbar
   // The Mac app (window.AVATAR_APP, from app-mode.js: the server's AVATAR_APP=1) leaves out the 연기 group (액팅, 채팅), the
   // 출시 group (점검, 패키지) and 모아보기: their buttons and a group left with none are not drawn, and setMode sends
-  // a left-out mode to 편집 (the server answers their requests 404: tools/studio_server.py's app_blocked). The 점검 button of
-  // the 아바타 tab and the badges of its cards are left out in checks.js.
+  // a left-out mode to 편집 (the server answers their requests 404: tools/studio_server.py's app_blocked). (The 아바타 tab has
+  // no 점검 of its own any more; its 마킹 stays in the app.)
   const APP_LEFT_OUT_MODES = ["acting", "chat", "check", "package", "lab"];
   if (window.AVATAR_APP) {
     APP_LEFT_OUT_MODES.forEach((m) => document.querySelector(`#modes button[data-mode="${m}"]`)?.remove());

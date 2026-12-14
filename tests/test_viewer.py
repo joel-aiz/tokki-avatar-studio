@@ -304,7 +304,7 @@ def every_tab_opens(server):
 
 def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_the_app_lacks(store, tmp_path):  # noqa: F811
     """The server run with AVATAR_APP=1 (the Mac app) tells the page so (app-mode.js): no 연기 · 출시 group, no 모아보기
-    tab, no 점검 button in the 아바타 tab nor a badge on its cards; setMode sends a left-out tab to 편집; no request of the
+    tab, no 점검 button in the 아바타 tab nor a badge on its cards (마킹 stays: it needs no Node); setMode sends a left-out tab to 편집; no request of the
     page is answered 404 (tests/viewer_app_mode.js). The studio without the variable keeps every tab (the test of every
     tab's, above)."""
     (tmp_path / "drafts").mkdir()
@@ -328,6 +328,7 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
     motion = out["motion"]
     assert motion["button"] is None and motion["badges"] == 0 and motion["cards"] > 1, motion
     assert "btn-check-motions" not in motion["filterRow"] and "btn-pick-motions" in motion["filterRow"], motion
+    assert "btn-manage-motions" in motion["filterRow"], motion
 
 
 def test_the_motion_tab_has_the_create_card_and_the_settings():
@@ -521,7 +522,7 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert got["errors"] == [], got
     assert got["gone"] == {"importButton": False, "importFile": False, "userActs": 0, "sequence": False, "manage": False,
                            "export": False}, got["gone"]
-    assert got["row"] == ["선택", "점검", "휴지통 (0)"], got["row"]  # (the row after the filters)
+    assert got["row"] == ["내보내기", "마킹", "휴지통 (0)"], got["row"]  # (the row after the filters)
     assert got["trashButtonFirst"] == "휴지통 (0)", got
     # the picked motion from the start is idle; the bar sticks to the panel's bottom
     start = got["noneYet"]
@@ -555,12 +556,13 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert idle["rigMotion"] == "idle" and idle["gen"]["text"] == "다시 생성" and not idle["gen"]["disabled"], idle
     assert idle["trash"]["disabled"] and idle["trash"]["title"] == "기본 모션은 지울 수 없습니다", idle
     assert got["editIdle"] == {"mode": "create", "base": "idle"}, got["editIdle"]
-    # 릴리즈에 넣기 / 빼기: a designer motion's, its card's badge with it; none for the code's motions
-    assert got["releaseBefore"] == {"shown": True, "text": "릴리즈에 넣기", "disabled": False, "badge": False}, got
-    assert got["released"] == {"shown": True, "text": "릴리즈에서 빼기", "disabled": False, "badge": True}, got
-    assert "릴리즈에 넣었습니다" in got["releasedToast"], got["releasedToast"]
-    assert got["releaseAfter"] == got["releaseBefore"], got["releaseAfter"]
-    assert got["idleRelease"]["shown"] is False, got["idleRelease"]
+    # 마킹: a designer motion made is 테스트, a code motion 릴리즈; marked 릴리즈 and back from the 마킹 bar
+    assert got["stageBefore"] == {"mine": "stage test", "idle": "stage release"}, got["stageBefore"]
+    assert got["manageBar"] == {"shown": True, "buttons": ["테스트", "릴리즈"], "actions": False, "manage": "마킹 끝내기",
+                               "count": "표시를 바꿀 카드를 눌러 고른 뒤 오른쪽에서 고릅니다 · 릴리즈: 서비스(엔진 패키지)에 들어갑니다 · "
+                                        "테스트: 서비스에 들어가지 않습니다"}, got
+    assert "1개를 릴리즈로 표시했습니다" in got["markedToast"], got["markedToast"]
+    assert got["stageAfter"] == "stage test", got["stageAfter"]
     # the maker holds the motion edited while no draft is shown, not played by itself; ▶ plays it
     plays = got["editPlays"]
     assert plays["held"] == {"playing": False, "paused": True, "button": "▶"}, plays
@@ -573,10 +575,10 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert got["manage"]["bar"]["shown"] is False and got["manage"]["bar"]["hidden"] is True, got["manage"]
     assert got["manage"]["del"] == {"text": "초기화", "title": "선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)"}, got["manage"]
     assert got["manage"]["buttons"] == [["생성", False], ["Lottie 내보내기", False], ["초기화", False]], got["manage"]
-    assert got["manage"]["label"] == "선택 끝내기" and got["manage"]["count"] == "카드를 눌러 고릅니다", got["manage"]
+    assert got["manage"]["label"] == "내보내기 끝내기" and got["manage"]["count"] == "카드를 눌러 고릅니다", got["manage"]
     assert got["manage"]["picked"] == {"count": "1개 선택", "gen": "생성 (1)", "export": "Lottie 내보내기 (1)",
                                        "del": "초기화 (1)"}, got["manage"]
-    assert got["manageClosed"] == {"shown": True, "label": "선택", "checked": 0}, got  # (the picks let go)
+    assert got["manageClosed"] == {"shown": True, "label": "내보내기", "checked": 0}, got  # (the picks let go)
     # the designer motion deleted while picked and in the checks: to the trash
     assert got["dialogs"][0] == "'시험 모션'(u_test)\n휴지통으로 옮깁니다. 휴지통에서 복구할 수 있고, 아이템마다 만든 조각은 지워집니다", got["dialogs"]
     deleted = got["deleted"]
@@ -638,7 +640,7 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
                              check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["opened"] == {"open": True, "gen": True, "export": True, "text": "Lottie 내보내기", "disabled": True,
-                               "gif": {"text": "GIF로 내보내기", "disabled": True}, "label": "선택 끝내기"}
+                               "gif": {"text": "GIF로 내보내기", "disabled": True}, "label": "내보내기 끝내기"}
     assert shown["picked"]["text"] == "Lottie 내보내기 (2)" and not shown["picked"]["disabled"]
     # where they went in a notice at the bottom right; pressed, the server opens that folder in the Finder and the bar goes
     assert shown["note"] == {"text": f"Lottie 2개를 저장했습니다output/{folder}클릭하면 Finder에서 엽니다✕", "bars": 1}, shown["note"]
@@ -652,7 +654,7 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
         assert written == {**shown["composed"][name], "nm": name, "meta": {"g": "avatar-studio", "avatarStudio": marker}}
         assert (marker["format"], marker["name"], marker["motion"]["name"]) == (1, name, name)
         assert (marker["kind"], marker["label"]) == catalog_rig.motion_labels()[name]
-    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "선택"
+    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "내보내기"
 
 
 def _gif_export(store, out_dir, fail="", error=""):
@@ -688,7 +690,7 @@ def test_picked_motions_are_exported_as_gifs(store, tmp_path):  # noqa: F811
             # (Pillow joins neighbouring frames that are the same, so n_frames can be under the Lottie's frames)
             assert gif.format == "GIF" and gif.width <= 400 and gif.info["loop"] == 0
             assert 2 <= gif.n_frames <= round(lottie["op"] - lottie.get("ip", 0)), (name, gif.n_frames)
-    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "선택"
+    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "내보내기"
 
 
 def test_a_motion_that_cannot_be_a_gif_is_left_out_of_the_gif_export(store, tmp_path):  # noqa: F811

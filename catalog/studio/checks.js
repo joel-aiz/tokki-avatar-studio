@@ -1,4 +1,4 @@
-// Avatar Studio (점검: a tab's own check (모션, 액팅) and the 점검 tab).
+// Avatar Studio (점검: the 액팅 tab's own check and the 점검 tab; the 모션 tab's is in the 점검 tab alone).
 // One of the studio's scripts (catalog/viewer.html loads them in order): they share one scope, so what one
 // declares at its top level the others use.
 "use strict";
@@ -8,8 +8,7 @@
   // the arm drawn in front changing the rest pose, a mouth trembling. The issues list under the buttons; one
   // picked plays its motion (or the acting) stopped at its frame.
   const CHECK_KIND = { pop: "깜빡임", jump: "급변", rest: "시작·끝 자세", arm: "몸 앞 팔", mouth: "입 떨림" };
-  let motionCheck = null, actingCheck = null;  // {key: the selection checked, result} / {script, result}
-  const selKey = (sel) => JSON.stringify(effectiveSelection(sel));
+  let actingCheck = null;  // {script, result}
   async function runCheck(body, box, status) {
     const job = await fetchJson("api/checks", { method: "POST", headers: { "Content-Type": "application/json" },
                                                 body: JSON.stringify(body) });
@@ -34,24 +33,6 @@
     box.querySelector(".close").onclick = () => { box.hidden = true; };
     box.querySelectorAll("li").forEach((li) => { li.onclick = () => pick(issues[Number(li.dataset.i)]); });
   }
-  window.studioShowMotionCheck = (result) => {  // tests: a result shown as a check's would be
-    motionCheck = { key: selKey(selection), result };
-    showChecks($("motion-check"), result, (it) => `${motionLabel(it.motion)} · ${it.frame}프레임`,
-               (it) => seekMotion(it.motion, it.frame), `모션 ${result.checked.length}개 점검`);
-    markChecks();
-  };
-  function markChecks() {  // a badge on each motion card checked for this avatar
-    if (window.AVATAR_APP) return;  // (the app has no 점검: it needs Node and Chrome)
-    const result = motionCheck && motionCheck.key === selKey(selection) ? motionCheck.result : null;
-    document.querySelectorAll("#motion-cards .card").forEach((card) => {
-      card.querySelector(".thumbwrap .check")?.remove();
-      const name = card.dataset.motion;
-      if (!result || !result.checked.includes(name)) return;
-      const n = result.issues.filter((it) => it.motion === name).length;
-      card.querySelector(".thumbwrap").insertAdjacentHTML("beforeend",
-        `<span class="check${n ? " bad" : ""}" title="점검: ${n ? `문제 ${n}개` : "문제 없음"}">${n ? `⚠ ${n}` : "✓"}</span>`);
-    });
-  }
   async function seekMotion(name, frame) {
     rigMotion = name; rigPaused = true;
     await renderMotion();
@@ -61,30 +42,6 @@
     $("scrub").value = String(Math.floor(a.currentFrame));
     $("btn-play").textContent = "▶";
   }
-  $("btn-check-motions").onclick = async () => {
-    const box = $("motion-check"), btn = $("btn-check-motions");
-    const sel = selection, key = selKey(sel);
-    const playable = Object.keys(manifest?.motions || {}).filter((n) => rigCtx.ready?.(n));
-    if (!playable.length) { toast("생성된 모션이 없습니다: 먼저 생성하세요"); return; }
-    btn.disabled = true;
-    box.hidden = false; box.classList.remove("bad");
-    const status = (text) => { box.innerHTML = `<div class="head">${esc(text)}</div>`; };
-    status("점검을 시작합니다 (모션마다 모든 프레임을 그려 봅니다: 몇 분 걸립니다)");
-    try {
-      const result = await runCheck({ kind: "motions", selection: effectiveSelection(sel), motions: playable,
-                                      label: avatarLabel() }, box, status);
-      motionCheck = { key, result };
-      if (selKey(selection) !== key) return;  // the avatar changed meanwhile
-      const skipped = (result.missing || []).length ? ` · 생성되지 않아 건너뜀 ${result.missing.length}개` : "";
-      showChecks(box, result, (it) => `${motionLabel(it.motion)} · ${it.frame}프레임`,
-                 (it) => seekMotion(it.motion, it.frame), `모션 ${result.checked.length}개 점검${skipped}`);
-      markChecks();
-      window.studioMotionCheck = result;  // tests
-    } catch (e) {
-      status("점검하지 못했습니다: " + e.message);
-    } finally { btn.disabled = false; }
-  };
-  if (window.AVATAR_APP) $("btn-check-motions").remove();  // (not drawn in the app; the badges: markChecks)
   function markBeatChecks() {
     const issues = actingCheck?.result?.issues || [];
     $("acting-beats").querySelectorAll("li").forEach((li) => {

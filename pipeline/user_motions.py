@@ -9,9 +9,12 @@ label  what the motion tab calls it: not blank, at most LABEL_MAX characters (a 
 kind   "동작" or "감정": where the motion tab lists it
 motion the Motion as motion_data writes it: every frame is in the file, so the file alone plays
 edit, request, base   what made it (the edit layer, what the designer asked, the base motion's name or None)
-release true when the designer put it into the release (the motion tab's bar: set_release): the engine bundle holds
-       it (released). Only on a motion that draws no graphic of its own (the engine cannot draw those yet); a save
-       over the file keeps it, an import too. No key when it is not released.
+release true when the designer marked it 릴리즈 (the motion tab's 마킹: set_release): the engine bundle holds it
+       (released). Only on a motion that draws no graphic of its own (the engine cannot draw those yet). No key: 테스트,
+       which every save makes it (a motion made or changed is to be tried first); an import and a restore keep it.
+
+The code's motions are 릴리즈 unless this Mac marked them 테스트 (마킹): user_motions/.marks/code.json {"test": [name]}
+(code_tests, set_code_stage). The folder is not a motion's file, so no listing below reads it.
 
 The graphics a motion draws for itself (motion_graphics) are in "motion" as the Motion keeps them. A file handed in
 (import_) must hold them as the maker leaves them, else it is refused: nothing in a file is fixed.
@@ -54,6 +57,7 @@ _TRASH_STAMP = "%Y%m%dT%H%M%S%f"
 _NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"
 RELEASE_GRAPHICS = "새 그림이 있는 모션은 아직 엔진에 넣을 수 없습니다"
 RELEASE_UNREADABLE = "모션 파일을 읽지 못했습니다"
+STAGES = ("test", "release")  # 마킹: 테스트, 릴리즈
 RELEASE_FPS = 30  # the engine's motions' (engine_bundle.MOTION_FPS: not imported here, it pulls in the whole pipeline)
 
 
@@ -107,10 +111,11 @@ def _motion_of(data):
         raise ValueError(f"모션 데이터를 읽을 수 없습니다 ({type(e).__name__}: {e})") from e
 
 
-def save(name, label, kind, motion, edit, request, base, release=None):
-    """Keep a motion as user_motions/<name>.json (replacing the one of that name, which keeps when it was made and
-    whether it is released) and give the file's record. base: the name of the motion it was made over, or None.
-    release: whether it is released, None for as the file it replaces says; never for a motion that draws."""
+def save(name, label, kind, motion, edit, request, base, release=False):
+    """Keep a motion as user_motions/<name>.json (replacing the one of that name, which keeps when it was made) and
+    give the file's record. base: the name of the motion it was made over, or None. release: whether it is 릴리즈:
+    a save is a motion made or changed, 테스트, unless the caller keeps a mark (an import, a restore); never for a
+    motion that draws."""
     _check_name(name)
     _check_fields(label, kind, edit, request, base)
     if motion.name != name:
@@ -123,8 +128,6 @@ def save(name, label, kind, motion, edit, request, base, release=None):
         created = before["created"]
     except (OSError, ValueError, KeyError, TypeError):  # not there yet, or not readable: made now
         pass
-    if release is None:
-        release = isinstance(before, dict) and before.get("release") is True
     record = {"name": name, "label": label.strip(), "kind": kind, "motion": motion_to_data(motion), "edit": edit,
               "request": request, "base": base, "created": created}
     if release is True and not motion.graphics:
@@ -206,6 +209,35 @@ def set_release(name, on):
     text = _dumps(data)
     _write_atomic(path, text)
     return json.loads(text)
+
+
+def _code_marks_path():
+    return USER_MOTIONS_DIR / ".marks" / "code.json"
+
+
+def code_tests():
+    """The names of the code's motions this Mac marked 테스트 (마킹); every other code motion is 릴리즈. A file that is
+    not there or cannot be read marks none (the code's motions stay as they were: all 릴리즈)."""
+    try:
+        data = json.loads(_code_marks_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    names = data.get("test") if isinstance(data, dict) else None
+    return {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
+
+
+def set_code_stage(name, stage):
+    """Mark a code motion 테스트 ("test") or 릴리즈 ("release") on this Mac. Whether `name` is a motion of the code is
+    the caller's to know (this module does not load the code's motions); a made one's name is refused."""
+    if not isinstance(name, str) or is_user_name(name):
+        raise ValueError(f"코드 모션의 이름이 아닙니다 ({name!r})")
+    if stage not in STAGES:
+        raise ValueError(f"표시는 {' 또는 '.join(STAGES)}여야 합니다 ({stage!r})")
+    tests = code_tests()
+    tests.discard(name)
+    if stage == "test":
+        tests.add(name)
+    _write_atomic(_code_marks_path(), _dumps({"test": sorted(tests)}))
 
 
 def released(folder=None):

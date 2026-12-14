@@ -9,7 +9,8 @@
   // composeMotion mirrors fragments.compose_layers + catalog_rig.compose.
   const FACE_PREFIXES = ["faceexpression001-", "faceexpression002-", "faceexpression003-", "faceexpression004-"];  // faces the rig's effects are fitted to (인상 1-4)
   const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
-  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;  // rigEditing: 선택 (cards picked with checkboxes)
+  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;  // rigEditing: 내보내기 or 마킹 (cards picked with checkboxes)
+  let rigManaging = false;  // 마킹: the picked cards are marked 테스트 / 릴리즈
   let rigJob = null, rigToken = 0, rigPaused = false;
   const jsonCache = new Map();
 
@@ -456,7 +457,11 @@
       frame.className = "frame mini";
       wrap.appendChild(frame);
       if (!playable) wrap.insertAdjacentHTML("beforeend", `<span class="need">생성 필요</span>`);
-      if (info.release) wrap.insertAdjacentHTML("beforeend", `<span class="release" title="앱 엔진 패키지에 들어갑니다">릴리즈</span>`);
+      // 마킹's mark (catalog_rig.store_info "stage"): 릴리즈 goes into the engine package and the 릴리즈 tab, 테스트 does not
+      const stage = info.stage === "release" ? "release" : "test";
+      wrap.insertAdjacentHTML("beforeend", stage === "release"
+        ? `<span class="stage release" title="릴리즈: 서비스에 쓰입니다(릴리즈 탭, 엔진 패키지)">릴리즈</span>`
+        : `<span class="stage test" title="테스트: 서비스에 쓰이지 않습니다. 마킹에서 릴리즈로 바꿉니다">테스트</span>`);
       const pick = document.createElement("label");
       pick.className = "pick";
       pick.title = "선택";
@@ -494,7 +499,6 @@
       `<div class="name">새 모션 만들기</div><div class="dur">말로 부탁해 만듭니다</div>`;
     add.onclick = openCreate;
     cards.replaceChildren(add, ...built.map((b) => b.card));
-    markChecks();
     for (const b of built.filter((x) => !x.playable)) drawAvatar(b.frame, sel, { emoji: false });  // the still combination
     for (const b of built.filter((x) => x.playable)) {  // one after another: fetch + compose + a still (or playing) thumbnail
       const { data, background } = await composeMotion(sel, b.name);
@@ -628,11 +632,19 @@
     $("speed").onchange();
   });
   $("loop").onchange = () => { const a = currentPlayer(); if (a) a.loop = $("loop").checked; };
-  // 선택: the cards picked with checkboxes, the bar over them doing it to the picked ones (생성, Lottie 내보내기, 초기화)
-  function setPicking(on) {
+  // 선택: the cards picked with checkboxes, the bar over them doing it to the picked ones (생성, Lottie 내보내기, 초기화).
+  // 마킹 picks them the same way, its bar marking them 테스트 or 릴리즈 (markMotions). One of the two at a time.
+  const PICK_ONLY = ["btn-gen-picked", "btn-export-picked", "btn-export-picked-gif", "btn-release-picked", "btn-del-picked"];
+  const MANAGE_ONLY = ["btn-mark-test", "btn-mark-release"];
+  function setPicking(on, manage = false) {
     rigEditing = on;
-    $("btn-pick-motions").textContent = on ? "선택 끝내기" : "선택";
-    $("btn-pick-motions").setAttribute("aria-pressed", String(on));
+    rigManaging = on && manage;
+    $("btn-pick-motions").textContent = on && !manage ? "내보내기 끝내기" : "내보내기";
+    $("btn-pick-motions").setAttribute("aria-pressed", String(on && !manage));
+    $("btn-manage-motions").textContent = rigManaging ? "마킹 끝내기" : "마킹";
+    $("btn-manage-motions").setAttribute("aria-pressed", String(rigManaging));
+    PICK_ONLY.forEach((id) => { $(id).hidden = rigManaging; });
+    MANAGE_ONLY.forEach((id) => { $(id).hidden = !rigManaging; });
     $("motion-edit-bar").hidden = !rigEditing;
     $("motion-cards").classList.toggle("editing", rigEditing);
     renderMotionActions();  // (the bar gives way while motions are picked)
@@ -646,7 +658,8 @@
     }
     updatePickButtons();
   }
-  $("btn-pick-motions").onclick = () => setPicking(!rigEditing);
+  $("btn-pick-motions").onclick = () => setPicking(!(rigEditing && !rigManaging));
+  $("btn-manage-motions").onclick = () => setPicking(!rigManaging, true);
 
   // ---------------------------------------------------------------- the picked motion's bar, and the 휴지통
   // The bar under the cards (편집 / 삭제 / 생성 of the picked motion, any card, also one not generated yet). Hidden while
@@ -662,14 +675,6 @@
     const trash = $("btn-motion-trash");
     trash.disabled = !mine;  // (the motions of the code are not deleted)
     trash.title = mine ? "휴지통으로 옮깁니다. 휴지통에서 복구할 수 있습니다" : "기본 모션은 지울 수 없습니다";
-    // 릴리즈에 넣기 / 빼기 (a designer motion's alone): the engine bundle the 패키지 tab makes holds it; one that draws a
-    // graphic of its own cannot go in yet (the engine does not draw those)
-    const info = manifest.motions[name], release = $("btn-motion-release");
-    release.hidden = !mine;
-    release.textContent = info.release ? "릴리즈에서 빼기" : "릴리즈에 넣기";
-    release.disabled = !info.release && !!info.graphics;
-    release.title = release.disabled ? "새 그림이 있는 모션은 아직 엔진에 넣을 수 없습니다"
-      : info.release ? "앱 엔진 패키지에서 이 모션을 뺍니다" : "앱 엔진 패키지에 이 모션을 넣습니다(패키지 탭에서 만들 때)";
     const gen = $("btn-motion-gen");
     gen.textContent = made ? "다시 생성" : "생성";
     gen.disabled = !rigCtx.faceOk || !!rigCtx.busy;
@@ -683,7 +688,6 @@
   $("btn-motion-edit").onclick = () => editMotion(rigMotion);
   $("btn-motion-gen").onclick = () => startJob({ motions: [rigMotion], force: true });
   $("btn-motion-trash").onclick = () => trashMotion(rigMotion);
-  $("btn-motion-release").onclick = () => releaseMotion(rigMotion);
 
   const userMotionsPost = (body) => fetchJson("api/user-motions", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -705,16 +709,23 @@
     if (mode === "motion") renderMotion();
   }
 
-  // 릴리즈에 넣기 / 빼기: the motion's file marked (or not) for the engine bundle; the cards drawn again with the badge
-  async function releaseMotion(name) {
-    if (!isUserMotion(name)) return;
-    const on = !manifest.motions[name]?.release, what = `'${motionLabel(name)}'`;
-    try { await userMotionsPost({ action: "release", name, on }); }
-    catch (e) { toast("바꾸지 못했습니다: " + e.message); return; }
+  // 마킹: the picked motions marked 테스트 or 릴리즈 (the server's mark_motions); the cards drawn again with their badges.
+  // A designer motion that draws a graphic of its own is refused 릴리즈 (the engine cannot draw it yet): the toast says so
+  async function markMotions(stage) {
+    const names = [...rigChecked];
+    if (!names.length) return;
+    const word = stage === "release" ? "릴리즈" : "테스트";
+    let got;
+    try { got = await userMotionsPost({ action: "mark", names, stage }); }
+    catch (e) { toast("표시하지 못했습니다: " + e.message); return; }
     try { await refreshManifest(); } catch { /* keep the old one */ }
-    toast(`${what}을 릴리즈${on ? "에 넣었습니다" : "에서 뺐습니다"}`);
+    const refused = got.refused || [];
+    toast(`${got.marked.length}개를 ${word}로 표시했습니다` +
+          (refused.length ? ` · ${refused.length}개는 못 함: ${motionLabel(refused[0].name)} — ${refused[0].reason}` : ""));
     if (mode === "motion") renderMotion();
   }
+  $("btn-mark-test").onclick = () => markMotions("test");
+  $("btn-mark-release").onclick = () => markMotions("release");
 
   // 휴지통 (n) on the filter row: the count (asked of the server when the tab first draws and after each change), and the
   // list of the deleted designer motions under the row. The server's words go in as text only.

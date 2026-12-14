@@ -1407,9 +1407,8 @@
     Object.assign(d, { savedAs: saved.name, label: saved.label, kind: saved.kind });
     try { await refreshManifest(); } catch { /* the list shows it next time */ }
     if (mode === "create") { renderCreateBase(); renderCreateHistory(); }
-    // (a save over a motion put into the release: the server says whether it stays in the app engine's package)
-    const release = saved.release ? " · 릴리즈에 들어 있는 모션이라 앱 엔진 패키지에 이 내용이 들어갑니다"
-      : saved.releaseDropped ? " · 새 그림이 있어 릴리즈에서 빠졌습니다" : "";
+    // (a save is a motion made or changed: 테스트. One that was 릴리즈 says it is no more: 마킹 marks it again)
+    const release = saved.releaseDropped ? " · 고친 모션이라 릴리즈에서 테스트로 바뀌었습니다(마킹에서 다시 릴리즈로 표시합니다)" : "";
     toast(`'${saved.label}'(${saved.name})을 저장했습니다. 모션 목록에서 생성하면 재생됩니다${release}`);
   }
   $("btn-create-save").onclick = saveDraft;

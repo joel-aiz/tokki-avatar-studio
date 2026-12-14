@@ -174,8 +174,9 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 
 - 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`에는
   들어가지 않는다. `catalog_rig.all_motions()`만 스튜디오 모션 탭과 리깅 작업에 더해 준다. 시험이나 도구가 이 폴더를 보게 만들지 않는다
-  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로). 엔진 묶음(패키지 탭, `engine_bundle.py --all`)에는 모션 탭에서 「릴리즈에 넣기」를 한 것 중
-  새 그림이 없는 것만 들어간다(파일의 `"release": true`, `user_motions.released`). 엔진 기준 파일은 `tests/fixtures/user_motions/`
+  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로). 엔진 묶음(패키지 탭, `engine_bundle.py --all`)에는 모션 탭 「마킹」에서 릴리즈로 표시한 것 중
+  새 그림이 없는 것만 들어간다(파일의 `"release": true`, `user_motions.released`). 새로 만들거나 고친 모션은 테스트가 된다. 코드 모션은 처음에 모두 릴리즈이고,
+  테스트로 바꾼 것만 `user_motions/.marks/code.json`에 남아 묶음에서 빠진다. 엔진 기준 파일은 `tests/fixtures/user_motions/`
   (`tools/user_motion_fixtures.py`로 만듦)만 읽는다.
 - 모션 탭은 카드를 누르면(만들지 않은 것도) 아래 바에 편집·삭제·생성이 뜬다. 디자이너 모션의 삭제는 `user_motions/.trash/`로 옮길 뿐이고 「휴지통」에서 복구·영구 삭제한다. 코드 모션은 지울 수 없다(단추가 막히고 서버는 400).
 - AI는 모션 데이터(편집 층)만 만든다. 코드를 실행하지 않고, 받은 것은 `clean_edit`을 거쳐야 `build`에 넣는다. 새 그림은 편집 층의 `graphics`(도형·키 숫자 데이터)로만

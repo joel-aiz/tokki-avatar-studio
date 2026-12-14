@@ -12,8 +12,9 @@ usage: .venv/bin/python pipeline/engine_bundle.py                    (the test b
        .venv/bin/python pipeline/engine_bundle.py --items top/top003 hair/hair001 [--out DIR]
        ... --all/--items [--motions NAME ...]   (the code's motions written whole: motions/<name>.json; default
                                                  every code motion, none with a bare --motions)
-With --all/--items the designer motions of this Mac put into the release (user_motions.released) go in too, as the
-user's (motions/u_<name>.json); the test bundle takes the ones of tests/fixtures/user_motions alone (USER_FIXTURES).
+With --all/--items the designer motions of this Mac marked 릴리즈 (user_motions.released) go in too, as the
+user's (motions/u_<name>.json), and the code's motions it marked 테스트 stay out (user_motions.code_tests: the motion
+tab's 마킹); the test bundle takes every code motion and the ones of tests/fixtures/user_motions alone (USER_FIXTURES).
 """
 import argparse
 import copy
@@ -2402,7 +2403,7 @@ def main():
     ap.add_argument("--items", nargs="+", metavar="SLOT/ITEM", help="the bundle of these items (and the base) alone")
     ap.add_argument("--motions", nargs="*", metavar="NAME", default=None,
                     help=f"the code's motions written whole with --all/--items (default: every code motion, "
-                         f"{len(CODE_MOTIONS)}; none with a bare --motions). This picks the code's alone: the designer "
+                         f"{len(CODE_MOTIONS)}, but the ones this Mac marked 테스트; none with a bare --motions). This picks the code's alone: the designer "
                          f"motions put into the release always go in (user_motions.released)")
     args = ap.parse_args()
     note_reads()
@@ -2413,7 +2414,9 @@ def main():
         if unknown:
             ap.error(f"not in the catalog: {' '.join(unknown)}")
         keys = known if args.all else ["base/-"] + [k for k in args.items if k != "base/-"]
-        motions = CODE_MOTIONS if args.motions is None else tuple(args.motions)
+        # (by default the code's motions this Mac has not marked 테스트 on the motion tab's 마킹: user_motions.code_tests)
+        tests = user_motions.code_tests()
+        motions = tuple(n for n in CODE_MOTIONS if n not in tests) if args.motions is None else tuple(args.motions)
         try:
             for name in motions:
                 code_motion(name)
