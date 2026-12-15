@@ -105,8 +105,8 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
   범위를 넘는 키는 범위 끝으로 잘린다. 새 모션은 처음부터 범위 안의 각도로 만든다. 범위를 넘는 값을 넣고 자동으로 잘리게 두지 않는다.
 - 저장되는 모션의 다리 각도는 모든 치마·코트에서 다리가 옷 밖으로 나오지 않아야 한다(아이템마다 따로 구워져 조합별로
   줄일 수 없다). 다리 모션을 만들거나 고치면 `tools/outfit_check.py`의 "옷 밖으로 나온 다리"로 확인한다.
-- 팔꿈치·엉덩이·무릎의 범위는 `catalog/joint_rules.json`에 있다(리깅 탭 「각도 룰」에서 미리 보고 「저장」하면 이 파일을 쓰고 서버가 다시 켜진다).
-  저장한 뒤 다시 만들 것(모션 조각, 엔진 기준 파일)은 리깅 탭 「반영 → 다시 만들 것」이 보인다. 파츠 v2의 관절 범위는 리깅 테스트 「각도 룰」(`tools/pose_rig_lab/joint_rules_v2.json`, 기본 자세에서 돌린 양)로 따로다.
+- 팔꿈치·엉덩이·무릎의 범위는 `catalog/joint_rules.json`에 있다(리깅 탭 「관절 허용 범위」에서 미리 보고 「저장」하면 이 파일을 쓰고 서버가 다시 켜진다).
+  저장한 뒤 다시 만들 것(모션 조각, 엔진 기준 파일)은 리깅 탭 「점검·적용 → 업데이트 필요」가 보인다. 파츠 v2의 관절 범위는 리깅 테스트 「관절 허용 범위」(`tools/pose_rig_lab/joint_rules_v2.json`, 기본 자세에서 돌린 양)로 따로다.
   규칙을 바꾸면 리깅 탭의 팔·손, 다리 탭에서 대표 아바타(바지·치마·원피스·로브)로 보고, 엔진과 파이프라인 그림이 같은지
   (`tests/test_viewer.py`의 `test_the_rig_engine_draws_what_the_pipeline_draws`) 확인한다.
 
@@ -132,7 +132,7 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 
 ## 파츠 v2 조각 고치기
 
-리깅 테스트(상단 파츠 v2 → 리깅 탭, 메뉴 「의상별 조정 → 조각 수정」)의 「조각 수정」 카드에서 v2 옷의 조각을 점 편집하거나 디자이너 SVG로 바꾼다(`tools/pose_rig_lab/parts_edit.js`,
+리깅 테스트(상단 파츠 v2 → 리깅 탭, 메뉴 「세부 조정 → 조각 수정」)의 「조각 수정」 카드에서 v2 옷의 조각을 점 편집하거나 디자이너 SVG로 바꾼다(`tools/pose_rig_lab/parts_edit.js`,
 저장은 `tools/pose_rig_lab/part_overrides.json`, `PUT /api/rig-test/parts`). 고치기 전에 `docs/parts-v2.md`의 「조각 고치기」를 읽는다.
 `page.html`이나 `parts_edit.js`를 고치면 `tools/pose_rig_lab/build.py --page-only`로 페이지를 다시 만든다.
 바꾸거나 고친 조각은 「Claude 검사」(`pipeline/part_check.py`, AI 작업 큐 `partcheck`)가 리포트 카드와 수정 제안을 준다. AI의 수정 제안은 숫자 데이터(옮기기·크기·색·되돌리기·

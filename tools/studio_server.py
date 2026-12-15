@@ -68,7 +68,7 @@ API (JSON)
                               409 meanwhile; run_part_check): the 조각 card's piece checked by Claude, its result
                               {"report": {verdict, summary, issues: [{severity, title, detail, fix}]}, "dropped", "usage"}
                               (pipeline/part_check.py). Not in the app
-  GET  /api/rig-test/rules    {"saved": {bone: [lo, hi]} | null, "canSave": bool}: the 리깅 테스트's 각도 룰 (파츠 v2's
+  GET  /api/rig-test/rules    {"saved": {bone: [lo, hi]} | null, "canSave": bool}: the 리깅 테스트's 관절 허용 범위 (파츠 v2's
                               joints' ranges, degrees from the rest pose, tools/pose_rig_lab/joint_rules_v2.json; null:
                               none saved, every joint free)
   PUT  /api/rig-test/rules    {"rules": {bone: [lo, hi]} | null} -> written there (null or {} takes the file's rules away);
@@ -353,7 +353,7 @@ Chrome, the model servers or the Rust build). The page does not draw them (catal
   /api/chat*              채팅 (POST /api/chat, /api/chat/prepare, GET /api/chat/options)
   /api/models             the model servers' addresses, which 액팅 and 채팅 show and nothing else asks
   POST /api/joint-rules   {foldL, raiseL, raiseR, foldR, hipOut, hipIn, knee} (degrees: joint_rules.EDITABLE) -> the
-                              리깅 tab's 각도 룰 written to catalog/joint_rules.json and the server run again (restart) to
+                              리깅 tab's 관절 허용 범위 written to catalog/joint_rules.json and the server run again (restart) to
                               read them; 400 for a value out of range, 409 while a job goes. Not in the app (its bundle's file)
   POST /api/models/acting {"model", "adapter"?} -> 202: the acting model loading on a llama-server this studio starts
                               (액팅 · 채팅 「엔진 불러오기」, tools/model_loader.py; GET /api/models "load" says how it went);
@@ -4470,7 +4470,7 @@ def save_hip_width(body):
     return saved
 
 
-# the 리깅 테스트's 각도 룰: each v2 joint's range, degrees turned from the rest pose (기본 대기), as the page saves it (② 공통 규칙). Read by
+# the 리깅 테스트's 관절 허용 범위: each v2 joint's range, degrees turned from the rest pose (기본 대기), as the page saves it (② 공통 규칙). Read by
 # the page only, for now: the v2 port to the pipeline and the engine will read this file (docs/parts-v2.md)
 JOINT_RULES_V2 = ROOT / "tools" / "pose_rig_lab" / "joint_rules_v2.json"  # (the app only reads it, as HIP_WIDTHS)
 RULE_BONES_V2 = ("torso", "head", "upperL", "foreL", "upperR", "foreR", "thighL", "calfL", "thighR", "calfR")
@@ -5586,7 +5586,7 @@ class Handler(SimpleHTTPRequestHandler):
             if self.path == "/api/export/data":
                 answer, status = start_data_export(body)
                 return self.send_json(answer, status)
-            if self.path == "/api/joint-rules":  # (리깅 tab 각도 룰: a git file written, the server run again)
+            if self.path == "/api/joint-rules":  # (리깅 tab 관절 허용 범위: a git file written, the server run again)
                 if jobs_going():
                     return self.send_json({"error": JOBS_GOING}, HTTPStatus.CONFLICT)
                 import joint_rules
@@ -5776,7 +5776,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(save_hip_width(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
-        if path == "/api/rig-test/rules":  # (the 리깅 테스트's 각도 룰: a git file, as the hips)
+        if path == "/api/rig-test/rules":  # (the 리깅 테스트's 관절 허용 범위: a git file, as the hips)
             if APP_MODE:
                 return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
             refused = self.foreign_origin()

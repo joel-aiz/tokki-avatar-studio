@@ -36,6 +36,41 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     r.waist = PARTS_V2.find((it) => it.id === 'bottom/bottom002').pelvisRows[0][0];
     return r;
   });
+  // 보기 옵션: the three checkboxes in a list opened by the button beside 크게 보기 (none left in 뼈대)
+  out.view = { closed: await p.$eval('#viewOpts', (e) => e.hidden) };
+  await p.click('#btnViewOpts');
+  out.view.open = await p.evaluate(() => {
+    const box = document.getElementById('viewOpts'), frame = document.querySelector('.lab-frame').getBoundingClientRect();
+    const r = box.getBoundingClientRect(), v = document.getElementById('btnViewOpts').getBoundingClientRect(), z = document.getElementById('btnZoom').getBoundingClientRect();
+    return { shown: !box.hidden, inFrame: r.left >= frame.left && r.right <= frame.right + 1 && r.bottom <= frame.bottom,
+             beside: Math.abs(v.top - z.top) < 1 && v.right < z.left, labels: [...box.querySelectorAll('label')].map((l) => l.textContent.trim()),
+             inRigPane: document.querySelectorAll('section[data-pane="rig"] input[type=checkbox]').length };
+  });
+  const before = await p.$eval('#rig', (e) => e.innerHTML.length);
+  await p.click('#showBones');
+  out.view.bones = { drawn: (await p.$eval('#rig', (e) => e.innerHTML.length)) > before, on: await p.$eval('#btnViewOpts', (b) => b.classList.contains('on')),
+                     stillOpen: await p.$eval('#viewOpts', (e) => !e.hidden) };
+  await p.keyboard.press('Escape');
+  out.view.escClosed = await p.$eval('#viewOpts', (e) => e.hidden);
+  await p.click('#showBones').catch(() => {});  // (hidden: not clickable; turned off through the list again below)
+  await p.click('#btnViewOpts'); await p.click('#showBones'); await p.mouse.click(5, 5);
+  out.view.outsideClosed = await p.$eval('#viewOpts', (e) => e.hidden);
+  out.view.offAgain = await p.$eval('#btnViewOpts', (b) => !b.classList.contains('on'));
+  // 포즈 with 관절 각도 under it: no 관절 각도 menu; a pose picked sets the sliders to its angles
+  await p.click('#labNav button[data-pane="pose"]');
+  out.pose = await p.evaluate(() => {
+    const pane = document.querySelector('section[data-pane="pose"]');
+    const b = [...document.querySelectorAll('#poseBtns button')].find((x) => x.dataset.p === '동작03'); b.click();
+    const want = POSES['동작03'].angles.upperR, s = document.getElementById('s_upperR');
+    return { menu: [...document.querySelectorAll('#labNav button')].map((x) => x.textContent),
+             groups: [...document.querySelectorAll('#labNav .group')].map((x) => x.textContent), inPose: pane.contains(document.getElementById('sliders')),
+             shown: !pane.hidden && document.getElementById('sliders').getBoundingClientRect().height > 0,
+             set: Math.abs(+s.value - Math.max(+s.min, Math.min(+s.max, want))) < 0.6 };
+  });
+  // 관절 어긋남: the red numbers (past 2 px) said under the table
+  await p.click('#labNav button[data-pane="gaps"]');
+  out.gaps = await p.evaluate(() => ({ red: document.querySelectorAll('#gaps td.warn').length,
+    note: document.querySelector('#gaps .gaps-note')?.textContent || '' }));
   process.stdout.write(JSON.stringify(out));
   await b.close();
 })().catch((e) => { process.stderr.write(String(e.stack || e)); process.exit(1); });

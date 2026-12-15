@@ -45,10 +45,10 @@
   * { box-sizing: border-box; }
   /* the arrow drawn in, clear of the right edge (the native one sat against it) */
   /* a dropdown, one look everywhere: a select, or a button opening a list (.dd: 카탈로그, 파츠, 작업, 고칠 범위). Its chevron
-     (studio/icons/dropdown.svg, 8 × 5) drawn 10px in from the right, 30px kept for it; the text as the control's own (no ▾ in it) */
+     (studio/icons/dropdown.svg, 8 × 5) drawn 10px in from the right, 24px kept for it (6px between the text and it); the text as the control's own (no ▾ in it) */
   :root { --dd-arrow: url("studio/icons/dropdown.svg"); }  /* (8 × 5, the one graphic every dropdown uses) */
   select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-           padding: 5px 30px 5px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
+           padding: 5px 24px 5px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
   select, button.dd { background-image: var(--dd-arrow); background-repeat: no-repeat; background-position: right 10px center; background-size: 8px 5px; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 2px; align-items: center; flex-wrap: wrap; }
@@ -479,7 +479,7 @@
   header .header-actions { display: flex; gap: 2px; align-items: center; }
   /* the header's buttons (카탈로그, ⚠, 파츠 ▾, 작업 ▾, 설정): one size, centred on the title's line with the version text */
   .catalog-menu > button, .parts-menu > button, .work-menu > button, header .header-actions > button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
-  button.dd, .catalog-menu > button.dd, .parts-menu > button.dd, .work-menu > button.dd { padding-right: 30px; }
+  button.dd, .catalog-menu > button.dd, .parts-menu > button.dd, .work-menu > button.dd { padding-right: 24px; }
   /* the catalog menu beside the version (catalogs.js): its button, what it is doing, and the list it opens */
   .catalog-menu { position: relative; display: flex; gap: 2px; align-items: center; margin-left: 4px; }
   /* 파츠 ▾ (main.js setParts): beside the catalog menu, one check on the parts system picked */
@@ -638,7 +638,7 @@
   /* 고칠 범위: the list's button and, open, the list under it (over what follows); 사용자 설정 beside it */
   .create-scope-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .create-scope-drop { position: relative; flex: 1; min-width: 160px; }
-  .create-scope-toggle { width: 100%; text-align: left; font-size: 12.5px; padding: 4px 30px 4px 10px; display: flex; gap: 6px; }
+  .create-scope-toggle { width: 100%; text-align: left; font-size: 12.5px; padding: 4px 24px 4px 10px; display: flex; gap: 6px; }
   .create-scope-summary { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .create-scope-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column;
                        background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; padding: 6px;
@@ -780,14 +780,15 @@
   .rig-summary .empty { background: none; color: var(--muted); padding: 2px 0; }
   .rig-main { display: grid; grid-template-columns: 120px 1fr; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; min-height: 420px; }
   .rig-nav { display: flex; flex-direction: column; gap: 2px; }
-  .rig-nav button { text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; color: var(--muted); font-weight: 600; }
-  .rig-nav button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); }
+  /* the menu's groups told apart: each group's title dark and bold over a line (the first none), its items lighter and set in */
+  .rig-nav button { text-align: left; border: 0; background: none; padding: 7px 10px 7px 16px; border-radius: 8px; color: var(--muted); font-weight: 500; }
+  .rig-nav button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
   .rig-nav button i { font-style: normal; color: var(--accent); margin-left: 4px; }
   /* the menu's groups (RIG_NAV, the 리깅 테스트's the same): a small title each, 얼굴's tabs folded under it */
-  .rig-nav-group { font-size: 11.5px; color: var(--muted); padding: 10px 10px 2px; }
-  .rig-nav-group:first-child { padding-top: 0; }
+  .rig-nav-group { font-size: 12px; font-weight: 700; color: var(--fg); padding: 12px 10px 4px; margin-top: 8px; border-top: 1px solid var(--line); }
+  .rig-nav-group:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
   .rig-nav button.rig-nav-fold { font-weight: 500; }
-  .rig-nav button.rig-nav-sub { padding-left: 20px; }
+  .rig-nav button.rig-nav-sub { padding-left: 26px; }
   .rig-nav button[hidden] { display: none; }
   .rig-reflect-row { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; justify-items: start; font-size: 13px; }
   .rig-reflect-row:first-child { border-top: 0; padding-top: 0; }
@@ -1205,7 +1206,7 @@
           <button type="button" data-target="edit" aria-pressed="true" title="편집에서 조합한 아바타 그대로 리깅을 봅니다">편집 조합</button>
           <button type="button" data-target="bare" aria-pressed="false" title="편집에서 조합한 아바타의 옷(상의·하의·세트·신발·양말·스페셜 아이템)을 벗긴 맨몸으로 리깅을 봅니다. 헤어·얼굴·액세서리는 그대로입니다">기본 의상</button>
         </div>
-        <span class="rig-target-label">포즈</span>
+        <span class="rig-target-label">자세</span>
         <button type="button" class="primary" id="btn-rig-play" title="쉬는 얼굴에서 포즈로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
         <button type="button" id="btn-rig-reset">초기화</button>
         <span class="note" id="rig-status" style="margin:0" hidden></span>

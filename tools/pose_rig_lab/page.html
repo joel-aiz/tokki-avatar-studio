@@ -14,11 +14,11 @@
   svg.view { width: 480px; height: 672px; display: block; border-radius: 8px; }
   button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; margin: 2px; }
   button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
-  /* a dropdown as the studio's (viewer.html select, button.dd): its chevron (catalog/studio/icons/dropdown.svg, 8 × 5) 10px in from the right, 30px kept for it */
+  /* a dropdown as the studio's (viewer.html select, button.dd): its chevron (catalog/studio/icons/dropdown.svg, 8 × 5) 10px in from the right, 24px kept for it (6px from the text) */
   select { font: inherit; font-size: 13px; color: var(--fg); background: var(--panel) url("../studio/icons/dropdown.svg") no-repeat right 10px center / 8px 5px;
-           border: 1px solid var(--line); border-radius: 8px; padding: 4px 30px 4px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
+           border: 1px solid var(--line); border-radius: 8px; padding: 4px 24px 4px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
   /* the 리깅 tab's frame, as 파츠 v1's (viewer.html .rig-bar, .rig-main): a bar, the drawing, the menu in the work's groups
-     (① 움직여 보기, ② 공통 규칙, ③ 의상별 조정, and ④ 점검) and the pane of the item picked */
+     (① 움직임, ② 공통 규칙, ③ 세부 조정, and ④ 점검·적용) and the pane of the item picked */
   /* as the studio's (viewer.html .layout, .frame, .player, .rig-bar): the preview column 280~360px (480px 크게 보기, the
      size this page drew at before; kept in this browser with the studio's, studio.rig.zoom), the bar and the menu right */
   .lab-main { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; align-items: start; }
@@ -32,6 +32,13 @@
   .zoom-btn { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; margin: 0; border-radius: 8px;
               font-size: 15px; line-height: 1; color: var(--muted); background: rgba(255, 255, 255, .9); }
   .zoom-btn[aria-pressed="true"] { color: var(--accent); }
+  /* 보기 옵션: left of 크게 보기, its list opening above the two buttons */
+  .view-btn { right: 48px; }
+  .view-btn[aria-expanded="true"], .view-btn.on { color: var(--accent); }
+  .view-opts { position: absolute; right: 8px; bottom: 50px; z-index: 2; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+               background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .08); font-size: 13px; }
+  .view-opts[hidden] { display: none; }
+  .view-opts label { display: flex; gap: 6px; align-items: center; white-space: nowrap; cursor: pointer; }
   .player-wrap { display: flex; flex-direction: column; gap: 6px; width: 100%; }
   .player { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; width: 100%; min-width: 0; box-sizing: border-box;
             border: 1px solid var(--line); border-radius: 16px; padding: 6px; }
@@ -68,10 +75,33 @@
   .lab-menu { flex: 1; min-width: 0; display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; background: var(--panel);
               border: 1px solid var(--line); border-radius: 14px; padding: 12px; min-height: 420px; }
   .lab-nav { display: flex; flex-direction: column; gap: 2px; }
-  .lab-nav .group { font-size: 11.5px; color: var(--muted); padding: 10px 10px 2px; }
-  .lab-nav .group:first-child { padding-top: 0; }
-  .lab-nav button { text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; color: var(--muted); font-weight: 600; margin: 0; }
-  .lab-nav button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); }
+  /* 얼굴's 방향 card, as the face lab's (tools/face_turn_lab/page.html) word for word, kept to .face-card */
+  .face-card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px 16px; width: max-content; }
+  .face-card h3 { font-size: 14px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .face-card button { font: inherit; padding: 4px 12px; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; margin: 0; }
+  .face-card label.s { display: grid; grid-template-columns: 1fr 70px 36px; align-items: center; gap: 8px; margin: 6px 0; width: 180px; font-size: 12px; }
+  .face-card output { text-align: right; font-variant-numeric: tabular-nums; }
+  .face-card .joys { display: flex; gap: 16px; }
+  .face-card .joy { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 180px; }
+  .face-card .joy-pad { position: relative; width: 150px; height: 150px; border-radius: 50%; background: #f1f1f1; border: 1px solid #ddd;
+             touch-action: none; cursor: grab; }
+  .face-card .joy-pad::before, .face-card .joy-pad::after { content: ""; position: absolute; background: #ddd; }
+  .face-card .joy-pad::before { left: 50%; top: 10px; bottom: 10px; width: 1px; }
+  .face-card .joy-pad::after { top: 50%; left: 10px; right: 10px; height: 1px; }
+  .face-card .joy-pad.drag { cursor: grabbing; }
+  .face-card .joy-knob { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: #ff3fcc;
+              box-shadow: 0 2px 8px rgba(0,0,0,.25); left: 50%; top: 50%; z-index: 1; }
+  .face-card .joy-end { position: absolute; color: #999; font-size: 11px; }
+  .face-card .joy-end.up { top: 4px; left: 50%; transform: translateX(-50%); }
+  .face-card .joy-end.down { bottom: 4px; left: 50%; transform: translateX(-50%); }
+  .face-card .joy-end.left { left: 6px; top: 50%; transform: translateY(-50%); }
+  .face-card .joy-end.right { right: 6px; top: 50%; transform: translateY(-50%); }
+  .pose-sub { margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+  /* the groups told apart as the studio's (viewer.html .rig-nav-group): a dark bold title over a line, the items lighter and set in */
+  .lab-nav .group { font-size: 12px; font-weight: 700; color: var(--fg); padding: 12px 10px 4px; margin-top: 8px; border-top: 1px solid var(--line); }
+  .lab-nav .group:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
+  .lab-nav button { text-align: left; border: 0; background: none; padding: 7px 10px 7px 16px; border-radius: 8px; color: var(--muted); font-weight: 500; margin: 0; }
+  .lab-nav button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
   .lab-pane { min-width: 0; }
   .lab-pane > section[hidden] { display: none; }
   .lab-pane h3 { margin: 2px 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
@@ -111,6 +141,7 @@
   table.gaps { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
   table.gaps td, table.gaps th { padding: 2px 6px; text-align: right; border-bottom: 1px solid #eee; }
   table.gaps th:first-child, table.gaps td:first-child { text-align: left; }
+  .gaps-note { max-width: 560px; line-height: 1.55; margin-top: 8px; }
   .warn { color: #c0392b; font-weight: 600; }
   /* 모아보기 (?view=grid): the v2 outfits in the poses picked, two outfits a row */
   body.grid-view > .lab-main { display: none; }
@@ -131,6 +162,13 @@
     <h3 id="stageTitle">리그 (뼈대로 그림)</h3>
     <div class="lab-frame">
       <svg id="rig" class="view" viewBox="0 0 200 280"></svg>
+      <!-- 보기 옵션 (once in 뼈대): the bones, the designer's pose over it, the joints' offsets; beside 크게 보기 -->
+      <button type="button" class="zoom-btn view-btn" id="btnViewOpts" aria-expanded="false" aria-controls="viewOpts" title="보기 옵션"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <div class="view-opts" id="viewOpts" role="group" aria-label="보기 옵션" hidden>
+        <label><input id="showBones" type="checkbox"> 뼈대·관절 표시</label>
+        <label title="자세를 고르면 디자이너의 원본 동작 파일을 반투명하게 겹칩니다"><input id="ghost" type="checkbox"> 원본 자세 겹쳐 보기</label>
+        <label title="관절 자리에서 디자이너가 옮긴 만큼을 포함합니다. 끄면 각도만으로 만든 자세를 봅니다"><input id="useOffsets" type="checkbox" checked> 관절 오프셋 포함</label>
+      </div>
       <button type="button" class="zoom-btn" id="btnZoom" aria-pressed="false" title="프리뷰 크게 보기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></button>
     </div>
     <div class="player-wrap">
@@ -157,51 +195,41 @@
       <button type="button" data-target="edit" aria-pressed="true" title="스튜디오 편집에서 조합한 아바타의 상의·하의를 v2로 바꾼 것으로 봅니다(v2가 없는 옷은 샘플)">편집 조합</button>
       <button type="button" data-target="sample" aria-pressed="false" title="샘플 셔츠·바지를 입힌 아바타로 리깅을 봅니다">샘플 의상</button>
     </div>
-    <span class="rig-target-label">포즈</span>
-    <button type="button" class="primary" id="btnRigPlay" title="쉬는 자세에서 지금 포즈로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
+    <span class="rig-target-label">자세</span>
+    <button type="button" class="primary" id="btnRigPlay" title="쉬는 자세에서 지금 자세로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
     <button type="button" id="btnRigReset" title="기본 자세로 되돌립니다">초기화</button>
   </div>
   <p class="note" id="avatarNote" style="margin:-4px 0 10px" hidden></p>
   <div class="lab-menu">
     <nav class="lab-nav" id="labNav">
-      <div class="group">움직여 보기</div>
-      <button type="button" data-pane="pose" aria-pressed="true">포즈</button>
+      <div class="group">움직임</div>
+      <button type="button" data-pane="pose" aria-pressed="true">자세</button>
       <button type="button" data-pane="motion" aria-pressed="false">모션</button>
-      <button type="button" data-pane="angles" aria-pressed="false">관절 각도</button>
+      <button type="button" data-pane="look" aria-pressed="false">얼굴</button>
       <div class="group">공통 규칙</div>
-      <button type="button" data-pane="rules" aria-pressed="false">각도 룰</button>
-      <button type="button" data-pane="rig" aria-pressed="false">뼈대</button>
-      <div class="group">의상별 조정</div>
-      <button type="button" data-pane="outfit" aria-pressed="false">의상 맞춤</button>
+      <button type="button" data-pane="rules" aria-pressed="false">관절 허용 범위</button>
+      <div class="group">세부 조정</div>
+      <button type="button" data-pane="outfit" aria-pressed="false">의상 조정</button>
       <button type="button" data-pane="parts" aria-pressed="false">조각 수정</button>
-      <div class="group">점검</div>
+      <div class="group">점검·적용</div>
       <button type="button" data-pane="gaps" aria-pressed="false">관절 어긋남</button>
-      <div class="group">반영</div>
-      <button type="button" data-pane="reflect" aria-pressed="false">다시 만들 것</button>
+      <button type="button" data-pane="reflect" aria-pressed="false">업데이트 필요</button>
     </nav>
     <div class="lab-pane" id="labPane">
-      <section data-pane="pose"><h3>포즈</h3><span id="poseBtns"></span></section>
+      <!-- 포즈 (관절 각도 merged in): a pose picked sets the joints' sliders under it; a slider moved changes the pose shown -->
+      <section data-pane="pose"><h3>자세</h3><span id="poseBtns"></span>
+        <h4 class="pose-sub">관절 각도</h4>
+        <div class="sliders" id="sliders"></div>
+        <p class="note" style="margin:8px 0 0">자세를 고르면 관절 각도가 그 자세로 맞춰지고, 슬라이더로 바꾸면 그 자리에서 고쳐 봅니다. 각도는 부모 뼈에 대한 회전(도, + 는 시계 방향)입니다. 팔·다리는 화면에 보이는 쪽에 맞춰 왼쪽·오른쪽 열에 놓았습니다.</p></section>
       <section data-pane="motion" hidden><h3>모션 (하나씩, 누르면 재생)</h3><div id="motionBtns"></div>
         <p class="note" id="motionDesc" style="margin:8px 0 0; min-height:1.5em"></p>
         <details class="fine" open><summary>세부 조정</summary>
           <label class="size-row" id="motionSizeRow"><b>모션 크기</b><input type="range" id="motionSize" min="0.5" max="1.5" step="0.01" value="1">
             <output id="motionSizeOut">1배</output></label></details>
-        <p class="note" style="margin:8px 0 0">모션 크기는 관절이 기본 자세에서 돌아가는 양과 몸이 옮겨 가는 양이고, 각도 룰 안에서 잘립니다. 두 번 누르면 1배로.</p></section>
-      <section data-pane="angles" hidden><h3>관절 각도</h3>
-        <div class="sliders" id="sliders"></div>
-        <p class="note" style="margin:8px 0 0">각도는 부모 뼈에 대한 회전(도, + 는 시계 방향)입니다. 팔·다리는 화면에 보이는 쪽에 맞춰 왼쪽·오른쪽 열에 놓았습니다.</p></section>
-      <section data-pane="rules" hidden><h3>각도 룰</h3><div id="rulesPane"></div></section>
-      <section data-pane="rig" hidden><h3>뼈대</h3>
-        <p class="note" style="margin:0 0 8px">
-          베이직.svg의 파츠에 뼈대를 잡고, 동작 SVG 6개를 그 뼈대의 관절 각도로 다시 만듭니다. 동작 파일의 파츠는 모두 베이직 파츠를 돌리고
-          옮긴 것이라, 관절 자리(회전 중심)는 모든 동작에서 부모·자식 파츠가 함께 지나는 점으로 계산했습니다.
-          관절 자리에서 벗어난 만큼(예: 무릎을 든 다리의 허벅지를 위로 올림)은 <b>오프셋</b>으로 따로 둡니다.
-          끄면 각도만으로 만든 포즈를 봅니다.
-        </p>
-        <label class="c"><input id="useOffsets" type="checkbox" checked> 관절 오프셋 포함 (디자이너가 옮긴 만큼)</label>
-        <label class="c"><input id="showBones" type="checkbox"> 뼈대·관절 표시</label>
-        <label class="c"><input id="ghost" type="checkbox"> 포즈를 고르면 원본 동작 파일을 겹쳐 보기 (반투명)</label></section>
-      <section data-pane="outfit" hidden><h3>의상 맞춤</h3>
+        <p class="note" style="margin:8px 0 0">모션 크기는 관절이 기본 자세에서 돌아가는 양과 몸이 옮겨 가는 양이고, 관절 허용 범위 안에서 잘립니다. 두 번 누르면 1배로.</p></section>
+      <section data-pane="look" hidden></section>
+      <section data-pane="rules" hidden><h3>관절 허용 범위</h3><div id="rulesPane"></div></section>
+      <section data-pane="outfit" hidden><h3>의상 조정</h3>
         <p class="note" id="wornNow" style="margin:0 0 8px"></p>
         <select id="outfitV2" hidden></select><select id="outfitV2Bottom" hidden></select>
         <label class="c">상의 색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
@@ -214,7 +242,7 @@
         <label class="c" title="상의 밑단이 하의 허리선에 닿게 겨드랑이 아래를 줄이거나 늘립니다(바지에 넣어 입은 것처럼 허리에서 끝남)"><input id="fitTuck" type="checkbox"> 상의 길이를 하의 허리에 맞춤 (넣어 입기)</label>
         <p class="note" id="fitNote" style="margin:4px 0 0"></p></section>
       <section data-pane="parts" id="paneParts" hidden></section>
-      <section data-pane="reflect" hidden><h3>다시 만들 것</h3><div id="reflectPane"></div></section>
+      <section data-pane="reflect" hidden><h3>업데이트 필요</h3><div id="reflectPane"></div></section>
       <section data-pane="gaps" hidden><h3>동작별 관절 어긋남 (오프셋 크기, px)</h3><div id="gaps"></div></section>
     </div>
   </div>
@@ -237,16 +265,16 @@ document.getElementById("btnZoom").onclick = () => {
 window.addEventListener("storage", (e) => { if (e.key === ZOOM_KEY) showZoom(); });
 showZoom();
 // the menu: one pane at a time (the 조각 card, parts_edit.js, goes into its own)
-document.querySelectorAll("#labNav button").forEach((b) => b.onclick = () => {
-  document.querySelectorAll("#labNav button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+document.querySelectorAll("#labNav button[data-pane]").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("#labNav button[data-pane]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   document.querySelectorAll("#labPane > section").forEach((sec) => sec.hidden = sec.dataset.pane !== b.dataset.pane);
 });
 </script>
 <!-- 모아보기 (the studio's 모아보기 tab with 파츠 v2 opens this page with ?view=grid): the v2 outfits in the rig's poses -->
 <div id="grid">
-  <div class="pick"><b>포즈</b> <span id="gridPoses"></span></div>
+  <div class="pick"><b>자세</b> <span id="gridPoses"></span></div>
   <div class="pick"><b>옷</b> <span id="gridOutfits"></span></div>
-  <p class="note" style="margin:0 0 10px">파츠 v2로 바꾼 옷을 리깅 테스트의 포즈로 그립니다(상의는 샘플 바지, 하의는 샘플 셔츠와 함께).
+  <p class="note" style="margin:0 0 10px">파츠 v2로 바꾼 옷을 리깅 테스트의 자세로 그립니다(상의는 샘플 바지, 하의는 샘플 셔츠와 함께).
     하나씩 움직여 보려면 상단에서 파츠 v2를 고른 채 리깅 탭을 엽니다.</p>
   <div class="rows" id="gridRows"></div>
 </div>
@@ -269,7 +297,7 @@ const BONES = Object.keys(RIG.bones);
 const LABEL = { pelvis: "골반(전체)", torso: "몸통", head: "머리", upperL: "위팔 L", foreL: "아래팔 L", upperR: "위팔 R",
   foreR: "아래팔 R", thighL: "허벅지 L", calfL: "종아리 L", thighR: "허벅지 R", calfR: "종아리 R" };
 const POSES = { ...RIG.poses }, POSE_NAMES = Object.keys(POSES);
-// ---- 각도 룰 (② 공통 규칙): each joint's range, [lo, hi] degrees turned from the rest pose (기본 대기: a forearm's
+// ---- 관절 허용 범위 (② 공통 규칙): each joint's range, [lo, hi] degrees turned from the rest pose (기본 대기: a forearm's
 // angle from its parent crosses ±180°, its turn from rest does not). Saved (joint_rules_v2.json, the
 // studio's PUT /api/rig-test/rules) every drawing keeps within it; none saved, the joints are free. The pane previews
 // rules before they are saved (`rules`), back to the saved (`rulesSaved`) with 저장된 값으로.
@@ -407,7 +435,7 @@ function elbowFillet(W, edges) {
 }
 
 function rigSvg(st) {
-  st = ruled(st);  // (the 각도 룰: every drawing, the poses, the motions, the grid, within the joints' ranges)
+  st = ruled(st);  // (the 관절 허용 범위: every drawing, the poses, the motions, the grid, within the joints' ranges)
   const W = worlds(st, $("useOffsets").checked);
   const FM = st.face ? faceMarkup(st.face) : null;
   let s = "";
@@ -749,9 +777,7 @@ function faceMarks(fc) {
 // ---- the controls ----
 let state = clone(POSES[POSE_NAMES[0]]), shownPose = POSE_NAMES[0];
 const SLIDERS = [["rootAngle", "골반 회전", -45, 45, 0.5], ["rootX", "전체 ←→", -40, 40, 0.5], ["rootY", "전체 ↑↓", -40, 40, 0.5],
-  ...BONES.filter((b) => b !== "pelvis").map((b) => [b, LABEL[b], -180, 180, 0.5]),
-  ["face.turn", "얼굴 좌우", -1, 1, 0.01], ["face.pitch", "얼굴 숙임", -1, 1, 0.01], ["face.gx", "시선 ←→", -1, 1, 0.01],
-  ["face.gy", "시선 ↑↓", -1, 1, 0.01], ["face.blink", "눈 감기", 0, 1, 0.01]];
+  ...BONES.filter((b) => b !== "pelvis").map((b) => [b, LABEL[b], -180, 180, 0.5])];
 // the sliders by region; a limb's two sides in two columns, the screen's left on the left
 const SLIDER_OF = Object.fromEntries(SLIDERS.map((x) => [x[0], x]));
 const sliderEl = (k, label) => { const [, l, lo, hi, st] = SLIDER_OF[k];
@@ -763,12 +789,9 @@ $("sliders").innerHTML =
   box("몸 전체", `<div class="cols"><div>${sliderEl("rootX")}${sliderEl("rootY")}</div><div>${sliderEl("rootAngle")}</div></div>`) +
   box("몸통 · 머리", `<div class="cols"><div>${sliderEl("torso")}</div><div>${sliderEl("head")}</div></div>`) +
   box("팔", twoSides([["upperL", "위팔"], ["foreL", "아래팔"]], [["upperR", "위팔"], ["foreR", "아래팔"]])) +
-  box("다리", twoSides([["thighL", "허벅지"], ["calfL", "종아리"]], [["thighR", "허벅지"], ["calfR", "종아리"]])) +
-  box("얼굴", `<div class="cols"><div>${sliderEl("face.turn")}${sliderEl("face.pitch")}${sliderEl("face.blink")}</div>` +
-    `<div>${sliderEl("face.gx")}${sliderEl("face.gy")}</div></div>`);
+  box("다리", twoSides([["thighL", "허벅지"], ["calfL", "종아리"]], [["thighR", "허벅지"], ["calfR", "종아리"]]));
 function toSliders() {
   const v = { rootAngle: state.root.angle, rootX: state.root.move[0], rootY: state.root.move[1], ...state.angles };
-  for (const [k, x] of Object.entries({ ...noFace(), ...(state.face || {}) })) v["face." + k] = x;
   for (const [k] of SLIDERS) { $("s_" + k).value = v[k] || 0; $("o_" + k).textContent = (+v[k] || 0).toFixed(k.startsWith("face.") ? 2 : 1); }
 }
 for (const [k] of SLIDERS) $("s_" + k).addEventListener("input", (e) => {
@@ -776,28 +799,132 @@ for (const [k] of SLIDERS) $("s_" + k).addEventListener("input", (e) => {
   const v = +e.target.value;
   if (k === "rootAngle") state.root.angle = v; else if (k === "rootX") state.root.move[0] = v;
   else if (k === "rootY") state.root.move[1] = v;
-  else if (k.startsWith("face.")) state.face = { ...noFace(), ...(state.face || {}), [k.slice(5)]: v };
+  else if (k === "head") { state.angles.head = v; dir.poseHead = v - dir.tilt * TILT_MAX; }  // (under 얼굴's tilt)
   else state.angles[k] = v;
   $("o_" + k).textContent = v.toFixed(k.startsWith("face.") ? 2 : 1);
   draw();
 });
+// ---- 얼굴: the face lab's 방향 card (tools/face_turn_lab/page.html), its controls and its workings as they are:
+// the gaze's stick moves the pupils; the head is its own stick plus the part of the look it follows (시선 따라 머리도,
+// LOOK_HEAD across and down: face_channels.look_at); 고개 기울임 turns the head round the neck up to TILT_MAX° (here the
+// head bone, over the pose's own angle); 재생 twice looks to one side and the other with the head a moment later, a
+// small nod and a tilt. The face is kept through a pose picked; 초기화 clears it.
+const LOOK_HEAD = [0.6, 0.8], TILT_MAX = 6;
+const joy = { look: { x: 0, y: 0 }, head: { x: 0, y: 0 } }, dir = { lookHead: 0.4, tilt: 0, poseHead: 0 };
+const faceNow = () => ({ ...noFace(), ...(state.face || {}) });
+// the face and the head bone the sticks and the sliders ask for
+function steer() {
+  const h = dir.lookHead;
+  state.face = { ...faceNow(), gx: joy.look.x, gy: joy.look.y,
+    turn: clampV(joy.head.x + LOOK_HEAD[0] * h * joy.look.x, -1, 1), pitch: clampV(joy.head.y + LOOK_HEAD[1] * h * joy.look.y, -1, 1) };
+  state.angles.head = dir.poseHead + dir.tilt * TILT_MAX;
+}
+function putJoy(which, x, y) {
+  const d = Math.hypot(x, y);
+  if (d > 1) { x /= d; y /= d; }
+  joy[which] = { x, y };
+  const knob = $(`joy-${which}`)?.querySelector(".joy-knob");
+  if (knob) { knob.style.left = `${50 + 40 * x}%`; knob.style.top = `${50 + 40 * y}%`; }
+}
+function wireJoy(which) {
+  const pad = $(`joy-${which}`);
+  const at = (e) => {
+    const r = pad.getBoundingClientRect();
+    putJoy(which, (e.clientX - r.left - r.width / 2) / (r.width * 0.4), (e.clientY - r.top - r.height / 2) / (r.height * 0.4));
+    faceRender();
+  };
+  pad.onpointerdown = (e) => { faceStop(); stopMotion(); pad.setPointerCapture(e.pointerId); pad.classList.add("drag"); at(e); };
+  pad.onpointermove = (e) => { if (pad.hasPointerCapture(e.pointerId)) at(e); };
+  pad.onpointerup = (e) => { pad.releasePointerCapture(e.pointerId); pad.classList.remove("drag"); };
+  pad.ondblclick = () => { putJoy(which, 0, 0); faceRender(); };
+  pad.tabIndex = 0;
+  pad.onkeydown = (e) => {
+    const step = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
+    if (!step) return;
+    e.preventDefault(); faceStop(); stopMotion();
+    putJoy(which, joy[which].x + step[0], joy[which].y + step[1]); faceRender();
+  };
+}
+function faceRender() {
+  steer();
+  for (const k of ["lookHead", "tilt"]) { const inp = $("face_" + k); if (inp) { inp.value = dir[k]; inp.nextElementSibling.textContent = +dir[k].toFixed(2); } }
+  toSliders(); draw();
+}
+let facePlaying = null;
+const faceStop = () => { if (facePlaying) { cancelAnimationFrame(facePlaying); facePlaying = null; } };
+function faceFront() { faceStop(); putJoy("look", 0, 0); putJoy("head", 0, 0); dir.tilt = 0; faceRender(); }
+function facePlay() {
+  if (facePlaying) { faceStop(); return; }
+  stopMotion();
+  const order = ["front", "front"], hold = 2000, lag = 0.04;
+  let i = -1, t0 = 0;
+  const step = (now) => {
+    const e = (now - t0) / hold;
+    if (i < 0 || e >= 1) {
+      i += 1;
+      putJoy("look", 0, 0); putJoy("head", 0, 0); dir.tilt = 0;
+      if (i >= order.length) { faceRender(); facePlaying = null; return; }
+      t0 = now;
+    } else if (e > 0) {
+      const look = (u) => (u > 0 && u < 1 ? Math.sin(2 * Math.PI * u) : 0);
+      putJoy("look", look(e), 0.3 * Math.sin(Math.PI * e) ** 2);
+      putJoy("head", 0.6 * look(e - lag), 0.5 * Math.sin(Math.PI * e) ** 4);
+      dir.tilt = 0.5 * Math.sin(Math.PI * e) ** 2;
+    }
+    faceRender(); facePlaying = requestAnimationFrame(step);
+  };
+  facePlaying = requestAnimationFrame(step);
+}
+function drawFace() {
+  const sec = document.querySelector('#labPane > section[data-pane="look"]');
+  const end = (d, t) => `<i class="joy-end ${d}">${t}</i>`;
+  const pad = (id, ends) => `<div class="joy-pad" id="joy-${id}" title="끌어서 움직이고(방향키로도), 두 번 누르면 가운데로">${ends}<div class="joy-knob"></div></div>`;
+  sec.innerHTML = `<div class="card face-card">
+      <h3>방향 <button type="button" id="btnFaceFront">정면으로</button> <button type="button" id="btnFacePlay">재생</button></h3>
+      <div class="joys">
+        <div class="joy"><b>시선</b>${pad("look", end("up", "위") + end("down", "아래") + end("left", "왼") + end("right", "오"))}
+          <label class="s">시선 따라 머리도 <input id="face_lookHead" type="range" min="0" max="1" step="0.01" value="${dir.lookHead}"><output>${dir.lookHead}</output></label></div>
+        <div class="joy"><b>고개</b>${pad("head", end("up", "턱 듦") + end("down", "숙임") + end("left", "왼") + end("right", "오"))}
+          <label class="s">고개 기울임 <input id="face_tilt" type="range" min="-1" max="1" step="0.01" value="${dir.tilt}"><output>${dir.tilt}</output></label></div>
+      </div></div>`;
+  putJoy("look", joy.look.x, joy.look.y); putJoy("head", joy.head.x, joy.head.y);
+  wireJoy("look"); wireJoy("head");
+  $("btnFaceFront").onclick = () => { stopMotion(); faceFront(); };
+  $("btnFacePlay").onclick = facePlay;
+  for (const k of ["lookHead", "tilt"]) $("face_" + k).oninput = (e) => { faceStop(); stopMotion(); dir[k] = +e.target.value; faceRender(); };
+}
 function draw() {
   $("rig").innerHTML = rigSvg(state);
-  $("stageTitle").textContent = picked ? `모션: ${MOTIONS[picked].label}` : shownPose ? `포즈: ${shownPose}` : "리그 (뼈대로 그림)";
+  $("stageTitle").textContent = picked ? `모션: ${MOTIONS[picked].label}` : shownPose ? `자세: ${shownPose}` : "리그 (뼈대로 그림)";
 }
-function setPose(n) {
+function setPose(n, keepFace = true) {  // (the face set in 얼굴 kept: a pose sets the joints only)
   stopMotion();
+  const face = keepFace && state.face ? clone(state.face) : null;
   state = clone(POSES[n]); shownPose = n;
-  drawPoseBtns(); toSliders(); draw();
+  dir.poseHead = state.angles.head || 0;
+  if (face) { state.face = face; steer(); } else { putJoy("look", 0, 0); putJoy("head", 0, 0); dir.tilt = 0; }
+  drawPoseBtns(); toSliders(); draw(); drawFace();
 }
 function drawPoseBtns() {
   $("poseBtns").innerHTML = POSE_NAMES.map((n) => `<button data-p="${n}" aria-pressed="${shownPose === n}">${n}</button>`).join("");
   $("poseBtns").querySelectorAll("button").forEach((b) => b.onclick = () => setPose(b.dataset.p));
 }
-for (const id of ["useOffsets", "showBones", "ghost"]) $(id).addEventListener("input", draw);
+for (const id of ["useOffsets", "showBones", "ghost"]) $(id).addEventListener("input", () => { viewOptsMark(); draw(); });
+// 보기 옵션: opened and closed by its button (Esc or a click outside closes it); the button coloured while an option is
+// off its default (bones or the pose shown, offsets left out)
+function viewOptsMark() { $("btnViewOpts").classList.toggle("on", $("showBones").checked || $("ghost").checked || !$("useOffsets").checked); }
+function viewOpts(open) { $("viewOpts").hidden = !open; $("btnViewOpts").setAttribute("aria-expanded", String(open)); }
+$("btnViewOpts").onclick = (e) => { e.stopPropagation(); viewOpts($("viewOpts").hidden); };
+document.addEventListener("click", (e) => { if (!$("viewOpts").hidden && !$("viewOpts").contains(e.target)) viewOpts(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("viewOpts").hidden) viewOpts(false); });
+// (each designer pose's joints off their pivots, solve.py "gaps": past GAP_WARN shown red and said under the table)
+const GAP_WARN = 2;
 $("gaps").innerHTML = `<table class="gaps"><tr><th>동작</th>${BONES.filter((b) => b !== "pelvis").map((b) => `<th>${LABEL[b]}</th>`).join("")}</tr>` +
   POSE_NAMES.slice(1).map((n) => `<tr><td>${n}</td>${BONES.filter((b) => b !== "pelvis").map((b) => {
-    const g = POSES[n].gaps[b] || 0; return `<td class="${g > 2 ? "warn" : ""}">${g.toFixed(1)}</td>`; }).join("")}</tr>`).join("") + `</table>`;
+    const g = POSES[n].gaps[b] || 0; return `<td class="${g > GAP_WARN ? "warn" : ""}">${g.toFixed(1)}</td>`; }).join("")}</tr>`).join("") + `</table>` +
+  `<p class="note gaps-note">숫자: 디자이너가 그린 자세 파일에서 그 부위가 관절을 축으로 돌기만 해서는 맞지 않아, 관절 자리에서 옮겨 간 거리(px, 200×280 그림 기준)입니다. ` +
+  `<span class="warn">빨간 숫자</span>는 ${GAP_WARN}px 넘게 옮겨 간 곳입니다(예: 무릎을 든 다리의 허벅지를 위로 올림). 회전만으로는 그 자세가 나오지 않아 오프셋으로 따로 둡니다. ` +
+  `프리뷰의 보기 옵션에서 「관절 오프셋 포함」을 끄면 그 관절에 틈이나 겹침이 보일 수 있습니다.</p>`;
 
 // ---- motions: keys of states over frames (30 fps); angles take the short way round; the draw order is the
 // nearer key's ----
@@ -1175,7 +1302,7 @@ function v2Thigh(W, L, key, sd) {
 const V2_PLACE_OF = {};
 function v2Placed(item, warp = null) {
   const W = worlds(down, true), out = {};
-  const torsoD = (d) => (warp ? warpD(d, warp.at) : d);  // (the top fitted to the bottom: its torso's pieces warped, topWarp)
+  const torsoD = (d) => (warp ? warpFitD(d, warp.at) : d);  // (the top fitted to the bottom: its torso's pieces warped, topWarp)
   const at = (b) => apply(W[b], RIG.pivots[b]);
   const place = { torso: [1, 0, 0, 1, 0, 0] };
   const lin = (m, [x, y]) => [m[0] * x + m[2] * y, m[1] * x + m[3] * y];
@@ -1306,7 +1433,7 @@ const TOP_FIT_KEY = "pose-rig-lab.topFit";
 const TUCK_OVER = 1.0;  // lab: the tucked hem this far below the waist's top
 let topFit = (() => { try { return { width: false, tuck: false, ...JSON.parse(localStorage.getItem(TOP_FIT_KEY) || "{}") }; } catch { return { width: false, tuck: false }; } })();
 // path data in absolute M L C Q Z (the converter's and the 조각 card's) with each point moved by f; other data as it is
-function warpD(d, f) {
+function warpFitD(d, f) {  // (not warpD: that one, the face's, reads H and V too)
   if (/[HVSTAhvstaqlcmz]/.test(d.replace(/e-?\d/g, ""))) return d;
   return d.replace(/([MLCQ])([^MLCQZ]*)/g, (all, c, nums) => {
     const v = nums.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [], out = [];
@@ -1571,7 +1698,7 @@ const POSE_MOTIONS = {
     m.tracks["face.turn"] = T([[0, 0], [12, 0.3], [84, 0.3], [100, 0], [106, 0]]);
     m.tracks["face.gy"] = T([[0, 0], [12, -0.6], [84, -0.6], [100, 0], [106, 0]]);
     m.tracks["face.blink"] = blinks(44, 92); return m; })() },
-  dance_combo: { label: "춤 이어 추기", desc: "동작01(무릎 들기) → 02(턱 괴고 다리 차기) → 03(찌르기) → 06(손 들고 다리 꼬기)을 박자마다 탁탁 이어 추고 돌아옵니다. 박자마다 몸이 내려앉고, 얼굴은 포즈마다 다른 쪽을 봅니다.", ...(() => {
+  dance_combo: { label: "춤 이어 추기", desc: "동작01(무릎 들기) → 02(턱 괴고 다리 차기) → 03(찌르기) → 06(손 들고 다리 꼬기)을 박자마다 탁탁 이어 추고 돌아옵니다. 박자마다 몸이 내려앉고, 얼굴은 자세마다 다른 쪽을 봅니다.", ...(() => {
     const m = poseMotion([[0, down], [10, P_("동작01"), 1, hit], [22, P_("동작01")], [32, P_("동작02"), 1, hit], [44, P_("동작02")],
       [54, P_("동작03"), 1, hit], [66, P_("동작03")], [76, P_("동작06"), 1, hit], [88, P_("동작06")], [102, down], [110, down]],
       { ry: bounce(10, 89, 11, 1.8) });
@@ -1899,6 +2026,7 @@ function playPose() {
 }
 function stopMotion() {
   cancelAnimationFrame(raf); raf = null; playing = null; cur = null; frame = 0;
+  faceStop();  // (얼굴's 재생 too)
   if (picked) { picked = null; drawMotionBtns(); }
   drawPlayer();
 }
@@ -1929,7 +2057,7 @@ $("speedOptions").querySelectorAll("button").forEach((b) => b.onclick = () => {
   $("speedOptions").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
 });
 $("btnRigPlay").onclick = playPose;
-$("btnRigReset").onclick = () => setPose(POSE_NAMES[0]);
+$("btnRigReset").onclick = () => setPose(POSE_NAMES[0], false);
 // 모션's list, as 파츠 v1's: one tile each, in groups. The studio's motions in its two kinds (동작 · 감정, as the motion tab:
 // catalog_rig's labels), the designer's poses put to use (운동 · 춤), the first tries (시험 샘플: 동작 이어 보기 among them)
 const STUDIO_ACTIONS = ["idle", "wave", "talk", "nod", "shake", "look_around", "listen", "ponder", "sway"];
@@ -1960,8 +2088,9 @@ $("motionSize").addEventListener("input", () => {
 });
 $("motionSize").addEventListener("dblclick", () => { $("motionSize").value = "1"; $("motionSize").dispatchEvent(new Event("input")); });
 drawPoseBtns(); drawMotionBtns(); toSliders(); draw(); drawPlayer();
+drawFace();
 
-// 각도 룰's pane. Where each pose and motion takes each joint (`reach`, read once: every motion's every frame), so the
+// 관절 허용 범위's pane. Where each pose and motion takes each joint (`reach`, read once: every motion's every frame), so the
 // rules start where nothing drawn is cut (each joint's widest, out to 5°) and the pane names what a rule cuts
 let reachCache = null;
 function reach() {
@@ -1974,7 +2103,7 @@ function reach() {
       r[b] = m ? [Math.min(m[0], a), Math.max(m[1], a)] : [a, a];
     }
   };
-  for (const n of POSE_NAMES) take(`포즈 ${n}`, POSES[n]);
+  for (const n of POSE_NAMES) take(`자세 ${n}`, POSES[n]);
   for (const m of Object.values(MOTIONS)) for (let f = 0, end = motionEnd(m); f <= end; f++) take(`모션 ${m.label}`, motionAt(m, f));
   return (reachCache = out);
 }
@@ -2009,13 +2138,13 @@ function drawRules() {
     <td><output>${deg(r[b][0])} ~ ${deg(r[b][1])}</output></td>
     <td class="saved">${rulesSaved?.[b] ? `저장된 값 ${deg(rulesSaved[b][0])} ~ ${deg(rulesSaved[b][1])}` : "저장된 값 없음"}</td></tr>`;
   $("rulesPane").innerHTML = `<p class="warn-box">${rules && rulesChanged() ? "저장하기 전에는 미리보기입니다. " : ""}각도는 기본 자세(${POSE_NAMES[0]})에서 돌린 양(도, + 는 시계 방향)입니다.
-      ${rulesSaved ? "" : "저장된 룰이 없어 지금은 모든 관절이 자유롭게 돕니다. 처음 값은 지금 포즈·모션이 쓰는 가장 넓은 범위(5° 단위)입니다. "}
-      저장하면 <code>tools/pose_rig_lab/joint_rules_v2.json</code>에 쓰고, 모든 포즈·모션·모아보기가 이 범위로 그려집니다. v2 모션·엔진은 이식할 때 이 파일을 읽습니다.
+      ${rulesSaved ? "" : "저장된 룰이 없어 지금은 모든 관절이 자유롭게 돕니다. 처음 값은 지금 자세·모션이 쓰는 가장 넓은 범위(5° 단위)입니다. "}
+      저장하면 <code>tools/pose_rig_lab/joint_rules_v2.json</code>에 쓰고, 모든 자세·모션·모아보기가 이 범위로 그려집니다. v2 모션·엔진은 이식할 때 이 파일을 읽습니다.
       ${rulesCanSave ? "" : "스튜디오 서버에서 열어야 저장합니다(앱은 보기만)."}</p>
     <table class="rules">${RULE_BONES.map(row).join("")}</table>
     ${cut.length ? `<p style="margin:10px 0 0;font-size:13px"><b>범위를 넘어 잘리는 것 ${cut.length}개</b></p>
       <ul class="rules-over">${cut.slice(0, 12).map(([n, b, p]) => `<li>${n} · ${LABEL[b]} ${p.toFixed(1)}° 넘음</li>`).join("")}${cut.length > 12 ? `<li>…</li>` : ""}</ul>`
-      : `<p class="note" style="margin:10px 0 0">지금 포즈·모션은 모두 범위 안입니다.</p>`}
+      : `<p class="note" style="margin:10px 0 0">지금 자세·모션은 모두 범위 안입니다.</p>`}
     <div class="rules-acts">
       <button type="button" id="rulesBack" ${rulesChanged() ? "" : "disabled"} title="저장된 값으로 되돌립니다">저장된 값으로</button>
       <button type="button" class="primary" id="rulesSave" ${rulesChanged() && rules && rulesCanSave ? "" : "disabled"}>저장</button>
@@ -2046,7 +2175,7 @@ document.querySelector('#labNav button[data-pane="rules"]').addEventListener("cl
 // here); v2's motions and the engine read none of it yet (the port reads joint_rules_v2.json)
 async function drawReflect() {
   const box = $("reflectPane"), row = (title, ok, body) => `<div class="reflect-row ${ok ? "ok" : "todo"}"><b>${ok ? "✓" : "●"} ${title}</b>${body}</div>`;
-  const v2 = row("v2 모션 · 엔진", true, `<p class="note">아직 v2를 파이프라인·엔진에 옮기기 전이라 다시 만들 것이 없습니다. 옮길 때 저장한 각도 룰·조각·엉덩이 폭을 읽습니다.</p>`);
+  const v2 = row("v2 모션 · 엔진", true, `<p class="note">아직 v2를 파이프라인·엔진에 옮기기 전이라 업데이트할 것이 없습니다. 옮길 때 저장한 관절 허용 범위·조각·엉덩이 폭을 읽습니다.</p>`);
   if (location.protocol === "file:") { box.innerHTML = row("리깅 테스트 페이지", true, `<p class="note">스튜디오 서버에서 열어야 확인합니다.</p>`) + v2; return; }
   box.innerHTML = `<p class="note">확인하는 중…</p>`;
   let info;
@@ -2056,7 +2185,7 @@ async function drawReflect() {
   box.innerHTML = row("리깅 테스트 페이지", !stale.length, stale.length
     ? `<p class="note">저장했지만 페이지에 아직 들어가지 않은 파일: ${stale.map((f) => f.replace(/[<>&]/g, "")).join(", ")}. 스튜디오에서는 바로 보이고, 파일로 연 페이지와 앱에 보이려면 다시 만듭니다.</p>
        <button type="button" id="reflectBuild">페이지 다시 만들기</button>`
-    : `<p class="note">저장한 조각·엉덩이 폭·각도 룰이 모두 페이지에 들어 있습니다.</p>`) + v2;
+    : `<p class="note">저장한 조각·엉덩이 폭·관절 허용 범위가 모두 페이지에 들어 있습니다.</p>`) + v2;
   const b = $("reflectBuild");
   if (b) b.onclick = async () => {
     b.disabled = true; b.textContent = "만드는 중…";

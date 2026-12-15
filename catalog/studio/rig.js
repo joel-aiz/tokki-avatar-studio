@@ -8,14 +8,14 @@
   // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
   // rest; turning on a mark or an effect plays it; 모션 plays one of the avatar's motions whole
   const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["fx", "기호·효과"],
-                    ["arms", "팔·손"], ["legs", "다리"], ["body", "모션"], ["rules", "각도 룰"], ["outfit", "입은 옷"], ["reflect", "다시 만들 것"]];
+                    ["arms", "팔·손"], ["legs", "다리"], ["body", "모션"], ["rules", "관절 허용 범위"], ["outfit", "입은 옷"], ["reflect", "업데이트 필요"]];
   // the menu in the order of the work, the same groups as the 리깅 테스트's (파츠 v2): ① move the avatar, ② the rules every
   // outfit takes, ③ the outfit's own; the face's tabs folded under 얼굴 in ①
   // a special item's motion type, as pipeline/motion_types.py TYPES names it (입은 옷)
   const RIG_TYPE_NAMES = { tub: "통형", animal: "동물형", cat: "고양이" };
   const RIG_FACE_TABS = ["look", "eyes", "brows", "mouth", "fx"];
-  const RIG_NAV = [["움직여 보기", ["arms", "legs", "body"], RIG_FACE_TABS], ["공통 규칙", ["rules"]], ["의상별 조정", ["outfit"]],
-                   ["반영", ["reflect"]]];
+  const RIG_NAV = [["움직임", ["arms", "legs", "body"], RIG_FACE_TABS], ["공통 규칙", ["rules"]], ["세부 조정", ["outfit"]],
+                   ["점검·적용", ["reflect"]]];
   // shape tiles: [label, glyph, channels]; a tile sets its group's channels (the others of the group back to 0)
   const RIG_GROUPS = {
     eyes: { keys: ["eyes_wide", "eye_smile", "lid_heavy", "lid_flat", "lid_angry", "lid_sad", "lid_sulky", "wink", "blink",
@@ -144,7 +144,7 @@
                           Math.max(r.shin[0], Math.min(r.shin[1], rigState.legs[s][1]))];
     }
   }
-  // 각도 룰, a preview only (never saved): joint_rules' ranges as the tab shows them (degrees each way), changed here for
+  // 관절 허용 범위, a preview only (never saved): joint_rules' ranges as the tab shows them (degrees each way), changed here for
   // the tab's sliders and the engine drawing the held pose; ▶ 재생 and every motion made keep the server's
   let rigRules = null, rigRulesBase = null;
   function rigRulesOf(j) {
@@ -172,7 +172,7 @@
     const names = { foldL: "왼팔 접기", raiseL: "왼팔 들기", raiseR: "오른팔 들기", foldR: "오른팔 접기", hipOut: "엉덩이 벌리기",
                     hipIn: "엉덩이 모으기", knee: "무릎" };
     const changes = Object.keys(r).filter((k) => r[k] !== b[k]).map((k) => `${names[k]} ${b[k]}° → ${r[k]}°`);
-    if (!confirm(`각도 룰을 저장합니다.\n\n${changes.join("\n")}\n\n` +
+    if (!confirm(`관절 허용 범위를 저장합니다.\n\n${changes.join("\n")}\n\n` +
       "· 범위에 걸리는 모션은 조각이 낡은 것이 되어 모션 탭에서 다시 생성해야 합니다.\n" +
       "· 다리 범위를 넓히면 치마·코트 밖으로 다리가 나오는지 tools/outfit_check.py로 확인합니다.\n" +
       "· 엔진 기준 파일을 다시 만들어야 합니다(engine/scripts/fixtures.sh → cargo test).\n" +
@@ -180,8 +180,8 @@
     $("btn-rig-rules-save").disabled = true;
     try {
       await fetchJson("api/joint-rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) });
-    } catch (e) { toast("각도 룰을 저장하지 못했습니다: " + e.message); $("btn-rig-rules-save").disabled = false; return; }
-    rigStatus("각도 룰을 저장했습니다. 서버가 다시 켜집니다…");
+    } catch (e) { toast("관절 허용 범위를 저장하지 못했습니다: " + e.message); $("btn-rig-rules-save").disabled = false; return; }
+    rigStatus("관절 허용 범위를 저장했습니다. 서버가 다시 켜집니다…");
     const asked = Date.now();
     while (Date.now() - asked < 60000) {
       await new Promise((res) => setTimeout(res, 500));
@@ -212,7 +212,7 @@
       if (rigEngine) rigEngine.stop();
       rigEngine = new RigEngine(pkg, rigTables);
       rigEngineSel = key;
-      if (rigRules && pkg.joints) {  // (the 각도 룰 previewed: this avatar's engine takes them too)
+      if (rigRules && pkg.joints) {  // (the 관절 허용 범위 previewed: this avatar's engine takes them too)
         const r = rigRules;
         Object.assign(pkg.joints, { elbow: { L: [-r.foldL, r.raiseL], R: [-r.raiseR, r.foldR] },
                                     hip: { L: [-r.hipIn, r.hipOut], R: [-r.hipOut, r.hipIn] }, knee: { L: [-r.knee, r.knee], R: [-r.knee, r.knee] } });
@@ -429,7 +429,7 @@
           <details data-group="body"${rigFolded.has("body") ? "" : " open"}><summary>세부 조정</summary><div class="rig-sliders">
             ${rigSlider("motion_size", "모션 크기", { lo: 0.5, hi: 1.5, value: rigState.motionSize, fmt: (v) => `${round2(v)}배`,
                         blocked: rigState.motion ? "" : "모션을 고르면 조절할 수 있어요" })}</div></details>
-          <div class="note">모션 탭과 같은 모션을 얼굴·기호까지 그대로 재생합니다. 모션 크기는 몸·머리·팔·다리가 움직이는 양이고, 관절 범위(각도 룰) 안에서 잘립니다. 다른 탭에서 정한 얼굴·자세는 모션을 재생하는 동안 쓰지 않아요.</div>`;
+          <div class="note">모션 탭과 같은 모션을 얼굴·기호까지 그대로 재생합니다. 모션 크기는 몸·머리·팔·다리가 움직이는 양이고, 관절 범위(관절 허용 범위) 안에서 잘립니다. 다른 탭에서 정한 얼굴·자세는 모션을 재생하는 동안 쓰지 않아요.</div>`;
       }
       // ③ 입은 옷: the clothes the preview shows (편집's, or the inner wear with 기본 의상), a row each with what is its
       // own: the legs' reach under it (a skirt, a coat), the motion type it sets (arms or legs kept still)
@@ -453,7 +453,7 @@
           <p class="note">프리뷰에 보이는 옷만 나옵니다. 옷마다 값을 바꾸고 저장하는 것은 다음에 더합니다.</p>`;
       }
       // ④ 반영: what a save leaves to be made again (filled by renderRigReflect: the server's check and the manifest)
-      case "reflect": return `<h3>다시 만들 것</h3><div id="rig-reflect"><p class="note">확인하는 중…</p></div>`;
+      case "reflect": return `<h3>업데이트 필요</h3><div id="rig-reflect"><p class="note">확인하는 중…</p></div>`;
       case "rules": {
         const r = rigRules, b = rigRulesBase;
         const rule = (k, label, hi) => rigSlider(`rule:${k}`, `${label} (저장된 값 ${b[k]}°)`, { lo: 0, hi, step: 1, value: r[k], fmt: (v) => `${v}°` });
@@ -466,7 +466,7 @@
           <h3>다리</h3><div class="rig-sliders">${rule("hipOut", "엉덩이 벌리기", 60)}${rule("hipIn", "엉덩이 모으기", 45)}${rule("knee", "무릎 굽히기", 90)}</div>
           <div class="row" style="margin-top:10px"><button type="button" id="btn-rig-rules-reset"${changed ? "" : " disabled"}>저장된 값으로</button>
             ${app ? "" : `<button type="button" class="primary" id="btn-rig-rules-save"${changed ? "" : " disabled"}
-              title="모든 모션과 엔진이 쓰는 각도 룰을 바꿉니다. 서버가 다시 켜집니다">저장</button>`}</div>
+              title="모든 모션과 엔진이 쓰는 관절 허용 범위를 바꿉니다. 서버가 다시 켜집니다">저장</button>`}</div>
           <div class="note">바꾼 범위는 팔·손, 다리 탭의 슬라이더 끝과 이 프리뷰에 바로 적용됩니다. 치마·코트 아래 다리는 그 옷의 한계(<code>leg_limits</code>)가 더 좁으면 그 한계까지만 움직입니다. 어깨는 고정입니다.</div>`;
       }
     }
@@ -526,7 +526,7 @@
     Object.assign(rigState.face, face);
   }
   const toggleIn = (list, k) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
-  // 반영: after a save (각도 룰, a motion, the 리깅 테스트's files), what is to be made again: the items whose motions'
+  // 반영: after a save (관절 허용 범위, a motion, the 리깅 테스트's files), what is to be made again: the items whose motions'
   // pieces no longer match (the manifest: made with older motions or rules; 다시 생성), the engine's references (their
   // sources changed: a developer runs engine/scripts/fixtures.sh and cargo test), the 리깅 테스트's page (its saved files
   // not in it: 다시 만들기)
@@ -559,13 +559,13 @@
     const names = (list) => list.slice(0, 8).map(esc).join(", ") + (list.length > 8 ? ` 외 ${list.length - 8}개` : "");
     box.innerHTML =
       row("모션 조각", !stale.length, stale.length
-        ? `<p class="note">만든 뒤 모션·각도 룰·설정이 바뀌어 낡은 조각이 있는 아이템 ${stale.length}개:
+        ? `<p class="note">만든 뒤 모션·관절 허용 범위·설정이 바뀌어 낡은 조각이 있는 아이템 ${stale.length}개:
              ${names(stale.map(([k, ms]) => `${k} (${ms.length === now.length ? "모든 모션" : ms.map(motionLabel).join(", ")})`))}</p>
            <button type="button" class="primary" id="btn-reflect-gen" ${jobBusy() || !first ? "disabled" : ""}>${rigReflectRun
              ? `생성 중… (${rigReflectRun.step}/${rigReflectRun.total})` : jobBusy() ? "생성 중…" : `다시 생성 (아이템 ${stale.length}개)`}</button>
            ${!first && !rigReflectRun ? `<p class="note">다시 생성했지만 낡은 조각이 남았습니다. 모션 탭의 작업 기록에서 오류를 봅니다.</p>`
              : groups.size > 1 ? `<p class="note">낡은 모션이 서로 다른 아이템이 있어 ${groups.size}번에 나눠 차례로 만듭니다(한 번 누르면 끝까지).</p>` : ""}`
-        : `<p class="note">만든 모션 조각이 모두 지금 모션·각도 룰·설정과 맞습니다. 만든 적 없는 모션은 모션 탭에서 만듭니다.</p>`) +
+        : `<p class="note">만든 모션 조각이 모두 지금 모션·관절 허용 범위·설정과 맞습니다. 만든 적 없는 모션은 모션 탭에서 만듭니다.</p>`) +
       row("엔진 기준 파일", info.engine.checked && !info.engine.changed.length, !info.engine.checked
         ? `<p class="note">기준 파일(<code>engine/fixtures/out/sources.json</code>)이 없어 확인하지 않았습니다.</p>`
         : info.engine.changed.length
@@ -575,7 +575,7 @@
       row("리깅 테스트 페이지", !info.rigTest.stale.length, info.rigTest.stale.length
         ? `<p class="note">저장했지만 페이지에 아직 들어가지 않은 파일: ${names(info.rigTest.stale)}. 스튜디오에서는 바로 보이고, 파일로 연 페이지와 앱에 보이려면 다시 만듭니다.</p>
            <button type="button" id="btn-reflect-page">페이지 다시 만들기</button>`
-        : `<p class="note">저장한 조각·엉덩이 폭·각도 룰이 모두 페이지에 들어 있습니다.</p>`);
+        : `<p class="note">저장한 조각·엉덩이 폭·관절 허용 범위가 모두 페이지에 들어 있습니다.</p>`);
     const gen = $("btn-reflect-gen");
     if (gen) gen.onclick = () => { rigReflectRun = { done: new Set(), step: 0, total: groups.size }; renderRigReflect(); };
     const page = $("btn-reflect-page");

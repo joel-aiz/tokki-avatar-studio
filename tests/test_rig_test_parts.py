@@ -140,7 +140,7 @@ def test_the_page_plays_as_the_studios_rig_tab():
     got = json.loads(done.stdout)
     assert got["errors"] == [], got
     out = got["out"]
-    assert out["top"]["labels"] == ["아바타", "포즈"] and len(set(out["top"]["heights"])) == 1, out
+    assert out["top"]["labels"] == ["아바타", "자세"] and len(set(out["top"]["heights"])) == 1, out
     assert out["start"]["dis"] and out["start"]["btn"] == "▶", out
     assert out["back"] == "rgb(97, 97, 97)", out  # (the box filled with the drawing's backdrop: no white in its rounding)
     assert out["playing"]["btn"] == "❚❚" and int(out["playing"]["max"]) > 0 and int(out["playing"]["v"]) > 0, out
@@ -239,7 +239,7 @@ def test_the_worn_top_fits_the_bottom():
     got = json.loads(done.stdout)
     assert not got["errors"], got["errors"]
     assert got["pickers"] == [0, 0], got  # (kept for the grid and the 조각 card, not shown)
-    assert got["chevron"] == {"url": "studio/icons/dropdown.svg", "size": "8px 5px", "at": "calc(100% - 10px) 50%", "pad": "30px", "w": 8, "h": 5}, got
+    assert got["chevron"] == {"url": "studio/icons/dropdown.svg", "size": "8px 5px", "at": "calc(100% - 10px) 50%", "pad": "24px", "w": 8, "h": 5}, got
     # the studio's dropdowns use the same file (viewer.html select, button.dd)
     viewer = (ROOT / "catalog" / "viewer.html").read_text()
     assert '--dd-arrow: url("studio/icons/dropdown.svg")' in viewer and "background-size: 8px 5px" in viewer
@@ -252,3 +252,32 @@ def test_the_worn_top_fits_the_bottom():
     assert c["WT"]["h"] == c["-T"]["h"] and "밑단 폭" in c["WT"]["note"], c
     assert json.loads(c["kept"]) == {"width": True, "tuck": True}, c
     assert c["none"] == "상의·하의가 모두 v2일 때 맞춥니다.", c
+    pose = got["pose"]
+    assert pose["menu"] == ["자세", "모션", "얼굴", "관절 허용 범위", "의상 조정", "조각 수정", "관절 어긋남", "업데이트 필요"], pose  # (no 관절 각도, no 뼈대)
+    assert pose["groups"] == ["움직임", "공통 규칙", "세부 조정", "점검·적용"], pose
+    assert pose["inPose"] and pose["shown"] and pose["set"], pose
+    v = got["view"]
+    assert v["closed"] and v["open"] == {"shown": True, "inFrame": True, "beside": True, "inRigPane": 0,
+                                         "labels": ["뼈대·관절 표시", "원본 자세 겹쳐 보기", "관절 오프셋 포함"]}, v
+    assert v["bones"] == {"drawn": True, "on": True, "stillOpen": True} and v["escClosed"] and v["outsideClosed"] and v["offAgain"], v
+    assert got["gaps"]["red"] > 0 and "빨간 숫자는 2px 넘게" in got["gaps"]["note"] and "오프셋" in got["gaps"]["note"], got["gaps"]
+
+
+def test_the_face_is_the_face_labs_direction_card():
+    """얼굴 is the face lab's 방향 card as it is: its sticks, ends, sliders and pink knob; the gaze pulls the head by
+    시선 따라 머리도 (0.4 × 0.6 across), 고개 기울임 turns the head bone 6°, 재생 plays, 정면으로 ends it; a pose keeps the face."""
+    page = (ROOT / "catalog" / "rig_test" / "index.html").as_uri()
+    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_face.js"), page], capture_output=True, text=True, cwd=ROOT, timeout=180)
+    assert done.returncode == 0, done.stderr
+    got = json.loads(done.stdout)
+    assert not got["errors"], got["errors"]
+    r = got["r"]
+    assert r["card"] == {"title": "방향 정면으로 재생", "joys": ["시선", "고개"], "ends": ["위", "아래", "왼", "오", "턱 듦", "숙임", "왼", "오"],
+                         "sliders": ["시선 따라 머리도 0.4", "고개 기울임 0"], "knob": "rgb(255, 63, 204)"}, r
+    assert r["parts"] == {"mouthC": True, "noNaN": True, "moved": ["eye", "nose", "mouth", "teeth", "front_hair"]}, r
+    assert r["follow"]["gx"] > 0.5 and abs(r["follow"]["turn"] - 0.24 * r["follow"]["gx"]) < 0.01, r
+    assert r["head"]["pitch"] > 0.5, r
+    assert r["tilt"] == 6 and r["changed"], r
+    assert r["play"]["on"] and r["play"]["gx"] != 0, r
+    assert r["front"] == {"on": False, "gx": 0, "turn": 0, "head": 0}, r
+    assert r["keptOnPose"] and r["poseFaceSliders"] == 0 and r["resetFace"] is None, r
