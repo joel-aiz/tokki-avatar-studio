@@ -621,6 +621,8 @@
   const currentPlayer = () => ($("frame")._anims || [])[$("frame")._active || 0];
   $("btn-play").onclick = () => {
     const a = currentPlayer();
+    // (the 리깅 tab's held pose is the engine's canvas, nothing to play: ▶ plays the pose in and out, as 재생 does)
+    if (!a && mode === "rig") { rigSend("play"); return; }
     if (!a) return;
     rigPaused = !rigPaused;
     if (rigPaused) a.pause();

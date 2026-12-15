@@ -33,7 +33,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const menu = await page.evaluate(() => ({
       groups: [...document.querySelectorAll('#rig-nav .rig-nav-group')].map((g) => g.textContent),
       pressed: document.querySelector('#rig-nav button[aria-pressed="true"]').dataset.tab,
-      faceHidden: [...document.querySelectorAll('#rig-nav .rig-nav-sub')].every((b) => b.hidden) }));
+      faceHidden: [...document.querySelectorAll('#rig-nav .rig-nav-sub')].every((b) => b.hidden),
+      // the top line: 아바타 [..] 포즈 재생 · 초기화, one height
+      labels: [...document.querySelectorAll('.rig-target .rig-target-label')].map((l) => l.textContent),
+      heights: ['#rig-target', '#btn-rig-play', '#btn-rig-reset'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().height)) }));
     await page.click('#rig-nav .rig-nav-fold');
     await page.click('#rig-nav button[data-tab="look"]');
     // the gaze joystick dragged up and to the right, in small moves as a hand would
@@ -120,6 +123,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     bare.off = outfit(packages[packages.length - 1]);
     await step('play', () => page.click('#btn-rig-play'), { play: true });
     await step('reset', () => page.click('#btn-rig-reset'));
+    // the preview's ▶ with the engine's held pose (nothing to play): the pose in and out, as 재생
+    await step('previewPlay', () => page.click('#btn-play'), { play: true });
     await page.click('#btn-player-more');  // the player's settings opened under it
     if (shots) await page.screenshot({ path: `${shots}/rig_settings.png` });
     await page.click('#btn-player-more');

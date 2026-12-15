@@ -806,6 +806,7 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     # the menu in the work's order, the 리깅 테스트's groups: 팔·손 first, the face folded; ③ 입은 옷, the clothes shown
     menu = shown["menu"]
     assert menu["groups"] == ["움직여 보기", "공통 규칙", "의상별 조정"] and menu["pressed"] == "arms" and menu["faceHidden"], menu
+    assert menu["labels"] == ["아바타", "포즈"] and len(set(menu["heights"])) == 1, menu
     assert menu["outfit"].startswith("입은 옷") and "프리뷰에 보이는 옷만" in menu["outfit"], menu
     clothes = {k: v for k, v in SELECTIONS[face].items() if k in ("setup", "top", "bottom", "shoes", "socks", "spitem")}
     worn = {f"{k}/{v}" for k, v in clothes.items()}
@@ -827,6 +828,7 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert ("볼 올림" in limits) != has_deco and ("눈썹" in limits) != (face == "face2") and "나선 눈" in limits
     assert "재생" in steps["play"]["status"]
     assert steps["reset"]["summary"] == ["쉬는 얼굴 (아무것도 켜지 않음)"]
+    assert "재생" in steps["previewPlay"]["status"], steps["previewPlay"]
 
 
 @pytest.mark.parametrize("face", ["face2", "face4"])

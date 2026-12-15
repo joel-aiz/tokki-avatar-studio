@@ -7,8 +7,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   const p = await b.newPage(); const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(process.argv[2]);
-  const st = () => p.evaluate(() => ({ btn: btnPlay.textContent, dis: btnPlay.disabled, max: scrub.max, v: scrub.value, t: frameLabel.textContent }));
-  const out = { start: await st(), back: await p.$eval('.lab-frame', (f) => getComputedStyle(f).backgroundColor) };
+  const st = () => p.evaluate(() => ({ btn: btnPlay.textContent, dis: scrub.disabled, max: scrub.max, v: scrub.value, t: frameLabel.textContent }));
+  const top = await p.evaluate(() => ({ labels: [...document.querySelectorAll('.rig-target .rig-target-label')].map((l) => l.textContent),
+    heights: ['#avatarTarget', '#btnRigPlay', '#btnRigReset'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().height)) }));
+  const out = { top, start: await st(), back: await p.$eval('.lab-frame', (f) => getComputedStyle(f).backgroundColor) };
   await p.click('#labNav button[data-pane="motion"]');
   await p.click('#motionBtns button');
   await new Promise((r) => setTimeout(r, 500)); out.playing = await st();
@@ -17,6 +19,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   await p.click('#labNav button[data-pane="pose"]'); await p.click('#poseBtns button:nth-child(3)'); out.pose = await st();
   await p.click('#btnRigPlay'); await new Promise((r) => setTimeout(r, 300)); out.rigPlay = await st();
   await p.click('#btnRigReset'); out.reset = await st();
+  // ▶ with nothing to play: the pose in and out, as 재생
+  await p.click('#btnPlay'); await new Promise((r) => setTimeout(r, 300)); out.previewPlay = await st();
+  await p.click('#btnRigReset');
   // 아바타 [편집 조합 | 샘플 의상]: 편집 조합, the outfit the studio sends (here posted as the studio would) in its v2 conversion where
   // there is one (top001), the sample's where not (said); on, the samples and the 옷 picks shut
   const wear = () => p.evaluate(() => { const el = (id) => document.getElementById(id);

@@ -130,6 +130,7 @@ def test_the_page_plays_as_the_studios_rig_tab():
     got = json.loads(done.stdout)
     assert got["errors"] == [], got
     out = got["out"]
+    assert out["top"]["labels"] == ["아바타", "포즈"] and len(set(out["top"]["heights"])) == 1, out
     assert out["start"]["dis"] and out["start"]["btn"] == "▶", out
     assert out["back"] == "rgb(97, 97, 97)", out  # (the box filled with the drawing's backdrop: no white in its rounding)
     assert out["playing"]["btn"] == "❚❚" and int(out["playing"]["max"]) > 0 and int(out["playing"]["v"]) > 0, out
@@ -137,6 +138,7 @@ def test_the_page_plays_as_the_studios_rig_tab():
     assert out["pose"]["dis"], out  # (a pose picked: the motion let go)
     assert out["rigPlay"]["btn"] == "❚❚" and out["rigPlay"]["max"] == "60", out
     assert out["reset"]["dis"], out
+    assert out["previewPlay"]["btn"] == "❚❚" and out["previewPlay"]["max"] == "60", out  # (▶ with nothing: the pose)
     wear = out["wear"]
     assert wear["alone"] == {"top": "", "bottom": "", "shut": False, "note": "", "on": False}, wear
     assert wear["edit"]["top"] == "top/top001" and wear["edit"]["bottom"] == "" and "bottom999" in wear["edit"]["note"], wear
