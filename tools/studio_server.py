@@ -1658,7 +1658,13 @@ def rig_pose_play(body):
             brows = any(p["name"] == BROWS_PART for p in rigs[src][1].parts)  # drawn brows (인상 2)
         # (a special item or an animal suit: the arms stay put, as in its motions)
         mtype = motion_types.type_of_selection(catalog, selection)[0]
-        motion = motion_types.stripped(rig_pose.pose_motion(req, geo, mtype), mtype)
+        if req["motion"]:  # (모션: one of the avatar's played whole, as the motion tab plays it: its type's version)
+            whole = catalog_rig.all_motions().get(req["motion"])
+            if whole is None:
+                raise ValueError(f"그런 모션이 없습니다: {req['motion']}")
+            motion = motion_types.variant(rig_pose.sized(whole, req["motion_size"]), mtype)
+        else:
+            motion = motion_types.stripped(rig_pose.pose_motion(req, geo, mtype), mtype)
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"], rigs)
     from auto_rig import CHEEK_PART
     return {"lottie": lottie, "missing": missing, "frames": motion.frames, "made": ["/".join(s) for s in made],

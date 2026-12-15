@@ -87,6 +87,16 @@
   .reflect-row .note { margin: 0; }
   .reflect-row.ok b { color: #2e8b57; }
   .reflect-row.todo b { color: #c2410c; }
+  .motion-group { margin: 12px 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .motion-group:first-child { margin-top: 0; }
+  .motion-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+  .motion-tiles button { height: 34px; font-size: 12.5px; border-radius: 10px; background: #f0f0f2; border: 2px solid transparent; color: inherit; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .motion-tiles button[aria-pressed="true"] { border-color: var(--accent); background: #fff; }
+  details.fine { margin-top: 10px; font-size: 13px; }
+  details.fine summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  .size-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .size-row input { width: 200px; accent-color: var(--accent); }
+  .size-row.off { opacity: .4; }
   .rules-acts { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
   .sliders { display: flex; flex-direction: column; gap: 10px; }
   .sliders fieldset { border: 1px solid #e3e3e0; border-radius: 8px; padding: 6px 10px 8px; margin: 0; }
@@ -169,8 +179,12 @@
     </nav>
     <div class="lab-pane" id="labPane">
       <section data-pane="pose"><h3>포즈</h3><span id="poseBtns"></span></section>
-      <section data-pane="motion" hidden><h3>모션</h3><span id="motionBtns"></span>
-        <p class="note" id="motionDesc" style="margin:6px 0 0; min-height:1.5em"></p></section>
+      <section data-pane="motion" hidden><h3>모션 (하나씩, 누르면 재생)</h3><div id="motionBtns"></div>
+        <p class="note" id="motionDesc" style="margin:8px 0 0; min-height:1.5em"></p>
+        <details class="fine" open><summary>세부 조정</summary>
+          <label class="size-row" id="motionSizeRow"><b>모션 크기</b><input type="range" id="motionSize" min="0.5" max="1.5" step="0.01" value="1">
+            <output id="motionSizeOut">1배</output></label></details>
+        <p class="note" style="margin:8px 0 0">모션 크기는 관절이 기본 자세에서 돌아가는 양과 몸이 옮겨 가는 양이고, 각도 룰 안에서 잘립니다. 두 번 누르면 1배로.</p></section>
       <section data-pane="angles" hidden><h3>관절 각도</h3>
         <div class="sliders" id="sliders"></div>
         <p class="note" style="margin:8px 0 0">각도는 부모 뼈에 대한 회전(도, + 는 시계 방향)입니다. 팔·다리는 화면에 보이는 쪽에 맞춰 왼쪽·오른쪽 열에 놓았습니다.</p></section>
@@ -1769,7 +1783,18 @@ function motionAt(m, frame) {
 // the gear the speed and 반복. `cur` is what it plays (a motion picked, or ▶ 재생's pose in and out), `picked` the
 // motion's button pressed, `playing` truthy only while it runs (the page's other redraws wait for it then)
 let raf = null, playing = null, picked = null, cur = null, frame = 0, speed = 1;
-function renderFrame() { state = motionAt(cur, frame); toSliders(); draw(); drawPlayer(); }
+// 모션 크기 (세부 조정): a motion's joints turned `motionSize` times as far from the rest pose, the body moved as much
+// (the designer's joint offsets as they are); ▶ 재생's pose in and out as it is
+let motionSize = 1;
+function sizedState(st) {
+  if (!picked || Math.abs(motionSize - 1) < 1e-6) return st;
+  const s = clone(st);
+  for (const b of BONES) s.angles[b] = (REST_ANG[b] || 0) + normAng((st.angles[b] || 0) - (REST_ANG[b] || 0)) * motionSize;
+  s.root.angle = st.root.angle * motionSize;
+  s.root.move = st.root.move.map((v) => v * motionSize);
+  return s;
+}
+function renderFrame() { state = sizedState(motionAt(cur, frame)); toSliders(); draw(); drawPlayer(); }
 function run() {
   cancelAnimationFrame(raf);
   let last = performance.now();
@@ -1834,12 +1859,35 @@ $("speedOptions").querySelectorAll("button").forEach((b) => b.onclick = () => {
 });
 $("btnRigPlay").onclick = playPose;
 $("btnRigReset").onclick = () => setPose(POSE_NAMES[0]);
-function drawMotionBtns() {
-  const btns = (g) => Object.entries(MOTIONS).filter(([, m]) => (m.group || "") === g)
-    .map(([k, m]) => `<button data-m="${k}" aria-pressed="${picked === k}">${m.label}</button>`).join("");
-  $("motionBtns").innerHTML = `<div>샘플 ${btns("")}</div><div>동작 활용 (운동 · 춤) ${btns("pose")}</div><div>스튜디오 모션 발전 ${btns("studio")}</div>`;
-  $("motionBtns").querySelectorAll("button").forEach((b) => b.onclick = () => play(b.dataset.m));
+// 모션's list, as 파츠 v1's: one tile each, in groups. The studio's motions in its two kinds (동작 · 감정, as the motion tab:
+// catalog_rig's labels), the designer's poses put to use (운동 · 춤), the first tries (시험 샘플: 동작 이어 보기 among them)
+const STUDIO_ACTIONS = ["idle", "wave", "talk", "nod", "shake", "look_around", "listen", "ponder", "sway"];
+function motionGroupOf(key, m) {
+  if (m.group === "pose") return "운동 · 춤";
+  if (m.group === "studio") return STUDIO_ACTIONS.includes(key.replace(/^(st|auto)_/, "")) ? "동작" : "감정";
+  return "시험 샘플";
 }
+function drawMotionBtns() {
+  const groups = ["동작", "감정", "운동 · 춤", "시험 샘플"], entries = Object.entries(MOTIONS);
+  $("motionBtns").innerHTML = groups.map((g) => {
+    const list = entries.filter(([k, m]) => motionGroupOf(k, m) === g);
+    return list.length ? `<h4 class="motion-group">${g}</h4><div class="motion-tiles">${list.map(([k, m]) =>
+      `<button type="button" data-m="${k}" aria-pressed="${picked === k}" title="${m.label}">${m.label}</button>`).join("")}</div>` : "";
+  }).join("");
+  $("motionBtns").querySelectorAll("button").forEach((b) => b.onclick = () => {
+    if (picked !== b.dataset.m) return play(b.dataset.m);
+    stopMotion(); $("motionDesc").textContent = "";
+  });
+  $("motionSizeRow").classList.toggle("off", !picked);
+  $("motionSize").disabled = !picked;
+  $("motionSize").title = picked ? "두 번 누르면 1배로" : "모션을 고르면 조절할 수 있어요";
+}
+$("motionSize").addEventListener("input", () => {
+  motionSize = Number($("motionSize").value);
+  $("motionSizeOut").textContent = `${Math.round(motionSize * 100) / 100}배`;
+  if (cur && !playing) renderFrame();
+});
+$("motionSize").addEventListener("dblclick", () => { $("motionSize").value = "1"; $("motionSize").dispatchEvent(new Event("input")); });
 drawPoseBtns(); drawMotionBtns(); toSliders(); draw(); drawPlayer();
 
 // 각도 룰's pane. Where each pose and motion takes each joint (`reach`, read once: every motion's every frame), so the

@@ -6,9 +6,9 @@
   // ---------------------------------------------------------------- 리깅: a pose put together by hand
   // (POST api/rig: pipeline/rig_pose.py makes it one motion, the server stacks it on the avatar like the acting). Every
   // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
-  // rest; turning on a mark, an effect or a gesture plays it
+  // rest; turning on a mark or an effect plays it; 모션 plays one of the avatar's motions whole
   const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["fx", "기호·효과"],
-                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["rules", "각도 룰"], ["outfit", "입은 옷"], ["reflect", "다시 만들 것"]];
+                    ["arms", "팔·손"], ["legs", "다리"], ["body", "모션"], ["rules", "각도 룰"], ["outfit", "입은 옷"], ["reflect", "다시 만들 것"]];
   // the menu in the order of the work, the same groups as the 리깅 테스트's (파츠 v2): ① move the avatar, ② the rules every
   // outfit takes, ③ the outfit's own; the face's tabs folded under 얼굴 in ①
   // a special item's motion type, as pipeline/motion_types.py TYPES names it (입은 옷)
@@ -45,7 +45,6 @@
   const RIG_LEGS = [["서기", "🧍", { L: [0, 0], R: [0, 0] }], ["벌리기", "🧎", { L: [15, 0], R: [-15, 0] }],
                     ["모으기", "🦵", { L: [-8, 0], R: [8, 0] }], ["무릎 굽히기", "⤵", { L: [10, -20], R: [-10, 20] }],
                     ["한 발 내밀기", "👟", { L: [0, 0], R: [-15, 10] }]];
-  const RIG_HEAD_GESTURES = ["nod", "shake", "look_around"], RIG_BODY_GESTURES = ["hop", "celebrate", "sway"];
   const RIG_GLYPH = { exclaim: "!", question: "?", anger: "✳", zzz: "zZ", swirl: "◎", thought: "☁", bulb: "💡",
                       sorry_drop: "💧", sweat: "💦", sigh: "〰", heartbeat: "💗", stars: "✦", wink_star: "★", twinkle: "✧",
                       heart_eyes: "♥ ♥", spiral_eyes: "@ @", welling: "≋", tears: "💧", dark_circles: "◡◡", fear_shade: "▓", fear_lines: "|||",
@@ -53,8 +52,8 @@
   const RIG_EYE_EFFECTS = ["heart_eyes", "spiral_eyes", "welling", "tears"];
   const RIG_FACE_EFFECTS = ["fear_shade", "fear_lines", "dark_circles", "drool"];
   const rigEmpty = () => ({ face: {}, feel: {}, look: { x: 0, y: 0, head: 0.4 }, marks: [], effects: [],
-                            arms: { L: [0, 0], R: [0, 0] }, legs: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null,
-                            gestureSize: 1 });
+                            arms: { L: [0, 0], R: [0, 0] }, legs: { L: [0, 0], R: [0, 0] }, heart: false,
+                            motion: null, motionSize: 1 });
   let rigOpts = null, rigState = rigEmpty(), rigTab = "arms", rigShown = null, rigBusy = false, rigQueued = null, rigTimer = 0;
   let rigPlayId = 0;  // 중지 moves it on: a play made before it is not shown
   function rigPlaying(on) {
@@ -70,8 +69,8 @@
     const feel = Object.fromEntries(Object.entries(rigState.feel).filter(([, v]) => v > 0.001));
     return { selection: effectiveSelection(rigSelection()), face, feel, look: rigState.look, marks: rigState.marks,
              effects: rigState.effects, arms: rigState.arms, legs: rigState.legs, leg_limits: rigEngine?.pkg.legLimits || null,
-             heart: rigState.heart, gesture: rigState.gesture,
-             gesture_size: RIG_BODY_GESTURES.includes(rigState.gesture) ? rigState.gestureSize : 1, mode };
+             heart: rigState.heart, mode,
+             ...(rigState.motion && mode === "play" ? { motion: rigState.motion, motion_size: rigState.motionSize } : {}) };
   }
   // (kept for the tests and the engine's own checks, not shown: a failure is a notice)
   function rigStatus(text) {
@@ -117,7 +116,7 @@
       });
   }
   // the engine prototype (rig_engine.js): the avatar's rig package drawn in the browser, every frame, easing toward
-  // what the controls say: no server call while they move. The server makes the plays (▶ 재생, a gesture)
+  // what the controls say: no server call while they move. The server makes the plays (▶ 재생, a motion)
   let rigEngine = null, rigEngineSel = "", rigTables = null, rigCanvas = null, rigEngineLoading = null;
   const rigTarget = () => ({ face: rigState.face, feel: rigState.feel, look: rigState.look, arms: rigState.arms,
                              legs: rigState.legs, heart: rigState.heart, marks: rigState.marks, effects: rigState.effects });
@@ -383,7 +382,7 @@
           ${rigJoy("joy-head", "고개", f.head_turn || 0, f.head_pitch || 0, ["턱 듦", "숙임", "왼쪽", "오른쪽"],
                    rigSlider("head_tilt", "고개 기울임"))}
         </div>
-        <h3>머리 동작</h3>${toggles(RIG_HEAD_GESTURES, rigState.gesture ? [rigState.gesture] : [], o.gestures)}`;
+        <div class="note">끄덕임·도리도리·두리번거리기 같은 머리 동작은 모션 탭에 있어요.</div>`;
       case "eyes": return rigGroupPane("eyes", "눈 모양", "", ["pupil_size", "teary"]) + `<h3>눈 효과</h3>${toggles(RIG_EYE_EFFECTS, rigState.effects, o.effects, rigEffectBlocked)}`;
       case "brows": return rigGroupPane("brows", "눈썹") + `<div class="note">눈썹이 그려진 얼굴(인상 2)은 그 눈썹이, 나머지 얼굴은 필요할 때 생기는 눈썹이 움직입니다.</div>`;
       case "mouth": return rigGroupPane("mouth", "입 모양", `<div class="rig-sliders" style="margin-top:12px">${rigSlider("asym", "좌우 비대칭", { blocked: rigSliderBlocked("asym") })}</div>`);
@@ -400,7 +399,6 @@
                         blocked: rigArmsFixed() ? "이 옷은 팔이 몸판에 붙어 그려져 팔을 움직이지 않아요" : "" })}</div>`;
         };
         return `<h3>팔 각도</h3><div class="rig-side">${side("L", "왼팔 (화면 왼쪽)")}${side("R", "오른팔 (화면 오른쪽)")}</div>
-          <h3>손 동작</h3>${toggles(["wave"], rigState.gesture === "wave" ? ["wave"] : [], o.gestures)}
           <h3>손 위</h3>${rigTiles([["heart", "💗", "하트 표시"]], () => rigState.heart)}
           <div class="note">어깨는 고정이고 팔꿈치만 굽힙니다(어깨를 돌리면 옷의 겨드랑이가 벌어져요). 몸 앞으로 접은 팔은 몸 위에 그려지고, 두 팔이 겹치면 오른팔이 위입니다. 손에 든 아이템은 팔이 움직이는 동안 사라집니다.</div>`;
       }
@@ -419,11 +417,20 @@
           <div class="note">정면을 보는 캐릭터라 다리는 옆으로 벌리기·모으기와 무릎 굽히기만 됩니다. 두 다리가 겹치면 오른다리가 위입니다.${
             lim ? ` 이 아바타는 치마·코트 밖으로 다리가 나오지 않게 벌리기 ${lim.hipOut}°, 모으기 ${lim.hipIn}°, 무릎 ${lim.knee}°까지만 됩니다.` : ""}</div>`;
       }
-      case "body": return `<h3>몸짓 (하나씩, 켜면 재생)</h3>${toggles(RIG_BODY_GESTURES, rigState.gesture ? [rigState.gesture] : [], o.gestures)}
-        <details data-group="body"${rigFolded.has("body") ? "" : " open"}><summary>세부 조정</summary><div class="rig-sliders">
-          ${rigSlider("gesture_size", "몸짓 크기", { lo: 0.5, hi: 1.5, value: rigState.gestureSize, fmt: (v) => `${round2(v)}배`,
-                      blocked: RIG_BODY_GESTURES.includes(rigState.gesture) ? "" : "몸짓을 켜면 조절할 수 있어요" })}</div></details>
-        <div class="note">몸짓은 몸만 움직이고, 얼굴은 다른 탭에서 정한 그대로 둡니다. 머리 동작은 시선·머리 탭, 손 흔들기는 팔·손 탭에 있어요.</div>`;
+      // 모션: every motion of the avatar (the motion tab's: the code's and the designer's), one at a time, played whole
+      case "body": {
+        const names = rigMotionNames();
+        const group = (title, list) => (list.length ? `<h4 class="rig-motion-group">${esc(title)}</h4>` +
+          rigTiles(list.map((n) => [`motion:${n}`, "", motionLabel(n)]), (k) => rigState.motion === k.slice(7)).replace('class="rig-tiles"', 'class="rig-tiles text"') : "");
+        const of = (kind) => names.filter((n) => motionKind(n) === kind);
+        return `<h3>모션 (하나씩, 누르면 재생)</h3>${names.length
+            ? group("동작", of("동작")) + group("감정", of("감정")) + group("기타", names.filter((n) => !["동작", "감정"].includes(motionKind(n))))
+            : `<p class="note">모션 목록을 읽는 중입니다…</p>`}
+          <details data-group="body"${rigFolded.has("body") ? "" : " open"}><summary>세부 조정</summary><div class="rig-sliders">
+            ${rigSlider("motion_size", "모션 크기", { lo: 0.5, hi: 1.5, value: rigState.motionSize, fmt: (v) => `${round2(v)}배`,
+                        blocked: rigState.motion ? "" : "모션을 고르면 조절할 수 있어요" })}</div></details>
+          <div class="note">모션 탭과 같은 모션을 얼굴·기호까지 그대로 재생합니다. 모션 크기는 몸·머리·팔·다리가 움직이는 양이고, 관절 범위(각도 룰) 안에서 잘립니다. 다른 탭에서 정한 얼굴·자세는 모션을 재생하는 동안 쓰지 않아요.</div>`;
+      }
       // ③ 입은 옷: the clothes the preview shows (편집's, or the inner wear with 기본 의상), a row each with what is its
       // own: the legs' reach under it (a skirt, a coat), the motion type it sets (arms or legs kept still)
       case "outfit": {
@@ -559,6 +566,8 @@
       renderRigReflect();
     };
   }
+  // the motions 모션 lists: the motion tab's (manifest: the code's and the designer's), as they are now
+  const rigMotionNames = () => (manifest ? manifest.motionsNow || Object.keys(manifest.motions || {}) : []);
   function renderRigPane() {
     const pane = $("rig-pane");
     pane.innerHTML = rigPaneHtml();
@@ -571,12 +580,12 @@
       input.oninput = () => {
         const v = Number(input.value);
         if (name === "look_head") rigState.look.head = v;
-        else if (name === "gesture_size") rigState.gestureSize = v;
+        else if (name === "motion_size") rigState.motionSize = v;
         else if (name.startsWith("rule:")) { rigRules[name.slice(5)] = v; rigApplyRules(); }
         else if (name.startsWith("arm_")) { const [, s] = name.split("_"); rigState.arms[s] = [0, v]; }
         else if (name.startsWith("leg_")) { const [, s, part] = name.split("_"); rigState.legs[s][part === "thigh" ? 0 : 1] = v; }
         else rigState.face[name] = v;
-        out.textContent = /^(arm|leg)_|^rule:/.test(name) ? `${v}°` : name === "gesture_size" ? `${round2(v)}배` : round2(v);
+        out.textContent = /^(arm|leg)_|^rule:/.test(name) ? `${v}°` : name === "motion_size" ? `${round2(v)}배` : round2(v);
         el.classList.toggle("on", Math.abs(v) > 0.001);
         renderRigSummary();
         rigHold();
@@ -584,10 +593,10 @@
       // the posture tiles as they are now; the sliders a shape lets move (rigSliderBlocked)
       input.onchange = () => {
         if (/^(arm|leg)_|^rule:/.test(name) || RIG_GATES.includes(name)) renderRigPane();
-        if (name === "gesture_size" && rigState.gesture) rigSend("play");  // a gesture is a play: again at its new size
+        if (name === "motion_size" && rigState.motion) rigSend("play");  // a motion is a play: again at its new size
       };
       // back to rest (a rule: to its value now)
-      input.ondblclick = () => { input.value = name === "gesture_size" ? "1" : name.startsWith("rule:") ? rigRulesBase[name.slice(5)] : "0"; input.oninput(); input.onchange(); };
+      input.ondblclick = () => { input.value = name === "motion_size" ? "1" : name.startsWith("rule:") ? rigRulesBase[name.slice(5)] : "0"; input.oninput(); input.onchange(); };
     });
     pane.querySelectorAll("[data-tile]").forEach((b) => b.onclick = () => {
       const k = b.dataset.tile;
@@ -596,7 +605,7 @@
       else if (k === "heart") rigState.heart = !rigState.heart;
       else if (k in rigOpts.marks) rigState.marks = toggleIn(rigState.marks, k);
       else if (k in rigOpts.effects) rigState.effects = toggleIn(rigState.effects, k);
-      else if (k in rigOpts.gestures) { rigState.gesture = rigState.gesture === k ? null : k; play = !!rigState.gesture; }
+      else if (k.startsWith("motion:")) { const n = k.slice(7); rigState.motion = rigState.motion === n ? null : n; play = !!rigState.motion; }
       renderRigPane(); renderRigSummary();
       if (play) rigSend("play"); else rigHold();
     });
@@ -622,8 +631,8 @@
     for (const s of ["L", "R"]) if (rigState.arms[s].some((v) => v)) add(`${s === "L" ? "왼팔" : "오른팔"} 팔꿈치 ${rigState.arms[s][1]}°`, () => { rigState.arms[s] = [0, 0]; });
     for (const s of ["L", "R"]) if (rigState.legs[s].some((v) => v)) add(`${s === "L" ? "왼다리" : "오른다리"} ${rigState.legs[s].join("° / ")}°`, () => { rigState.legs[s] = [0, 0]; });
     if (rigState.heart) add("손 위 하트", () => { rigState.heart = false; });
-    if (rigState.gesture) add(o.gestures[rigState.gesture] + (rigState.gestureSize !== 1 && RIG_BODY_GESTURES.includes(rigState.gesture)
-      ? ` ${round2(rigState.gestureSize)}배` : ""), () => { rigState.gesture = null; });
+    if (rigState.motion) add(`모션 ${motionLabel(rigState.motion)}` + (rigState.motionSize !== 1 ? ` ${round2(rigState.motionSize)}배` : ""),
+      () => { rigState.motion = null; });
     $("rig-summary").innerHTML = chips.length ? chips.map(([label], i) =>
       `<span>${esc(label)}<button type="button" data-chip="${i}" aria-label="빼기">×</button></span>`).join("")
       : `<span class="empty">쉬는 얼굴 (아무것도 켜지 않음)</span>`;
@@ -631,13 +640,13 @@
       chips[Number(b.dataset.chip)][1](); renderRigPane(); renderRigSummary(); rigHold();
     });
     const busyOf = (tab) => {
-      return { look: rigState.look.x || rigState.look.y || RIG_HEAD_GESTURES.includes(rigState.gesture) || ["head_turn", "head_pitch", "head_tilt"].some((k) => rigState.face[k]),
+      return { look: rigState.look.x || rigState.look.y || ["head_turn", "head_pitch", "head_tilt"].some((k) => rigState.face[k]),
                      eyes: [...RIG_GROUPS.eyes.keys, "pupil_size", "teary"].some((k) => rigState.face[k]) || RIG_EYE_EFFECTS.some((k) => rigState.effects.includes(k)),
                      brows: RIG_GROUPS.brows.keys.some((k) => rigState.face[k]), mouth: RIG_GROUPS.mouth.keys.some((k) => rigState.face[k]),
                      fx: ["flush_red", "blush", "cheek_raise"].some((k) => rigState.face[k]) || RIG_FACE_EFFECTS.some((k) => rigState.effects.includes(k)) ||
-                         rigState.marks.length, arms: rigState.arms.L.some((v) => v) || rigState.arms.R.some((v) => v) || rigState.heart || rigState.gesture === "wave",
+                         rigState.marks.length, arms: rigState.arms.L.some((v) => v) || rigState.arms.R.some((v) => v) || rigState.heart,
                      legs: rigState.legs.L.some((v) => v) || rigState.legs.R.some((v) => v),
-                     body: RIG_BODY_GESTURES.includes(rigState.gesture),
+                     body: !!rigState.motion,
                      rules: rigRules && Object.keys(rigRules).some((k) => rigRules[k] !== rigRulesBase[k]) }[tab];
     };
     $("rig-nav").querySelectorAll("button[data-tab]").forEach((b) => {
@@ -658,6 +667,10 @@
     }
     renderRigNav();
     renderRigPane(); renderRigSummary();
+    if (!manifest) {  // (모션 lists the motion tab's motions)
+      try { await refreshManifest(); } catch { /* (모션 says it is reading) */ }
+      if (mode === "rig" && rigTab === "body") renderRigPane();
+    }
     try { await rigEnsureEngine(); } catch { return; }  // (said in the bar, with 다시 시도)
     if (mode !== "rig") return;
     rigHold();

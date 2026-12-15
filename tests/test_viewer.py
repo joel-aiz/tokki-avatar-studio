@@ -830,6 +830,13 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert "재생" in steps["play"]["status"]
     assert steps["reset"]["summary"] == ["쉬는 얼굴 (아무것도 켜지 않음)"]
     assert "재생" in steps["previewPlay"]["status"], steps["previewPlay"]
+    # 모션: every motion of the avatar (the motion tab's), played whole and sized; the gestures' tiles gone elsewhere
+    motions = menu["motions"]
+    assert motions["label"].startswith("모션") and motions["groups"][:2] == ["동작", "감정"] and motions["sizeOff"], motions
+    assert {"idle", "nod", "celebrate", "sway", "wave"} <= set(motions["tiles"]) and len(motions["tiles"]) >= 37, motions
+    assert menu["motionSent"]["motion"] == "nod" and menu["motionSent"]["motion_size"] == 1 and menu["sizeOn"], menu
+    assert menu["sizedSent"]["motion_size"] == 1.5 and "재생" in steps["motionSized"]["status"], menu
+    assert "모션 끄덕임 (긍정) 1.5배" in steps["motionSized"]["summary"] and menu["after"] == 0, steps["motionSized"]
 
 
 @pytest.mark.parametrize("face", ["face2", "face4"])

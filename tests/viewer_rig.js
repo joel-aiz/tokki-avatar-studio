@@ -129,6 +129,23 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await step('reset', () => page.click('#btn-rig-reset'));
     // the preview's ▶ with the engine's held pose (nothing to play): the pose in and out, as 재생
     await step('previewPlay', () => page.click('#btn-play'), { play: true });
+    // 모션: the motion tab's motions in its kinds, one played whole and again at another size; picked again, none
+    await page.click('#rig-nav button[data-tab="body"]');
+    menu.motions = await page.evaluate(() => ({
+      groups: [...document.querySelectorAll('#rig-pane .rig-motion-group')].map((g) => g.textContent),
+      tiles: [...document.querySelectorAll('#rig-pane [data-tile^="motion:"]')].map((b) => b.dataset.tile.slice(7)),
+      sizeOff: document.querySelector('#rig-pane [data-slider="motion_size"] input').disabled,
+      label: document.querySelector('#rig-nav button[data-tab="body"]').textContent }));
+    let sent = null;
+    page.on('request', (r) => { if (r.url().endsWith('/api/rig') && r.method() === 'POST') sent = JSON.parse(r.postData()); });
+    await step('motion', () => page.click('#rig-pane [data-tile="motion:nod"]'), { play: true });
+    menu.motionSent = sent;
+    menu.sizeOn = !(await page.$eval('#rig-pane [data-slider="motion_size"] input', (i) => i.disabled));
+    await step('motionSized', () => page.$eval('#rig-pane [data-slider="motion_size"] input', (i) => {
+      i.value = '1.5'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); }), { play: true });
+    menu.sizedSent = sent;
+    await page.click('#rig-pane [data-tile="motion:nod"]');
+    menu.after = await page.evaluate(() => document.querySelectorAll('#rig-pane [data-tile^="motion:"][aria-pressed="true"]').length);
     await page.click('#btn-player-more');  // the player's settings opened under it
     if (shots) await page.screenshot({ path: `${shots}/rig_settings.png` });
     await page.click('#btn-player-more');

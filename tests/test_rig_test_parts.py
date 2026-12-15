@@ -135,6 +135,11 @@ def test_the_page_plays_as_the_studios_rig_tab():
     assert out["back"] == "rgb(97, 97, 97)", out  # (the box filled with the drawing's backdrop: no white in its rounding)
     assert out["playing"]["btn"] == "❚❚" and int(out["playing"]["max"]) > 0 and int(out["playing"]["v"]) > 0, out
     assert out["paused"]["btn"] == "▶" and out["scrub"]["v"] == "10" and out["scrub"]["t"] == "0.3초", out
+    # 모션 as 파츠 v1's: every motion a tile, in groups; 모션 크기 off till one is picked, sizing the frame shown
+    assert out["motions"]["groups"] == ["동작", "감정", "운동 · 춤", "시험 샘플"], out
+    assert out["motions"]["tiles"] == out["motions"]["all"], out
+    assert out["sizeBefore"]["off"] and out["sizeBefore"]["picked"] == [], out
+    assert out["sized"] == {"changed": True, "back": "1배"} and not out["sizeOn"]["off"] and out["sizeOn"]["picked"] == ["st_idle"], out
     assert out["pose"]["dis"], out  # (a pose picked: the motion let go)
     assert out["rigPlay"]["btn"] == "❚❚" and out["rigPlay"]["max"] == "60", out
     assert out["reset"]["dis"], out

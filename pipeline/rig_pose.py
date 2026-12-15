@@ -27,6 +27,11 @@ GESTURES = {"hop": "깡충", "celebrate": "축하", "nod": "끄덕", "shake": "�
 # avatar whose arms do not move (a special item, an animal suit) waves that way too: its 손 흔들기 is the sway
 ARMLESS_GESTURE = {"wave": "sway"}
 GESTURE_SIZE = (0.5, 1.5)  # how much of its motion a gesture moves (1: as the motion)
+# the 리깅 tab's 모션: one of the avatar's motions played whole (its face too), its body's turns and moves sized (모션 크기,
+# GESTURE_SIZE): the skeleton's bones only, the marks, the effects, the graphics and the face as the motion has them
+SIZED_BONES = ("root", "head", "upperarm_L", "forearm_L", "upperarm_R", "forearm_R", "thigh_L", "shin_L", "thigh_R",
+               "shin_R")
+MOTION_NAME_MAX = 80
 # comic marks: acting.MARK_CLIPS (the motion and the parts each plays as), and a few more the motions have
 MARK_CLIPS = {**{k: v for k, v in acting.MARK_CLIPS.items() if k != "gloom"},  # (the fear lines: an effect here)
               "heartbeat": ("expect", ("heartbeat",)),
@@ -111,6 +116,11 @@ def clean(body):
         if body["gesture"] not in GESTURES:
             raise ValueError(f"gesture: one of {', '.join(GESTURES)}")
         out["gesture"] = body["gesture"]
+    name = body.get("motion")
+    if name is not None and (not isinstance(name, str) or not 0 < len(name) <= MOTION_NAME_MAX):
+        raise ValueError("motion: a motion's name")
+    out["motion"] = name
+    out["motion_size"] = _num(body.get("motion_size", 1.0), *GESTURE_SIZE) if name else 1.0
     look = body.get("look")
     if isinstance(look, dict):
         out["look"] = {"x": _num(look.get("x"), -1, 1), "y": _num(look.get("y"), -1, 1),
@@ -309,6 +319,30 @@ def _fullest(m, name, parts, morphed):
             and (empty is None or float(empty.value(f)) < 0.01)
             and (grow is None or min(np.ravel(grow.value(f))) >= 99)]
     return full[0], full[-1]
+
+
+def sized(motion, k):
+    """The motion with its skeleton's turns and moves (SIZED_BONES) k times as far from rest, within the joints' rules
+    (joint_rules.conform); the motion itself at k = 1."""
+    if abs(k - 1.0) < 1e-6:
+        return motion
+    import dataclasses
+
+    from rig_model import BoneMotion
+
+    def track(t, f):
+        return None if t is None else Track([(fr, f(v)) for fr, v in t.keys], list(t.eases))
+
+    bones = dict(motion.bones)
+    for name in SIZED_BONES:
+        bm = bones.get(name)
+        if bm is None:
+            continue
+        bones[name] = BoneMotion(
+            translate=track(bm.translate, lambda v: [float(x) * k for x in np.ravel(v)]),
+            rotate=track(bm.rotate, lambda v: float(v) * k),
+            scale=track(bm.scale, lambda v: [100 + (float(x) - 100) * k for x in np.ravel(v)]))
+    return joint_rules.conform(dataclasses.replace(motion, bones=bones))
 
 
 def _sized(bone, k):

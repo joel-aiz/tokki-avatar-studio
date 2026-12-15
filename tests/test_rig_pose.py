@@ -22,6 +22,24 @@ def make(**body):
     return rig_pose.pose_motion(rig_pose.clean(body), ARM)
 
 
+def test_a_motion_is_played_whole_and_sized_within_the_rules():
+    """모션: one of the avatar's motions by its name, sized from rest (0.5 to 1.5, 1 without a name): the skeleton's
+    turns only, the face, the marks and the graphics as the motion has them, within the joints' rules."""
+    assert rig_pose.clean({"motion": "nod", "motion_size": 9})["motion_size"] == rig_pose.GESTURE_SIZE[1]
+    assert rig_pose.clean({"motion_size": 0.5}) | {} == rig_pose.clean({}) and rig_pose.clean({})["motion"] is None
+    for bad in (5, "", "x" * 81):
+        with pytest.raises(ValueError):
+            rig_pose.clean({"motion": bad})
+    m = joint_rules.conform(motions.celebrate())
+    assert rig_pose.sized(m, 1.0) is m
+    big, small = rig_pose.sized(m, 1.5), rig_pose.sized(m, 0.5)
+    peak = lambda mm, b: max(abs(float(v)) for _, v in mm.bones[b].rotate.keys)  # noqa: E731
+    assert peak(small, "head") == pytest.approx(peak(m, "head") * 0.5) and peak(big, "head") == pytest.approx(peak(m, "head") * 1.5)
+    assert peak(big, "forearm_R") <= joint_rules.limit("forearm_R")[1]  # (cut at the elbow's end)
+    assert big.opacity is m.opacity and big.morphs is m.morphs and big.face_span == m.face_span
+    assert all(big.bones[b] is m.bones[b] for b in m.bones if b not in rig_pose.SIZED_BONES)
+
+
 def test_a_request_is_cleaned():
     got = rig_pose.clean({"face": {"smile": 3}, "arms": {"L": [20, -30], "R": [2, 999]}, "mode": "hold",
                           "legs": {"L": [99, -99], "R": [-5, 12]}})

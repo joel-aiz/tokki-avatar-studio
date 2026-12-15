@@ -799,6 +799,10 @@
   .rig-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
   .rig-tiles button { height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--chip); border: 2px solid transparent; border-radius: 12px; font-size: 11.5px; color: var(--muted); padding: 4px; }
   .rig-tiles button b { font-size: 19px; color: var(--fg); font-weight: 500; line-height: 1.1; white-space: nowrap; }
+  .rig-tiles.text { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+  .rig-tiles.text button { height: 34px; font-size: 12.5px; color: var(--fg); border-radius: 10px; }
+  .rig-tiles.text button b { display: none; }
+  .rig-motion-group { margin: 12px 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
   .rig-tiles button[aria-pressed="true"] { border-color: var(--accent); background: var(--panel); color: var(--fg); }
   .rig-tiles button:disabled, .rig-slider.blocked { opacity: .35; cursor: not-allowed; }
   .rig-sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px 24px; }
