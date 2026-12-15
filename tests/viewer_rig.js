@@ -109,6 +109,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     ruled.armMaxBack = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input', (i) => i.max);
     await page.click('#rig-nav button[data-tab="outfit"]');
     menu.outfit = await page.$eval('#rig-pane', (e) => e.textContent);
+    menu.worn = await page.evaluate(() => (window.studioRigEngine.pkg.worn || []).map((w) => `${w.slot}/${w.item}`));
+    menu.rows = await page.$$eval('#rig-pane [data-worn]', (rs) => rs.map((r) => r.dataset.worn));
     // 아바타 기본 의상: the engine prepared again with 편집's clothes off; off again, as 편집 has them
     const outfit = (sel) => ({ top: sel.top, bottom: sel.bottom, setup: sel.setup, shoes: sel.shoes, socks: sel.socks, hair: sel.hair });
     const bare = { before: outfit(packages[packages.length - 1]) };

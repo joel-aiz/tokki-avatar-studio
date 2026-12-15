@@ -803,10 +803,13 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert {"오른팔 팔꿈치 140°", "손 위 하트"} <= set(steps["arms"]["summary"])
     # no Mix, a 각도 룰 tab: a preview of the elbow's range, the arm kept within it, the rules now back with a press
     assert "feel" not in shown["tabs"] and shown["tabs"][-2:] == ["rules", "outfit"]
-    # the menu in the work's order, the 리깅 테스트's groups: 팔·손 first, the face folded; ③ the outfit's motion type and legs
+    # the menu in the work's order, the 리깅 테스트's groups: 팔·손 first, the face folded; ③ 입은 옷, the clothes shown
     menu = shown["menu"]
     assert menu["groups"] == ["움직여 보기", "공통 규칙", "의상별 조정"] and menu["pressed"] == "arms" and menu["faceHidden"], menu
-    assert "모션 타입" in menu["outfit"] and "다리" in menu["outfit"], menu
+    assert menu["outfit"].startswith("입은 옷") and "프리뷰에 보이는 옷만" in menu["outfit"], menu
+    clothes = {k: v for k, v in SELECTIONS[face].items() if k in ("setup", "top", "bottom", "shoes", "socks", "spitem")}
+    worn = {f"{k}/{v}" for k, v in clothes.items()}
+    assert worn <= set(menu["worn"]) and set(menu["rows"]) == worn, menu  # (the inner wear on the package, not a row)
     # 아바타 기본 의상: 편집's clothes off (the inner top and bottom, nothing else), its hair kept; off, as 편집 has them
     bare = shown["bare"]
     assert bare["on"] == {"top": "top_inner", "bottom": "bottom_inner", "setup": None, "shoes": None, "socks": None,

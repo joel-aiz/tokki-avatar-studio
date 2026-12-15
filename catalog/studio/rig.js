@@ -8,9 +8,11 @@
   // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
   // rest; turning on a mark, an effect or a gesture plays it
   const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["fx", "기호·효과"],
-                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["rules", "각도 룰"], ["outfit", "이 옷"]];
+                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["rules", "각도 룰"], ["outfit", "입은 옷"]];
   // the menu in the order of the work, the same groups as the 리깅 테스트's (파츠 v2): ① move the avatar, ② the rules every
   // outfit takes, ③ the outfit's own; the face's tabs folded under 얼굴 in ①
+  // a special item's motion type, as pipeline/motion_types.py TYPES names it (입은 옷)
+  const RIG_TYPE_NAMES = { tub: "통형", animal: "동물형", cat: "고양이" };
   const RIG_FACE_TABS = ["look", "eyes", "brows", "mouth", "fx"];
   const RIG_NAV = [["움직여 보기", ["arms", "legs", "body"], RIG_FACE_TABS], ["공통 규칙", ["rules"]], ["의상별 조정", ["outfit"]]];
   // shape tiles: [label, glyph, channels]; a tile sets its group's channels (the others of the group back to 0)
@@ -421,18 +423,26 @@
           ${rigSlider("gesture_size", "몸짓 크기", { lo: 0.5, hi: 1.5, value: rigState.gestureSize, fmt: (v) => `${round2(v)}배`,
                       blocked: RIG_BODY_GESTURES.includes(rigState.gesture) ? "" : "몸짓을 켜면 조절할 수 있어요" })}</div></details>
         <div class="note">몸짓은 몸만 움직이고, 얼굴은 다른 탭에서 정한 그대로 둡니다. 머리 동작은 시선·머리 탭, 손 흔들기는 팔·손 탭에 있어요.</div>`;
-      // ③ the outfit's own: what its motion type lets move and how far its legs go (read here; saved per outfit later)
+      // ③ 입은 옷: the clothes the preview shows (편집's, or the inner wear with 기본 의상), a row each with what is its
+      // own: the legs' reach under it (a skirt, a coat), the motion type it sets (arms or legs kept still)
       case "outfit": {
         if (!rigEngine) return `<p class="note">옷을 읽는 중입니다…</p>`;
-        const leg = rigEngine.pkg.legLimits, type = rigEngine.pkg.motionType || "human";
-        return `<h3>이 옷의 움직임</h3>
-          <ul class="rig-outfit">
-            <li>모션 타입 <code>${esc(type)}</code></li>
-            <li>팔: ${rigArmsFixed() ? "움직이지 않음(팔이 몸판에 붙어 그려진 옷)" : "움직임"}</li>
-            <li>다리: ${rigLegsFixed() ? "움직이지 않음(꼭짓점이 너무 많은 옷)" : leg
-              ? `벌리기 ${leg.hipOut}°, 모으기 ${leg.hipIn}°, 무릎 ${leg.knee}°까지(치마·코트 밖으로 나오지 않게)` : "공통 규칙의 범위까지"}</li>
-          </ul>
-          <p class="note">이 옷만의 값을 바꾸고 저장하는 기능은 다음 단계에서 더합니다.</p>`;
+        const worn = rigEngine.pkg.worn || [];
+        const inner = (w) => w.item === slots[w.slot]?.defaultItemId;
+        const own = (w) => {
+          if (w.missing) return "생성 전이라 아바타에서 빠져 보입니다";
+          if (w.motionType === "legfix") return "다리 고정(꼭짓점이 너무 많은 옷)";
+          if (w.motionType === "suit") return "팔 고정(동물 옷)";
+          if (w.motionType) return `팔 고정(모션 타입 ${esc(RIG_TYPE_NAMES[w.motionType] || w.motionType)})`;
+          const l = w.legLimits;
+          return l ? `다리 벌리기 ${l.hipOut}° · 모으기 ${l.hipIn}° · 무릎 ${l.knee}°까지(옷 밖으로 나오지 않게)` : "—";
+        };
+        const rows = worn.filter((w) => !inner(w));
+        return `<h3>입은 옷</h3>${rows.length
+          ? `<table class="rig-worn">${rows.map((w) => `<tr data-worn="${esc(w.slot)}/${esc(w.item)}"><th>${esc(slotLabel(w.slot) || w.slot)}</th>
+              <td><code>${esc(w.item)}</code></td><td>${own(w)}</td></tr>`).join("")}</table>`
+          : `<p class="note">${rigBare ? "기본 의상(속옷)이라" : "입은 옷이 속옷뿐이라"} 옷마다 정한 값이 없습니다.</p>`}
+          <p class="note">프리뷰에 보이는 옷만 나옵니다. 옷마다 값을 바꾸고 저장하는 것은 다음에 더합니다.</p>`;
       }
       case "rules": {
         const r = rigRules, b = rigRulesBase;

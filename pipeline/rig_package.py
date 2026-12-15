@@ -248,6 +248,12 @@ def channel_tables():
 
 
 _LEG_LIMITS = {}  # {(slot, item): joint_rules.leg_limits of it}, kept while the server runs
+WORN_SLOTS = ("setup", "top", "bottom", "shoes", "socks", motion_types.SPITEM_SLOT)  # the clothes (the rig tab's 입은 옷)
+
+
+def _worn_types(catalog, selection, worn):
+    mtype, owner, _ = motion_types.type_of_selection(catalog, selection)
+    return [{**w, "motionType": mtype if w["item"] == owner and mtype != "human" else None} for w in worn]
 
 
 def leg_limits(src, rig, canvas, owned):
@@ -266,11 +272,16 @@ def build(catalog, selection, head_box, rigs, manifest=None):
     shared = catalog_rig.shared_rigs(catalog)
     stack, items, missing, roles, arms = [], [], [], {}, None
     leg_limit = {}
+    worn = []  # the clothes on (the rig tab's 입은 옷): each with what is its own (its legs' reach under it)
     for slot, item in catalog.selected_items(selection):
+        if slot in WORN_SLOTS:
+            worn.append({"slot": slot, "item": item, "legLimits": None})
         src = catalog_rig.rig_source(shared, slot, item)
         entry = manifest["items"].get("/".join(src))
         if not entry or not catalog_rig.static_path(*src).exists():
             missing.append(f"{slot}/{item}")
+            if worn and worn[-1]["item"] == item:
+                worn[-1]["missing"] = True
             continue
         # (the engine turns the legs and the arms: what goes with a leg, and what a hand holds, too)
         live = catalog_rig.is_live(entry, src, legs=True, tracks=catalog_rig.HELD_TRACKS)
@@ -280,6 +291,8 @@ def build(catalog, selection, head_box, rigs, manifest=None):
             _, rig, canvas, owned = rigs[src]
             if src[0] in catalog_rig.LIMB_SLOTS:  # how far the legs turn under its skirt (joint_rules.leg_limits)
                 limits = leg_limits(src, rig, canvas, owned)
+                if limits and worn and worn[-1]["item"] == item:
+                    worn[-1]["legLimits"] = dict(limits)
                 if limits:
                     leg_limit = {k: min(leg_limit.get(k, v), v) for k, v in limits.items()}
             layers = _live_layers(rig, owned)
@@ -323,6 +336,9 @@ def build(catalog, selection, head_box, rigs, manifest=None):
             "roles": role_rgb, "arms": arms, "missing": missing,
             "joints": joint_rules.options(), "legLimits": leg_limit or None,  # (the avatar's own, under a skirt)
             "motionType": motion_types.type_of_selection(catalog, selection)[0],  # not "human": the arms stay put
+            # the clothes on and, of the one that sets a motion type not "human" (an animal suit, an outfit of too many
+            # points, a special item), that type: the rig tab's 입은 옷
+            "worn": _worn_types(catalog, selection, worn),
             "held": {"R": motion_defs.HELD_R, "LR": motion_defs.HELD_LR, "L": motion_defs.HELD_L,
                      "all": motion_defs.HELD_ALL}, "armFront": {
                 "copies": motion_defs.ARM_FRONT_TRACK, "line": motion_defs.ARM_FRONT_LINE_TRACK,
