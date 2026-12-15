@@ -80,7 +80,8 @@
   // (tools/check_all.py as a job, POST api/check-runs): parts, the arm in front, the representative combinations'
   // motions and the sample scripts (parts v1), the v2 outfits' outlines in the 리깅 테스트 poses (parts v2); each run
   // kept, its issues new or not against the last, dismissible
-  const CHECK_GROUPS = { parts: "파츠", arm: "몸 앞 팔", motions: "모션", acting: "액팅", outline: "외곽선" };
+  const CHECK_GROUPS = { motions: "모션", acting: "액팅", parts: "의상 영역", arm: "몸 앞 팔", outline: "외곽선" };
+  const CHECK_ORDER = Object.keys(CHECK_GROUPS);  // (공통, 파츠 v1, 파츠 v2: as the rows; an older run's in this order too)
   const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선" };
   let checkRuns = [], checkRun = null, checkFilter = { group: null, show: "open" };
   async function renderCheckTab() {
@@ -102,7 +103,7 @@
       const groups = Object.values(r.groups || {});
       const n = groups.reduce((a, g) => a + (g.issues || 0), 0), fresh = groups.reduce((a, g) => a + (g.new || 0), 0);
       const text = [r.kept ? `★ ${r.kept.name || "보관"}` : "", when(r.started), r.quick ? "빠른 점검" : "전체 점검",
-        Object.keys(r.groups || {}).map((g) => CHECK_GROUPS[g]).join("·"), `문제 ${n}${fresh ? ` (새 ${fresh})` : ""}`,
+        Object.keys(r.groups || {}).sort((a, b) => CHECK_ORDER.indexOf(a) - CHECK_ORDER.indexOf(b)).map((g) => CHECK_GROUPS[g]).join("·"), `문제 ${n}${fresh ? ` (새 ${fresh})` : ""}`,
         r.running ? "점검 중" : r.finished ? "" : "중단됨"].filter(Boolean).join(" · ");
       return new Option(text, r.id, false, r.id === checkRun?.id);
     }));
@@ -154,7 +155,7 @@
     const open = run.issues.filter((i) => !i.ignored);
     $("check-sum").replaceChildren(
       button(`전체`, !checkFilter.group, () => { checkFilter.group = null; renderCheckIssues(); }),
-      ...Object.entries(run.groups).map(([g, info]) => {
+      ...Object.entries(run.groups).sort(([a], [b]) => CHECK_ORDER.indexOf(a) - CHECK_ORDER.indexOf(b)).map(([g, info]) => {
         const n = open.filter((i) => i.group === g).length, fresh = open.filter((i) => i.group === g && i.new).length;
         const b = button("", checkFilter.group === g, () => { checkFilter.group = g; renderCheckIssues(); });
         b.classList.toggle("bad", n > 0);

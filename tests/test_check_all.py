@@ -231,6 +231,8 @@ def test_each_parts_system_has_its_own_checks():
     alone, in its poses: a v1 item is never checked there."""
     assert set(check_all.PARTS) == set(check_all.GROUPS)
     assert [g for g, p in check_all.PARTS.items() if p == "v2"] == ["outline"]
+    assert [g for g, p in check_all.PARTS.items() if p == "common"] == ["motions", "acting"]
+    assert list(check_all.GROUPS) == [g for row in ("common", "v1", "v2") for g, p in check_all.PARTS.items() if p == row]
     outfits = check_all.v2_outfits()
     assert outfits and all(o.split("/")[0] in ("top", "bottom") for o in outfits)
     assert set(check_all.QUICK_OUTLINE) <= set(outfits)
@@ -286,7 +288,7 @@ def test_the_check_tab_shows_the_checks_of_each_parts_system_and_the_outlines_po
         shown = json.loads(out)
         break
     assert shown["errors"] == []
-    assert shown["rows"] == {"v1": ["parts", "arm", "motions", "acting"], "v2": ["outline"]}
+    assert shown["rows"] == {"common": ["motions", "acting"], "v1": ["parts", "arm"], "v2": ["outline"]}
     assert shown["cards"] == 1 and "외곽선" in shown["summary"]
     assert "꺾임" in shown["tags"] and shown["where"] == "리깅 테스트 · 베이직 포즈"
     assert "팔짱 포즈" in shown["also"] and not shown["open"]

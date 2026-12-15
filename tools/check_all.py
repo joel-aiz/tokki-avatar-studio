@@ -1,6 +1,6 @@
 """The studio's 점검 tab: every check at once, kept as a run to look through and compare with the last.
 
-usage: .venv/bin/python tools/check_all.py [--groups parts arm motions acting outline] [--quick] [--workers 4] [--progress-json]
+usage: .venv/bin/python tools/check_all.py [--groups motions acting parts arm outline] [--quick] [--workers 4] [--progress-json]
   -> build/check_runs/<run id>/summary.json (+ images/): the issues found, each marked new (not in the last run
      that checked its group) or ignored (catalog/check_ignores.json: dismissed in the studio as no problem), and
      against the checklist (mark): the same case hidden in an earlier run, or once fixed (catalog/check_fixed.json)
@@ -8,19 +8,20 @@ usage: .venv/bin/python tools/check_all.py [--groups parts arm motions acting ou
      A run picked in the 점검 tab (보관) is copied to check_kept/<run id>/ (keep), to load after build/ is cleared.
        .venv/bin/python tools/check_all.py --checklist   # docs/check-checklist.md from the two, nothing checked
 
-groups
-  parts    every outfit's regions (tools/outfit_check.py: slivers riding an arm, cut lines, outfits dragged or left
-           by the arm and leg motions)
-  arm      the arm drawn in front (tools/arm_front_check.py): the rest pose as its copies switch on, every item
-  motions  the representative combinations (catalog/check_combos.json) x every motion (pipeline/checks.py:
+groups (in the 점검 tab's rows: 공통, then 파츠 v1's, then 파츠 v2's)
+  motions  (common) the representative combinations (catalog/check_combos.json) x every motion (pipeline/checks.py:
            flickers, jumps, not starting / ending at rest, the arm in front)
-  acting   the sample scripts (catalog/acting_samples.json) x a combination of each face (pipeline/checks.py:
+  acting   (common) the sample scripts (catalog/acting_samples.json) x a combination of each face (pipeline/checks.py:
            flickers, jumps, a trembling mouth)
-  outline  (parts v2) the outfits worn as parts v2 x the 리깅 테스트 poses (tools/pose_rig_lab/outline_check.py: kinks,
+  parts    (v1, 의상 영역) every outfit's regions (tools/outfit_check.py: slivers riding an arm, cut lines, outfits dragged or left
+           by the arm and leg motions)
+  arm      (v1) the arm drawn in front (tools/arm_front_check.py): the rest pose as its copies switch on, every item
+  outline  (v2) the outfits worn as parts v2 x the 리깅 테스트 poses (tools/pose_rig_lab/outline_check.py: kinks,
            steps, gaps, specks and curves drawn as polygons in the outline, as a person tracing it with a pen finds
            them)
-The groups are of a parts system each (PARTS): v1's are of the items as the pipeline rigs them, v2's of the outfits
-converted for the 리깅 테스트; a v1 item is not checked in v2's poses.
+Each group is of a parts system (PARTS): v1's are of the items as the pipeline rigs them, v2's of the outfits converted
+for the 리깅 테스트 (a v1 item is not checked in v2's poses); the common ones look at what any parts system draws (a
+frame flickering, the face) and are run on v1's combinations till v2 is in the pipeline.
 --quick: the items once fixed (arm: QUICK, parts: REGRESSIONS), the quick combinations, 3 scripts on one face, a top
 and a bottom of v2.
 The motions and the acting are made in a store of their own (build/check_store, AVATAR_CHECK_STORE): made once,
@@ -54,8 +55,8 @@ IGNORES = Path(os.environ.get("AVATAR_CHECK_IGNORES") or ROOT / "catalog" / "che
 FIXED = Path(os.environ.get("AVATAR_CHECK_FIXED") or ROOT / "catalog" / "check_fixed.json")  # written as they are fixed
 CHECKLIST = Path(os.environ.get("AVATAR_CHECKLIST") or ROOT / "docs" / "check-checklist.md")  # made from the two
 SAMPLES = ROOT / "catalog" / "acting_samples.json"
-GROUPS = {"parts": "파츠", "arm": "몸 앞 팔", "motions": "모션", "acting": "액팅", "outline": "외곽선"}
-PARTS = {"parts": "v1", "arm": "v1", "motions": "v1", "acting": "v1", "outline": "v2"}  # each group's parts system
+GROUPS = {"motions": "모션", "acting": "액팅", "parts": "의상 영역", "arm": "몸 앞 팔", "outline": "외곽선"}  # (run in this order)
+PARTS = {"motions": "common", "acting": "common", "parts": "v1", "arm": "v1", "outline": "v2"}  # each group's row
 OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet"}  # (outline_check's)
 ALL_KINDS = {"pop": "깜빡임", "jump": "급변", "rest": "시작·끝 자세", "arm": "몸 앞 팔", "mouth": "입 떨림",
              "parts": "의상 영역", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)

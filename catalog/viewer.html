@@ -1451,12 +1451,14 @@
       <div class="warn" id="check-offline" hidden>점검은 스튜디오 서버로 열어야 합니다(<code>./studio.sh --open</code>).</div>
       <div class="warn need-note" id="check-fail" hidden><span class="need-text"></span></div>
       <div class="check-opts">
-        <!-- each parts system its own checks (tools/check_all.py PARTS): a v1 item is not checked in v2's poses -->
+        <!-- the checks in rows (tools/check_all.py PARTS): 공통, what any parts system draws (run on v1's combinations till
+             v2 is in the pipeline); each parts system's own (a v1 item is not checked in v2's poses) -->
+        <div class="check-parts" data-parts="common"><b class="check-label">공통</b>
+          <label title="대표 조합마다 모든 모션을 프레임마다 그려 깜빡임·급변·시작·끝 자세·몸 앞 팔을 찾습니다. v2를 파이프라인으로 옮기기 전까지는 v1 조합으로 봅니다"><input type="checkbox" class="check-group" value="motions" checked> 모션 <span class="note" style="margin:0">(대표 조합 × 모든 모션)</span></label>
+          <label title="전체 감정 보기 대본을 인상 1~4로 연기해 깜빡임·급변·입 떨림을 찾습니다(약 15분)"><input type="checkbox" class="check-group" value="acting"> 액팅 <span class="note" style="margin:0">(전체 감정 보기 × 인상 1~4)</span></label></div>
         <div class="check-parts" data-parts="v1"><b class="check-label">파츠 v1</b>
-          <label><input type="checkbox" class="check-group" value="parts" checked> 파츠 <span class="note" style="margin:0">(의상 영역 163개)</span></label>
-          <label><input type="checkbox" class="check-group" value="arm" checked> 몸 앞 팔 <span class="note" style="margin:0">(아이템 249개)</span></label>
-          <label><input type="checkbox" class="check-group" value="motions" checked> 모션 <span class="note" style="margin:0">(대표 조합 × 모든 모션)</span></label>
-          <label><input type="checkbox" class="check-group" value="acting" checked> 액팅 <span class="note" style="margin:0">(전체 감정 보기 × 인상 1~4)</span></label></div>
+          <label title="옷이 팔·다리 모션을 따라가는지: 어긋난 픽셀·가는 조각·잘린 선·옷 밖으로 나온 다리 등"><input type="checkbox" class="check-group" value="parts" checked> 의상 영역 <span class="note" style="margin:0">(163개)</span></label>
+          <label title="팔을 몸 앞으로 접을 때 켜지는 앞 팔 사본이 쉬는 자세 그림을 바꾸는지"><input type="checkbox" class="check-group" value="arm" checked> 몸 앞 팔 <span class="note" style="margin:0">(아이템 249개)</span></label></div>
         <div class="check-parts" data-parts="v2"><b class="check-label">파츠 v2</b>
           <label title="v2로 바꾼 옷을 리깅 테스트의 포즈마다 그려 외곽선에서 꺾임·턱·틈·조각·각진 곡선을 찾습니다"><input type="checkbox" class="check-group" value="outline" checked> 외곽선 <span class="note" style="margin:0">(v2 옷 8벌 × 리깅 테스트 포즈)</span></label></div>
         <span class="spacer"></span>
