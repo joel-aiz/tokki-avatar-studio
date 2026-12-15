@@ -1,0 +1,459 @@
+// ---- 조각 (parts_edit.js, put into the page by build.py): a converted v2 outfit's pieces apart by bone, a piece picked
+// and its points and handles moved, an SVG drawn by the designer put in its place, its color changed; seen at once in
+// the pose or the motion on the left, saved to tools/pose_rig_lab/part_overrides.json (PUT /api/rig-test/parts: the
+// studio alone; opened from a file or in the app the changes stay on the page). The pieces are in the page's units
+// (the 200 × 280 drawing), at the studio's rest; a piece exported as SVG is on that whole drawing, the item's other
+// pieces faint behind it (group "ref"), so the designer's file comes back on the same place.
+(() => {
+  const EDIT_ITEMS = (PARTS_V2 || []).filter((it) => !it.id.includes("#")).map((it) => it.id);
+  if (!EDIT_ITEMS.length) return;
+  const BONE_ORDER = ["torso", "upperL", "foreL", "upperR", "foreR", "pelvis", "thighL", "calfL", "thighR", "calfR", "head"];
+  // which way a bone's pieces go when apart (분리해서 보기), page units per step
+  const APART = { torso: [0, -1], head: [0, -2], upperL: [-1.2, -0.4], foreL: [-1.8, 0.4], upperR: [1.2, -0.4], foreR: [1.8, 0.4],
+                  pelvis: [0, 0.4], thighL: [-0.8, 1], calfL: [-1.2, 1.8], thighR: [0.8, 1], calfR: [1.2, 1.8] };
+  const NUM = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
+  const r3 = (v) => +(+v).toFixed(3);
+
+  // ---- paths: any SVG path data as absolute M / L / C / Z segments (H, V, S, Q, T made L and C; an arc A made a line
+  // to its end, said as a warning), and written back
+  function parsePath(d, warn) {
+    const out = [], toks = [];
+    d.replace(/([MmLlHhVvCcSsQqTtAaZz])|(-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)/gi, (m, c, n) => { toks.push(c || +n); return m; });
+    let i = 0, cmd = null, x = 0, y = 0, sx = 0, sy = 0, lc = null, lq = null;
+    const num = () => toks[i++];
+    while (i < toks.length) {
+      if (typeof toks[i] === "string") cmd = toks[i++];
+      else if (cmd === null) break;
+      const rel = cmd === cmd.toLowerCase() && cmd !== "z" && cmd !== "Z", C = cmd.toUpperCase();
+      const P = () => { const a = num(), b = num(); return rel ? [x + a, y + b] : [a, b]; };
+      if (C === "Z") { out.push({ c: "Z" }); x = sx; y = sy; lc = lq = null; continue; }
+      if (C === "M") { const p = P(); out.push({ c: "M", p }); [x, y] = p; [sx, sy] = p; cmd = rel ? "l" : "L"; lc = lq = null; continue; }
+      if (C === "L") { const p = P(); out.push({ c: "L", p }); [x, y] = p; lc = lq = null; continue; }
+      if (C === "H") { const a = num(); x = rel ? x + a : a; out.push({ c: "L", p: [x, y] }); lc = lq = null; continue; }
+      if (C === "V") { const a = num(); y = rel ? y + a : a; out.push({ c: "L", p: [x, y] }); lc = lq = null; continue; }
+      if (C === "C") { const a = P(), b = P(), p = P(); out.push({ c: "C", a, b, p }); lc = b; [x, y] = p; lq = null; continue; }
+      if (C === "S") { const a = lc ? [2 * x - lc[0], 2 * y - lc[1]] : [x, y], b = P(), p = P();
+        out.push({ c: "C", a, b, p }); lc = b; [x, y] = p; lq = null; continue; }
+      if (C === "Q" || C === "T") {
+        const q = C === "Q" ? P() : lq ? [2 * x - lq[0], 2 * y - lq[1]] : [x, y], p = P();
+        out.push({ c: "C", a: [x + 2 / 3 * (q[0] - x), y + 2 / 3 * (q[1] - y)], b: [p[0] + 2 / 3 * (q[0] - p[0]), p[1] + 2 / 3 * (q[1] - p[1])], p });
+        lq = q; [x, y] = p; lc = null; continue;
+      }
+      if (C === "A") { num(); num(); num(); num(); num(); const p = P(); out.push({ c: "L", p }); [x, y] = p; lc = lq = null;
+        if (warn) warn("호(A)는 직선으로 바꿨습니다"); continue; }
+      break;  // (an unknown letter: the rest left out)
+    }
+    return out;
+  }
+  const writePath = (segs) => segs.map((s) => s.c === "Z" ? "Z" : s.c === "C" ? `C${[...s.a, ...s.b, ...s.p].map(r3).join(" ")}`
+    : `${s.c}${s.p.map(r3).join(" ")}`).join("");
+  const mapSegs = (segs, f) => segs.map((s) => s.c === "Z" ? s : s.c === "C" ? { c: "C", a: f(s.a), b: f(s.b), p: f(s.p) } : { c: s.c, p: f(s.p) });
+  const bboxOf = (segs) => { const xs = [], ys = [];
+    for (const s of segs) for (const k of ["a", "b", "p"]) if (s[k]) { xs.push(s[k][0]); ys.push(s[k][1]); }
+    return xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [0, 0, 1, 1]; };
+
+  // ---- an SVG file as paths on the page's drawing: its viewBox (or width/height) is the 200 × 280 drawing; transforms
+  // taken in; rect, circle, ellipse, polygon made paths; shapes with no fill (lines) left out, said
+  function svgPaths(text, warns) {
+    const doc = new DOMParser().parseFromString(text, "image/svg+xml"), root = doc.documentElement;
+    if (root.nodeName !== "svg" || doc.querySelector("parsererror")) throw new Error("SVG 파일이 아닙니다");
+    const vb = (root.getAttribute("viewBox") || "").match(NUM)?.map(Number)
+      || [0, 0, parseFloat(root.getAttribute("width")) || 200, parseFloat(root.getAttribute("height")) || 280];
+    if (Math.abs(vb[2] / vb[3] - 200 / 280) > 0.02) warns.push(`캔버스 비율이 200×280과 다릅니다(${vb[2]}×${vb[3]}). 내보낸 파일의 프레임 그대로 고쳐 주세요`);
+    const k = 200 / vb[2], top = [k, 0, 0, k, -vb[0] * k, -vb[1] * k];
+    const tf = (s) => { let m = [1, 0, 0, 1, 0, 0];
+      for (const [, f, a] of (s || "").matchAll(/(matrix|translate|scale|rotate)\s*\(([^)]*)\)/g)) {
+        const v = (a.match(NUM) || []).map(Number);
+        const n = f === "matrix" ? v : f === "translate" ? [1, 0, 0, 1, v[0] || 0, v[1] || 0]
+          : f === "scale" ? [v[0], 0, 0, v[1] ?? v[0], 0, 0] : (() => { const r = v[0] * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+            const R = [c, sn, -sn, c, 0, 0]; return v.length > 2 ? mul(tr(v[1], v[2]), mul(R, tr(-v[1], -v[2]))) : R; })();
+        m = mul(m, n);
+      }
+      return m; };
+    const styleOf = (el, key) => { for (let e = el; e && e.getAttribute; e = e.parentNode) {
+        const st = (e.getAttribute("style") || "").match(new RegExp(`(?:^|;)\\s*${key}\\s*:\\s*([^;]+)`));
+        if (st) return st[1].trim(); if (e.getAttribute(key)) return e.getAttribute(key); }
+      return null; };
+    const ref = doc.getElementById("ref"), only = doc.getElementById("piece");
+    const out = [];
+    for (const el of (only || root).querySelectorAll("path, rect, circle, ellipse, polygon")) {
+      if (ref && ref.contains(el)) continue;
+      if (el.closest("defs, clipPath, mask")) continue;
+      const fill = styleOf(el, "fill");
+      if (fill === "none" || styleOf(el, "display") === "none") { warns.push("채움 없는 선은 뺐습니다(조각은 면으로 그립니다)"); continue; }
+      const n = (a) => parseFloat(el.getAttribute(a)) || 0, t = el.tagName;
+      let d = t === "path" ? el.getAttribute("d") || ""
+        : t === "rect" ? `M${n("x")} ${n("y")}H${n("x") + n("width")}V${n("y") + n("height")}H${n("x")}Z`
+        : t === "polygon" ? "M" + (el.getAttribute("points") || "").trim().replace(/\s+/g, " ").replace(/^(\S+[ ,]\S+)/, "$1L") + "Z"
+        : (() => { const cx = n("cx"), cy = n("cy"), rx = t === "circle" ? n("r") : n("rx"), ry = t === "circle" ? n("r") : n("ry"), q = 0.5522847;
+            return `M${cx + rx} ${cy}C${cx + rx} ${cy + ry * q} ${cx + rx * q} ${cy + ry} ${cx} ${cy + ry}C${cx - rx * q} ${cy + ry} ${cx - rx} ${cy + ry * q} ${cx - rx} ${cy}` +
+              `C${cx - rx} ${cy - ry * q} ${cx - rx * q} ${cy - ry} ${cx} ${cy - ry}C${cx + rx * q} ${cy - ry} ${cx + rx} ${cy - ry * q} ${cx + rx} ${cy}Z`; })();
+      let m = top;
+      const chain = []; for (let e = el; e && e !== root.parentNode && e.getAttribute; e = e.parentNode) chain.unshift(e);
+      for (const e of chain) m = mul(m, tf(e.getAttribute("transform")));
+      const segs = mapSegs(parsePath(d, (w) => warns.push(w)), (p) => apply(m, p));
+      if (!segs.length) continue;
+      const q = { d: writePath(segs) };
+      if (fill && /^#[0-9a-f]{3,8}$/i.test(fill)) q.fill = fill.toUpperCase();
+      const op = styleOf(el, "fill-opacity") ?? styleOf(el, "opacity");
+      if (op !== null && +op < 1) q["fill-opacity"] = String(r3(op));
+      out.push(q);
+    }
+    if (!out.length) throw new Error("면으로 그린 모양이 없습니다");
+    return out;
+  }
+
+  // ---- state
+  let report = null, checking = false;  // the report card of the piece picked (Claude 검사), and a check going
+  let item = EDIT_ITEMS[0], picked = null, apart = 3, edits = {}, drag = null, selPt = null, saving = false, canSave = false;
+  const undo = [];
+  const converted = (id) => PIECES_AS_CONVERTED[id] || [];
+  // the piece as now on the page: the overrides saved or being edited, else as converted
+  const current = (id, i) => edits[id] && i in edits[id] ? edits[id][i] : partOverrides[id]?.[i] ?? null;
+  const pathsOf = (id, i) => current(id, i)?.paths ?? [{ d: converted(id)[i].d, fill: converted(id)[i].fill,
+    ...(converted(id)[i]["data-color"] ? { "data-color": converted(id)[i]["data-color"] } : {}) }];
+  const stale = (id, i) => { const o = partOverrides[id]?.[i]; return !!o && o.from !== pieceHash(converted(id)[i].d); };
+  const changed = () => Object.keys(edits[item] || {}).length > 0;
+
+  // ---- the card
+  const card = document.createElement("div");
+  card.className = "card"; card.id = "partsCard"; card.style.maxWidth = "980px"; card.style.flexBasis = "100%";
+  card.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>조각</b>
+      <select id="peItem"></select>
+      <label class="c" style="display:inline">분리 <input id="peApart" type="range" min="0" max="8" step="0.5" value="3" style="width:90px"></label>
+      <span id="peSaved" style="color:#888;font-size:12px"></span></div>
+    <div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap">
+      <div><svg id="peAll" class="view" viewBox="0 0 200 280" style="width:300px;height:420px;background:#fafaf8;cursor:pointer"></svg>
+        <div id="peList" style="max-width:300px;font-size:12px"></div></div>
+      <div style="flex:1;min-width:360px">
+        <div id="peTitle" style="font-weight:600;margin-bottom:4px">조각을 고르세요</div>
+        <svg id="peEdit" style="width:440px;height:440px;background:#fff;border:1px solid #e3e3e0;border-radius:8px;touch-action:none"></svg>
+        <p class="note" style="margin:4px 0">점(■)과 곡선 핸들(●)을 끌어 고칩니다. 점을 누른 뒤 Delete로 지우고, ⌘Z로 되돌립니다. 왼쪽 포즈·모션에 바로 보입니다.</p>
+        <div id="peTools"></div>
+        <div id="peWarn" class="warn" style="font-weight:400;font-size:12px"></div>
+        <div id="peReport" style="margin-top:8px"></div>
+      </div></div>`;
+  document.querySelector(".wrap").appendChild(card);
+  $("peItem").innerHTML = EDIT_ITEMS.map((id) => `<option value="${id}">${id}</option>`).join("");
+
+  // the item shown on the left with the one edited (a top in 상의, a bottom in 하의)
+  function wear(id) {
+    const it = PARTS_V2.find((x) => x.id === id);
+    if (!it || id.startsWith("base/")) return;
+    const sel = it.kind ? $("outfitV2Bottom") : $("outfitV2");
+    if (sel && sel.value !== id) { sel.value = id; sel.dispatchEvent(new Event("input")); }
+  }
+  // the item's pieces apart by bone (the page's units), the one picked strong
+  function drawAll() {
+    const segsBy = converted(item).map((p, i) => ({ i, bone: p.bone, paths: pathsOf(item, i) }));
+    $("peAll").innerHTML = segsBy.map(({ i, bone, paths }) => {
+      const [dx, dy] = (APART[bone] || [0, 0]).map((v) => v * apart);
+      const on = picked === i, faint = picked !== null && !on;
+      return `<g data-i="${i}" transform="translate(${dx} ${dy})" opacity="${faint ? 0.35 : 1}">${paths.map((q) =>
+        `<path d="${q.d}" fill="${q.fill || "#999"}"${q["fill-opacity"] ? ` fill-opacity="${q["fill-opacity"]}"` : ""}${on ? ' stroke="#E0483E" stroke-width="0.6"' : ""}/>`).join("")}</g>`;
+    }).join("");
+    $("peAll").querySelectorAll("g[data-i]").forEach((g) => g.onclick = () => pick(+g.dataset.i));
+    const byBone = {};
+    converted(item).forEach((p, i) => (byBone[p.bone] = byBone[p.bone] || []).push(i));
+    $("peList").innerHTML = BONE_ORDER.filter((b) => byBone[b]).map((b) => `<div><span style="color:#888">${LABEL[b] || b}</span> ` +
+      byBone[b].map((i) => `<button data-i="${i}" aria-pressed="${picked === i}" title="${current(item, i) ? "고친 조각" : "변환한 그대로"}">${
+        i}${edits[item]?.[i] ? "*" : partOverrides[item]?.[i] ? (stale(item, i) ? "⚠" : "✎") : ""}</button>`).join("") + "</div>").join("") +
+      `<p class="note" style="margin:4px 0 0">✎ 저장된 교체 · * 저장 안 함 · ⚠ 저장한 뒤 변환이 바뀜(교체한 조각을 그대로 씁니다)</p>`;
+    $("peList").querySelectorAll("button").forEach((b) => b.onclick = () => pick(+b.dataset.i));
+  }
+  function pick(i) { picked = i; selPt = null; report = null; drawAll(); drawEdit(); drawTools(); drawReport(); }
+
+  // ---- the editor: the piece picked, zoomed, its points and handles to drag
+  let view = [0, 0, 1, 1];
+  function drawEdit() {
+    const svg = $("peEdit");
+    if (picked === null) { svg.innerHTML = ""; $("peTitle").textContent = "조각을 고르세요"; return; }
+    const p = converted(item)[picked], paths = pathsOf(item, picked);
+    $("peTitle").textContent = `${item} · ${LABEL[p.bone] || p.bone} 조각 ${picked}${stale(item, picked) ? " (저장한 뒤 변환이 바뀜)" : ""}`;
+    const segsList = paths.map((q) => parsePath(q.d));
+    if (!drag) {  // (the view kept while dragging)
+      const bb = bboxOf(segsList.flat()), pad = Math.max(bb[2] - bb[0], bb[3] - bb[1]) * 0.12 + 1;
+      const size = Math.max(bb[2] - bb[0], bb[3] - bb[1]) + 2 * pad;
+      view = [(bb[0] + bb[2]) / 2 - size / 2, (bb[1] + bb[3]) / 2 - size / 2, size, size];
+    }
+    svg.setAttribute("viewBox", view.join(" "));
+    const u = view[2] / 440;  // a screen px in the piece's units
+    const others = converted(item).map((_, i) => i).filter((i) => i !== picked).map((i) => pathsOf(item, i).map((q) =>
+      `<path d="${q.d}" fill="${q.fill || "#999"}" opacity="0.18"/>`).join("")).join("");
+    let marks = "";
+    segsList.forEach((segs, k) => segs.forEach((s, j) => {
+      if (s.c === "C") {
+        const prev = segs[j - 1]?.p || s.p;
+        marks += `<line x1="${prev[0]}" y1="${prev[1]}" x2="${s.a[0]}" y2="${s.a[1]}" stroke="#3B6FD8" stroke-width="${u}"/>` +
+          `<line x1="${s.p[0]}" y1="${s.p[1]}" x2="${s.b[0]}" y2="${s.b[1]}" stroke="#3B6FD8" stroke-width="${u}"/>` +
+          ["a", "b"].map((h) => `<circle data-pt="${k},${j},${h}" cx="${s[h][0]}" cy="${s[h][1]}" r="${3 * u}" fill="#fff" stroke="#3B6FD8" stroke-width="${u}"/>`).join("");
+      }
+      if (s.p) { const on = selPt === `${k},${j},p`;
+        marks += `<rect data-pt="${k},${j},p" x="${s.p[0] - 2.5 * u}" y="${s.p[1] - 2.5 * u}" width="${5 * u}" height="${5 * u}" fill="${on ? "#E0483E" : "#222"}"/>`; }
+    }));
+    svg.innerHTML = others + paths.map((q) => `<path d="${q.d}" fill="${q.fill || "#999"}"${q["fill-opacity"] ? ` fill-opacity="${q["fill-opacity"]}"` : ""} stroke="#E0483E" stroke-width="${u}"/>`).join("") + marks;
+  }
+  const toPiece = (e) => { const r = $("peEdit").getBoundingClientRect();
+    return [view[0] + (e.clientX - r.left) / r.width * view[2], view[1] + (e.clientY - r.top) / r.height * view[3]]; };
+  // the piece's paths changed by f(segsList) -> segsList: kept as an edit (not saved), drawn everywhere
+  function change(f) {
+    const before = pathsOf(item, picked);
+    undo.push({ item, i: picked, had: edits[item]?.[picked] ?? null });
+    const segsList = f(before.map((q) => parsePath(q.d)));
+    const paths = segsList.map((segs, k) => ({ ...before[Math.min(k, before.length - 1)], d: writePath(segs) })).filter((q) => q.d);
+    setEdit(item, picked, paths);
+  }
+  function setEdit(id, i, paths) {
+    edits[id] = { ...(edits[id] || {}), [i]: { from: pieceHash(converted(id)[i].d), paths } };
+    applyLive(id);
+  }
+  function applyLive(id) {
+    const saved = partOverrides; partOverrides = { ...saved, [id]: { ...(saved[id] || {}), ...(edits[id] || {}) } };
+    for (const k of Object.keys(partOverrides[id])) if (partOverrides[id][k] === null) delete partOverrides[id][k];
+    replacePieces(id);
+    partOverrides = saved;
+    if (!playing) draw();
+  }
+  $("peEdit").addEventListener("pointerdown", (e) => {
+    const pt = e.target.dataset?.pt;
+    if (!pt || picked === null) return;
+    const [k, j, h] = pt.split(","); selPt = h === "p" ? pt : null;
+    drag = { k: +k, j: +j, h, from: toPiece(e), started: false };
+    $("peEdit").setPointerCapture(e.pointerId);
+  });
+  $("peEdit").addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const at = toPiece(e), dx = at[0] - drag.from[0], dy = at[1] - drag.from[1];
+    if (!drag.started) { if (Math.hypot(dx, dy) < view[2] / 440 * 2) return; drag.started = true; change((l) => l); }
+    drag.from = at;
+    const before = edits[item][picked].paths, segsList = before.map((q) => parsePath(q.d)), s = segsList[drag.k][drag.j];
+    const move = (p) => [p[0] + dx, p[1] + dy];
+    if (drag.h === "p") {  // a point takes its two handles along
+      s.p = move(s.p); if (s.c === "C") s.b = move(s.b);
+      const next = segsList[drag.k][drag.j + 1]; if (next?.c === "C") next.a = move(next.a);
+    } else s[drag.h] = move(s[drag.h]);
+    setEdit(item, picked, segsList.map((segs, k) => ({ ...before[k], d: writePath(segs) })));
+    drawEdit();
+  });
+  $("peEdit").addEventListener("pointerup", () => { const moved = drag?.started; drag = null; drawEdit(); if (moved) { drawAll(); drawTools(); } else drawEdit(); });
+  document.addEventListener("keydown", (e) => {
+    if (picked === null || !card.contains(document.activeElement) && document.activeElement !== document.body) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && selPt) {
+      const [k, j] = selPt.split(",").map(Number);
+      change((l) => l.map((segs, kk) => {
+        if (kk !== k || segs[j].c === "M") return segs;  // (a ring's first point stays: it starts the ring)
+        const s = segs.slice(); s.splice(j, 1); return s.filter((x, n) => !(x.c === "Z" && s[n - 1]?.c === "M"));
+      }));
+      selPt = null; e.preventDefault(); drawAll(); drawEdit(); drawTools();
+    } else if ((e.metaKey || e.ctrlKey) && e.key === "z" && undo.length) {
+      const u = undo.pop();
+      if (u.had) edits[u.item] = { ...(edits[u.item] || {}), [u.i]: u.had };
+      else { delete edits[u.item]?.[u.i]; if (edits[u.item] && !Object.keys(edits[u.item]).length) delete edits[u.item]; }
+      applyLive(u.item); e.preventDefault(); drawAll(); drawEdit(); drawTools();
+    }
+  });
+
+  // ---- 저장, 되돌리기, 색, SVG 내보내기 · 교체
+  function drawTools() {
+    const t = $("peTools");
+    if (picked === null) { t.innerHTML = ""; return; }
+    const paths = pathsOf(item, picked);
+    t.innerHTML = `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      색 <input type="color" id="peFill" value="${/^#[0-9a-f]{6}$/i.test(paths[0]?.fill || "") ? paths[0].fill : "#999999"}">
+      <button id="peExport" title="이 조각을 SVG로 내려받습니다(200×280 프레임, 같은 옷의 다른 조각은 ref 그룹에 흐리게). Figma에서 고친 뒤 프레임 그대로 내보내 「SVG로 교체」합니다">SVG 내보내기</button>
+      <label><button id="peImportBtn" type="button">SVG로 교체</button><input id="peImport" type="file" accept=".svg,image/svg+xml" hidden></label>
+      <button id="peRevert" ${current(item, picked) ? "" : "disabled"} title="이 조각을 자동 변환한 그대로 돌립니다(저장해야 파일에서도 빠집니다)">변환한 그대로</button>
+      <button id="peSave" ${changed() && canSave ? "" : "disabled"} style="font-weight:600" title="${canSave ? "이 옷의 고친 조각을 tools/pose_rig_lab/part_overrides.json에 저장합니다" : "스튜디오 서버에서 열어야 저장합니다(앱은 보기만)"}">저장</button>
+      <button id="peDiscard" ${changed() ? "" : "disabled"}>저장 안 한 것 버리기</button>
+      <button id="peCheck" ${current(item, picked) && canSave && !checking ? "" : "disabled"} title="${canSave ? "고친 조각을 Claude가 포즈 그림과 잰 값으로 보고 리포트 카드와 수정 제안을 줍니다(비용이 듭니다)" : "스튜디오 서버에서 열어야 검사합니다"}">${checking ? "검사 중…" : "Claude 검사"}</button></div>`;
+    $("peFill").oninput = (e) => { const c = e.target.value.toUpperCase();
+      change((l) => l); edits[item][picked].paths = edits[item][picked].paths.map((q) => ({ ...q, fill: c }));
+      applyLive(item); drawAll(); drawEdit(); };
+    $("peFill").onchange = () => drawTools();
+    $("peExport").onclick = exportSvg;
+    $("peImportBtn").onclick = () => $("peImport").click();
+    $("peImport").onchange = async (e) => {
+      const f = e.target.files[0]; e.target.value = "";
+      if (!f) return;
+      const warns = [];
+      try {
+        const got = svgPaths(await f.text(), warns), was = converted(item)[picked];
+        // (the catalog's color kept recolorable: a face painted as the piece was keeps its data-color)
+        const paths = got.map((q) => ({ ...q, ...(was["data-color"] && q.fill === (was.fill || "").toUpperCase() ? { "data-color": was["data-color"] } : {}) }));
+        undo.push({ item, i: picked, had: edits[item]?.[picked] ?? null });
+        setEdit(item, picked, paths);
+        $("peWarn").textContent = [...new Set(warns)].join(" · ") + (warns.length ? "" : `${paths.length}개 면으로 바꿨습니다`);
+        drawAll(); drawEdit(); drawTools();
+        if (canSave) check();  // (an SVG put in: checked at once; points moved: by the button)
+        return;
+      } catch (err) { $("peWarn").textContent = "교체하지 못했습니다: " + err.message; }
+      drawAll(); drawEdit(); drawTools();
+    };
+    $("peRevert").onclick = () => {
+      undo.push({ item, i: picked, had: edits[item]?.[picked] ?? null });
+      edits[item] = { ...(edits[item] || {}), [picked]: null };
+      applyLive(item); drawAll(); drawEdit(); drawTools();
+    };
+    $("peSave").onclick = save;
+    $("peCheck").onclick = () => check();
+    $("peDiscard").onclick = () => { delete edits[item]; applyLive(item); drawAll(); drawEdit(); drawTools(); $("peWarn").textContent = ""; };
+  }
+  function exportSvg() {
+    const ref = converted(item).map((_, i) => i).filter((i) => i !== picked).map((i) => pathsOf(item, i).map((q) =>
+      `<path d="${q.d}" fill="${q.fill || "#999"}"/>`).join("")).join("");
+    const mine = pathsOf(item, picked).map((q) => `<path d="${q.d}" fill="${q.fill || "#999"}"${q["fill-opacity"] ? ` fill-opacity="${q["fill-opacity"]}"` : ""}/>`).join("");
+    const text = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="280" viewBox="0 0 200 280">\n` +
+      `<g id="ref" opacity="0.25">${ref}</g>\n<g id="piece">${mine}</g>\n</svg>\n`;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+    a.download = `${item.replace("/", "_")}_${converted(item)[picked].bone}_${picked}.svg`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  async function save() {
+    if (saving || !changed()) return;
+    saving = true; $("peSaved").textContent = "저장 중…";
+    try {
+      for (const [i, o] of Object.entries(edits[item])) {
+        const r = await fetch("/api/rig-test/parts", { method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ item, index: +i, override: o }) });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.status);
+        partOverrides = d;
+      }
+      delete edits[item]; replacePieces(item); if (!playing) draw();
+      $("peSaved").textContent = "저장됨 (페이지를 다시 만들면 점검에도 들어갑니다: tools/pose_rig_lab/build.py --page-only)";
+    } catch (err) { $("peSaved").textContent = "저장 못 함: " + err.message; }
+    saving = false; drawAll(); drawTools();
+  }
+
+  // ---- Claude 검사 (POST /api/rig-test/parts/check, pipeline/part_check.py): the piece measured and drawn (before and
+  // now; the outfit in poses), asked as a job; the report card shown with each fix to apply (as an edit: not saved)
+  const flat = (segs) => { const rings = []; let ring = null;  // (curves by their points: enough for areas and boxes)
+    for (const s of segs) { if (s.c === "M") { ring = [s.p]; rings.push(ring); } else if (s.c === "Z") ring = null;
+      else if (ring) { if (s.c === "C") for (let t = 0.25; t < 1; t += 0.25) { const u = 1 - t, l = ring[ring.length - 1];
+        ring.push([0, 1].map((k) => u * u * u * l[k] + 3 * u * u * t * s.a[k] + 3 * u * t * t * s.b[k] + t * t * t * s.p[k])); }
+        ring.push(s.p); } }
+    return rings; };
+  function measure(paths) {
+    const segs = paths.map((q) => parsePath(q.d)), rings = segs.flatMap(flat), pts = rings.flat();
+    const area = rings.reduce((a, r) => a + Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2, 0);
+    const bb = bboxOf(segs.flat());
+    return { box: bb.map((v) => +v.toFixed(2)), area: +area.toFixed(1), rings: rings.length,
+             points: segs.reduce((n, s) => n + s.filter((x) => x.p).length, 0),
+             fills: [...new Set(paths.map((q) => (q.fill || "").toUpperCase()))],
+             outside: pts.filter(([x, y]) => x < 0 || y < 0 || x > 200 || y > 280).length,
+             tiny: rings.filter((r) => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2 < 0.5).length };
+  }
+  function facts() {
+    const p = converted(item)[picked], pv = RIG.pivots[p.bone], child = Object.entries(RIG.bones).find(([, b]) => b.parent === p.bone);
+    return { item, index: picked, bone: p.bone, label: LABEL[p.bone] || p.bone, colorSlot: p["data-color"] || null,
+             joint: pv ? pv.map((v) => +v.toFixed(2)) : null, childJoint: child && RIG.pivots[child[0]] ? RIG.pivots[child[0]].map((v) => +v.toFixed(2)) : null,
+             before: measure([converted(item)[picked]]), now: measure(pathsOf(item, picked)),
+             others: converted(item).length - 1, poses: posesShot };
+  }
+  const posesShot = POSE_NAMES.filter((n) => !/^(팔짱|뒷짐)$/.test(n)).slice(0, 4);
+  // an SVG drawn to a PNG (base64), w × h
+  const png = (markup, w, h) => new Promise((ok, no) => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+      ok(c.toDataURL("image/png").split(",")[1]); };
+    img.onerror = () => no(new Error("그림을 만들지 못했습니다"));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
+  });
+  function pictures() {
+    const p = converted(item)[picked], view_ = (() => { const bb = bboxOf([...pathsOf(item, picked), p].flatMap((q) => parsePath(q.d)));
+      const s = Math.max(bb[2] - bb[0], bb[3] - bb[1]) * 1.6 + 6; return [(bb[0] + bb[2]) / 2 - s / 2, (bb[1] + bb[3]) / 2 - s / 2, s, s]; })();
+    const faint = converted(item).map((_, i) => i).filter((i) => i !== picked).map((i) => pathsOf(item, i).map((q) => `<path d="${q.d}" fill="${q.fill || "#999"}" opacity="0.25"/>`).join("")).join("");
+    const one = (paths) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view_.join(" ")}">${faint}${paths.map((q) => `<path d="${q.d}" fill="${q.fill || "#999"}" stroke="#E0483E" stroke-width="${view_[2] / 300}"/>`).join("")}</svg>`;
+    wear(item);
+    const cells = posesShot.map((n, k) => `<g transform="translate(${k * 200} 0)">${rigSvg(clone(POSES[n]))}</g>`).join("");
+    const poses = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${posesShot.length * 200} 280">${cells}</svg>`;
+    // (the side by side drawn in two steps: an <image> of an SVG inside an SVG is drawn only once loaded)
+    return Promise.all([Promise.all([png(one([p]), 512, 512), png(one(pathsOf(item, picked)), 512, 512)]), png(poses, posesShot.length * 300, 420)])
+      .then(async ([[a, b], ps]) => {
+        const joined = await new Promise((ok) => { const c = document.createElement("canvas"); c.width = 1024; c.height = 512;
+          const g = c.getContext("2d"); let n = 0;
+          [a, b].forEach((src, k) => { const im = new Image(); im.onload = () => { g.drawImage(im, k * 512, 0); if (++n === 2) ok(c.toDataURL("image/png").split(",")[1]); };
+            im.src = "data:image/png;base64," + src; }); });
+        return { piece: { mediaType: "image/png", data: joined }, poses: { mediaType: "image/png", data: ps } };
+      });
+  }
+  async function check() {
+    if (checking || picked === null) return;
+    checking = true; report = { waiting: "Claude가 조각을 보는 중…" }; drawTools(); drawReport();
+    const at = { item, i: picked };
+    try {
+      const body = { facts: facts(), images: await pictures() };
+      const r = await fetch("/api/rig-test/parts/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      let job = await r.json();
+      if (!r.ok) throw new Error(job.error || r.status);
+      while (job.state !== "done" && job.state !== "failed") {
+        await new Promise((ok) => setTimeout(ok, 800));
+        job = await (await fetch(`/api/jobs/${job.id}`)).json();
+        if (job.message && report?.waiting) { report = { waiting: job.message }; drawReport(); }
+      }
+      if (job.state === "failed") throw new Error(job.failures?.[0]?.error || job.message || "검사 실패");
+      if (at.item === item && at.i === picked) report = { ...job.result.report, dropped: job.result.dropped, usage: job.result.usage };
+    } catch (err) {
+      if (at.item === item && at.i === picked) report = { failed: err.message };
+    }
+    checking = false; drawTools(); drawReport();
+  }
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const VERDICT = { ok: ["문제 없음", "#3E9E5A"], check: ["확인 필요", "#C98A00"], bad: ["고쳐야 함", "#C0392B"] };
+  const SEVERITY = { high: ["높음", "#C0392B"], mid: ["중간", "#C98A00"], low: ["낮음", "#888"] };
+  function drawReport() {
+    const box = $("peReport");
+    if (!report) { box.innerHTML = ""; return; }
+    if (report.waiting) { box.innerHTML = `<div class="note">${esc(report.waiting)}</div>`; return; }
+    if (report.failed) { box.innerHTML = `<div class="warn" style="font-weight:400">검사하지 못했습니다: ${esc(report.failed)}</div>`; return; }
+    const [vl, vc] = VERDICT[report.verdict] || VERDICT.check;
+    box.innerHTML = `<div style="border:1px solid #e3e3e0;border-radius:8px;padding:8px 10px">
+      <div><b style="color:#fff;background:${vc};border-radius:4px;padding:1px 6px">${vl}</b> <span>${esc(report.summary)}</span></div>
+      ${report.issues.map((it, k) => { const [sl, sc] = SEVERITY[it.severity] || SEVERITY.mid;
+        return `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #f0f0ee"><b style="color:${sc}">${sl}</b> <b>${esc(it.title)}</b>
+          <div style="color:#555;font-size:13px">${esc(it.detail)}</div>
+          ${it.fix ? `<button data-fix="${k}" ${it.applied ? "disabled" : ""}>${it.applied ? "반영함" : "반영: " + esc(it.fix.label)}</button>` : ""}</div>`; }).join("")}
+      ${report.dropped ? `<div class="note">쓸 수 없는 제안 ${report.dropped}개는 뺐습니다.</div>` : ""}
+      <div class="note" style="margin-top:4px">반영한 것은 저장 전까지 시험입니다(⌘Z로 되돌림). 반영한 뒤 다시 검사할 수 있습니다.</div></div>`;
+    box.querySelectorAll("button[data-fix]").forEach((b) => b.onclick = () => applyFix(+b.dataset.fix));
+  }
+  // a fix of the report as an edit of the piece picked (undoable, not saved)
+  function applyFix(k) {
+    const it = report.issues[k], f = it.fix;
+    if (!f || picked === null) return;
+    if (f.op === "revert") {
+      undo.push({ item, i: picked, had: edits[item]?.[picked] ?? null });
+      edits[item] = { ...(edits[item] || {}), [picked]: null }; applyLive(item);
+    } else if (f.op === "fill") {
+      change((l) => l); edits[item][picked].paths = edits[item][picked].paths.map((q) => ({ ...q, fill: f.color })); applyLive(item);
+    } else if (f.op === "paths") {
+      undo.push({ item, i: picked, had: edits[item]?.[picked] ?? null });
+      const was = pathsOf(item, picked)[0] || {};
+      setEdit(item, picked, [{ ...was, d: writePath(parsePath(f.d)) }]);
+    } else {
+      const bb = bboxOf(pathsOf(item, picked).flatMap((q) => parsePath(q.d))), mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+      const g = f.op === "move" ? (p) => [p[0] + f.dx, p[1] + f.dy] : (p) => [mid[0] + (p[0] - mid[0]) * f.factor, mid[1] + (p[1] - mid[1]) * f.factor];
+      change((l) => l.map((segs) => mapSegs(segs, g)));
+    }
+    it.applied = true;
+    drawAll(); drawEdit(); drawTools(); drawReport();
+  }
+
+  $("peItem").oninput = () => { item = $("peItem").value; picked = null; report = null; drawReport(); wear(item); drawAll(); drawEdit(); drawTools(); };
+  $("peApart").oninput = (e) => { apart = +e.target.value; drawAll(); };
+  window.addEventListener("beforeunload", (e) => { if (Object.keys(edits).length) { e.preventDefault(); e.returnValue = ""; } });
+  // the saved ones as the studio has them now (the page was built from the file as it was then)
+  fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
+    .then((got) => {
+      canSave = !!got.canSave; partOverrides = got.saved || {};
+      for (const id of EDIT_ITEMS) replacePieces(id);
+      if (!canSave) $("peSaved").textContent = "보기만(앱에서는 저장하지 않음)";
+      if (!playing) draw(); drawAll(); drawTools();
+    })
+    .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
+  drawAll();
+  window.partsEdit = { svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { $("peItem").value = id; $("peItem").oninput(); },
+                       edits: () => edits, overrides: () => partOverrides };
+})();

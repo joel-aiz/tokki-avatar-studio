@@ -1,0 +1,121 @@
+"""The 리깅 테스트's 조각 card: a converted v2 outfit's pieces replaced by the designer's, kept in
+tools/pose_rig_lab/part_overrides.json (GET / PUT /api/rig-test/parts) and built into the page."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "pipeline")]
+import studio_server  # noqa: E402
+from test_motion_create_server import server  # noqa: E402,F401  (the studio in this process)
+from test_motion_create_server import _raw  # noqa: E402
+
+GOOD = {"item": "top/top001", "index": 2, "override": {"from": "0123abcd", "paths": [
+    {"d": "M10 10L20 10L20 20Z", "fill": "#3B6FD8", "data-color": "top"}]}}
+
+
+def test_a_replaced_piece_is_checked_saved_and_taken_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "PART_OVERRIDES", tmp_path / "part_overrides.json")
+    assert studio_server.part_overrides() == {}
+    saved = studio_server.save_part_override(GOOD)
+    assert saved == {"top/top001": {"2": GOOD["override"]}}
+    assert json.loads((tmp_path / "part_overrides.json").read_text()) == saved
+    for bad in ({**GOOD, "item": "../x"}, {**GOOD, "index": -1}, {**GOOD, "index": True},
+                {**GOOD, "override": {"from": "zz", "paths": []}},
+                {**GOOD, "override": {"from": "0123abcd", "paths": [{"d": "M0 0<script>"}]}},
+                {**GOOD, "override": {"from": "0123abcd", "paths": [{"d": "M0 0Z", "fill": "red"}]}},
+                {**GOOD, "override": {"from": "0123abcd", "paths": [{"d": "M0 0Z", "onload": "x"}]}},
+                {**GOOD, "override": {"from": "0123abcd", "paths": [{"d": "M0 0Z"}] * 51}}):
+        with pytest.raises(ValueError):
+            studio_server.save_part_override(bad)
+    assert studio_server.save_part_override({**GOOD, "override": None}) == {}
+    (tmp_path / "part_overrides.json").write_text('{"top/top001": {"1": {"from": "bad"}}, "x": 3')
+    assert studio_server.part_overrides() == {}
+
+
+def test_the_page_saves_over_http_and_another_site_cannot(server, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(studio_server, "PART_OVERRIDES", tmp_path / "part_overrides.json")
+    body = json.dumps(GOOD).encode()
+    assert _raw(server, "PUT", "/api/rig-test/parts", body, {"Content-Type": "application/json",
+                                                             "Origin": "http://evil.example"})[0] == 403
+    assert not (tmp_path / "part_overrides.json").exists()
+    assert _raw(server, "PUT", "/api/rig-test/parts", body, {"Content-Type": "application/json"})[0] == 200
+    assert _raw(server, "GET", "/api/rig-test/parts") == (200, {"saved": {"top/top001": {"2": GOOD["override"]}},
+                                                                "canSave": True})
+
+
+def test_the_page_is_built_with_the_card_and_the_saved_pieces():
+    page = (ROOT / "catalog" / "rig_test" / "index.html").read_text()
+    assert "/*PART_OVERRIDES*/" not in page and "/*PARTS_EDIT_JS*/" not in page and 'id = "partsCard"' in page
+
+
+def test_the_card_edits_a_piece_puts_an_svg_in_its_place_and_saves_it(server, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(studio_server, "PART_OVERRIDES", tmp_path / "part_overrides.json")
+    svg = tmp_path / "piece.svg"  # (as Figma exports a 200 × 280 frame at ×4: a group moved, a rect and a line)
+    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120" viewBox="0 0 800 1120">'
+                   '<g transform="translate(40 0)"><rect x="300" y="600" width="80" height="40" fill="#9a9fa4"/></g>'
+                   '<path d="M0 0L10 10" stroke="#000" fill="none"/></svg>')
+    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_parts.js"), f"{server.base}/rig_test/index.html", str(svg)],
+                          capture_output=True, text=True, cwd=ROOT, timeout=180)
+    assert done.returncode == 0, done.stderr
+    got = json.loads(done.stdout)
+    assert not got["errors"], got["errors"]
+    assert len(got["listed"]) == got["apart"] > 5, got
+    assert got["changedByDrag"] and got["marked"].endswith("*") and got["saveOn"] and got["undone"], got
+    assert "선" in got["warn"], got  # (the line left out, said)
+    assert got["replaced"] == [{"d": "M85 150L105 150L105 160L85 160Z", "fill": "#9A9FA4"}], got  # (top001 keeps no data-color)
+    report = got["report"]  # (the fake connection: from the numbers, the area far from the converted piece's)
+    assert report["verdict"] == "check" and "넓이" in got["card"] and "반영" in got["card"], report
+    assert got["reverted"] is None and got["back"] == got["replaced"], got  # (the fix taken, then undone)
+    assert got["saved"].startswith("저장됨"), got
+    saved = json.loads((tmp_path / "part_overrides.json").read_text())
+    assert saved["top/top001"]["0"]["paths"] == got["replaced"]
+    assert got["after"]["mark"].endswith("✎") and got["after"]["overrides"]["top/top001"]["0"]["paths"] == got["replaced"]
+    assert got["replacedShown"], got
+
+
+def test_claudes_report_is_cleaned_to_what_the_card_shows():
+    import part_check
+    nums = {"dx": 0, "dy": 0, "factor": 0, "color": "", "d": ""}
+    answer = {"verdict": "bad", "summary": "  팔꿈치에서   틈이 보입니다 ", "issues": [
+        {"severity": "low", "title": "색", "detail": "x", "fix": {**nums, "op": "fill", "label": "옷 색", "color": "#3b6fd8"}},
+        {"severity": "high", "title": "틈", "detail": "y" * 900, "fix": {**nums, "op": "move", "label": "옮기기", "dx": 50, "dy": -1}},
+        {"severity": "mid", "title": "다시 그림", "detail": "", "fix": {**nums, "op": "paths", "label": "", "d": "M0 0L1 1Z<script>"}},
+        {"severity": "mid", "title": "크기", "detail": "", "fix": {**nums, "op": "scale", "label": "줄이기", "factor": 9}},
+        {"severity": "odd", "title": "", "detail": "", "fix": {**nums, "op": "none", "label": ""}}]}
+    report, dropped = part_check.clean_report(answer)
+    assert report["verdict"] == "bad" and report["summary"] == "팔꿈치에서 틈이 보입니다"
+    assert [i["title"] for i in report["issues"]] == ["틈", "다시 그림", "크기", "색"]  # (the worst first; no title: out)
+    assert report["issues"][0]["fix"] == {"op": "move", "label": "옮기기", "dx": 20.0, "dy": -1.0}  # (at most 20)
+    assert len(report["issues"][0]["detail"]) <= part_check.TEXT_MAX
+    assert report["issues"][1]["fix"] is None and report["issues"][2]["fix"] is None and dropped == 2
+    assert report["issues"][3]["fix"] == {"op": "fill", "label": "옷 색", "color": "#3B6FD8"}
+    with pytest.raises(ValueError):
+        part_check.clean_report({"verdict": "great"})
+
+
+def test_a_check_is_a_job_of_the_ais_queue(server):  # noqa: F811
+    import base64
+    import io
+    import time
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), "white").save(buf, "PNG")
+    pic = {"mediaType": "image/png", "data": base64.b64encode(buf.getvalue()).decode()}
+    facts = {"item": "top/top001", "before": {"area": 100, "fills": ["#9A9FA4"]},
+             "now": {"area": 40, "fills": ["#FF0000"], "outside": 3}}
+    server.post("/api/rig-test/parts/check", {"facts": facts, "images": {"piece": pic}}, expect=400)
+    job = server.post("/api/rig-test/parts/check", {"facts": facts, "images": {"piece": pic, "poses": pic}}, expect=202)
+    assert job["action"] == "partcheck", job
+    for _ in range(100):
+        got = server.get(f"/api/jobs/{job['id']}")
+        if got["state"] in ("done", "failed"):
+            break
+        time.sleep(0.05)
+    assert got["state"] == "done", got
+    report = got["result"]["report"]
+    assert report["verdict"] == "bad" and [i["fix"]["op"] for i in report["issues"]] == ["move", "revert", "fill"], report
+    assert "/api/rig-test/parts/check" in studio_server.APP_LEFT_OUT

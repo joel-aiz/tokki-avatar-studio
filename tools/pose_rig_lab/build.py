@@ -26,6 +26,8 @@ OUT = ROOT / "catalog" / "rig_test" / "index.html"
 FACE = ROOT / "build" / "rig_test_studio_motions.json"  # the studio's motions as last exported (--page-only reads it)
 PARTS_V2 = ROOT / "build" / "rig_test_parts_v2.json"     # the outfits converted to parts v2 (parts_v2.py), as last made
 HIP_WIDTHS = HERE / "hip_widths.json"  # each bottom's 엉덩이 폭 as chosen on the page (the studio's PUT /api/rig-test/hips)
+PART_OVERRIDES = HERE / "part_overrides.json"  # the pieces the designer replaced (the page's 조각 card, PUT /api/rig-test/parts)
+PARTS_EDIT = HERE / "parts_edit.js"            # the 조각 card's script, put into the page
 V2_ITEMS = ["top/top001", "top/top005", "top/top016",                                # the outfits worn as parts v2
             "bottom/bottom002", "bottom/bottom009", "bottom/bottom024", "bottom/bottom001", "bottom/bottom004"]
 
@@ -51,7 +53,9 @@ def main(page_only=False):
     OUT.write_text(page.replace("/*RIG*/null", json.dumps(rig, ensure_ascii=False))
                    .replace("/*STUDIO_FACE*/null", FACE.read_text())
                    .replace("/*PARTS_V2*/null", PARTS_V2.read_text())
-                   .replace("/*HIP_WIDTHS*/null", HIP_WIDTHS.read_text()))
+                   .replace("/*HIP_WIDTHS*/null", HIP_WIDTHS.read_text())
+                   .replace("/*PART_OVERRIDES*/null", PART_OVERRIDES.read_text() if PART_OVERRIDES.exists() else "{}")
+                   .replace("/*PARTS_EDIT_JS*/", PARTS_EDIT.read_text()))
     print(OUT, f"{OUT.stat().st_size // 1024} KB")
     for n, p in rig["poses"].items():
         big = {b: g for b, g in p["gaps"].items() if g > 0.5}

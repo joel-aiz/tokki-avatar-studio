@@ -60,6 +60,14 @@ API (JSON)
   PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
   GET  /api/rig-test/hips     {"saved": {item: mode}, "canSave": bool}: the 리깅 테스트 page's 엉덩이 폭 chosen for each
                               parts v2 bottom; the app only shows them ("canSave" false)
+  GET  /api/rig-test/parts    {"saved": {item: {index: {"from", "paths"}}}, "canSave": bool}: the 리깅 테스트 page's
+                              조각 card's replaced pieces (tools/pose_rig_lab/part_overrides.json)
+  PUT  /api/rig-test/parts    {"item", "index", "override": {"from", "paths": [{"d", "fill"?, ...}]} | null} -> written
+                              to that file (git; not in the app: 404 there, as the hips), all of them back
+  POST /api/rig-test/parts/check {"facts", "images": {"piece", "poses"}} -> 202 a job (the AI's queue, one at a time:
+                              409 meanwhile; run_part_check): the 조각 card's piece checked by Claude, its result
+                              {"report": {verdict, summary, issues: [{severity, title, detail, fix}]}, "dropped", "usage"}
+                              (pipeline/part_check.py). Not in the app
   PUT  /api/rig-test/hips     {"item": "bottom/<id>", "mode": "" | "match" | "half" | "orig"} -> written to
                               tools/pose_rig_lab/hip_widths.json (git: the page is built from it, docs/parts-v2.md);
                               the app answers it as a left-out feature's (the file is in its bundle)
@@ -1681,8 +1689,8 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
-                "/api/joint-rules")
-CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
+                "/api/joint-rules", "/api/rig-test/parts/check")
+CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
 APP_MODE = os.environ.get("AVATAR_APP") == "1"
@@ -1691,7 +1699,7 @@ APP_MODE = os.environ.get("AVATAR_APP") == "1"
 ENGINE_BUILD = os.environ.get("AVATAR_ENGINE_BUILD") == "1" and not APP_MODE
 ENGINE_BUILD_OFF = "엔진 빌드가 꺼져 있습니다. ./studio.sh --engine-build로 켜거나 .env.local에 AVATAR_ENGINE_BUILD=1을 둡니다"
 APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<git short hash>`; none from a checkout)
-APP_LEFT_OUT = ("/api/joint-rules", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
+APP_LEFT_OUT = ("/api/joint-rules", "/api/rig-test/parts/check", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
                 "/api/check-ignores", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
 APP_LEFT_OUT_ACTIONS = ("check", "checkall", "package")  # the jobs of the 점검 and 패키지 tabs (new_job's action)
 APP_REFUSAL = {"error": "앱에 없는 기능입니다"}
@@ -3572,6 +3580,38 @@ def clean_item_plan_request(body):
             "from": clean_version_from(body)}
 
 
+def clean_part_check(body):
+    """POST /api/rig-test/parts/check {"facts", "images": {"piece", "poses"}}: what the 조각 card measured of a piece and
+    its two pictures, checked (part_check.clean_facts, clean_images). ValueError (Korean) otherwise."""
+    import part_check
+    if not isinstance(body, dict):
+        raise ValueError("본문: {facts, images}")
+    return {"facts": part_check.clean_facts(body.get("facts")), "images": part_check.clean_images(body.get("images"))}
+
+
+def run_part_check(job, progress):
+    """A piece checked by Claude (part_check.ask), the answer made the report card (part_check.clean_report) ->
+    {"report", "dropped": fixes left out, "usage", "mode"}. JobFailed (Korean) when it could not ask or the answer is
+    no report (the usage on the job all the same)."""
+    import part_check
+    inputs = create_inputs.pop(job["id"], None)
+    if inputs is None:
+        raise JobFailed("요청 내용을 찾지 못했습니다. 다시 해 주세요")
+    progress(0, 2, "Claude가 조각을 보는 중")
+    try:
+        got = part_check.ask(inputs["facts"], inputs["images"])
+    except motion_ai.MotionAIError as e:
+        raise JobFailed(f"Claude에게 검사를 받지 못했습니다: {e}") from None
+    job["usage"] = got["usage"]
+    progress(1, 2, "받은 검사를 정리하는 중")
+    try:
+        report, dropped = part_check.clean_report(got["report"])
+    except ValueError:
+        raise JobFailed("AI가 준 검사 결과를 쓸 수 없습니다. 다시 해 주세요") from None
+    progress(2, 2, "검사 완료")
+    return {"report": report, "dropped": dropped, "usage": got["usage"], "mode": got["mode"]}
+
+
 def run_item_plan(job, progress):
     """An item plan job: the item drawn with its elements numbered (item_brief.item_picture), the AI asked once
     (motion_ai.ask_item_plan, with the card to refine and its request), the answer cleaned (item_plan.clean_plan) and,
@@ -4415,6 +4455,91 @@ def save_hip_width(body):
     return saved
 
 
+PART_OVERRIDES = ROOT / "tools" / "pose_rig_lab" / "part_overrides.json"  # (the app only reads it, as HIP_WIDTHS)
+PART_ITEM = re.compile(r"(?:top|bottom|setup|base)/[A-Za-z0-9_]{1,40}")
+PART_D = re.compile(r"[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\- \n]{1,400000}")
+PART_COLOR = re.compile(r"#[0-9A-Fa-f]{3,8}")
+PART_SLOT = re.compile(r"[a-z]{1,20}")
+PART_HASH = re.compile(r"[0-9a-f]{8}")
+PART_BODY = 4_000_000  # (a piece replaced by an SVG of many faces: more than MAX_BODY)
+part_overrides_lock = threading.Lock()
+
+
+def part_overrides():
+    """GET /api/rig-test/parts: {item: {index: {"from", "paths"}}} as saved ({} when there is no file or it is not one)."""
+    try:
+        saved = json.loads(PART_OVERRIDES.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    out = {}
+    for item, pieces in saved.items():
+        if not (isinstance(item, str) and PART_ITEM.fullmatch(item) and isinstance(pieces, dict)):
+            continue
+        for i, o in pieces.items():
+            try:
+                out.setdefault(item, {})[str(int(i))] = clean_part_override(o)
+            except (ValueError, TypeError):
+                continue
+    return out
+
+
+def clean_part_override(o):
+    """A replaced piece as the page sends it, checked: {"from": its hash as converted, "paths": [{"d", "fill"?,
+    "fill-opacity"?, "data-color"?}]} (at most 50 paths; [] takes the piece out). ValueError with the reason."""
+    if not isinstance(o, dict) or not isinstance(o.get("from"), str) or not PART_HASH.fullmatch(o["from"]):
+        raise ValueError("override: {from: 변환한 조각의 해시(16진 8자리), paths: [...]}")
+    paths = o.get("paths")
+    if not isinstance(paths, list) or len(paths) > 50:
+        raise ValueError("paths: 면 50개까지의 목록")
+    out = []
+    for q in paths:
+        if not isinstance(q, dict) or set(q) - {"d", "fill", "fill-opacity", "data-color"}:
+            raise ValueError("path: d, fill, fill-opacity, data-color만")
+        if not isinstance(q.get("d"), str) or not PART_D.fullmatch(q["d"]):
+            raise ValueError("d: SVG 경로 글자만")
+        if "fill" in q and not (isinstance(q["fill"], str) and PART_COLOR.fullmatch(q["fill"])):
+            raise ValueError("fill: #RRGGBB")
+        if "data-color" in q and not (isinstance(q["data-color"], str) and PART_SLOT.fullmatch(q["data-color"])):
+            raise ValueError("data-color: 슬롯 이름")
+        if "fill-opacity" in q:
+            try:
+                ok = 0 <= float(q["fill-opacity"]) <= 1
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                raise ValueError("fill-opacity: 0~1")
+            q = {**q, "fill-opacity": str(q["fill-opacity"])}
+        out.append(dict(q))
+    return {"from": o["from"], "paths": out}
+
+
+def save_part_override(body):
+    """PUT /api/rig-test/parts {"item", "index", "override"}: a piece of a converted v2 outfit replaced (override null
+    takes it back to as converted) -> all of them."""
+    item, index = (body.get("item"), body.get("index")) if isinstance(body, dict) else (None, None)
+    if not isinstance(item, str) or not PART_ITEM.fullmatch(item):
+        raise ValueError('item: "top/<아이템>" 같은 v2 옷')
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 500:
+        raise ValueError("index: 조각 번호(0~499)")
+    override = body.get("override")
+    override = None if override is None else clean_part_override(override)
+    with part_overrides_lock:
+        saved = part_overrides()
+        if override is None:
+            saved.get(item, {}).pop(str(index), None)
+            if not saved.get(item):
+                saved.pop(item, None)
+        else:
+            saved.setdefault(item, {})[str(index)] = override
+        tmp = PART_OVERRIDES.with_suffix(".tmp")
+        tmp.write_text(json.dumps({k: dict(sorted(v.items(), key=lambda kv: int(kv[0]))) for k, v in sorted(saved.items())},
+                                  ensure_ascii=False, indent=1) + "\n")
+        tmp.replace(PART_OVERRIDES)
+    return saved
+
+
 def pipeline_mtime():
     """Max mtime of pipeline/*.py: changes whenever a rig or motion edit is saved."""
     return max((p.stat().st_mtime for p in PIPELINE_DIR.glob("*.py")), default=0.0)
@@ -4502,7 +4627,7 @@ def worker(source=None):
             continue
         job.update(state="running", started=time.time(), message="시작")
         action = {"delete": "삭제", "create": "모션 만들기", "plan": "모션 연출안",
-                  "itemplan": "아이템 연출안", "catalog": "카탈로그 불러오기",
+                  "itemplan": "아이템 연출안", "partcheck": "조각 검사", "catalog": "카탈로그 불러오기",
                   "release": "Lottie 릴리즈"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
@@ -4516,6 +4641,11 @@ def worker(source=None):
                 job["result"] = run_create(job, progress)
                 job.update(state="done", finished=time.time(), message="시안 완료")
                 print(f"[job {job_id}] 모션 만들기 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
+            if job["action"] == "partcheck":
+                job["result"] = run_part_check(job, progress)
+                job.update(state="done", finished=time.time(), message="검사 완료")
+                print(f"[job {job_id}] 조각 검사 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             if job["action"] == "itemplan":
                 job["result"] = run_item_plan(job, progress)
@@ -5220,6 +5350,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(motion_types_info())
         if path == "/api/rig-test/hips":
             return self.send_json({"saved": hip_widths(), "canSave": not APP_MODE})
+        if path == "/api/rig-test/parts":
+            return self.send_json({"saved": part_overrides(), "canSave": not APP_MODE})
         if path == "/api/rig/options":
             import rig_pose
             return self.send_json(rig_pose.options())
@@ -5350,14 +5482,19 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(model_loader.load(body), HTTPStatus.ACCEPTED)
                 except model_loader.Busy as e:
                     return self.send_json({"error": str(e)}, HTTPStatus.CONFLICT)
-            if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan"):
+            if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan", "/api/rig-test/parts/check"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)
                     going = create_going()
                     if going:
-                        busy = {"plan": "이미 연출안을 받고 있습니다", "itemplan": "이미 아이템 연출안을 받고 있습니다"}.get(
+                        busy = {"plan": "이미 연출안을 받고 있습니다", "itemplan": "이미 아이템 연출안을 받고 있습니다",
+                                "partcheck": "이미 조각을 검사하고 있습니다"}.get(
                             going["action"], "이미 모션을 만들고 있습니다")
                         return self.send_json({"error": f"{busy}. 끝난 뒤에 다시 해 주세요."}, HTTPStatus.CONFLICT)
-                    if self.path == "/api/item-motion/plan":
+                    if self.path == "/api/rig-test/parts/check":
+                        inputs = clean_part_check(body)
+                        job = new_job([], None, False, f"조각 검사: {inputs['facts'].get('item', '')}", "partcheck",
+                                      inputs=inputs)
+                    elif self.path == "/api/item-motion/plan":
                         inputs = clean_item_plan_request(body)
                         job = new_job([], None, False, create_label(inputs["request"], "아이템 연출안"), "itemplan",
                                       inputs=inputs)
@@ -5514,6 +5651,19 @@ class Handler(SimpleHTTPRequestHandler):
                 if length <= 0 or length > MAX_BODY:
                     raise ValueError("body required")
                 return self.send_json(save_hip_width(json.loads(self.rfile.read(length))))
+            except (ValueError, TypeError) as e:
+                return self.send_refusal(e)
+        if path == "/api/rig-test/parts":  # (the 리깅 테스트's 조각 card: a git file, as the hips)
+            if APP_MODE:
+                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
+            refused = self.foreign_origin()
+            if refused:
+                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                if length <= 0 or length > PART_BODY:
+                    raise ValueError("body required")
+                return self.send_json(save_part_override(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
         if path.startswith("/api/check-runs/") and path.endswith("/keep"):

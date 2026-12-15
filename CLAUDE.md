@@ -129,6 +129,14 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 - 고친 뒤 `tools/arm_front_check.py`로 모든 상의·일체형·손 아이템·머리·모자를 본다. 숫자(쉬는 자세 변화 px)와 프레임을 둘 다 본다.
   의상 점검(`tools/outfit_check.py`)도 함께 돌린다.
 
+## 파츠 v2 조각 고치기
+
+리깅 테스트(상단 파츠 v2 → 리깅 탭)의 「조각」 카드에서 v2 옷의 조각을 점 편집하거나 디자이너 SVG로 바꾼다(`tools/pose_rig_lab/parts_edit.js`,
+저장은 `tools/pose_rig_lab/part_overrides.json`, `PUT /api/rig-test/parts`). 고치기 전에 `docs/parts-v2.md`의 「조각 고치기」를 읽는다.
+`page.html`이나 `parts_edit.js`를 고치면 `tools/pose_rig_lab/build.py --page-only`로 페이지를 다시 만든다.
+바꾸거나 고친 조각은 「Claude 검사」(`pipeline/part_check.py`, AI 작업 큐 `partcheck`)가 리포트 카드와 수정 제안을 준다. AI의 수정 제안은 숫자 데이터(옮기기·크기·색·되돌리기·
+M/L/C/Z 경로)로만 받고 `part_check.clean_report`를 거친다. 화면은 AI의 글을 `esc`로만 넣는다.
+
 ## 모아보기
 
 대표 상의·일체형을 고른 자세로 한 번에 보는 페이지(`tools/joint_split/`, 스튜디오의 모아보기 탭 또는

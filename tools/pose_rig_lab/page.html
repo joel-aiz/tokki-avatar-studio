@@ -1031,6 +1031,26 @@ function v2Placed(item) {
   }
   return out;
 }
+// 조각 고치기 (parts_edit.js): a piece of a converted outfit replaced by the designer's (points moved, or an SVG put in
+// its place), kept in tools/pose_rig_lab/part_overrides.json (built in; the studio's /api/rig-test/parts reads and
+// writes it): {item: {index: {from: hash of the piece as converted, paths: [{d, fill, data-color}]}}}. A replaced
+// piece keeps its own flags (bone, cap, seam, …); paths: [] takes it out. A piece converted anew since (its hash not
+// `from`) still takes the designer's, said 「변환이 바뀜」.
+const PART_OVERRIDES = /*PART_OVERRIDES*/null;
+let partOverrides = JSON.parse(JSON.stringify(PART_OVERRIDES || {}));
+const PIECES_AS_CONVERTED = Object.fromEntries((PARTS_V2 || []).map((it) => [it.id, JSON.parse(JSON.stringify(it.pieces || []))]));
+const pieceHash = (d) => { let h = 0x811c9dc5; for (let i = 0; i < d.length; i++) { h ^= d.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, "0"); };
+function piecesOf(id) {
+  const over = partOverrides[id] || {};
+  return (PIECES_AS_CONVERTED[id] || []).flatMap((p, i) => {
+    const o = over[i];
+    if (!o) return [{ ...p, at: i }];
+    const flags = Object.fromEntries(Object.entries(p).filter(([k]) => !["d", "fill", "fill-opacity", "opacity", "data-color"].includes(k)));
+    return o.paths.map((q) => ({ ...flags, ...q, at: i, replaced: true }));
+  });
+}
+for (const it of PARTS_V2 || []) it.pieces = piecesOf(it.id);
 const V2_PLACED = Object.fromEntries((PARTS_V2 || []).filter((it) => !it.kind).map((it) => [it.id, v2Placed(it)]));
 // a bottom (or the body's skin legs) as parts v2 (parts_v2_legs.py): written in the rest's coordinates, each piece
 // laid on its bone as it is at the rest, and each knee's two edges in the thigh's and the calf's space (elbowFillet)
@@ -1063,6 +1083,14 @@ function legPlaced(item) {
   return out;
 }
 const LEGS_PLACED = Object.fromEntries((PARTS_V2 || []).filter((it) => it.kind).map((it) => [it.id, legPlaced(it)]));
+// an item's pieces taken anew (partOverrides changed) and placed again; drawn at the next frame or draw()
+function replacePieces(id) {
+  const it = (PARTS_V2 || []).find((x) => x.id === id);
+  if (!it) return;
+  it.pieces = piecesOf(id);
+  if (it.kind) LEGS_PLACED[id] = legPlaced(it); else V2_PLACED[id] = v2Placed(it);
+  v2Cache = null;
+}
 // 엉덩이 폭: each bottom's own choice, as the designer picked it (tools/pose_rig_lab/hip_widths.json, built in; the studio's
 // /api/rig-test/hips reads and writes it: opened elsewhere, or in the app, the choices are only shown). half, orig:
 // converted so (parts_v2_legs.SPREADS, the ids' #mode, the skin legs as well); match: the hips as now, narrowed where
@@ -1581,6 +1609,7 @@ function drawMotionBtns() {
 }
 $("stop").onclick = () => { stopMotion(); };
 drawPoseBtns(); drawMotionBtns(); toSliders(); draw();
+/*PARTS_EDIT_JS*/
 
 // ---- 모아보기 (?view=grid): each v2 outfit (a top with the sample's trousers, a bottom with the sample's shirt) in each
 // pose picked, drawn by rigSvg as the page draws them one at a time (the outfit selects set for the drawing, then put
