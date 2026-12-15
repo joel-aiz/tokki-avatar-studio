@@ -363,7 +363,9 @@ def test_the_studio_says_which_models_act(tmp_path, monkeypatch):
 
     monkeypatch.delenv("ACTING_URL", raising=False)
     monkeypatch.delenv("WRITER_URL", raising=False)
-    assert studio_server.models_info() == {"acting": {"state": "none"}, "writer": {"state": "none"}}
+    none = studio_server.models_info()  # (and "load": 엔진 불러오기's, the files this Mac has: test_model_loader.py)
+    assert {k: v for k, v in none.items() if k != "load"} == {"acting": {"state": "none"}, "writer": {"state": "none"}}
+    assert "found" in none["load"]
     url, stop = serve({"model_path": str(model)})
     nameless, stop_nameless = serve(None)
     try:
