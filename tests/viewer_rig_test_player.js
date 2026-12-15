@@ -1,0 +1,32 @@
+// The 리깅 테스트 (파츠 v2) as 파츠 v1's 리깅 tab: the player under the preview (play / pause, the frame bar, the time),
+// a motion played, paused and scrubbed; 재생 over the menu plays the pose in and out; 초기화 the rest pose, nothing to play.
+// usage: node tests/viewer_rig_test_player.js <page url>
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
+  const p = await b.newPage(); const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto(process.argv[2]);
+  const st = () => p.evaluate(() => ({ btn: btnPlay.textContent, dis: btnPlay.disabled, max: scrub.max, v: scrub.value, t: frameLabel.textContent }));
+  const out = { start: await st(), back: await p.$eval('.lab-frame', (f) => getComputedStyle(f).backgroundColor) };
+  await p.click('#labNav button[data-pane="motion"]');
+  await p.click('#motionBtns button');
+  await new Promise((r) => setTimeout(r, 500)); out.playing = await st();
+  await p.click('#btnPlay'); out.paused = await st();
+  await p.$eval('#scrub', (i) => { i.value = '10'; i.dispatchEvent(new Event('input')); }); out.scrub = await st();
+  await p.click('#labNav button[data-pane="pose"]'); await p.click('#poseBtns button:nth-child(3)'); out.pose = await st();
+  await p.click('#btnRigPlay'); await new Promise((r) => setTimeout(r, 300)); out.rigPlay = await st();
+  await p.click('#btnRigReset'); out.reset = await st();
+  // 아바타 [편집 조합 | 샘플 의상]: 편집 조합, the outfit the studio sends (here posted as the studio would) in its v2 conversion where
+  // there is one (top001), the sample's where not (said); on, the samples and the 옷 picks shut
+  const wear = () => p.evaluate(() => { const el = (id) => document.getElementById(id);
+    return { top: el('outfitV2').value, bottom: el('outfitV2Bottom').value, shut: el('outfitV2').disabled,
+             note: el('avatarNote').hidden ? '' : el('avatarNote').textContent, on: el('avatarTarget').querySelector('[data-target="sample"]').getAttribute('aria-pressed') === 'true' }; });
+  out.wear = { alone: await wear() };
+  await p.evaluate(() => window.postMessage({ type: 'rig-test:avatar', top: 'top001', bottom: 'bottom999', setup: null }, '*'));
+  await new Promise((r) => setTimeout(r, 200));
+  out.wear.edit = await wear();
+  await p.click('#avatarTarget [data-target="sample"]'); out.wear.sample = await wear();
+  await p.click('#avatarTarget [data-target="edit"]'); out.wear.back = await wear();
+  process.stdout.write(JSON.stringify({ out, errors })); await b.close();
+})();

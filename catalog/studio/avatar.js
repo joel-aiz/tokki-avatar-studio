@@ -324,6 +324,7 @@
   }
 
   function renderPreview() {
+    if (mode === "rigtest" && typeof rigTestSend === "function") rigTestSend();  // (main.js: the 리깅 테스트 told the outfit)
     if (mode === "motion") { renderMotion(); return; }
     if (mode === "acting") { renderActing(); return; }
     if (mode === "rig") { renderRig(); return; }

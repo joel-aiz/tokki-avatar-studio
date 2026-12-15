@@ -310,6 +310,12 @@ def every_tab_opens(server):
     assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "button": "파츠 v1 ▾", "open": False, "note": "", "plus": False}, rig
     assert rig["v2"]["panels"] == ["panel-rigtest"] and rig["v2"]["tab"] == "rig" and rig["v2"]["pressed"] == ["v2"], rig
     assert rig["v2"]["button"] == "파츠 v2 ▾" and rig["v2"]["open"] is False, rig
+    # the preview the same in both (파츠 v1's column), 크게 보기 480px in both
+    sizes = rig["sizes"]
+    assert sizes["v1"] == sizes["v2"] and sizes["v1Zoom"][1] == sizes["v2Zoom"][1] == 480, sizes
+    assert sizes["player"] == {"play": True, "scrub": True, "bar": True}, sizes
+    assert sizes["told"] == ["bottom", "setup", "top"], sizes
+    assert sizes["round"]["v1"] == sizes["round"]["v2"] == ["16px", "hidden", "1px"], sizes
     assert rig["v2"]["note"] == "" and rig["frame"] == "rig_test/index.html", rig  # (the rig tab makes no motion)
     assert rig["motionV2"]["plus"] is True and "파츠 v2" in rig["motionV2"]["note"] and "v1" in rig["motionV2"]["note"], rig
     lab = rig["labV2"]  # (모아보기 with v2: the v2 outfits in every pose of the 리깅 테스트)
@@ -796,7 +802,16 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert "전구" in steps["bulb"]["summary"]  # held by the engine (▶ 재생 plays it)
     assert {"오른팔 팔꿈치 140°", "손 위 하트"} <= set(steps["arms"]["summary"])
     # no Mix, a 각도 룰 tab: a preview of the elbow's range, the arm kept within it, the rules now back with a press
-    assert "feel" not in shown["tabs"] and shown["tabs"][-1] == "rules"
+    assert "feel" not in shown["tabs"] and shown["tabs"][-2:] == ["rules", "outfit"]
+    # the menu in the work's order, the 리깅 테스트's groups: 팔·손 first, the face folded; ③ the outfit's motion type and legs
+    menu = shown["menu"]
+    assert menu["groups"] == ["움직여 보기", "공통 규칙", "의상별 조정"] and menu["pressed"] == "arms" and menu["faceHidden"], menu
+    assert "모션 타입" in menu["outfit"] and "다리" in menu["outfit"], menu
+    # 아바타 기본 의상: 편집's clothes off (the inner top and bottom, nothing else), its hair kept; off, as 편집 has them
+    bare = shown["bare"]
+    assert bare["on"] == {"top": "top_inner", "bottom": "bottom_inner", "setup": None, "shoes": None, "socks": None,
+                          "hair": bare["before"]["hair"]}, bare
+    assert bare["off"] == bare["before"] and bare["before"] != bare["on"], bare
     assert "오른팔 팔꿈치 100°" in steps["rules"]["summary"]
     ruled = shown["ruled"]
     assert "미리보기" in ruled["warn"] and ruled["reset"] and ruled["save"] and ruled["armMax"] == "100" and ruled["armMaxBack"] == "160"

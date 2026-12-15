@@ -45,11 +45,39 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#modes button[data-mode="rig"]');
     await new Promise((r) => setTimeout(r, 400));
     const v1 = { ...(await shown()), ...(await parts()) };
+    // the preview: 파츠 v1's column and the 리깅 테스트's the same size; 크게 보기 (its bottom right) 480px in both, kept
+    const box = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; };
+    const sizes = { v1: await page.$eval('#frame', box) };
+    await page.click('#btn-rig-zoom');
+    sizes.v1Zoom = await page.$eval('#frame', box);
+    await page.click('#btn-rig-zoom');
     await page.click('#btn-parts-menu');
     await page.click('#parts-list .parts-option[data-parts="v2"]');
     await new Promise((r) => setTimeout(r, 400));
     const v2 = { ...(await shown()), ...(await parts()) };
     const frame = await page.$eval('#rigtest-frame', (f) => f.getAttribute('src'));
+    await page.waitForFunction(() => document.querySelector('#rigtest-frame').contentDocument?.querySelector('#btnZoom'), { timeout: 30000 });
+    const inFrame = (sel) => page.evaluate((sel) => {
+      const f = document.querySelector('#rigtest-frame'), o = f.getBoundingClientRect();
+      const r = f.contentDocument.querySelector(sel).getBoundingClientRect();
+      return [Math.round(o.left + r.left), Math.round(r.width)];
+    }, sel);
+    sizes.v2 = await inFrame('.lab-frame');
+    // the rounding: the box's, clipping what is in it, as 파츠 v1's .frame
+    const round = (el) => { const c = getComputedStyle(el); return [c.borderTopLeftRadius, c.overflow, c.borderTopWidth]; };
+    sizes.round = { v1: await page.$eval('#frame', round),
+                    v2: await page.evaluate((f) => { const c = getComputedStyle(document.querySelector('#rigtest-frame').contentDocument.querySelector('.lab-frame'));
+                                                     return [c.borderTopLeftRadius, c.overflow, c.borderTopWidth]; }) };
+    await page.evaluate(() => document.querySelector('#rigtest-frame').contentDocument.querySelector('#btnZoom').click());
+    sizes.v2Zoom = await inFrame('.lab-frame');
+    await page.evaluate(() => document.querySelector('#rigtest-frame').contentDocument.querySelector('#btnZoom').click());
+    // the studio told the page the outfit 편집 has on (rig-test:ready → rig-test:avatar)
+    await page.waitForFunction(() => document.querySelector('#rigtest-frame').contentWindow.eval('editAvatar') !== null, { timeout: 30000 });
+    sizes.told = await page.evaluate(() => Object.keys(document.querySelector('#rigtest-frame').contentWindow.eval('editAvatar')).sort());
+    sizes.player = await page.evaluate(() => {
+      const d = document.querySelector('#rigtest-frame').contentDocument;
+      return { play: !!d.querySelector('#btnPlay'), scrub: !!d.querySelector('#scrub'), bar: !!d.querySelector('#btnRigPlay') };
+    });
     await page.click('#modes button[data-mode="motion"]');
     await page.waitForSelector('#motion-cards .card.new-motion', { timeout: 30000 });
     await new Promise((r) => setTimeout(r, 400));
@@ -74,7 +102,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await new Promise((r) => setTimeout(r, 400));
     const backV1 = { ...(await shown()), ...(await parts()) };
     process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back },
-                                          rig: { v1, v2, frame, motionV2, labV2, reloaded, backV1 }, errors }));
+                                          rig: { v1, v2, frame, sizes, motionV2, labV2, reloaded, backV1 }, errors }));
   } finally {
     await browser.close();
   }

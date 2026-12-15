@@ -8,7 +8,11 @@
   // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
   // rest; turning on a mark, an effect or a gesture plays it
   const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["fx", "기호·효과"],
-                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["rules", "각도 룰"]];
+                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["rules", "각도 룰"], ["outfit", "이 옷"]];
+  // the menu in the order of the work, the same groups as the 리깅 테스트's (파츠 v2): ① move the avatar, ② the rules every
+  // outfit takes, ③ the outfit's own; the face's tabs folded under 얼굴 in ①
+  const RIG_FACE_TABS = ["look", "eyes", "brows", "mouth", "fx"];
+  const RIG_NAV = [["움직여 보기", ["arms", "legs", "body"], RIG_FACE_TABS], ["공통 규칙", ["rules"]], ["의상별 조정", ["outfit"]]];
   // shape tiles: [label, glyph, channels]; a tile sets its group's channels (the others of the group back to 0)
   const RIG_GROUPS = {
     eyes: { keys: ["eyes_wide", "eye_smile", "lid_heavy", "lid_flat", "lid_angry", "lid_sad", "lid_sulky", "wink", "blink",
@@ -48,7 +52,7 @@
   const rigEmpty = () => ({ face: {}, feel: {}, look: { x: 0, y: 0, head: 0.4 }, marks: [], effects: [],
                             arms: { L: [0, 0], R: [0, 0] }, legs: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null,
                             gestureSize: 1 });
-  let rigOpts = null, rigState = rigEmpty(), rigTab = "look", rigShown = null, rigBusy = false, rigQueued = null, rigTimer = 0;
+  let rigOpts = null, rigState = rigEmpty(), rigTab = "arms", rigShown = null, rigBusy = false, rigQueued = null, rigTimer = 0;
   let rigPlayId = 0;  // 중지 moves it on: a play made before it is not shown
   function rigPlaying(on) {
     const btn = $("btn-rig-play");
@@ -61,12 +65,27 @@
   function rigBody(mode) {
     const face = Object.fromEntries(Object.entries(rigState.face).filter(([, v]) => Math.abs(v) > 0.001));
     const feel = Object.fromEntries(Object.entries(rigState.feel).filter(([, v]) => v > 0.001));
-    return { selection: effectiveSelection(selection), face, feel, look: rigState.look, marks: rigState.marks,
+    return { selection: effectiveSelection(rigSelection()), face, feel, look: rigState.look, marks: rigState.marks,
              effects: rigState.effects, arms: rigState.arms, legs: rigState.legs, leg_limits: rigEngine?.pkg.legLimits || null,
              heart: rigState.heart, gesture: rigState.gesture,
              gesture_size: RIG_BODY_GESTURES.includes(rigState.gesture) ? rigState.gestureSize : 1, mode };
   }
-  function rigStatus(text) { $("rig-status").textContent = text || ""; }
+  // (kept for the tests and the engine's own checks, not shown: a failure is a notice)
+  function rigStatus(text) {
+    $("rig-status").textContent = text || "";
+    if (/못했습니다/.test(text || "") && typeof toast === "function") toast(text);
+  }
+  // 아바타 기본 의상: the avatar of 편집 with its clothes taken off (each a slot's default: the inner top and bottom, the
+  // rest none), so a rig is tried on the bare body; off, the avatar as 편집 has it. Kept in this browser.
+  const RIG_BARE_SLOTS = ["setup", "top", "bottom", "shoes", "socks", "spitem"];
+  const RIG_BARE_KEY = "studio.rig.bare";
+  let rigBare = (() => { try { return localStorage.getItem(RIG_BARE_KEY) === "1"; } catch { return false; } })();
+  function rigSelection() {
+    if (!rigBare) return selection;
+    const bare = { ...selection };
+    for (const k of RIG_BARE_SLOTS) if (slots[k]) bare[k] = slots[k].required ? slots[k].defaultItemId ?? null : null;
+    return bare;
+  }
   // one request at a time; while one is out the latest wish waits (a play wins over a held pose)
   function rigSend(mode) {
     if (!SERVER) return;
@@ -172,7 +191,7 @@
     toast("서버가 돌아오지 않습니다");
   }
   async function rigEnsureEngine() {
-    const key = JSON.stringify(effectiveSelection(selection));
+    const key = JSON.stringify(effectiveSelection(rigSelection()));
     if (rigEngine && rigEngineSel === key) return rigEngine;
     if (rigEngineLoading?.key === key) return rigEngineLoading.promise;
     const promise = (async () => {
@@ -183,7 +202,7 @@
       try {
         rigTables = rigTables || await fetchJson("api/rig/channels");
         pkg = await fetchJson("api/rig/package", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                   body: JSON.stringify({ selection: effectiveSelection(selection) }) });
+                                                   body: JSON.stringify({ selection: effectiveSelection(rigSelection()) }) });
       } catch (e) {
         if (rigEngineLoading?.key === key) { rigNeed = { kind: "failed", msg: e.message }; renderRigNeed(); }
         throw e;
@@ -198,7 +217,7 @@
       }
       rigSetFace(pkg.face || { brows: true });
       rigClampLegs();  // (another avatar's skirt: the legs within its limits)
-      if (rigTab === "legs" || rigTab === "arms") renderRigPane();
+      if (["legs", "arms", "outfit"].includes(rigTab)) renderRigPane();
       renderRigLimits(); renderRigSummary();
       rigEngine.setTarget(rigTarget()); rigEngine.snap();
       rigStatus(`엔진 준비됨 · ${Math.round(performance.now() - started)}ms`);
@@ -235,12 +254,12 @@
   };
   // the new pose drawn over the old one, the old taken away once the new is up (no blank frame between)
   function rigShow(res, mode) {
-    rigShown = { res, mode, selection: JSON.stringify(effectiveSelection(selection)) };
+    rigShown = { res, mode, selection: JSON.stringify(effectiveSelection(rigSelection())) };
     const frame = $("frame");
     rigStopEngine();
     if (rigCanvas) rigCanvas.hidden = true;
     frame._active = 0;
-    frame.style.background = resolveAvatar(selection).background || "#fff";
+    frame.style.background = resolveAvatar(rigSelection()).background || "#fff";
     const old = [...frame.querySelectorAll(".layer")], oldAnims = frame._anims || [];
     const holder = document.createElement("div");
     holder.className = "layer";
@@ -402,6 +421,19 @@
           ${rigSlider("gesture_size", "몸짓 크기", { lo: 0.5, hi: 1.5, value: rigState.gestureSize, fmt: (v) => `${round2(v)}배`,
                       blocked: RIG_BODY_GESTURES.includes(rigState.gesture) ? "" : "몸짓을 켜면 조절할 수 있어요" })}</div></details>
         <div class="note">몸짓은 몸만 움직이고, 얼굴은 다른 탭에서 정한 그대로 둡니다. 머리 동작은 시선·머리 탭, 손 흔들기는 팔·손 탭에 있어요.</div>`;
+      // ③ the outfit's own: what its motion type lets move and how far its legs go (read here; saved per outfit later)
+      case "outfit": {
+        if (!rigEngine) return `<p class="note">옷을 읽는 중입니다…</p>`;
+        const leg = rigEngine.pkg.legLimits, type = rigEngine.pkg.motionType || "human";
+        return `<h3>이 옷의 움직임</h3>
+          <ul class="rig-outfit">
+            <li>모션 타입 <code>${esc(type)}</code></li>
+            <li>팔: ${rigArmsFixed() ? "움직이지 않음(팔이 몸판에 붙어 그려진 옷)" : "움직임"}</li>
+            <li>다리: ${rigLegsFixed() ? "움직이지 않음(꼭짓점이 너무 많은 옷)" : leg
+              ? `벌리기 ${leg.hipOut}°, 모으기 ${leg.hipIn}°, 무릎 ${leg.knee}°까지(치마·코트 밖으로 나오지 않게)` : "공통 규칙의 범위까지"}</li>
+          </ul>
+          <p class="note">이 옷만의 값을 바꾸고 저장하는 기능은 다음 단계에서 더합니다.</p>`;
+      }
       case "rules": {
         const r = rigRules, b = rigRulesBase;
         const rule = (k, label, hi) => rigSlider(`rule:${k}`, `${label} (저장된 값 ${b[k]}°)`, { lo: 0, hi, step: 1, value: r[k], fmt: (v) => `${v}°` });
@@ -452,13 +484,20 @@
     if (leg) limits.push(`치마·코트 밖으로 다리가 나오지 않게 <b>다리</b>는 벌리기 ${leg.hipOut}°, 모으기 ${leg.hipIn}°, 무릎 ${leg.knee}°까지만 돼요.`);
     $("rig-limits").innerHTML = `<ul style="margin:0;padding-left:18px">${limits.map((l) => `<li>${l}</li>`).join("")}</ul>`;
   }
+  let rigFaceOpen = RIG_FACE_TABS.includes(rigTab);
   function renderRigNav() {
     renderRigLimits();
-    const tabs = RIG_TABS.filter(([t]) => t !== "brows" || rigFace.brows);
-    $("rig-nav").innerHTML = tabs.map(([t, label]) => `<button type="button" data-tab="${t}" aria-pressed="${t === rigTab}">${esc(label)}</button>`).join("");
-    $("rig-nav").querySelectorAll("button").forEach((b) => b.onclick = () => {
+    const shown = (t) => t !== "brows" || rigFace.brows;
+    const tab = (t, cls) => `<button type="button" data-tab="${t}"${cls ? ` class="${cls}"` : ""}${cls && !rigFaceOpen ? " hidden" : ""} aria-pressed="${t === rigTab}">${
+      esc(RIG_TABS.find(([k]) => k === t)[1])}</button>`;
+    $("rig-nav").innerHTML = RIG_NAV.map(([label, tabs, face]) => `<div class="rig-nav-group">${esc(label)}</div>` +
+      tabs.filter(shown).map((t) => tab(t)).join("") +
+      (face ? `<button type="button" class="rig-nav-fold" aria-expanded="${rigFaceOpen}">얼굴 ${rigFaceOpen ? "▾" : "▸"}</button>` +
+              face.filter(shown).map((t) => tab(t, "rig-nav-sub")).join("") : "")).join("");
+    $("rig-nav").querySelector(".rig-nav-fold").onclick = () => { rigFaceOpen = !rigFaceOpen; renderRigNav(); renderRigSummary(); };
+    $("rig-nav").querySelectorAll("button[data-tab]").forEach((b) => b.onclick = () => {
       rigTab = b.dataset.tab;
-      $("rig-nav").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      $("rig-nav").querySelectorAll("button[data-tab]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
       renderRigPane();
     });
   }
@@ -537,17 +576,22 @@
     $("rig-summary").querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => {
       chips[Number(b.dataset.chip)][1](); renderRigPane(); renderRigSummary(); rigHold();
     });
-    $("rig-nav").querySelectorAll("button").forEach((b) => {
-      const busy = { look: rigState.look.x || rigState.look.y || RIG_HEAD_GESTURES.includes(rigState.gesture) || ["head_turn", "head_pitch", "head_tilt"].some((k) => rigState.face[k]),
+    const busyOf = (tab) => {
+      return { look: rigState.look.x || rigState.look.y || RIG_HEAD_GESTURES.includes(rigState.gesture) || ["head_turn", "head_pitch", "head_tilt"].some((k) => rigState.face[k]),
                      eyes: [...RIG_GROUPS.eyes.keys, "pupil_size", "teary"].some((k) => rigState.face[k]) || RIG_EYE_EFFECTS.some((k) => rigState.effects.includes(k)),
                      brows: RIG_GROUPS.brows.keys.some((k) => rigState.face[k]), mouth: RIG_GROUPS.mouth.keys.some((k) => rigState.face[k]),
                      fx: ["flush_red", "blush", "cheek_raise"].some((k) => rigState.face[k]) || RIG_FACE_EFFECTS.some((k) => rigState.effects.includes(k)) ||
                          rigState.marks.length, arms: rigState.arms.L.some((v) => v) || rigState.arms.R.some((v) => v) || rigState.heart || rigState.gesture === "wave",
                      legs: rigState.legs.L.some((v) => v) || rigState.legs.R.some((v) => v),
                      body: RIG_BODY_GESTURES.includes(rigState.gesture),
-                     rules: rigRules && Object.keys(rigRules).some((k) => rigRules[k] !== rigRulesBase[k]) }[b.dataset.tab];
-      b.innerHTML = esc(RIG_TABS.find(([t]) => t === b.dataset.tab)[1]) + (busy ? "<i>●</i>" : "");
+                     rules: rigRules && Object.keys(rigRules).some((k) => rigRules[k] !== rigRulesBase[k]) }[tab];
+    };
+    $("rig-nav").querySelectorAll("button[data-tab]").forEach((b) => {
+      b.innerHTML = esc(RIG_TABS.find(([t]) => t === b.dataset.tab)[1]) + (busyOf(b.dataset.tab) ? "<i>●</i>" : "");
     });
+    // 얼굴 folded: its dot says a face tab has something on
+    const fold = $("rig-nav").querySelector(".rig-nav-fold");
+    if (fold) fold.innerHTML = `얼굴 ${rigFaceOpen ? "▾" : "▸"}` + (!rigFaceOpen && RIG_FACE_TABS.some(busyOf) ? "<i>●</i>" : "");
   }
   async function renderRig() {
     $("rig-offline").hidden = SERVER;
@@ -585,6 +629,16 @@
   }
   $("btn-rig-gen").onclick = () => startJob({ motions: ["talk", "think"] });  // what the rig needs (the server's own list)
   $("btn-rig-retry").onclick = () => renderRig();
+  const showRigTarget = () => $("rig-target").querySelectorAll("button").forEach((b) =>
+    b.setAttribute("aria-pressed", String((b.dataset.target === "bare") === rigBare)));
+  showRigTarget();
+  $("rig-target").querySelectorAll("button").forEach((b) => b.onclick = () => {
+    if ((b.dataset.target === "bare") === rigBare) return;
+    rigBare = b.dataset.target === "bare";
+    try { localStorage.setItem(RIG_BARE_KEY, rigBare ? "1" : "0"); } catch { /* (a private window: this page only) */ }
+    showRigTarget();
+    renderRig();
+  });
   // 재생 ↔ 중지: 중지 drops the play (made or on its way) and goes back to the held pose
   $("btn-rig-play").onclick = () => {
     if (!$("btn-rig-play").classList.contains("stop")) { rigSend("play"); return; }

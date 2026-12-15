@@ -12,6 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.setViewport({ width: 1500, height: 1400 });
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(url, { waitUntil: 'networkidle0' });
+    await page.click('#labNav button[data-pane="parts"]');  // the 조각 card: 의상별 조정's 조각
     await page.waitForFunction(() => !/저장|보기만/.test(document.querySelector('#peSaved').textContent) || true);
     const rig = () => page.$eval('#rig', (s) => s.innerHTML);
     await page.evaluate(() => window.partsEdit.setItem('top/top001'));
@@ -53,6 +54,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => /저장됨|저장 못 함/.test(document.querySelector('#peSaved').textContent));
     const saved = await page.$eval('#peSaved', (s) => s.textContent);
     await page.reload({ waitUntil: 'networkidle0' });
+    await page.click('#labNav button[data-pane="parts"]');  // the 조각 card: 의상별 조정's 조각
     await page.evaluate(() => window.partsEdit.setItem('top/top001'));
     await new Promise((r) => setTimeout(r, 300));
     const after = await page.evaluate(() => ({ mark: document.querySelector('#peList button[data-i="0"]').textContent,

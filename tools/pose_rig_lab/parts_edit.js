@@ -133,7 +133,7 @@
         <div id="peWarn" class="warn" style="font-weight:400;font-size:12px"></div>
         <div id="peReport" style="margin-top:8px"></div>
       </div></div>`;
-  document.querySelector(".wrap").appendChild(card);
+  $("paneParts").appendChild(card);
   $("peItem").innerHTML = EDIT_ITEMS.map((id) => `<option value="${id}">${id}</option>`).join("");
 
   // the item shown on the left with the one edited (a top in 상의, a bottom in 하의)

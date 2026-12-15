@@ -119,3 +119,26 @@ def test_a_check_is_a_job_of_the_ais_queue(server):  # noqa: F811
     report = got["result"]["report"]
     assert report["verdict"] == "bad" and [i["fix"]["op"] for i in report["issues"]] == ["move", "revert", "fill"], report
     assert "/api/rig-test/parts/check" in studio_server.APP_LEFT_OUT
+
+
+def test_the_page_plays_as_the_studios_rig_tab():
+    """The 리깅 테스트 laid out as 파츠 v1's 리깅 tab: the studio's player under the preview plays, pauses and scrubs a
+    motion; 재생 plays the pose in and out (2 s); 초기화 leaves nothing to play."""
+    page = (ROOT / "catalog" / "rig_test" / "index.html").as_uri()
+    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_test_player.js"), page],
+                          check=True, capture_output=True, text=True, cwd=ROOT)
+    got = json.loads(done.stdout)
+    assert got["errors"] == [], got
+    out = got["out"]
+    assert out["start"]["dis"] and out["start"]["btn"] == "▶", out
+    assert out["back"] == "rgb(97, 97, 97)", out  # (the box filled with the drawing's backdrop: no white in its rounding)
+    assert out["playing"]["btn"] == "❚❚" and int(out["playing"]["max"]) > 0 and int(out["playing"]["v"]) > 0, out
+    assert out["paused"]["btn"] == "▶" and out["scrub"]["v"] == "10" and out["scrub"]["t"] == "0.3초", out
+    assert out["pose"]["dis"], out  # (a pose picked: the motion let go)
+    assert out["rigPlay"]["btn"] == "❚❚" and out["rigPlay"]["max"] == "60", out
+    assert out["reset"]["dis"], out
+    wear = out["wear"]
+    assert wear["alone"] == {"top": "", "bottom": "", "shut": False, "note": "", "on": False}, wear
+    assert wear["edit"]["top"] == "top/top001" and wear["edit"]["bottom"] == "" and "bottom999" in wear["edit"]["note"], wear
+    assert wear["sample"] == {"top": "", "bottom": "", "shut": True, "note": "", "on": True}, wear
+    assert wear["back"] == wear["edit"], wear

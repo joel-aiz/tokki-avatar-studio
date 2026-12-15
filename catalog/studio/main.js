@@ -27,6 +27,22 @@
   }
   // the header's pick: kept in this browser; the 리깅 tab shows the parts' own view, the tabs that make motions open or
   // shut their makes (their bars and cards drawn again)
+  // 리깅's 크게 보기: the preview 480px wide (the 리깅 테스트's size), kept in this browser and shared with the 리깅 테스트's page
+  // (pose_rig_lab/page.html reads the same key, and each hears the other change it)
+  const RIG_ZOOM_KEY = "studio.rig.zoom";
+  const rigZoomOn = () => { try { return localStorage.getItem(RIG_ZOOM_KEY) === "1"; } catch { return false; } };
+  function showRigZoom() {
+    const btn = $("btn-rig-zoom"), on = rigZoomOn();
+    btn.hidden = mode !== "rig";
+    btn.setAttribute("aria-pressed", String(on));
+    btn.title = on ? "프리뷰 원래 크기로" : "프리뷰 크게 보기";
+    document.querySelector("main.layout").classList.toggle("zoom", mode === "rig" && on);
+  }
+  $("btn-rig-zoom").onclick = () => {
+    try { localStorage.setItem(RIG_ZOOM_KEY, rigZoomOn() ? "0" : "1"); } catch { /* (a private window: not kept) */ }
+    showRigZoom();
+  };
+  window.addEventListener("storage", (e) => { if (e.key === RIG_ZOOM_KEY) showRigZoom(); });
   function setParts(next) {
     partsSystem = next === "v2" ? "v2" : "v1";
     try { localStorage.setItem(PARTS_KEY, partsSystem); } catch { /* (a private window: for this page only) */ }
@@ -76,6 +92,7 @@
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
     // the maker and the item editor have the preview in their left column; the items' lists show the item picked)
+    showRigZoom();
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create", "history",
                                                                      "itemedit", "rigtest"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
@@ -142,6 +159,17 @@
     if (frame.getAttribute("src") !== page) { labReady = false; frame.src = page; }  // made the first time (or parts changed)
     else if (!v2) labSend();
   }
+  // the 리깅 테스트 (파츠 v2): told the top, bottom and set 편집 has on (a slot's default, the inner wear, as none), when it
+  // says it is ready and each time the avatar changes; it puts on their v2 conversions where it has them
+  function rigTestSend() {
+    const frame = $("rigtest-frame");
+    if (!frame.contentWindow || !frame.getAttribute("src")) return;
+    const sel = effectiveSelection(selection), worn = (k) => (sel[k] && sel[k] !== slots[k]?.defaultItemId ? sel[k] : null);
+    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), setup: worn("setup") }, location.origin);
+  }
+  window.addEventListener("message", (e) => {
+    if (e.origin === location.origin && e.source === $("rigtest-frame").contentWindow && e.data?.type === "rig-test:ready") rigTestSend();
+  });
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow) return;
     const type = e.data?.type;

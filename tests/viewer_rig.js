@@ -14,6 +14,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.setViewport({ width: 1280, height: 900 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     const ready = () => page.evaluate(() => window.studioRigReady || 0);
+    // the selections the rig's engine was prepared with (api/rig/package), the newest last
+    const packages = [];
+    page.on('request', (r) => { if (r.url().includes('api/rig/package')) packages.push(JSON.parse(r.postData()).selection); });
     // a step: do it, then wait until a pose newer than the one before is shown
     const step = async (name, act, { play = false } = {}) => {
       const before = await ready(), t0 = Date.now();
@@ -26,6 +29,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       if (shots) await page.screenshot({ path: `${shots}/rig_${steps.length}_${name}.png` });
     };
     await step('open', () => page.click('#modes button[data-mode="rig"]'));
+    // the menu in groups: 팔·손 first, the face's tabs folded under 얼굴 till it is opened
+    const menu = await page.evaluate(() => ({
+      groups: [...document.querySelectorAll('#rig-nav .rig-nav-group')].map((g) => g.textContent),
+      pressed: document.querySelector('#rig-nav button[aria-pressed="true"]').dataset.tab,
+      faceHidden: [...document.querySelectorAll('#rig-nav .rig-nav-sub')].every((b) => b.hidden) }));
+    await page.click('#rig-nav .rig-nav-fold');
+    await page.click('#rig-nav button[data-tab="look"]');
     // the gaze joystick dragged up and to the right, in small moves as a hand would
     await step('gaze', async () => {
       const pad = await page.$('#joy-look');
@@ -97,6 +107,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#btn-rig-rules-reset');
     await page.click('#rig-nav button[data-tab="arms"]');
     ruled.armMaxBack = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input', (i) => i.max);
+    await page.click('#rig-nav button[data-tab="outfit"]');
+    menu.outfit = await page.$eval('#rig-pane', (e) => e.textContent);
+    // 아바타 기본 의상: the engine prepared again with 편집's clothes off; off again, as 편집 has them
+    const outfit = (sel) => ({ top: sel.top, bottom: sel.bottom, setup: sel.setup, shoes: sel.shoes, socks: sel.socks, hair: sel.hair });
+    const bare = { before: outfit(packages[packages.length - 1]) };
+    await step('bare', () => page.click('#rig-target button[data-target="bare"]'));
+    bare.on = outfit(packages[packages.length - 1]);
+    await step('dressed', () => page.click('#rig-target button[data-target="edit"]'));
+    bare.off = outfit(packages[packages.length - 1]);
     await step('play', () => page.click('#btn-rig-play'), { play: true });
     await step('reset', () => page.click('#btn-rig-reset'));
     await page.click('#btn-player-more');  // the player's settings opened under it
@@ -106,7 +125,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const e = window.studioRigEngine;
       return e ? { frames: e.frames || 0, drawMs: e.drawMs || 0 } : null;
     });
-    process.stdout.write(JSON.stringify({ steps, live, tabs, engine, exclusive, cheeks, limits, ruled }));
+    process.stdout.write(JSON.stringify({ steps, live, tabs, menu, bare, engine, exclusive, cheeks, limits, ruled }));
   } finally {
     await browser.close();
   }
