@@ -807,6 +807,14 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     menu = shown["menu"]
     assert menu["groups"] == ["움직여 보기", "공통 규칙", "의상별 조정", "반영"] and menu["pressed"] == "arms" and menu["faceHidden"], menu
     assert menu["reflect"] == ["모션 조각", "엔진 기준 파일", "리깅 테스트 페이지"], menu
+    pieces = menu["pieces"]  # (the motions never made are no save's to make: the fixture's avatar has most of them unmade)
+    assert pieces["fresh"]["ok"] and "만든 적 없는 모션은 모션 탭에서" in pieces["fresh"]["text"], pieces
+    assert not pieces["stale"]["ok"] and pieces["key"] in pieces["stale"]["text"], pieces
+    assert pieces["stale"]["button"] == "다시 생성 (아이템 1개)", pieces
+    # two items out of date in different motions: one press, a job each in turn, then said what is left
+    assert pieces["two"] == "다시 생성 (아이템 2개)" and pieces["going"] == "생성 중… (1/2)", pieces
+    assert sorted(pieces["jobs"]) == sorted([[[pieces["key"]], [pieces["name"]]], [[pieces["key2"]], [pieces["name2"]]]]), pieces
+    assert "낡은 조각이 남았습니다" in pieces["left"], pieces
     assert menu["labels"] == ["아바타", "포즈"] and len(set(menu["heights"])) == 1, menu
     assert menu["outfit"].startswith("입은 옷") and "프리뷰에 보이는 옷만" in menu["outfit"], menu
     clothes = {k: v for k, v in SELECTIONS[face].items() if k in ("setup", "top", "bottom", "shoes", "socks", "spitem")}

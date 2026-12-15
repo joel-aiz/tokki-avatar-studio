@@ -118,6 +118,37 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#rig-nav button[data-tab="reflect"]');
     await page.waitForFunction(() => document.querySelectorAll('#rig-reflect .rig-reflect-row').length === 3, { timeout: 30000 });
     menu.reflect = await page.$$eval('#rig-reflect .rig-reflect-row b', (bs) => bs.map((b) => b.textContent.slice(2)));
+    // 모션 조각 counts the pieces made and out of date only: one made with an older motion (its hash put back here), and a
+    // motion never made left to the motion tab
+    menu.pieces = await page.evaluate(async () => {
+      const row = () => document.querySelector('#rig-reflect .rig-reflect-row');
+      const fresh = { ok: row().classList.contains('ok'), text: row().textContent };
+      const made = Object.entries(manifest.items).filter(([k, x]) => !k.startsWith('base/') && (x.ready || []).length >= 2);
+      const [key, e] = made[0], name = e.ready[0], saved = e.motions[name].motionHash, ready = e.ready;
+      e.motions[name].motionHash = 'old'; e.ready = ready.filter((n) => n !== name);
+      await renderRigReflect();
+      const out = { key, name, fresh, stale: { ok: row().classList.contains('ok'), text: row().textContent,
+                    button: document.getElementById('btn-reflect-gen')?.textContent.trim() } };
+      // a second item out of date in another motion: one press makes both, a job each (the job here stood in for: the
+      // pieces stay out of date, so the run ends once each group was tried, and says some are left)
+      const [key2, e2] = made[1], name2 = e2.ready[1], saved2 = e2.motions[name2].motionHash, ready2 = e2.ready;
+      e2.motions[name2].motionHash = 'old'; e2.ready = ready2.filter((n) => n !== name2);
+      const jobs = [], real = window.startJob;
+      window.startJob = (job) => { jobs.push(job); };
+      await renderRigReflect();
+      out.two = document.getElementById('btn-reflect-gen').textContent.trim();
+      document.getElementById('btn-reflect-gen').click();
+      await new Promise((r) => setTimeout(r, 300));
+      out.going = document.getElementById('btn-reflect-gen').textContent.trim();
+      await renderRigReflect();  // (the first job done)
+      await renderRigReflect();  // (the second)
+      out.jobs = jobs.map((j) => [j.items.map((i) => i.join('/')), j.motions]);
+      out.left = row().textContent;
+      window.startJob = real;
+      e.motions[name].motionHash = saved; e.ready = ready; e2.motions[name2].motionHash = saved2; e2.ready = ready2;
+      out.key2 = key2; out.name2 = name2;
+      return out;
+    });
     // 아바타 기본 의상: the engine prepared again with 편집's clothes off; off again, as 편집 has them
     const outfit = (sel) => ({ top: sel.top, bottom: sel.bottom, setup: sel.setup, shoes: sel.shoes, socks: sel.socks, hair: sel.hair });
     const bare = { before: outfit(packages[packages.length - 1]) };

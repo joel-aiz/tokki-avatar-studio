@@ -530,6 +530,9 @@
   // pieces no longer match (the manifest: made with older motions or rules; 다시 생성), the engine's references (their
   // sources changed: a developer runs engine/scripts/fixtures.sh and cargo test), the 리깅 테스트's page (its saved files
   // not in it: 다시 만들기)
+  // 다시 생성 goes on by itself: a job a group, the next once the one before is done (renderRig draws this again then),
+  // each group once (one that failed stays listed, not tried again and again); null when not going
+  let rigReflectRun = null;
   async function renderRigReflect() {
     const box = $("rig-reflect");
     if (!box) return;
@@ -537,15 +540,32 @@
     try { info = await fetchJson("api/rig/reflect"); }
     catch (e) { box.innerHTML = `<p class="note">확인하지 못했습니다: ${esc(e.message)}</p>`; return; }
     if (!$("rig-reflect")) return;  // (another tab picked meanwhile)
-    const stale = Object.keys(manifest?.items || {}).map((k) => k.split("/")).filter(([s, i]) => s !== "base" && itemStatus(s, i) === "partial");
+    // the pieces made once and out of date now (made with older motions, rules or settings: catalog_rig.is_current), each
+    // item with its motions; a motion an item never had is the motion tab's to make, not a save's
+    const now = manifest ? manifest.motionsNow || Object.keys(manifest.motions || {}) : [];
+    const stale = Object.entries(manifest?.items || {}).filter(([k, e]) => !k.startsWith("base/") && !e.error)
+      .map(([k, e]) => [k, now.filter((n) => e.motions?.[n] && !(e.ready || []).includes(n))]).filter(([, ms]) => ms.length);
+    // a job makes its motions for each of its items: the items whose list is alike go together, one group a job
+    const groups = new Map();
+    for (const [k, ms] of stale) { const key = ms.join(","); groups.set(key, [...(groups.get(key) || []), k]); }
+    const first = [...groups.entries()].sort((x, y) => y[1].length - x[1].length)
+      .find(([key]) => !rigReflectRun?.done.has(key));
+    if (rigReflectRun && !jobBusy()) {
+      if (first) { rigReflectRun.done.add(first[0]); rigReflectRun.step++; startJob({ items: first[1].map((k) => k.split("/")), motions: first[0].split(",") }); }
+      else rigReflectRun = null;
+    }
     const busy = jobBusy();
     const row = (title, ok, body) => `<div class="rig-reflect-row ${ok ? "ok" : "todo"}"><b>${ok ? "✓" : "●"} ${title}</b>${body}</div>`;
     const names = (list) => list.slice(0, 8).map(esc).join(", ") + (list.length > 8 ? ` 외 ${list.length - 8}개` : "");
     box.innerHTML =
       row("모션 조각", !stale.length, stale.length
-        ? `<p class="note">지금 모션·각도 룰과 맞지 않거나 일부 모션이 없는 아이템 ${stale.length}개: ${names(stale.map(([s, i]) => `${s}/${i}`))}</p>
-           <button type="button" class="primary" id="btn-reflect-gen" ${busy ? "disabled" : ""}>${busy ? "생성 중…" : `다시 생성 (${stale.length}개)`}</button>`
-        : `<p class="note">생성한 아이템의 모션 조각이 모두 지금 모션·각도 룰과 맞습니다.</p>`) +
+        ? `<p class="note">만든 뒤 모션·각도 룰·설정이 바뀌어 낡은 조각이 있는 아이템 ${stale.length}개:
+             ${names(stale.map(([k, ms]) => `${k} (${ms.length === now.length ? "모든 모션" : ms.map(motionLabel).join(", ")})`))}</p>
+           <button type="button" class="primary" id="btn-reflect-gen" ${jobBusy() || !first ? "disabled" : ""}>${rigReflectRun
+             ? `생성 중… (${rigReflectRun.step}/${rigReflectRun.total})` : jobBusy() ? "생성 중…" : `다시 생성 (아이템 ${stale.length}개)`}</button>
+           ${!first && !rigReflectRun ? `<p class="note">다시 생성했지만 낡은 조각이 남았습니다. 모션 탭의 작업 기록에서 오류를 봅니다.</p>`
+             : groups.size > 1 ? `<p class="note">낡은 모션이 서로 다른 아이템이 있어 ${groups.size}번에 나눠 차례로 만듭니다(한 번 누르면 끝까지).</p>` : ""}`
+        : `<p class="note">만든 모션 조각이 모두 지금 모션·각도 룰·설정과 맞습니다. 만든 적 없는 모션은 모션 탭에서 만듭니다.</p>`) +
       row("엔진 기준 파일", info.engine.checked && !info.engine.changed.length, !info.engine.checked
         ? `<p class="note">기준 파일(<code>engine/fixtures/out/sources.json</code>)이 없어 확인하지 않았습니다.</p>`
         : info.engine.changed.length
@@ -557,7 +577,7 @@
            <button type="button" id="btn-reflect-page">페이지 다시 만들기</button>`
         : `<p class="note">저장한 조각·엉덩이 폭·각도 룰이 모두 페이지에 들어 있습니다.</p>`);
     const gen = $("btn-reflect-gen");
-    if (gen) gen.onclick = () => startJob({ items: stale });
+    if (gen) gen.onclick = () => { rigReflectRun = { done: new Set(), step: 0, total: groups.size }; renderRigReflect(); };
     const page = $("btn-reflect-page");
     if (page) page.onclick = async () => {
       page.disabled = true; page.textContent = "만드는 중…";
