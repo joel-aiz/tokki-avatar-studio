@@ -73,6 +73,10 @@ API (JSON)
                               none saved, every joint free)
   PUT  /api/rig-test/rules    {"rules": {bone: [lo, hi]} | null} -> written there (null or {} takes the file's rules away);
                               the app: 404, another site's page: 403
+  GET  /api/rig/reflect       {"engine": {"checked", "changed": [file]}, "rigTest": {"stale": [file]}}: the 리깅 tab's 반영:
+                              the sources the engine's references were made from that changed since (engine/fixtures/
+                              out/sources.json's hashes), and the files saved on the 리깅 테스트 that its page has not got
+  POST /api/rig-test/build    {} -> {"stale": []}: the 리깅 테스트's page made again (build.py --page-only); the app: 404
   PUT  /api/rig-test/hips     {"item": "bottom/<id>", "mode": "" | "match" | "half" | "orig"} -> written to
                               tools/pose_rig_lab/hip_widths.json (git: the page is built from it, docs/parts-v2.md);
                               the app answers it as a left-out feature's (the file is in its bundle)
@@ -1694,7 +1698,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
-                "/api/joint-rules", "/api/rig-test/parts/check")
+                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -1704,7 +1708,7 @@ APP_MODE = os.environ.get("AVATAR_APP") == "1"
 ENGINE_BUILD = os.environ.get("AVATAR_ENGINE_BUILD") == "1" and not APP_MODE
 ENGINE_BUILD_OFF = "엔진 빌드가 꺼져 있습니다. ./studio.sh --engine-build로 켜거나 .env.local에 AVATAR_ENGINE_BUILD=1을 둡니다"
 APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<git short hash>`; none from a checkout)
-APP_LEFT_OUT = ("/api/joint-rules", "/api/rig-test/parts/check", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
+APP_LEFT_OUT = ("/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig/reflect", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
                 "/api/check-ignores", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
 APP_LEFT_OUT_ACTIONS = ("check", "checkall", "package")  # the jobs of the 점검 and 패키지 tabs (new_job's action)
 APP_REFUSAL = {"error": "앱에 없는 기능입니다"}
@@ -4510,6 +4514,55 @@ def save_joint_rules_v2(body):
     return rules
 
 
+# 반영 (the 리깅 tab): what is to be made again after a save. The engine's references note each source's hash (sources.json:
+# every module and data file they were made from); the 리깅 테스트's page holds each saved file's text as it was built
+ENGINE_SOURCES = ROOT / "engine" / "fixtures" / "out" / "sources.json"
+RIG_TEST_PAGE = ROOT / "catalog" / "rig_test" / "index.html"
+RIG_TEST_BUILD = ROOT / "tools" / "pose_rig_lab" / "build.py"
+rig_test_build_lock = threading.Lock()
+
+
+def reflect_info():
+    """GET /api/rig/reflect: the engine's references' sources changed since they were made, and the 리깅 테스트's saved
+    files its page has not got (each as build.py puts it in: the file's text, or its stand-in when there is none)."""
+    import hashlib
+    engine = {"checked": ENGINE_SOURCES.exists(), "changed": []}
+    if engine["checked"]:
+        try:
+            files = json.loads(ENGINE_SOURCES.read_text()).get("files", {})
+        except (OSError, ValueError):
+            files, engine["checked"] = {}, False
+        for name, noted in files.items():
+            path = ROOT / name
+            try:
+                now = hashlib.sha1(path.read_bytes()).hexdigest()
+            except OSError:
+                now = None
+            if now != noted:
+                engine["changed"].append(name)
+    try:
+        page = RIG_TEST_PAGE.read_text()
+    except OSError:
+        page = ""
+    stale = []
+    for path, var, none in ((HIP_WIDTHS, "HIP_WIDTHS", None), (PART_OVERRIDES, "PART_OVERRIDES", "{}"),
+                            (JOINT_RULES_V2, "JOINT_RULES_V2", "null")):
+        text = path.read_text() if path.exists() else none
+        if text is not None and f"const {var} = {text}" not in page:
+            stale.append(str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name)
+    return {"engine": engine, "rigTest": {"stale": stale}}
+
+
+def build_rig_test():
+    """POST /api/rig-test/build: the 리깅 테스트's page made again with the files saved (a few seconds) -> reflect's rigTest."""
+    with rig_test_build_lock:
+        done = subprocess.run([sys.executable, str(RIG_TEST_BUILD), "--page-only"], cwd=ROOT, capture_output=True,
+                              text=True, timeout=600)
+    if done.returncode:
+        raise RuntimeError("페이지를 만들지 못했습니다: " + (done.stderr.strip().splitlines() or ["?"])[-1][:300])
+    return reflect_info()["rigTest"]
+
+
 PART_OVERRIDES = ROOT / "tools" / "pose_rig_lab" / "part_overrides.json"  # (the app only reads it, as HIP_WIDTHS)
 PART_ITEM = re.compile(r"(?:top|bottom|setup|base)/[A-Za-z0-9_]{1,40}")
 PART_D = re.compile(r"[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\- \n]{1,400000}")
@@ -5409,6 +5462,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"saved": part_overrides(), "canSave": not APP_MODE})
         if path == "/api/rig-test/rules":
             return self.send_json({"saved": joint_rules_v2(), "canSave": not APP_MODE})
+        if path == "/api/rig/reflect":
+            return self.send_json(reflect_info())
         if path == "/api/rig/options":
             import rig_pose
             return self.send_json(rig_pose.options())
@@ -5533,6 +5588,11 @@ class Handler(SimpleHTTPRequestHandler):
                 joint_rules.save_rules(rules)
                 self.send_json({"restarting": True, "rules": rules})
                 return restart(self.server)
+            if self.path == "/api/rig-test/build":  # (반영: a git file written, the page as build.py makes it)
+                try:
+                    return self.send_json(build_rig_test())
+                except (RuntimeError, subprocess.TimeoutExpired) as e:
+                    return self.send_json({"error": str(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             if self.path == "/api/models/acting":  # (「엔진 불러오기」: it starts a program on this Mac)
                 import model_loader
                 try:

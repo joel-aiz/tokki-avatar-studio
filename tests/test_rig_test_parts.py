@@ -183,4 +183,34 @@ def test_the_page_previews_the_rules_and_draws_within_the_saved(server, tmp_path
     assert out["back"]["inside"] and out["back"]["sliderMax"] == "180" and not out["back"]["back"], out
     assert out["saving"] == "저장됨" and json.loads((tmp_path / "joint_rules_v2.json").read_text())["upperR"][1] == 0, out
     assert out["reloaded"]["saved"].endswith("~ 0°") and out["reloaded"]["sliderMax"] == "0" and out["drawn"] <= 0, out
+    assert out["reflect"]["build"] and "joint_rules_v2.json" in out["reflect"]["text"] and "v2 모션" in out["reflect"]["text"], out
 
+
+def test_reflect_names_what_is_to_be_made_again(server, tmp_path, monkeypatch):  # noqa: F811
+    """GET /api/rig/reflect: the engine's references' sources changed since they were made (their noted hashes), and the
+    리깅 테스트's saved files its page has not got; POST /api/rig-test/build makes the page again (here a stand-in
+    script), from this server's own page only."""
+    import hashlib
+    same, changed = tmp_path / "same.txt", tmp_path / "changed.txt"
+    same.write_text("a"); changed.write_text("b")
+    root = tmp_path
+    sources = tmp_path / "sources.json"
+    sources.write_text(json.dumps({"files": {"same.txt": hashlib.sha1(b"a").hexdigest(), "changed.txt": "0" * 40,
+                                             "gone.txt": "0" * 40}}))
+    hips, parts, rules = tmp_path / "hip_widths.json", tmp_path / "part_overrides.json", tmp_path / "joint_rules_v2.json"
+    hips.write_text('{"bottom/bottom024": "orig"}\n'); parts.write_text("{}\n"); rules.write_text('{"upperR": [-30, 0]}\n')
+    page = tmp_path / "index.html"
+    page.write_text('const HIP_WIDTHS = {"bottom/bottom024": "orig"}\n;\nconst PART_OVERRIDES = {}\n;\nconst JOINT_RULES_V2 = null;')
+    for name, value in (("ROOT", root), ("ENGINE_SOURCES", sources), ("HIP_WIDTHS", hips), ("PART_OVERRIDES", parts),
+                        ("JOINT_RULES_V2", rules), ("RIG_TEST_PAGE", page)):
+        monkeypatch.setattr(studio_server, name, value)
+    assert _raw(server, "GET", "/api/rig/reflect") == (200, {
+        "engine": {"checked": True, "changed": ["changed.txt", "gone.txt"]}, "rigTest": {"stale": ["joint_rules_v2.json"]}})
+    build = tmp_path / "build.py"  # (stands in for build.py: puts the rules into the page)
+    build.write_text("import pathlib, sys\np = pathlib.Path(%r)\n"
+                     "p.write_text(p.read_text().replace('JOINT_RULES_V2 = null', 'JOINT_RULES_V2 = ' + pathlib.Path(%r).read_text()))\n"
+                     % (str(page), str(rules)))
+    monkeypatch.setattr(studio_server, "RIG_TEST_BUILD", build)
+    assert _raw(server, "POST", "/api/rig-test/build", b"{}", {"Content-Type": "application/json",
+                                                               "Origin": "http://evil.example"})[0] == 403
+    assert _raw(server, "POST", "/api/rig-test/build", b"{}", {"Content-Type": "application/json"}) == (200, {"stale": []})

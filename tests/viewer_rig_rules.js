@@ -36,6 +36,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.reloaded = await pane();
     // every drawing within them: a pose that raises the right upper arm comes to 0°
     out.drawn = await page.evaluate(() => Math.max(...POSE_NAMES.map((n) => ruled(POSES[n]).angles.upperR)));
+    // 반영: the rules saved are not in the page yet (made again from there); v2's motions read none of it yet
+    await page.click('#labNav button[data-pane="reflect"]');
+    await page.waitForFunction(() => document.querySelectorAll('#reflectPane .reflect-row').length === 2, { timeout: 30000 });
+    out.reflect = await page.evaluate(() => ({ text: document.querySelector('#reflectPane').textContent, build: !!document.querySelector('#reflectBuild') }));
     process.stdout.write(JSON.stringify({ out, errors }));
   } finally {
     await browser.close();

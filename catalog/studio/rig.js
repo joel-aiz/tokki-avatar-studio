@@ -8,13 +8,14 @@
   // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
   // rest; turning on a mark, an effect or a gesture plays it
   const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["fx", "기호·효과"],
-                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["rules", "각도 룰"], ["outfit", "입은 옷"]];
+                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["rules", "각도 룰"], ["outfit", "입은 옷"], ["reflect", "다시 만들 것"]];
   // the menu in the order of the work, the same groups as the 리깅 테스트's (파츠 v2): ① move the avatar, ② the rules every
   // outfit takes, ③ the outfit's own; the face's tabs folded under 얼굴 in ①
   // a special item's motion type, as pipeline/motion_types.py TYPES names it (입은 옷)
   const RIG_TYPE_NAMES = { tub: "통형", animal: "동물형", cat: "고양이" };
   const RIG_FACE_TABS = ["look", "eyes", "brows", "mouth", "fx"];
-  const RIG_NAV = [["움직여 보기", ["arms", "legs", "body"], RIG_FACE_TABS], ["공통 규칙", ["rules"]], ["의상별 조정", ["outfit"]]];
+  const RIG_NAV = [["움직여 보기", ["arms", "legs", "body"], RIG_FACE_TABS], ["공통 규칙", ["rules"]], ["의상별 조정", ["outfit"]],
+                   ["반영", ["reflect"]]];
   // shape tiles: [label, glyph, channels]; a tile sets its group's channels (the others of the group back to 0)
   const RIG_GROUPS = {
     eyes: { keys: ["eyes_wide", "eye_smile", "lid_heavy", "lid_flat", "lid_angry", "lid_sad", "lid_sulky", "wink", "blink",
@@ -444,6 +445,8 @@
           : `<p class="note">${rigBare ? "기본 의상(속옷)이라" : "입은 옷이 속옷뿐이라"} 옷마다 정한 값이 없습니다.</p>`}
           <p class="note">프리뷰에 보이는 옷만 나옵니다. 옷마다 값을 바꾸고 저장하는 것은 다음에 더합니다.</p>`;
       }
+      // ④ 반영: what a save leaves to be made again (filled by renderRigReflect: the server's check and the manifest)
+      case "reflect": return `<h3>다시 만들 것</h3><div id="rig-reflect"><p class="note">확인하는 중…</p></div>`;
       case "rules": {
         const r = rigRules, b = rigRulesBase;
         const rule = (k, label, hi) => rigSlider(`rule:${k}`, `${label} (저장된 값 ${b[k]}°)`, { lo: 0, hi, step: 1, value: r[k], fmt: (v) => `${v}°` });
@@ -497,10 +500,10 @@
   let rigFaceOpen = RIG_FACE_TABS.includes(rigTab);
   function renderRigNav() {
     renderRigLimits();
-    const shown = (t) => t !== "brows" || rigFace.brows;
+    const shown = (t) => (t !== "brows" || rigFace.brows) && (t !== "reflect" || !window.AVATAR_APP);  // (반영: not the app's)
     const tab = (t, cls) => `<button type="button" data-tab="${t}"${cls ? ` class="${cls}"` : ""}${cls && !rigFaceOpen ? " hidden" : ""} aria-pressed="${t === rigTab}">${
       esc(RIG_TABS.find(([k]) => k === t)[1])}</button>`;
-    $("rig-nav").innerHTML = RIG_NAV.map(([label, tabs, face]) => `<div class="rig-nav-group">${esc(label)}</div>` +
+    $("rig-nav").innerHTML = RIG_NAV.filter(([, tabs, face]) => face || tabs.some(shown)).map(([label, tabs, face]) => `<div class="rig-nav-group">${esc(label)}</div>` +
       tabs.filter(shown).map((t) => tab(t)).join("") +
       (face ? `<button type="button" class="rig-nav-fold" aria-expanded="${rigFaceOpen}">얼굴 ${rigFaceOpen ? "▾" : "▸"}</button>` +
               face.filter(shown).map((t) => tab(t, "rig-nav-sub")).join("") : "")).join("");
@@ -516,9 +519,50 @@
     Object.assign(rigState.face, face);
   }
   const toggleIn = (list, k) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
+  // 반영: after a save (각도 룰, a motion, the 리깅 테스트's files), what is to be made again: the items whose motions'
+  // pieces no longer match (the manifest: made with older motions or rules; 다시 생성), the engine's references (their
+  // sources changed: a developer runs engine/scripts/fixtures.sh and cargo test), the 리깅 테스트's page (its saved files
+  // not in it: 다시 만들기)
+  async function renderRigReflect() {
+    const box = $("rig-reflect");
+    if (!box) return;
+    let info;
+    try { info = await fetchJson("api/rig/reflect"); }
+    catch (e) { box.innerHTML = `<p class="note">확인하지 못했습니다: ${esc(e.message)}</p>`; return; }
+    if (!$("rig-reflect")) return;  // (another tab picked meanwhile)
+    const stale = Object.keys(manifest?.items || {}).map((k) => k.split("/")).filter(([s, i]) => s !== "base" && itemStatus(s, i) === "partial");
+    const busy = jobBusy();
+    const row = (title, ok, body) => `<div class="rig-reflect-row ${ok ? "ok" : "todo"}"><b>${ok ? "✓" : "●"} ${title}</b>${body}</div>`;
+    const names = (list) => list.slice(0, 8).map(esc).join(", ") + (list.length > 8 ? ` 외 ${list.length - 8}개` : "");
+    box.innerHTML =
+      row("모션 조각", !stale.length, stale.length
+        ? `<p class="note">지금 모션·각도 룰과 맞지 않거나 일부 모션이 없는 아이템 ${stale.length}개: ${names(stale.map(([s, i]) => `${s}/${i}`))}</p>
+           <button type="button" class="primary" id="btn-reflect-gen" ${busy ? "disabled" : ""}>${busy ? "생성 중…" : `다시 생성 (${stale.length}개)`}</button>`
+        : `<p class="note">생성한 아이템의 모션 조각이 모두 지금 모션·각도 룰과 맞습니다.</p>`) +
+      row("엔진 기준 파일", info.engine.checked && !info.engine.changed.length, !info.engine.checked
+        ? `<p class="note">기준 파일(<code>engine/fixtures/out/sources.json</code>)이 없어 확인하지 않았습니다.</p>`
+        : info.engine.changed.length
+          ? `<p class="note">기준 파일을 만든 뒤 바뀐 원본 ${info.engine.changed.length}개: ${names(info.engine.changed)}.
+             이 맥에서 <code>engine/scripts/fixtures.sh</code> → <code>cd engine &amp;&amp; cargo test</code>로 다시 만들어 엔진과 어긋나지 않았는지 봅니다(기준 파일은 git에서 빠져 있어 맥마다 만듭니다).</p>`
+          : `<p class="note">기준 파일이 지금 원본과 같습니다.</p>`) +
+      row("리깅 테스트 페이지", !info.rigTest.stale.length, info.rigTest.stale.length
+        ? `<p class="note">저장했지만 페이지에 아직 들어가지 않은 파일: ${names(info.rigTest.stale)}. 스튜디오에서는 바로 보이고, 파일로 연 페이지와 앱에 보이려면 다시 만듭니다.</p>
+           <button type="button" id="btn-reflect-page">페이지 다시 만들기</button>`
+        : `<p class="note">저장한 조각·엉덩이 폭·각도 룰이 모두 페이지에 들어 있습니다.</p>`);
+    const gen = $("btn-reflect-gen");
+    if (gen) gen.onclick = () => startJob({ items: stale });
+    const page = $("btn-reflect-page");
+    if (page) page.onclick = async () => {
+      page.disabled = true; page.textContent = "만드는 중…";
+      try { await fetchJson("api/rig-test/build", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); }
+      catch (e) { toast("페이지를 다시 만들지 못했습니다: " + e.message); }
+      renderRigReflect();
+    };
+  }
   function renderRigPane() {
     const pane = $("rig-pane");
     pane.innerHTML = rigPaneHtml();
+    if (rigTab === "reflect") renderRigReflect();
     pane.querySelectorAll("details[data-group]").forEach((d) => d.ontoggle = () => {
       if (d.open) rigFolded.delete(d.dataset.group); else rigFolded.add(d.dataset.group);
     });

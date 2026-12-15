@@ -114,6 +114,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     menu.outfit = await page.$eval('#rig-pane', (e) => e.textContent);
     menu.worn = await page.evaluate(() => (window.studioRigEngine.pkg.worn || []).map((w) => `${w.slot}/${w.item}`));
     menu.rows = await page.$$eval('#rig-pane [data-worn]', (rs) => rs.map((r) => r.dataset.worn));
+    // 반영: the three things a save can leave to be made again, each said done or to do
+    await page.click('#rig-nav button[data-tab="reflect"]');
+    await page.waitForFunction(() => document.querySelectorAll('#rig-reflect .rig-reflect-row').length === 3, { timeout: 30000 });
+    menu.reflect = await page.$$eval('#rig-reflect .rig-reflect-row b', (bs) => bs.map((b) => b.textContent.slice(2)));
     // 아바타 기본 의상: the engine prepared again with 편집's clothes off; off again, as 편집 has them
     const outfit = (sel) => ({ top: sel.top, bottom: sel.bottom, setup: sel.setup, shoes: sel.shoes, socks: sel.socks, hair: sel.hair });
     const bare = { before: outfit(packages[packages.length - 1]) };

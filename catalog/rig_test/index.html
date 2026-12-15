@@ -82,6 +82,11 @@
   table.rules output { font-variant-numeric: tabular-nums; min-width: 92px; display: inline-block; }
   table.rules .saved { color: var(--muted); font-size: 12px; }
   .rules-over { font-size: 12.5px; margin: 10px 0 0; padding-left: 18px; }
+  .reflect-row { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; justify-items: start; font-size: 13px; }
+  .reflect-row:first-child { border-top: 0; padding-top: 0; }
+  .reflect-row .note { margin: 0; }
+  .reflect-row.ok b { color: #2e8b57; }
+  .reflect-row.todo b { color: #c2410c; }
   .rules-acts { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
   .sliders { display: flex; flex-direction: column; gap: 10px; }
   .sliders fieldset { border: 1px solid #e3e3e0; border-radius: 8px; padding: 6px 10px 8px; margin: 0; }
@@ -159,6 +164,8 @@
       <button type="button" data-pane="parts" aria-pressed="false">조각</button>
       <div class="group">점검</div>
       <button type="button" data-pane="gaps" aria-pressed="false">관절 어긋남</button>
+      <div class="group">반영</div>
+      <button type="button" data-pane="reflect" aria-pressed="false">다시 만들 것</button>
     </nav>
     <div class="lab-pane" id="labPane">
       <section data-pane="pose"><h3>포즈</h3><span id="poseBtns"></span></section>
@@ -188,6 +195,7 @@
           <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select>
           <span id="hipSaved" style="color:#888;font-size:12px"></span></label></section>
       <section data-pane="parts" id="paneParts" hidden></section>
+      <section data-pane="reflect" hidden><h3>다시 만들 것</h3><div id="reflectPane"></div></section>
       <section data-pane="gaps" hidden><h3>동작별 관절 어긋남 (오프셋 크기, px)</h3><div id="gaps"></div></section>
     </div>
   </div>
@@ -1915,6 +1923,31 @@ function drawRules() {
 }
 document.querySelector('#labNav button[data-pane="rules"]').addEventListener("click", drawRules);
 
+// 반영: what a save on this page leaves to be made again. The page itself (its saved files not in it: made again
+// here); v2's motions and the engine read none of it yet (the port reads joint_rules_v2.json)
+async function drawReflect() {
+  const box = $("reflectPane"), row = (title, ok, body) => `<div class="reflect-row ${ok ? "ok" : "todo"}"><b>${ok ? "✓" : "●"} ${title}</b>${body}</div>`;
+  const v2 = row("v2 모션 · 엔진", true, `<p class="note">아직 v2를 파이프라인·엔진에 옮기기 전이라 다시 만들 것이 없습니다. 옮길 때 저장한 각도 룰·조각·엉덩이 폭을 읽습니다.</p>`);
+  if (location.protocol === "file:") { box.innerHTML = row("리깅 테스트 페이지", true, `<p class="note">스튜디오 서버에서 열어야 확인합니다.</p>`) + v2; return; }
+  box.innerHTML = `<p class="note">확인하는 중…</p>`;
+  let info;
+  try { const r = await fetch("/api/rig/reflect"); info = await r.json(); if (!r.ok) throw new Error(info.error || r.status); }
+  catch (e) { box.innerHTML = `<p class="note">확인하지 못했습니다(앱에서는 보지 않습니다): ${String(e.message).replace(/[<>&]/g, "")}</p>`; return; }
+  const stale = info.rigTest.stale;
+  box.innerHTML = row("리깅 테스트 페이지", !stale.length, stale.length
+    ? `<p class="note">저장했지만 페이지에 아직 들어가지 않은 파일: ${stale.map((f) => f.replace(/[<>&]/g, "")).join(", ")}. 스튜디오에서는 바로 보이고, 파일로 연 페이지와 앱에 보이려면 다시 만듭니다.</p>
+       <button type="button" id="reflectBuild">페이지 다시 만들기</button>`
+    : `<p class="note">저장한 조각·엉덩이 폭·각도 룰이 모두 페이지에 들어 있습니다.</p>`) + v2;
+  const b = $("reflectBuild");
+  if (b) b.onclick = async () => {
+    b.disabled = true; b.textContent = "만드는 중…";
+    try { const r = await fetch("/api/rig-test/build", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+          if (!r.ok) throw new Error((await r.json()).error || r.status); }
+    catch (e) { alert("페이지를 다시 만들지 못했습니다: " + e.message); }
+    drawReflect();
+  };
+}
+document.querySelector('#labNav button[data-pane="reflect"]').addEventListener("click", drawReflect);
 sliderRanges(); toSliders();
 if (location.protocol !== "file:") {
   fetch("/api/rig-test/rules").then((r) => r.ok ? r.json() : Promise.reject()).then((got) => {
