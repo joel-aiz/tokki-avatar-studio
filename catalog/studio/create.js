@@ -489,10 +489,10 @@
     };
     const empty = createScopeEmpty();
     box.innerHTML = `<span class="create-label" id="create-scope-label">고칠 범위</span><div class="create-scope-row">` +
-      `<div class="create-scope-drop"><button type="button" class="create-scope-toggle" data-open="1" aria-haspopup="true" ` +
+      `<div class="create-scope-drop"><button type="button" class="create-scope-toggle dd" data-open="1" aria-haspopup="true" ` +
       `aria-expanded="${createScopeOpen}" aria-controls="create-scope-menu" aria-describedby="create-scope-label" ` +
       `title="고칠 부위를 고릅니다. 모두 고르면 모션 전체를 다시 만들고, 일부만 고르면 그 부위만 고치고 나머지는 이어지는 데 꼭 필요한 만큼만 바뀝니다">` +
-      `<span class="create-scope-summary">${esc(summary)}</span> ▾</button>` +
+      `<span class="create-scope-summary">${esc(summary)}</span></button>` +
       `<div class="create-scope-menu" id="create-scope-menu" role="group" aria-label="고칠 범위"${createScopeOpen ? "" : " hidden"}>` +
       `<label class="create-scope-item all"><input type="checkbox" data-scope="all"${all ? " checked" : ""}> 전체 선택</label>` +
       `${SCOPE_PARTS.map(item).join("")}</div></div>` +

@@ -64,6 +64,16 @@ def test_the_card_edits_a_piece_puts_an_svg_in_its_place_and_saves_it(server, tm
     got = json.loads(done.stdout)
     assert not got["errors"], got["errors"]
     assert len(got["listed"]) == got["apart"] > 5, got
+    shown = got["shown"]  # (the pieces' own box: narrower than the drawing's 200, the card as wide as the pane lets)
+    assert shown["view"][0] < 200 and shown["view"][1] < 280 and shown["width"] > 300, shown
+    assert shown["bones"][0] == "몸통" and all(not n.isdigit() for n in shown["names"]), shown
+    # (top001 is plain: its pieces are the sleeves' bases, the armpit's fills and the shoulders, no 무늬)
+    assert {"바탕", "어깨", "옷 색 면"} <= set(shown["names"]) and not any(n.startswith("무늬") for n in shown["names"]), shown
+    assert shown["groups"] == ["색", "리소스", "검사", "되돌리기"], shown  # (수정사항 적용하기 on its own row, no label)
+    assert shown["title"] == "top/top001 · 위팔 R · 겨드랑이 메움", shown  # (piece 0: the armpit's fill over the shoulder)
+    # under it, what the piece is, what moves it, and the motions and poses that turn the right upper arm
+    assert "겨드랑이 밑" in shown["about"] and "오른쪽 위팔" in shown["about"] and "움직이는 모션" in shown["about"], shown
+    assert "만세" in shown["about"] or "동작01" in shown["about"], shown
     assert got["changedByDrag"] and got["marked"].endswith("*") and got["saveOn"] and got["undone"], got
     assert "선" in got["warn"], got  # (the line left out, said)
     assert got["replaced"] == [{"d": "M85 150L105 150L105 160L85 160Z", "fill": "#9A9FA4"}], got  # (top001 keeps no data-color)
@@ -219,3 +229,26 @@ def test_reflect_names_what_is_to_be_made_again(server, tmp_path, monkeypatch): 
     assert _raw(server, "POST", "/api/rig-test/build", b"{}", {"Content-Type": "application/json",
                                                                "Origin": "http://evil.example"})[0] == 403
     assert _raw(server, "POST", "/api/rig-test/build", b"{}", {"Content-Type": "application/json"}) == (200, {"stale": []})
+
+
+def test_the_worn_top_fits_the_bottom():
+    """의상 맞춤 picks no outfit (the studio's 편집 does) and fits the top to the bottom: 밑단 폭, 넣어 입기, both."""
+    page = (ROOT / "catalog" / "rig_test" / "index.html").as_uri()
+    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_fit.js"), page], capture_output=True, text=True, cwd=ROOT, timeout=180)
+    assert done.returncode == 0, done.stderr
+    got = json.loads(done.stdout)
+    assert not got["errors"], got["errors"]
+    assert got["pickers"] == [0, 0], got  # (kept for the grid and the 조각 card, not shown)
+    assert got["chevron"] == {"url": "studio/icons/dropdown.svg", "size": "8px 5px", "at": "calc(100% - 10px) 50%", "pad": "30px", "w": 8, "h": 5}, got
+    # the studio's dropdowns use the same file (viewer.html select, button.dd)
+    viewer = (ROOT / "catalog" / "viewer.html").read_text()
+    assert '--dd-arrow: url("studio/icons/dropdown.svg")' in viewer and "background-size: 8px 5px" in viewer
+    c = got["combos"]
+    assert c["worn"].startswith("상의 top005 (v2) · 하의 bottom002 (v2)") and "편집 → 의상" in c["worn"], c
+    rest = c["--"]
+    assert rest["note"] == "" and c["W-"]["h"] == rest["h"] and c["W-"]["w"] > rest["w"] and "밑단 폭" in c["W-"]["note"], c
+    # tucked: the top's lowest point on the waist (TUCK_OVER below its top), as wide as drawn
+    assert c["-T"]["w"] == rest["w"] and abs(c["-T"]["bottom"] - (c["waist"] + 1.0)) < 0.3 and "길이 줄임" in c["-T"]["note"], c
+    assert c["WT"]["h"] == c["-T"]["h"] and "밑단 폭" in c["WT"]["note"], c
+    assert json.loads(c["kept"]) == {"width": True, "tuck": True}, c
+    assert c["none"] == "상의·하의가 모두 v2일 때 맞춥니다.", c

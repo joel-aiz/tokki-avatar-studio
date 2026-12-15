@@ -26,6 +26,7 @@ OUT = ROOT / "catalog" / "rig_test" / "index.html"
 FACE = ROOT / "build" / "rig_test_studio_motions.json"  # the studio's motions as last exported (--page-only reads it)
 PARTS_V2 = ROOT / "build" / "rig_test_parts_v2.json"     # the outfits converted to parts v2 (parts_v2.py), as last made
 HIP_WIDTHS = HERE / "hip_widths.json"  # each bottom's 엉덩이 폭 as chosen on the page (the studio's PUT /api/rig-test/hips)
+V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # the outfits converted, for the studio's 편집 (상의 · 하의: v1 / v2)
 PART_OVERRIDES = HERE / "part_overrides.json"  # the pieces the designer replaced (the page's 조각 card, PUT /api/rig-test/parts)
 PARTS_EDIT = HERE / "parts_edit.js"            # the 조각 card's script, put into the page
 JOINT_RULES_V2 = HERE / "joint_rules_v2.json"  # the 각도 룰 saved on the page (PUT /api/rig-test/rules); none: joints free
@@ -58,6 +59,7 @@ def main(page_only=False):
                    .replace("/*PART_OVERRIDES*/null", PART_OVERRIDES.read_text() if PART_OVERRIDES.exists() else "{}")
                    .replace("/*JOINT_RULES_V2*/null", JOINT_RULES_V2.read_text() if JOINT_RULES_V2.exists() else "null")
                    .replace("/*PARTS_EDIT_JS*/", PARTS_EDIT.read_text()))
+    V2_LIST.write_text(json.dumps(V2_ITEMS) + "\n")
     print(OUT, f"{OUT.stat().st_size // 1024} KB")
     for n, p in rig["poses"].items():
         big = {b: g for b, g in p["gaps"].items() if g > 0.5}

@@ -121,7 +121,7 @@
   document.querySelectorAll(".tab-view button").forEach((b) => { b.onclick = () => setMode(b.dataset.view); });
   // 파츠 ▾: the button names the parts system in use, its list checks it; a pick shuts the list
   function renderPartsMenu() {
-    $("btn-parts-menu").textContent = `파츠 ${partsSystem} ▾`;
+    $("btn-parts-menu").textContent = `파츠 ${partsSystem}`;
     document.querySelectorAll("#parts-list .parts-option").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.parts === partsSystem)));
   }
   function partsMenuShow(open) {

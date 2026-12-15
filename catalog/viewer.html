@@ -44,8 +44,12 @@
   }
   * { box-sizing: border-box; }
   /* the arrow drawn in, clear of the right edge (the native one sat against it) */
-  select { font: inherit; color: var(--fg); background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2374747c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center / 10px 6px;
-           border: 1px solid var(--line); border-radius: 8px; padding: 5px 30px 5px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
+  /* a dropdown, one look everywhere: a select, or a button opening a list (.dd: 카탈로그, 파츠, 작업, 고칠 범위). Its chevron
+     (studio/icons/dropdown.svg, 8 × 5) drawn 10px in from the right, 30px kept for it; the text as the control's own (no ▾ in it) */
+  :root { --dd-arrow: url("studio/icons/dropdown.svg"); }  /* (8 × 5, the one graphic every dropdown uses) */
+  select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           padding: 5px 30px 5px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
+  select, button.dd { background-image: var(--dd-arrow); background-repeat: no-repeat; background-position: right 10px center; background-size: 8px 5px; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 2px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0 8px 0 0; }
@@ -148,6 +152,7 @@
   .badge.motion { color: #fff; background: var(--accent); border-color: var(--accent); margin-left: 3px; }
   /* 헤어 · 악세사리 · 바디템's list: an item the catalog version in use added, one whose settings may not fit its new drawing */
   .badge.new { color: var(--free); margin-left: 3px; } .badge.realign { color: var(--event); margin-left: 3px; }
+  .badge.v2 { color: #fff; background: var(--accent); border-color: var(--accent); } .badge.v1 { color: var(--muted); }
   .badge.FREE { color: var(--free); } .badge.EVENT { color: var(--event); } .badge.PURCHASE { color: var(--buy); }
   .empty { color: var(--muted); padding: 24px 0; }
   /* play, then the scrubber taking what the controls leave, so the row is exactly the preview's width */
@@ -230,7 +235,7 @@
   /* 리깅's 크게 보기 (main.js rigZoom, the preview's bottom right corner): the preview 480px wide, as the 리깅 테스트's */
   .layout.zoom { grid-template-columns: 480px 1fr; }
   @media (max-width: 760px) { .layout.zoom { grid-template-columns: 1fr; } }
-  .zoom-btn { position: absolute; right: 8px; bottom: 8px; z-index: 1; width: 30px; height: 30px; padding: 0; border-radius: 8px;
+  .zoom-btn { position: absolute; right: 8px; bottom: 8px; z-index: 1; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px;
               font-size: 15px; line-height: 1; color: var(--muted); background: var(--panel); }
   .zoom-btn[hidden] { display: none; }
   .zoom-btn[aria-pressed="true"] { color: var(--accent); }
@@ -474,6 +479,7 @@
   header .header-actions { display: flex; gap: 2px; align-items: center; }
   /* the header's buttons (카탈로그, ⚠, 파츠 ▾, 작업 ▾, 설정): one size, centred on the title's line with the version text */
   .catalog-menu > button, .parts-menu > button, .work-menu > button, header .header-actions > button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
+  button.dd, .catalog-menu > button.dd, .parts-menu > button.dd, .work-menu > button.dd { padding-right: 30px; }
   /* the catalog menu beside the version (catalogs.js): its button, what it is doing, and the list it opens */
   .catalog-menu { position: relative; display: flex; gap: 2px; align-items: center; margin-left: 4px; }
   /* 파츠 ▾ (main.js setParts): beside the catalog menu, one check on the parts system picked */
@@ -632,7 +638,7 @@
   /* 고칠 범위: the list's button and, open, the list under it (over what follows); 사용자 설정 beside it */
   .create-scope-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .create-scope-drop { position: relative; flex: 1; min-width: 160px; }
-  .create-scope-toggle { width: 100%; text-align: left; font-size: 12.5px; padding: 4px 10px; display: flex; gap: 6px; }
+  .create-scope-toggle { width: 100%; text-align: left; font-size: 12.5px; padding: 4px 30px 4px 10px; display: flex; gap: 6px; }
   .create-scope-summary { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .create-scope-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column;
                        background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; padding: 6px;
@@ -918,7 +924,7 @@
   <!-- 파츠 ▾ (avatar.js partsSystem, main.js setParts): the parts the motions are made and kept with, one checked -->
   <!-- 파츠 ▾ (avatar.js partsSystem, main.js setParts): the parts the motions are made and kept with, one checked -->
   <div class="parts-menu" id="parts-pick" hidden>
-    <button type="button" id="btn-parts-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="parts-list" title="모션을 만들고 보는 파츠 시스템">파츠 v1 ▾</button>
+    <button type="button" id="btn-parts-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="parts-list" title="모션을 만들고 보는 파츠 시스템" class="dd">파츠 v1</button>
     <div class="catalog-list parts-list" id="parts-list" role="menu" aria-label="파츠 시스템" hidden>
       <button type="button" class="catalog-pick parts-option" role="menuitemradio" aria-checked="false" data-parts="v1"><span class="parts-check">✓</span><span>파츠 v1</span><span class="catalog-when">지금 파이프라인·엔진이 쓰는 파츠: 모션을 만들고 고칩니다</span></button>
       <button type="button" class="catalog-pick parts-option" role="menuitemradio" aria-checked="false" data-parts="v2"><span class="parts-check">✓</span><span>파츠 v2</span><span class="catalog-when">리깅 탭에서 리깅 테스트를 봅니다. v2 모션은 아직 만들 수 없고, v1 모션·아이템은 보기만 합니다</span></button>
@@ -927,7 +933,7 @@
   <div class="header-end header-actions">
     <!-- 작업 ▾ (work.js): the designer's work out to others (작업 내보내기) and in from them (작업 가져오기), the exports made -->
     <div class="work-menu" id="work-menu">
-      <button type="button" id="btn-work-menu" aria-expanded="false" aria-controls="work-list" title="작업 zip 내보내기 · 가져오기, 최근 내보낸 것">작업 ▾</button>
+      <button type="button" id="btn-work-menu" aria-expanded="false" aria-controls="work-list" title="작업 zip 내보내기 · 가져오기, 최근 내보낸 것" class="dd">작업</button>
       <div class="catalog-list work-list" id="work-list" hidden>
         <button type="button" class="catalog-pick" id="btn-export-work" title="담을 것(내가 만든 모션 하나씩, 아이템 모션 설정, 모션 타입, 세트)을 고른 뒤 zip 하나로 묶어 내보내기 폴더에 두고 Finder에서 보여 줍니다. 개발자나 다른 디자이너에게 보낼 때 씁니다">작업 내보내기</button>
         <button type="button" class="catalog-pick" id="btn-import-work" title="다른 사람이 「작업 내보내기」로 만든 zip을 골라, 무엇이 들어올지 먼저 보고 가져옵니다. 모션은 하나씩 고르고, 이름이 겹친 모션은 사본 · 대체 · 가져오지 않음 중에서 고릅니다(대체한 내 모션은 휴지통으로). 다른 설정은 고른 것만 바꿉니다">작업 가져오기…</button>
@@ -972,7 +978,7 @@
       <button type="button" class="create-boxes" id="btn-create-boxes" aria-pressed="true" hidden
         title="고칠 범위의 부위 박스와 사용자 설정 박스를 프리뷰에 보이거나 숨깁니다. 숨긴 동안에는 사용자 설정 박스를 그릴 수 없습니다">박스 표시</button>
       <div class="chat-now" id="acting-now" hidden><span class="said"></span><span class="come"></span></div>
-      <button type="button" class="zoom-btn" id="btn-rig-zoom" aria-pressed="false" title="프리뷰 크게 보기" hidden>⤢</button>
+      <button type="button" class="zoom-btn" id="btn-rig-zoom" aria-pressed="false" title="프리뷰 크게 보기" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></button>
     </div>
     <div class="note items-list-hint" id="items-list-hint" hidden></div>
     <div class="player-wrap" id="player" hidden>

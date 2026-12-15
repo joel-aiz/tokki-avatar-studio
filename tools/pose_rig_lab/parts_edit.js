@@ -117,23 +117,45 @@
 
   // ---- the card
   const card = document.createElement("div");
-  card.className = "card"; card.id = "partsCard"; card.style.maxWidth = "980px"; card.style.flexBasis = "100%";
-  card.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>조각</b>
-      <select id="peItem"></select>
-      <label class="c" style="display:inline">분리 <input id="peApart" type="range" min="0" max="8" step="0.5" value="3" style="width:90px"></label>
+  card.className = "card"; card.id = "partsCard"; card.style.flexBasis = "100%";
+  // the item's pieces apart (left, as large as the pane lets: its own box, not the 200 × 280 drawing), named by what
+  // each is under its bone; the piece picked (right) zoomed with its points, its tools in groups under it
+  card.innerHTML = `<style>
+      #partsCard .pe-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+      #partsCard .pe-body { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(320px, 1fr); gap: 16px; margin-top: 10px; align-items: start; }
+      #partsCard #peAll { display: block; width: 100%; height: auto; max-height: calc(100vh - 300px); background: #fafaf8; border-radius: 8px; cursor: pointer; }
+      #partsCard #peEdit { display: block; width: 100%; aspect-ratio: 1; max-height: calc(100vh - 360px); background: #fff; border: 1px solid #e3e3e0; border-radius: 8px; touch-action: none; }
+      #partsCard .pe-bone { margin-top: 8px; font-size: 12px; }
+      #partsCard .pe-bone > b { display: block; color: #888; font-weight: 600; margin-bottom: 4px; }
+      #partsCard .pe-pieces { display: flex; flex-wrap: wrap; gap: 4px; }
+      #partsCard .pe-pieces button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 8px; margin: 0; }
+      #partsCard .pe-pieces i { width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); display: inline-block; }
+      #partsCard .pe-group { border-top: 1px solid #ececea; padding: 8px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      #partsCard .pe-group > span:first-child { width: 64px; color: #888; font-size: 12px; font-weight: 600; }
+      #partsCard .pe-group button { margin: 0; }
+      #partsCard .pe-about { font-size: 12px; line-height: 1.55; color: #555; background: #f6f6f3; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+      #partsCard .pe-about p { margin: 0 0 4px; }
+      #partsCard .pe-about b { color: #333; }
+      #partsCard .pe-about .pe-moves { color: #777; }
+    </style>
+    <div class="pe-head"><b>조각 수정</b> <select id="peItem" title="고칠 옷"></select>
+      <label class="c" style="display:inline" title="조각을 뼈마다 떨어뜨려 보는 거리">조각 사이 간격 <input id="peApart" type="range" min="0" max="8" step="0.5" value="3" style="width:90px"></label>
       <span id="peSaved" style="color:#888;font-size:12px"></span></div>
-    <div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap">
-      <div><svg id="peAll" class="view" viewBox="0 0 200 280" style="width:300px;height:420px;background:#fafaf8;cursor:pointer"></svg>
-        <div id="peList" style="max-width:300px;font-size:12px"></div></div>
-      <div style="flex:1;min-width:360px">
-        <div id="peTitle" style="font-weight:600;margin-bottom:4px">조각을 고르세요</div>
-        <svg id="peEdit" style="width:440px;height:440px;background:#fff;border:1px solid #e3e3e0;border-radius:8px;touch-action:none"></svg>
-        <p class="note" style="margin:4px 0">점(■)과 곡선 핸들(●)을 끌어 고칩니다. 점을 누른 뒤 Delete로 지우고, ⌘Z로 되돌립니다. 왼쪽 포즈·모션에 바로 보입니다.</p>
+    <div class="pe-body">
+      <div><svg id="peAll" class="view" viewBox="0 0 200 280"></svg>
+        <div id="peList"></div></div>
+      <div>
+        <div id="peTitle" style="font-weight:600;margin-bottom:4px">왼쪽에서 고칠 조각을 누르세요</div>
+        <div id="peAbout" class="pe-about" hidden></div>
+        <svg id="peEdit"></svg>
+        <p class="note" style="margin:4px 0">점(■)과 곡선 핸들(●)을 끌어 고칩니다. 점을 누른 뒤 Delete로 지우고, ⌘Z로 되돌립니다. 바뀐 모양은 프리뷰의 포즈·모션에 바로 보입니다.</p>
         <div id="peTools"></div>
         <div id="peWarn" class="warn" style="font-weight:400;font-size:12px"></div>
         <div id="peReport" style="margin-top:8px"></div>
       </div></div>`;
   $("paneParts").appendChild(card);
+  // (the pane hidden, the pieces have no box to fit: fitted again once it shows)
+  document.querySelector('#labNav button[data-pane="parts"]')?.addEventListener("click", () => requestAnimationFrame(fitAll));
   $("peItem").innerHTML = EDIT_ITEMS.map((id) => `<option value="${id}">${id}</option>`).join("");
 
   // the item shown on the left with the one edited (a top in 상의, a bottom in 하의)
@@ -153,23 +175,120 @@
         `<path d="${q.d}" fill="${q.fill || "#999"}"${q["fill-opacity"] ? ` fill-opacity="${q["fill-opacity"]}"` : ""}${on ? ' stroke="#E0483E" stroke-width="0.6"' : ""}/>`).join("")}</g>`;
     }).join("");
     $("peAll").querySelectorAll("g[data-i]").forEach((g) => g.onclick = () => pick(+g.dataset.i));
+    fitAll();
     const byBone = {};
     converted(item).forEach((p, i) => (byBone[p.bone] = byBone[p.bone] || []).push(i));
-    $("peList").innerHTML = BONE_ORDER.filter((b) => byBone[b]).map((b) => `<div><span style="color:#888">${LABEL[b] || b}</span> ` +
-      byBone[b].map((i) => `<button data-i="${i}" aria-pressed="${picked === i}" title="${current(item, i) ? "고친 조각" : "변환한 그대로"}">${
-        i}${edits[item]?.[i] ? "*" : partOverrides[item]?.[i] ? (stale(item, i) ? "⚠" : "✎") : ""}</button>`).join("") + "</div>").join("") +
-      `<p class="note" style="margin:4px 0 0">✎ 저장된 교체 · * 저장 안 함 · ⚠ 저장한 뒤 변환이 바뀜(교체한 조각을 그대로 씁니다)</p>`;
+    const state = (i) => (edits[item]?.[i] ? ["저장 안 함", " *"] : partOverrides[item]?.[i]
+      ? (stale(item, i) ? ["저장한 뒤 자동 변환이 바뀜(고친 조각을 그대로 씁니다)", " ⚠"] : ["고쳐서 저장함", " ✎"]) : ["자동 변환 그대로", ""]);
+    $("peList").innerHTML = BONE_ORDER.filter((b) => byBone[b]).map((b) => `<div class="pe-bone"><b>${LABEL[b] || b}</b><div class="pe-pieces">` +
+      byBone[b].map((i) => { const [what, mark] = state(i), fill = pathsOf(item, i)[0]?.fill || "#999";
+        return `<button data-i="${i}" aria-pressed="${picked === i}" title="${pieceName(item, i)} · ${what}"><i style="background:${fill}"></i>${
+          pieceName(item, i)}${mark}</button>`; }).join("") + "</div></div>").join("") +
+      `<p class="note" style="margin:8px 0 0">✎ 고쳐서 저장함 · * 저장 안 함 · ⚠ 저장한 뒤 자동 변환이 바뀜</p>`;
     $("peList").querySelectorAll("button").forEach((b) => b.onclick = () => pick(+b.dataset.i));
   }
-  function pick(i) { picked = i; selPt = null; report = null; drawAll(); drawEdit(); drawTools(); drawReport(); }
+  // what a piece is, as the designer would call it, numbered within its bone: 바탕 (the sleeve's base), 겨드랑이 메움
+  // (the studio's fill under the armpit, parts_v2.py "part": "web"), 어깨 (the torso's shoulder gone with the arm,
+  // "part": "shoulder"), 관절 원 (a pattern's round past the elbow), 앞 팔 윤곽선, 그림자 (a dark see-through face),
+  // 옷 색 면 (a face the catalog recolors), 무늬 (the rest: stripes, prints)
+  function kindOf(p) {
+    if (p.base) return "바탕";
+    if (p.part === "web") return "겨드랑이 메움";
+    if (p.part === "shoulder") return "어깨";
+    if (p.capPast) return "관절 원";
+    if (p.frontLine) return "앞 팔 윤곽선";
+    if (p["fill-opacity"]) return "그림자";
+    if (p["data-color"]) return "옷 색 면";
+    return "무늬";
+  }
+  function pieceName(id, i) {
+    const all = converted(id), p = all[i], k = kindOf(p);
+    const same = all.map((q, j) => [q, j]).filter(([q]) => q.bone === p.bone && kindOf(q) === k);
+    return same.length > 1 ? `${k} ${same.findIndex(([, j]) => j === i) + 1}` : k;
+  }
+  // ---- what the piece picked does: its kind's role, the joints that move it, and the page's motions and poses that
+  // move its bone (read off them: the bone's place from the body, the whole body's move and turn left out)
+  const KIND_ABOUT = {
+    "바탕": "소매의 바탕 면입니다. 무늬·그림자는 이 위에 그려지고, 이 면의 외곽이 소매의 모양이 됩니다. 옷 색을 바꾸면 이 면의 색이 바뀝니다.",
+    "겨드랑이 메움": "원래 그림의 겨드랑이 밑을 채우는 작은 면입니다. 팔을 들었을 때 몸통 옆 겨드랑이 밑이 파여 보이지 않게 메웁니다. 어깨선 안쪽 부분은 위팔에, 나머지는 몸통에 붙습니다.",
+    "어깨": "몸통 그림의 어깨 부분을 떼어 팔에 붙인 면입니다(래글런 소매처럼). 팔을 돌릴 때 어깨가 몸통에 남아 팔 위로 튀어나오지 않고 팔과 함께 돕니다.",
+    "관절 원": "팔꿈치에서 반대쪽 조각 위로 넘어가는 둥근 끝입니다. 팔꿈치를 굽혔을 때 위팔과 아래팔 사이가 벌어지거나 무늬가 끊겨 보이지 않게 메웁니다. 팔을 펴고 있으면 거의 가려집니다.",
+    "앞 팔 윤곽선": "팔을 몸 앞으로 접을 때만 보이는 검정 15% 테두리입니다. 앞으로 온 아래팔과 몸통 사이를 갈라 줍니다. 쉬는 자세에서는 보이지 않습니다.",
+    "그림자": "검정 반투명 면입니다. 주름·접힌 곳의 어두운 부분으로, 아래 면의 색을 그대로 비춰 보입니다.",
+    "옷 색 면": "카탈로그가 옷 색을 바꿀 때 함께 칠해지는 면입니다. 고친 뒤에도 색 바꾸기를 따릅니다(같은 색으로 그린 면만).",
+    "무늬": "줄무늬·프린트처럼 바탕 위에 얹힌 면입니다. 뼈를 따라 함께 움직이므로, 관절 근처의 무늬는 굽힐 때 끊기거나 겹쳐 보이는지 봅니다.",
+  };
+  const BONE_ABOUT = {
+    torso: "몸통을 따라 움직입니다. 몸을 기울이거나 숙일 때 함께 돌고, 팔·다리 관절의 영향은 받지 않습니다.",
+    upperL: "왼쪽 위팔을 따라 움직입니다. 어깨에서 팔을 들거나 내릴 때 돕니다.",
+    upperR: "오른쪽 위팔을 따라 움직입니다. 어깨에서 팔을 들거나 내릴 때 돕니다.",
+    foreL: "왼쪽 아래팔을 따라 움직입니다. 어깨와 팔꿈치를 함께 따르므로 팔을 들 때도, 팔꿈치를 굽힐 때도 움직입니다.",
+    foreR: "오른쪽 아래팔을 따라 움직입니다. 어깨와 팔꿈치를 함께 따르므로 팔을 들 때도, 팔꿈치를 굽힐 때도 움직입니다.",
+    pelvis: "골반을 따라 움직입니다. 몸 전체가 움직일 때만 함께 움직이고, 다리 관절의 영향은 받지 않습니다.",
+    thighL: "왼쪽 허벅지를 따라 움직입니다. 엉덩이에서 다리를 벌리거나 모을 때 돕니다.",
+    thighR: "오른쪽 허벅지를 따라 움직입니다. 엉덩이에서 다리를 벌리거나 모을 때 돕니다.",
+    calfL: "왼쪽 종아리를 따라 움직입니다. 엉덩이와 무릎을 함께 따르므로 다리를 벌릴 때도, 무릎을 굽힐 때도 움직입니다.",
+    calfR: "오른쪽 종아리를 따라 움직입니다. 엉덩이와 무릎을 함께 따르므로 다리를 벌릴 때도, 무릎을 굽힐 때도 움직입니다.",
+    head: "머리를 따라 움직입니다. 고개를 끄덕이거나 갸웃할 때 돕니다.",
+  };
+  const MOVE_DEG = 3, MOVE_UNITS = 1.5;  // the bone turned this far, or its joint moved this far (lab units), from the rest
+  let movesOf = null;
+  function bonesMoved(st, R) {
+    const s = { ...st, root: { ...st.root, angle: 0, move: [0, 0] } }, W = worlds(ruled(s), true), out = new Set();
+    for (const b of Object.keys(R)) {
+      if (!W[b] || !RIG.pivots[b]) continue;
+      const turn = Math.abs(normAng(Math.atan2(W[b][1], W[b][0]) * 180 / Math.PI - Math.atan2(R[b][1], R[b][0]) * 180 / Math.PI));
+      const [x0, y0] = apply(R[b], RIG.pivots[b]), [x1, y1] = apply(W[b], RIG.pivots[b]);
+      if (turn > MOVE_DEG || Math.hypot(x1 - x0, y1 - y0) > MOVE_UNITS) out.add(b);
+    }
+    return out;
+  }
+  function boneMoves() {
+    if (movesOf) return movesOf;
+    movesOf = {};
+    const R = worlds(down, true), add = (b, kind, name) => ((movesOf[b] = movesOf[b] || { motion: [], pose: [] })[kind].push(name));
+    for (const [k, m] of Object.entries(MOTIONS)) {
+      const seen = new Set(), end = motionEnd(m);
+      for (let f = 0; f <= end; f += 3) for (const b of bonesMoved(motionAt(m, f), R)) seen.add(b);
+      for (const b of seen) add(b, "motion", m.label || k);
+    }
+    for (const n of POSE_NAMES) for (const b of bonesMoved(POSES[n], R)) add(b, "pose", n);
+    return movesOf;
+  }
+  function drawAbout() {
+    const box = $("peAbout");
+    if (picked === null) { box.hidden = true; box.innerHTML = ""; return; }
+    const p = converted(item)[picked], k = kindOf(p);
+    let mv = { motion: [], pose: [] };
+    try { mv = boneMoves()[p.bone] || mv; } catch { mv = null; }
+    // (a long list: its count and the first few, the whole on hover)
+    const list = (xs) => `<span title="${esc(xs.join(", "))}">${xs.length}개 · ${esc(xs.length > 8 ? xs.slice(0, 8).join(", ") + " …" : xs.join(", "))}</span>`;
+    const moves = !mv ? "" : mv.motion.length || mv.pose.length
+      ? `<p class="pe-moves"><b>움직이는 모션</b> ${mv.motion.length ? list(mv.motion) : "없음"}</p>` +
+        (mv.pose.length ? `<p class="pe-moves"><b>움직이는 포즈</b> ${list(mv.pose)}</p>` : "") +
+        `<p class="pe-moves">고친 뒤 위 모션·포즈를 프리뷰에서 재생해 봅니다(목록에 마우스를 올리면 전체가 보입니다).</p>`
+      : `<p class="pe-moves"><b>움직이는 모션</b> 이 페이지의 모션·포즈 중에는 이 뼈를 움직이는 것이 없습니다(몸 전체 이동만 따릅니다).</p>`;
+    box.innerHTML = `<p><b>${esc(k)}</b> · ${esc(KIND_ABOUT[k] || "")}</p><p><b>${esc(LABEL[p.bone] || p.bone)}</b> · ${esc(BONE_ABOUT[p.bone] || "")}</p>${moves}`;
+    box.hidden = false;
+  }
+  // the pieces' own box (apart as they are drawn), a little room round: the outfit fills the view
+  function fitAll() {
+    const svg = $("peAll");
+    let b;
+    try { b = svg.getBBox(); } catch { b = null; }
+    if (!b || !b.width || !b.height) { svg.setAttribute("viewBox", "0 0 200 280"); return; }
+    const pad = Math.max(b.width, b.height) * 0.04;
+    svg.setAttribute("viewBox", [b.x - pad, b.y - pad, b.width + 2 * pad, b.height + 2 * pad].map((v) => +v.toFixed(2)).join(" "));
+  }
+  function pick(i) { picked = i; selPt = null; report = null; drawAll(); drawEdit(); drawAbout(); drawTools(); drawReport(); }
 
   // ---- the editor: the piece picked, zoomed, its points and handles to drag
   let view = [0, 0, 1, 1];
   function drawEdit() {
     const svg = $("peEdit");
-    if (picked === null) { svg.innerHTML = ""; $("peTitle").textContent = "조각을 고르세요"; return; }
+    if (picked === null) { svg.innerHTML = ""; $("peTitle").textContent = "왼쪽에서 고칠 조각을 누르세요"; return; }
     const p = converted(item)[picked], paths = pathsOf(item, picked);
-    $("peTitle").textContent = `${item} · ${LABEL[p.bone] || p.bone} 조각 ${picked}${stale(item, picked) ? " (저장한 뒤 변환이 바뀜)" : ""}`;
+    $("peTitle").textContent = `${item} · ${LABEL[p.bone] || p.bone} · ${pieceName(item, picked)}${stale(item, picked) ? " (저장한 뒤 자동 변환이 바뀜)" : ""}`;
     const segsList = paths.map((q) => parsePath(q.d));
     if (!drag) {  // (the view kept while dragging)
       const bb = bboxOf(segsList.flat()), pad = Math.max(bb[2] - bb[0], bb[3] - bb[1]) * 0.12 + 1;
@@ -258,14 +377,19 @@
     const t = $("peTools");
     if (picked === null) { t.innerHTML = ""; return; }
     const paths = pathsOf(item, picked);
-    t.innerHTML = `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-      색 <input type="color" id="peFill" value="${/^#[0-9a-f]{6}$/i.test(paths[0]?.fill || "") ? paths[0].fill : "#999999"}">
-      <button id="peExport" title="이 조각을 SVG로 내려받습니다(200×280 프레임, 같은 옷의 다른 조각은 ref 그룹에 흐리게). Figma에서 고친 뒤 프레임 그대로 내보내 「SVG로 교체」합니다">SVG 내보내기</button>
-      <label><button id="peImportBtn" type="button">SVG로 교체</button><input id="peImport" type="file" accept=".svg,image/svg+xml" hidden></label>
-      <button id="peRevert" ${current(item, picked) ? "" : "disabled"} title="이 조각을 자동 변환한 그대로 돌립니다(저장해야 파일에서도 빠집니다)">변환한 그대로</button>
-      <button id="peSave" ${changed() && canSave ? "" : "disabled"} style="font-weight:600" title="${canSave ? "이 옷의 고친 조각을 tools/pose_rig_lab/part_overrides.json에 저장합니다" : "스튜디오 서버에서 열어야 저장합니다(앱은 보기만)"}">저장</button>
-      <button id="peDiscard" ${changed() ? "" : "disabled"}>저장 안 한 것 버리기</button>
-      <button id="peCheck" ${current(item, picked) && canSave && !checking ? "" : "disabled"} title="${canSave ? "고친 조각을 Claude가 포즈 그림과 잰 값으로 보고 리포트 카드와 수정 제안을 줍니다(비용이 듭니다)" : "스튜디오 서버에서 열어야 검사합니다"}">${checking ? "검사 중…" : "Claude 검사"}</button></div>`;
+    t.innerHTML = `
+      <div class="pe-group"><span>색</span><input type="color" id="peFill" value="${/^#[0-9a-f]{6}$/i.test(paths[0]?.fill || "") ? paths[0].fill : "#999999"}" title="이 조각의 면 색"></div>
+      <div class="pe-group"><span>리소스</span>
+        <button id="peExport" title="이 조각을 SVG로 내려받습니다(200×280 프레임, 같은 옷의 다른 조각은 ref 그룹에 흐리게). Figma에서 고친 뒤 프레임 그대로 내보내 「SVG 변경하기」로 바꿉니다">SVG 내려받기</button>
+        <label><button id="peImportBtn" type="button" title="Figma에서 고친 SVG로 이 조각을 바꿉니다">SVG 변경하기</button><input id="peImport" type="file" accept=".svg,image/svg+xml" hidden></label></div>
+      <div class="pe-group"><span>검사</span>
+        <button id="peCheck" ${current(item, picked) && canSave && !checking ? "" : "disabled"} title="${canSave ? "고친 조각을 Claude가 포즈 그림과 잰 값으로 보고 리포트 카드와 수정 제안을 줍니다(비용이 듭니다)" : "스튜디오 서버에서 열어야 검사합니다"}">${checking ? "검사 중…" : "Claude 검사"}</button>
+        <span class="note" style="margin:0">고친 조각만 검사합니다</span></div>
+      <div class="pe-group"><span>되돌리기</span>
+        <button id="peRevert" ${current(item, picked) ? "" : "disabled"} title="이 조각을 자동 변환한 그대로 돌립니다(저장해야 파일에서도 빠집니다)">작업 되돌리기</button>
+        <button id="peDiscard" ${changed() ? "" : "disabled"} title="이 옷에서 저장하지 않은 고침을 모두 버립니다">작업 초기화</button></div>
+      <div class="pe-group">
+        <button id="peSave" class="primary" ${changed() && canSave ? "" : "disabled"} style="font-weight:600" title="${canSave ? "이 옷의 고친 조각을 tools/pose_rig_lab/part_overrides.json에 저장합니다" : "스튜디오 서버에서 열어야 저장합니다(앱은 보기만)"}">수정사항 적용하기</button></div>`;
     $("peFill").oninput = (e) => { const c = e.target.value.toUpperCase();
       change((l) => l); edits[item][picked].paths = edits[item][picked].paths.map((q) => ({ ...q, fill: c }));
       applyLive(item); drawAll(); drawEdit(); };
@@ -441,7 +565,7 @@
     drawAll(); drawEdit(); drawTools(); drawReport();
   }
 
-  $("peItem").oninput = () => { item = $("peItem").value; picked = null; report = null; drawReport(); wear(item); drawAll(); drawEdit(); drawTools(); };
+  $("peItem").oninput = () => { item = $("peItem").value; picked = null; report = null; drawReport(); wear(item); drawAll(); drawEdit(); drawAbout(); drawTools(); };
   $("peApart").oninput = (e) => { apart = +e.target.value; drawAll(); };
   window.addEventListener("beforeunload", (e) => { if (Object.keys(edits).length) { e.preventDefault(); e.returnValue = ""; } });
   // the saved ones as the studio has them now (the page was built from the file as it was then)

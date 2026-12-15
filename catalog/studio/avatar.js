@@ -366,6 +366,13 @@
     renderGrid(leaves.find((l) => l.key === leafKey));
   }
 
+  // the outfits converted to parts v2 (tools/pose_rig_lab/build.py writes rig_test/v2_items.json): 상의 · 하의 say v1 / v2
+  const V2_SLOTS = ["top", "bottom"];
+  let v2Items = new Set();
+  fetch("rig_test/v2_items.json").then((r) => (r.ok ? r.json() : [])).then((ids) => {
+    v2Items = new Set(Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : []);
+    if (typeof renderEdit === "function") renderEdit();
+  }).catch(() => {});
   function renderGrid(leaf) {
     const slot = slots[leaf.slotKey];
     $("groups").replaceChildren(...(slot.itemGroups.length ? [
@@ -391,7 +398,13 @@
     const itemCell = (item) => {
       const acq = item.monetization?.acquisition || "FREE";
       const price = item.monetization?.prices?.[0];
-      const badge = acq === "PURCHASE" && price ? `${price.amount.toLocaleString()}P` : ({ FREE: "무료", EVENT: "이벤트" }[acq] || acq);
+      let badge = acq === "PURCHASE" && price ? `${price.amount.toLocaleString()}P` : ({ FREE: "무료", EVENT: "이벤트" }[acq] || acq);
+      let badgeClass = acq;
+      // 상의 · 하의: whether the outfit has its parts v2 conversion (the 리깅 테스트 puts it on), in the price's place
+      if (V2_SLOTS.includes(slot.key)) {
+        const v2 = v2Items.has(`${slot.key}/${item.id}`);
+        badge = v2 ? "v2" : "v1"; badgeClass = v2 ? "v2" : "v1";
+      }
       let visual;
       if (slot.kind === "palette") {
         const tones = Object.values(item.palette);
@@ -402,7 +415,7 @@
       }
       const moves = itemMotionText(slot.key, item.id);  // parts that move on their own (accessories.py, hair_motion.py)
       const motionBadge = moves ? `<span class="badge motion" title="${esc(moves)}">모션</span>` : "";
-      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>${motionBadge}`,
+      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(badgeClass)}" title="${badgeClass === "v2" ? "파츠 v2로 변환한 옷: 리깅 테스트에서 v2로 입습니다" : badgeClass === "v1" ? "파츠 v1 옷: 리깅 테스트에서는 샘플 의상으로 봅니다" : ""}">${esc(badge)}</span>${motionBadge}`,
                   isDisabled(locks, slot.key, item.id));
     };
     const gridOf = (cells) => {

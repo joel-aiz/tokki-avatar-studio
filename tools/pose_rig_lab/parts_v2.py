@@ -524,13 +524,18 @@ def convert(cat, head_box, slot, item):
             for b, every in below.values():
                 if every or region == "web":
                     shape = op(shape, b, pathops.PathOp.DIFFERENCE)
+            # what each piece is, for the page's 조각 card (parts_edit.js kindOf; the drawing reads none of it): the
+            # studio's fill under the armpit ("web"), or the torso's own face's shoulder gone with the arm ("shoulder"; a
+            # pattern over the shoulder stays a pattern)
+            web = {"part": "web"} if region == "web" else {}
+            shoulder = web or ({"part": "shoulder"} if cut == "piece" else {})
             for sd, cut_ in cuts.items():
                 sh = op(shape, cut_, pathops.PathOp.INTERSECTION)
                 if not splitting._empty(sh):
-                    pieces.append({"bone": "upper" + sd, "d": sh, **paint})
+                    pieces.append({"bone": "upper" + sd, "d": sh, **paint, **shoulder})
                 shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
             if not splitting._empty(shape):
-                pieces.append({"bone": "torso", "d": shape, **paint})
+                pieces.append({"bone": "torso", "d": shape, **paint, **web})
             continue
         sd = "L" if region == ARM_L else "R"
         if sd not in sleeve:

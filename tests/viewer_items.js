@@ -46,6 +46,21 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.evaluate(() => [...document.querySelectorAll('#tabs button')].find((b) => b.textContent === '헤어').click());
     await page.waitForFunction(() => [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === 'hair017'));
     out.editBadges = await badges('#grid', ['hair017', 'hair005']);
+    // 편집's 상의 · 하의: v1 / v2 in the price's place (rig_test/v2_items.json), the other tabs' prices as they were
+    const priceOrV = (ids) => page.evaluate((ids) => Object.fromEntries(ids.map((id) => [id,
+      [...document.querySelectorAll('#grid .cell')].find((c) => c.querySelector('.name')?.textContent === id)
+        ?.querySelector('.badge:not(.motion)')?.textContent ?? null])), ids);
+    out.hairPrice = await priceOrV(['hair017']);
+    for (const [tab, ids] of [['상의', ['top001', 'top002']], ['하의', ['bottom002', 'bottom003']]]) {
+      await page.evaluate(() => [...document.querySelectorAll('#tabs button')].find((x) => x.textContent === '의상')?.click());
+      const btn = await page.evaluate((tab) => { const b = [...document.querySelectorAll('#subtabs button')].find((x) => x.textContent === tab);
+        if (b) b.click(); return !!b; }, tab);
+      if (!btn) { out.versions = { missing: tab }; break; }
+      await page.waitForFunction((id) => [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === id), {}, ids[0]);
+      out.versions = { ...(out.versions || {}), ...(await priceOrV(ids)) };
+    }
+    await page.evaluate(() => [...document.querySelectorAll('#tabs button')].find((b) => b.textContent === '헤어').click());
+    await page.waitForFunction(() => [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === 'hair017'));
     // (편집's avatar wears hair017: the silhouettes below have a hair to show or leave out)
     await page.evaluate(() => [...document.querySelectorAll('#grid .cell')]
       .find((c) => c.querySelector('.name')?.textContent === 'hair017').click());

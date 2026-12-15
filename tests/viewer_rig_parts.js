@@ -19,7 +19,16 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const before = await rig();
     const listed = await page.$$eval('#peList button', (bs) => bs.map((b) => b.dataset.i));
     const apart = await page.$$eval('#peAll g[data-i]', (gs) => gs.map((g) => g.getAttribute('transform')));
+    // the pieces fill the view (their own box, not the 200 × 280 drawing), each named by what it is under its bone
+    const shown = await page.evaluate(() => {
+      const svg = document.getElementById('peAll'), r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+      return { view: [vb.width, vb.height], width: Math.round(r.width), names: [...document.querySelectorAll('#peList button')].map((b) => b.textContent.trim()),
+               bones: [...document.querySelectorAll('#peList .pe-bone > b')].map((b) => b.textContent) };
+    });
     await page.click('#peList button[data-i="0"]');
+    shown.groups = await page.$$eval('#peTools .pe-group > span:first-child', (s) => s.map((x) => x.textContent));
+    shown.title = await page.$eval('#peTitle', (e) => e.textContent);
+    shown.about = await page.$eval('#peAbout', (e) => (e.hidden ? '' : e.textContent));
     const pts = await page.$$('#peEdit rect[data-pt]');
     const box = await pts[Math.floor(pts.length / 2)].boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -59,7 +68,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await new Promise((r) => setTimeout(r, 300));
     const after = await page.evaluate(() => ({ mark: document.querySelector('#peList button[data-i="0"]').textContent,
       overrides: window.partsEdit.overrides() }));
-    process.stdout.write(JSON.stringify({ listed, apart: apart.length, changedByDrag: dragged !== before, marked, saveOn,
+    process.stdout.write(JSON.stringify({ listed, shown, apart: apart.length, changedByDrag: dragged !== before, marked, saveOn,
       undone: undone === before, warn, replaced, report, card, reverted, back, saved, after, replacedShown: (await rig()) !== before, errors }));
   } finally {
     await browser.close();

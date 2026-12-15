@@ -14,7 +14,9 @@
   svg.view { width: 480px; height: 672px; display: block; border-radius: 8px; }
   button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; margin: 2px; }
   button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
-  select { font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; background: var(--panel); color: var(--fg); }
+  /* a dropdown as the studio's (viewer.html select, button.dd): its chevron (catalog/studio/icons/dropdown.svg, 8 × 5) 10px in from the right, 30px kept for it */
+  select { font: inherit; font-size: 13px; color: var(--fg); background: var(--panel) url("../studio/icons/dropdown.svg") no-repeat right 10px center / 8px 5px;
+           border: 1px solid var(--line); border-radius: 8px; padding: 4px 30px 4px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
   /* the 리깅 tab's frame, as 파츠 v1's (viewer.html .rig-bar, .rig-main): a bar, the drawing, the menu in the work's groups
      (① 움직여 보기, ② 공통 규칙, ③ 의상별 조정, and ④ 점검) and the pane of the item picked */
   /* as the studio's (viewer.html .layout, .frame, .player, .rig-bar): the preview column 280~360px (480px 크게 보기, the
@@ -27,7 +29,7 @@
   .lab-frame { position: relative; isolation: isolate; width: 100%; aspect-ratio: 200 / 280; border-radius: 16px; overflow: hidden;
                background: #fff; border: 1px solid var(--line); box-sizing: border-box; }
   .lab-frame svg.view { width: 100%; height: 100%; border-radius: 0; }
-  .zoom-btn { position: absolute; right: 8px; bottom: 8px; width: 30px; height: 30px; padding: 0; margin: 0; border-radius: 8px;
+  .zoom-btn { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; margin: 0; border-radius: 8px;
               font-size: 15px; line-height: 1; color: var(--muted); background: rgba(255, 255, 255, .9); }
   .zoom-btn[aria-pressed="true"] { color: var(--accent); }
   .player-wrap { display: flex; flex-direction: column; gap: 6px; width: 100%; }
@@ -129,7 +131,7 @@
     <h3 id="stageTitle">리그 (뼈대로 그림)</h3>
     <div class="lab-frame">
       <svg id="rig" class="view" viewBox="0 0 200 280"></svg>
-      <button type="button" class="zoom-btn" id="btnZoom" aria-pressed="false" title="프리뷰 크게 보기">⤢</button>
+      <button type="button" class="zoom-btn" id="btnZoom" aria-pressed="false" title="프리뷰 크게 보기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></button>
     </div>
     <div class="player-wrap">
       <div class="player">
@@ -170,8 +172,8 @@
       <button type="button" data-pane="rules" aria-pressed="false">각도 룰</button>
       <button type="button" data-pane="rig" aria-pressed="false">뼈대</button>
       <div class="group">의상별 조정</div>
-      <button type="button" data-pane="outfit" aria-pressed="false">입은 옷</button>
-      <button type="button" data-pane="parts" aria-pressed="false">조각</button>
+      <button type="button" data-pane="outfit" aria-pressed="false">의상 맞춤</button>
+      <button type="button" data-pane="parts" aria-pressed="false">조각 수정</button>
       <div class="group">점검</div>
       <button type="button" data-pane="gaps" aria-pressed="false">관절 어긋남</button>
       <div class="group">반영</div>
@@ -199,15 +201,18 @@
         <label class="c"><input id="useOffsets" type="checkbox" checked> 관절 오프셋 포함 (디자이너가 옮긴 만큼)</label>
         <label class="c"><input id="showBones" type="checkbox"> 뼈대·관절 표시</label>
         <label class="c"><input id="ghost" type="checkbox"> 포즈를 고르면 원본 동작 파일을 겹쳐 보기 (반투명)</label></section>
-      <section data-pane="outfit" hidden><h3>입은 옷</h3>
-        <label class="c">상의 <select id="outfitV2"></select>
-          색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
+      <section data-pane="outfit" hidden><h3>의상 맞춤</h3>
+        <p class="note" id="wornNow" style="margin:0 0 8px"></p>
+        <select id="outfitV2" hidden></select><select id="outfitV2Bottom" hidden></select>
+        <label class="c">상의 색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
           <option value="#E0483E">빨강</option><option value="#3E9E5A">초록</option><option value="#F2C230">노랑</option>
           <option value="#2E2E2E">검정</option></select></label>
-        <label class="c">하의 <select id="outfitV2Bottom"></select>
-          엉덩이 폭 <select id="hipMode"><option value="">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
+        <label class="c">엉덩이 폭 <select id="hipMode"><option value="">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
           <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select>
-          <span id="hipSaved" style="color:#888;font-size:12px"></span></label></section>
+          <span id="hipSaved" style="color:#888;font-size:12px"></span></label>
+        <label class="c" title="상의 밑단이 하의와 만나는 높이에서, 밑단 양옆을 그 높이의 하의 폭에 맞춥니다(겨드랑이 아래부터 서서히)"><input id="fitHemWidth" type="checkbox"> 상의 밑단 폭을 하의에 맞춤</label>
+        <label class="c" title="상의 밑단이 하의 허리선에 닿게 겨드랑이 아래를 줄이거나 늘립니다(바지에 넣어 입은 것처럼 허리에서 끝남)"><input id="fitTuck" type="checkbox"> 상의 길이를 하의 허리에 맞춤 (넣어 입기)</label>
+        <p class="note" id="fitNote" style="margin:4px 0 0"></p></section>
       <section data-pane="parts" id="paneParts" hidden></section>
       <section data-pane="reflect" hidden><h3>다시 만들 것</h3><div id="reflectPane"></div></section>
       <section data-pane="gaps" hidden><h3>동작별 관절 어긋남 (오프셋 크기, px)</h3><div id="gaps"></div></section>
@@ -1166,8 +1171,11 @@ function v2Thigh(W, L, key, sd) {
   return cutRings(L["raw:" + key], -1e9, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
     "M" + r.map((q) => move(q, sd, key.includes("calf")).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("");
 }
-function v2Placed(item) {
+// each top's placing per bone (the studio's drawing -> the world at rest), kept for the conversion check (convert_poses.js)
+const V2_PLACE_OF = {};
+function v2Placed(item, warp = null) {
   const W = worlds(down, true), out = {};
+  const torsoD = (d) => (warp ? warpD(d, warp.at) : d);  // (the top fitted to the bottom: its torso's pieces warped, topWarp)
   const at = (b) => apply(W[b], RIG.pivots[b]);
   const place = { torso: [1, 0, 0, 1, 0, 0] };
   const lin = (m, [x, y]) => [m[0] * x + m[2] * y, m[1] * x + m[3] * y];
@@ -1202,7 +1210,8 @@ function v2Placed(item) {
         ({ u0: apply(mu, e0), u1: apply(mu, eUp), f0: apply(mf, e0), f1: apply(mf, eDown) })) };
     }
   }
-  for (const p of item.pieces) {
+  for (const p0 of item.pieces) {
+    const p = p0.bone === "torso" && warp ? { ...p0, d: torsoD(p0.d) } : p0;
     const m = mul(inv(W[p.bone]), place[(p.capPast ? "cap" : "") + p.bone]);
     const paint = ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("");
     const key = p.frontLine ? "line:" + p.bone : p.bone;  // a forearm's outline: drawn only when it comes in front
@@ -1217,9 +1226,10 @@ function v2Placed(item) {
   }
   // the torso's side outlines' strips, laid as its pieces (rigSvg: an outline shows only over the arms)
   if ((item.outlineStrips || []).length) {
-    out.outlineStrips = item.outlineStrips.join("");
+    out.outlineStrips = item.outlineStrips.map(torsoD).join("");
     out.outlineM = `matrix(${mul(inv(W.torso), place.torso).map(f6).join(" ")})`;
   }
+  V2_PLACE_OF[item.id] = place;
   return out;
 }
 // 조각 고치기 (parts_edit.js): a piece of a converted outfit replaced by the designer's (points moved, or an SVG put in
@@ -1288,6 +1298,61 @@ function replacePieces(id) {
 // the worn top's hem meets them (hipFit)
 const HIP_WIDTHS = /*HIP_WIDTHS*/null;
 let hipModes = { ...(HIP_WIDTHS || {}) }, hipSaving = false;
+// 입은 옷's top fitted to the bottom (kept in this browser): 밑단 폭 — the hem's sides, where they meet the bottom, as
+// wide as the bottom there (from the armpit down, eased); 넣어 입기 — the top below the armpit shortened or lengthened
+// so its lowest point lies on the bottom's waist (TUCK_OVER over it: the top is drawn over the bottom, no gap shows).
+// Only the torso's pieces are warped (in the rest's coordinates, as they are drawn); the arms are as they are.
+const TOP_FIT_KEY = "pose-rig-lab.topFit";
+const TUCK_OVER = 1.0;  // lab: the tucked hem this far below the waist's top
+let topFit = (() => { try { return { width: false, tuck: false, ...JSON.parse(localStorage.getItem(TOP_FIT_KEY) || "{}") }; } catch { return { width: false, tuck: false }; } })();
+// path data in absolute M L C Q Z (the converter's and the 조각 card's) with each point moved by f; other data as it is
+function warpD(d, f) {
+  if (/[HVSTAhvstaqlcmz]/.test(d.replace(/e-?\d/g, ""))) return d;
+  return d.replace(/([MLCQ])([^MLCQZ]*)/g, (all, c, nums) => {
+    const v = nums.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [], out = [];
+    for (let i = 0; i + 1 < v.length; i += 2) { const [x, y] = f([+v[i], +v[i + 1]]); out.push(`${+x.toFixed(3)} ${+y.toFixed(3)}`); }
+    return c + out.join(" ");
+  });
+}
+const lowestY = (d) => { let lo = -Infinity; const v = d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [];
+  for (let i = 1; i < v.length; i += 2) lo = Math.max(lo, +v[i]); return lo; };
+// the warp for the top and bottom worn ({at: point -> point, hem: the hem's side corner as fitted, key}), or null
+function topWarp() {
+  if (!topFit.width && !topFit.tuck) return null;
+  const tid = $("outfitV2") && $("outfitV2").value, bid = $("outfitV2Bottom") && $("outfitV2Bottom").value;
+  const top = tid && (PARTS_V2 || []).find((it) => it.id === tid), bot = bid && (PARTS_V2 || []).find((it) => it.id === bid);
+  const rows = bot && bot.pelvisRows;
+  if (!top || !rows || !rows.length || !top.joints) return null;
+  const cx = RIG.pivots.torso[0], waist = rows[0][0];
+  const y0 = Math.max(top.joints.L.shoulder[1], top.joints.R.shoulder[1]);  // the armpit: above it, the top as drawn
+  let k = 1;
+  if (topFit.tuck) {
+    const low = Math.max(...top.pieces.filter((p) => p.bone === "torso").map((p) => lowestY(p.d)));
+    if (low > y0 + 1 && waist + TUCK_OVER > y0 + 1) k = (waist + TUCK_OVER - y0) / (low - y0);
+  }
+  const yAt = (y) => (y <= y0 ? y : y0 + (y - y0) * k);
+  const hem0 = top.hemSide;
+  let hem = hem0 && [yAt(hem0[0]), hem0[1], hem0[2]], side = null;
+  if (topFit.width && hem) {
+    // where the hem meets the bottom: tucked, at its waist at least; else only a hem over the bottom's hips
+    const y = topFit.tuck ? Math.max(hem[0], waist) : hem[0];
+    if (y >= waist && y < (bot.crotch ?? Infinity)) {
+      const i = Math.max(1, rows.findIndex((r) => r[0] >= y)), a = rows[i - 1], b = rows[i] || a;
+      const t = b[0] > a[0] ? Math.min(1, Math.max(0, (y - a[0]) / (b[0] - a[0]))) : 0;
+      const x0 = a[1] + (b[1] - a[1]) * t, x1 = a[2] + (b[2] - a[2]) * t;
+      if (cx - hem[1] > 1e-6 && hem[2] - cx > 1e-6) side = { L: (cx - x0) / (cx - hem[1]), R: (x1 - cx) / (hem[2] - cx), y: hem[0] };
+    }
+  }
+  if (k === 1 && !side) return null;
+  const at = ([x, y]) => {
+    const y2 = yAt(y);
+    if (!side || side.y <= y0) return [x, y2];
+    const u = Math.min(1, Math.max(0, (y2 - y0) / (side.y - y0))), e = u * u * (3 - 2 * u);
+    return [cx + (x - cx) * (1 + ((x < cx ? side.L : side.R) - 1) * e), y2];
+  };
+  if (side) hem = [hem[0], ...[hem[1], hem[2]].map((x) => at([x, hem0[0]])[0])];
+  return { at, hem, k, side, key: `${tid}|${bid}|${k.toFixed(4)}|${side ? side.L.toFixed(4) + "," + side.R.toFixed(4) : ""}` };
+}
 // the bottom chosen and the skin legs under it, or null for the sample's trousers
 function bottomV2() {
   const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
@@ -1295,7 +1360,7 @@ function bottomV2() {
   const mode = hipModes[id] || "", sfx = mode === "half" || mode === "orig" ? "#" + mode : "";
   const bottom = LEGS_PLACED[id + sfx] || LEGS_PLACED[id];
   const top = $("outfitV2").value && (PARTS_V2 || []).find((it) => it.id === $("outfitV2").value);
-  const fit = mode === "match" && top ? hipFit(top.hemSide, (PARTS_V2.find((it) => it.id === id) || {}).pelvisRows, bottom.crotch) : null;
+  const fit = mode === "match" && top ? hipFit(topWarp()?.hem || top.hemSide, (PARTS_V2.find((it) => it.id === id) || {}).pelvisRows, bottom.crotch) : null;
   return { bottom: fit ? { ...bottom, fit } : bottom, skin: LEGS_PLACED["base/legs" + sfx] || LEGS_PLACED["base/legs"] || {} };
 }
 // where the top's hem's side corner (at rest) is over the bottom's pelvis and the pelvis there is wider than the hem:
@@ -1313,10 +1378,12 @@ let v2Cache = null;
 function outfitV2() {
   const id = $("outfitV2") && $("outfitV2").value, color = $("outfitColor") && $("outfitColor").value;
   if (!id || !V2_PLACED[id]) return null;
-  if (v2Cache && v2Cache.id === id && v2Cache.color === color) return v2Cache.v;
-  const v = Object.fromEntries(Object.entries(V2_PLACED[id]).map(([b, m]) => [b,
+  const warp = topWarp(), fit = warp ? warp.key : "";
+  if (v2Cache && v2Cache.id === id && v2Cache.color === color && v2Cache.fit === fit) return v2Cache.v;
+  const placed = warp ? v2Placed(PARTS_V2.find((it) => it.id === id), warp) : V2_PLACED[id];
+  const v = Object.fromEntries(Object.entries(placed).map(([b, m]) => [b,
     color && typeof m === "string" ? m.replace(/ fill="[^"]*"([^>]*data-color=)/g, ` fill="${color}"$1`) : m]));
-  v2Cache = { id, color, v };
+  v2Cache = { id, color, fit, v };
   return v;
 }
 if ($("outfitV2")) {
@@ -1342,7 +1409,13 @@ if ($("outfitV2")) {
       if (!playing) draw();
     })
     .catch(() => { $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
-  for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom", "hipMode"]) $(id).addEventListener("input", () => { if (!playing) draw(); });
+  for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom", "hipMode"]) $(id).addEventListener("input", () => { wornText(); if (!playing) draw(); });
+  $("fitHemWidth").checked = !!topFit.width; $("fitTuck").checked = !!topFit.tuck;
+  for (const [el, k] of [["fitHemWidth", "width"], ["fitTuck", "tuck"]]) $(el).addEventListener("input", () => {
+    topFit[k] = $(el).checked;
+    try { localStorage.setItem(TOP_FIT_KEY, JSON.stringify(topFit)); } catch {}
+    wornText(); if (!playing) draw();
+  });
 }
 // poses made with the rig (no designer file): arms crossed. The upper arms stay by the body and the forearms lie
 // level below the chest so the hands pass the middle (folded more than ~140° the hands only rise to the chest);
@@ -2025,8 +2098,19 @@ function wearAvatar() {
   }
   $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("hipMode").value = hipModes[bottom] || "";
   $("avatarNote").textContent = notes.join(" "); $("avatarNote").hidden = !notes.length;
-  v2Cache = null;
+  v2Cache = null; wornText();
   if (!playing) draw();
+}
+// 입은 옷: what is worn (chosen in the studio's 편집 → 의상 → 상의 · 하의, where v2 is marked; 샘플 의상 at the top), and
+// what the top's fit did
+function wornText() {
+  if (!$("wornNow")) return;
+  const t = $("outfitV2").value, b = $("outfitV2Bottom").value;
+  $("wornNow").textContent = `상의 ${t ? t.replace(/^top\//, "") + " (v2)" : "샘플 셔츠"} · 하의 ${b ? b.replace(/^bottom\//, "") + " (v2)" : "샘플 바지"}. ` +
+    "옷은 스튜디오 편집 → 의상 → 상의·하의에서 v2 표시가 있는 옷을 고르고, 샘플로 보려면 위의 「샘플 의상」을 누릅니다.";
+  const w = topWarp(), on = topFit.width || topFit.tuck;
+  $("fitNote").textContent = !on ? "" : !t || !b ? "상의·하의가 모두 v2일 때 맞춥니다." : !w ? "맞출 곳이 없습니다(밑단이 하의와 만나지 않음)." :
+    [w.k !== 1 ? `길이 ${w.k < 1 ? "줄임" : "늘림"} ×${w.k.toFixed(2)}` : "", w.side ? `밑단 폭 왼쪽 ×${w.side.L.toFixed(2)} · 오른쪽 ×${w.side.R.toFixed(2)}` : ""].filter(Boolean).join(" · ");
 }
 let sampleOn = (() => { try { return localStorage.getItem(SAMPLE_KEY) === "1"; } catch { return false; } })();
 $("avatarTarget").querySelectorAll("button").forEach((b) => b.onclick = () => {

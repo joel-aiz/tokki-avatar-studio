@@ -269,6 +269,8 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["making"] == {"ring": True, "layers": 1, "bigger": True}, out["making"]  # (its one layer, not the avatar's)
     # a hair that bends has the 「모션」 badge an accessory that moves has, in 편집 and in 헤어; one too short to bend none
     assert out["editBadges"] == {"hair017": "모션", "hair005": None}, out["editBadges"]
+    assert out["versions"] == {"top001": "v2", "top002": "v1", "bottom002": "v2", "bottom003": "v1"}, out["versions"]
+    assert out["hairPrice"]["hair017"] not in ("v1", "v2", None), out["hairPrice"]
     assert out["hairList"] == {"badges": {"hair017": "모션", "hair005": None},
                                "filter": ["전체", "모션 있음", "모션 없음"]}, out["hairList"]
     # 헤어: a hair picked, its bar saying what it does, 수정 opening it on the avatar with a motion to preview it in
@@ -307,9 +309,9 @@ def every_tab_opens(server):
     # 파츠 시스템 in the header: 리깅 shows 파츠 v1 (the rig) or 파츠 v2 (the 리깅 테스트, its page in a frame); with v2 the
     # motion tab says it shows v1 alone and its '+' card is shut; the pick kept over a reload
     rig = shown["rig"]
-    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "button": "파츠 v1 ▾", "open": False, "note": "", "plus": False}, rig
+    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "button": "파츠 v1", "open": False, "note": "", "plus": False}, rig
     assert rig["v2"]["panels"] == ["panel-rigtest"] and rig["v2"]["tab"] == "rig" and rig["v2"]["pressed"] == ["v2"], rig
-    assert rig["v2"]["button"] == "파츠 v2 ▾" and rig["v2"]["open"] is False, rig
+    assert rig["v2"]["button"] == "파츠 v2" and rig["v2"]["open"] is False, rig
     # the preview the same in both (파츠 v1's column), 크게 보기 480px in both
     sizes = rig["sizes"]
     assert sizes["v1"] == sizes["v2"] and sizes["v1Zoom"][1] == sizes["v2Zoom"][1] == 480, sizes
