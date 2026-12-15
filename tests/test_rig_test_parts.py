@@ -144,3 +144,43 @@ def test_the_page_plays_as_the_studios_rig_tab():
     assert wear["edit"]["top"] == "top/top001" and wear["edit"]["bottom"] == "" and "bottom999" in wear["edit"]["note"], wear
     assert wear["sample"] == {"top": "", "bottom": "", "shut": True, "note": "", "on": True}, wear
     assert wear["back"] == wear["edit"], wear
+
+
+def test_the_rules_are_checked_saved_and_taken_away(server, tmp_path, monkeypatch):  # noqa: F811
+    """PUT / GET /api/rig-test/rules: the 리깅 테스트's 각도 룰 (degrees from the rest pose) checked, written whole, and
+    taken away with null; another site's page cannot write them."""
+    monkeypatch.setattr(studio_server, "JOINT_RULES_V2", tmp_path / "joint_rules_v2.json")
+    assert _raw(server, "GET", "/api/rig-test/rules") == (200, {"saved": None, "canSave": True})
+    body = json.dumps({"rules": {"upperR": [-30, 0.3], "foreL": [-180, 180]}}).encode()
+    assert _raw(server, "PUT", "/api/rig-test/rules", body, {"Content-Type": "application/json",
+                                                             "Origin": "http://evil.example"})[0] == 403
+    assert not (tmp_path / "joint_rules_v2.json").exists()
+    assert _raw(server, "PUT", "/api/rig-test/rules", body, {"Content-Type": "application/json"}) == \
+        (200, {"saved": {"foreL": [-180.0, 180.0], "upperR": [-30.0, 0.5]}})  # (the bones' order, half degrees)
+    assert json.loads((tmp_path / "joint_rules_v2.json").read_text()) == {"foreL": [-180.0, 180.0], "upperR": [-30.0, 0.5]}
+    for bad in ({"rules": {"pelvis": [0, 1]}}, {"rules": {"upperR": [5, -5]}}, {"rules": {"upperR": [0, 200]}},
+                {"rules": {"upperR": [0, True]}}, {"rules": {"upperR": "0,1"}}, {"nope": 1}):
+        assert _raw(server, "PUT", "/api/rig-test/rules", json.dumps(bad).encode(),
+                    {"Content-Type": "application/json"})[0] == 400, bad
+    assert _raw(server, "PUT", "/api/rig-test/rules", b'{"rules": null}', {"Content-Type": "application/json"}) == \
+        (200, {"saved": None})
+    assert not (tmp_path / "joint_rules_v2.json").exists()
+
+
+def test_the_page_previews_the_rules_and_draws_within_the_saved(server, tmp_path, monkeypatch):  # noqa: F811
+    """각도 룰's pane: the rules start where nothing is cut; the right upper arm narrowed to 0° names what it cuts and
+    ends 관절 각도's slider there, 저장된 값으로 takes it back; saved, a reload draws every pose within it."""
+    monkeypatch.setattr(studio_server, "JOINT_RULES_V2", tmp_path / "joint_rules_v2.json")
+    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_rules.js"), f"{server.base}/rig_test/index.html"],
+                          check=True, capture_output=True, text=True, cwd=ROOT)
+    got = json.loads(done.stdout)
+    assert got["errors"] == [], got
+    out = got["out"]
+    assert out["first"]["rows"] == 10 and out["first"]["inside"] and out["first"]["saved"] == "저장된 값 없음", out
+    assert out["first"]["sliderMax"] == "180" and not out["first"]["save"], out  # (none saved: the joints free)
+    assert out["narrowed"]["cut"] > 0 and out["narrowed"]["upperR"].endswith("~ 0°") and out["narrowed"]["sliderMax"] == "0", out
+    assert out["narrowed"]["back"] and out["narrowed"]["save"], out
+    assert out["back"]["inside"] and out["back"]["sliderMax"] == "180" and not out["back"]["back"], out
+    assert out["saving"] == "저장됨" and json.loads((tmp_path / "joint_rules_v2.json").read_text())["upperR"][1] == 0, out
+    assert out["reloaded"]["saved"].endswith("~ 0°") and out["reloaded"]["sliderMax"] == "0" and out["drawn"] <= 0, out
+

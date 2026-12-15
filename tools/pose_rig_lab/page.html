@@ -74,6 +74,15 @@
   .lab-pane > section[hidden] { display: none; }
   .lab-pane h3 { margin: 2px 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
   .lab-pane .card { box-shadow: none; padding: 0; max-width: none !important; }
+  .warn-box { background: #fff7e6; border: 1px solid #f3d9a4; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; color: #6b4e16; margin: 0 0 10px; }
+  table.rules { border-collapse: collapse; font-size: 13px; }
+  table.rules th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 12px 4px 0; white-space: nowrap; }
+  table.rules td { padding: 4px 10px 4px 0; }
+  table.rules input[type="range"] { width: 150px; accent-color: var(--accent); }
+  table.rules output { font-variant-numeric: tabular-nums; min-width: 92px; display: inline-block; }
+  table.rules .saved { color: var(--muted); font-size: 12px; }
+  .rules-over { font-size: 12.5px; margin: 10px 0 0; padding-left: 18px; }
+  .rules-acts { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
   .sliders { display: flex; flex-direction: column; gap: 10px; }
   .sliders fieldset { border: 1px solid #e3e3e0; border-radius: 8px; padding: 6px 10px 8px; margin: 0; }
   .sliders legend { font-size: 12px; font-weight: 600; color: #555; padding: 0 4px; }
@@ -143,6 +152,7 @@
       <button type="button" data-pane="motion" aria-pressed="false">모션</button>
       <button type="button" data-pane="angles" aria-pressed="false">관절 각도</button>
       <div class="group">공통 규칙</div>
+      <button type="button" data-pane="rules" aria-pressed="false">각도 룰</button>
       <button type="button" data-pane="rig" aria-pressed="false">뼈대</button>
       <div class="group">의상별 조정</div>
       <button type="button" data-pane="outfit" aria-pressed="false">입은 옷</button>
@@ -157,6 +167,7 @@
       <section data-pane="angles" hidden><h3>관절 각도</h3>
         <div class="sliders" id="sliders"></div>
         <p class="note" style="margin:8px 0 0">각도는 부모 뼈에 대한 회전(도, + 는 시계 방향)입니다. 팔·다리는 화면에 보이는 쪽에 맞춰 왼쪽·오른쪽 열에 놓았습니다.</p></section>
+      <section data-pane="rules" hidden><h3>각도 룰</h3><div id="rulesPane"></div></section>
       <section data-pane="rig" hidden><h3>뼈대</h3>
         <p class="note" style="margin:0 0 8px">
           베이직.svg의 파츠에 뼈대를 잡고, 동작 SVG 6개를 그 뼈대의 관절 각도로 다시 만듭니다. 동작 파일의 파츠는 모두 베이직 파츠를 돌리고
@@ -231,6 +242,31 @@ const BONES = Object.keys(RIG.bones);
 const LABEL = { pelvis: "골반(전체)", torso: "몸통", head: "머리", upperL: "위팔 L", foreL: "아래팔 L", upperR: "위팔 R",
   foreR: "아래팔 R", thighL: "허벅지 L", calfL: "종아리 L", thighR: "허벅지 R", calfR: "종아리 R" };
 const POSES = { ...RIG.poses }, POSE_NAMES = Object.keys(POSES);
+// ---- 각도 룰 (② 공통 규칙): each joint's range, [lo, hi] degrees turned from the rest pose (기본 대기: a forearm's
+// angle from its parent crosses ±180°, its turn from rest does not). Saved (joint_rules_v2.json, the
+// studio's PUT /api/rig-test/rules) every drawing keeps within it; none saved, the joints are free. The pane previews
+// rules before they are saved (`rules`), back to the saved (`rulesSaved`) with 저장된 값으로.
+const JOINT_RULES_V2 = /*JOINT_RULES_V2*/null;
+const RULE_BONES = ["torso", "head", "upperL", "foreL", "upperR", "foreR", "thighL", "calfL", "thighR", "calfR"];
+const normAng = (a) => ((a + 180) % 360 + 360) % 360 - 180;
+function cleanRules(r) {
+  if (!r || typeof r !== "object") return null;
+  const out = {};
+  for (const b of RULE_BONES) {
+    const v = r[b];
+    if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && -180 <= v[0] && v[0] <= v[1] && v[1] <= 180) out[b] = [v[0], v[1]];
+  }
+  return Object.keys(out).length ? out : null;
+}
+const REST_ANG = POSES[POSE_NAMES[0]].angles || {};
+const fromRest = (b, a) => normAng(a - (REST_ANG[b] || 0));
+let rulesSaved = cleanRules(JOINT_RULES_V2), rules = rulesSaved && structuredClone(rulesSaved), rulesCanSave = false;
+function ruled(st) {
+  if (!rules || !st.angles) return st;
+  const angles = { ...st.angles };
+  for (const [b, [lo, hi]] of Object.entries(rules)) if (b in angles) angles[b] = (REST_ANG[b] || 0) + Math.max(lo, Math.min(hi, fromRest(b, angles[b])));
+  return { ...st, angles };
+}
 // the designer's files (the rig's own poses, added below, have no original to overlay)
 const DESIGN_POSES = POSE_NAMES.slice();
 // element id -> bone
@@ -344,6 +380,7 @@ function elbowFillet(W, edges) {
 }
 
 function rigSvg(st) {
+  st = ruled(st);  // (the 각도 룰: every drawing, the poses, the motions, the grid, within the joints' ranges)
   const W = worlds(st, $("useOffsets").checked);
   const FM = st.face ? faceMarkup(st.face) : null;
   let s = "";
@@ -1794,6 +1831,97 @@ function drawMotionBtns() {
   $("motionBtns").querySelectorAll("button").forEach((b) => b.onclick = () => play(b.dataset.m));
 }
 drawPoseBtns(); drawMotionBtns(); toSliders(); draw(); drawPlayer();
+
+// 각도 룰's pane. Where each pose and motion takes each joint (`reach`, read once: every motion's every frame), so the
+// rules start where nothing drawn is cut (each joint's widest, out to 5°) and the pane names what a rule cuts
+let reachCache = null;
+function reach() {
+  if (reachCache) return reachCache;
+  const out = {}, take = (name, st) => {
+    const r = out[name] || (out[name] = {});
+    for (const b of RULE_BONES) {
+      if (!st.angles || !(b in st.angles)) continue;
+      const a = fromRest(b, st.angles[b]), m = r[b];
+      r[b] = m ? [Math.min(m[0], a), Math.max(m[1], a)] : [a, a];
+    }
+  };
+  for (const n of POSE_NAMES) take(`포즈 ${n}`, POSES[n]);
+  for (const m of Object.values(MOTIONS)) for (let f = 0, end = motionEnd(m); f <= end; f++) take(`모션 ${m.label}`, motionAt(m, f));
+  return (reachCache = out);
+}
+function widest() {
+  const w = {};
+  for (const r of Object.values(reach())) for (const [b, [lo, hi]] of Object.entries(r))
+    w[b] = w[b] ? [Math.min(w[b][0], lo), Math.max(w[b][1], hi)] : [lo, hi];
+  return Object.fromEntries(RULE_BONES.map((b) => [b, w[b] ? [Math.floor(w[b][0] / 5) * 5, Math.ceil(w[b][1] / 5) * 5] : [-180, 180]]));
+}
+// what the rules cut: [name, bone, degrees past], the most first
+function rulesCut(r) {
+  const cut = [];
+  for (const [name, bones] of Object.entries(reach())) for (const [b, [lo, hi]] of Object.entries(bones)) {
+    if (!r[b]) continue;
+    const past = Math.max(r[b][0] - lo, hi - r[b][1]);
+    if (past > 0.25) cut.push([name, b, past]);
+  }
+  return cut.sort((a, b) => b[2] - a[2]);
+}
+const rulesChanged = () => JSON.stringify(rules) !== JSON.stringify(rulesSaved);
+function sliderRanges() {  // (관절 각도's sliders end where the rules do)
+  for (const b of RULE_BONES) {
+    const el = $("s_" + b), [lo, hi] = rules?.[b] || [-180, 180], rest = rules?.[b] ? REST_ANG[b] || 0 : 0;
+    el.min = String(rest + lo); el.max = String(rest + hi);
+  }
+}
+function drawRules() {
+  const r = rules || widest(), cut = rulesCut(r), deg = (v) => `${v}°`;
+  const row = (b) => `<tr><th>${LABEL[b]}</th>
+    <td><input type="range" min="-180" max="180" step="5" value="${r[b][0]}" data-rule="${b}" data-end="0" aria-label="${LABEL[b]} 최소"></td>
+    <td><input type="range" min="-180" max="180" step="5" value="${r[b][1]}" data-rule="${b}" data-end="1" aria-label="${LABEL[b]} 최대"></td>
+    <td><output>${deg(r[b][0])} ~ ${deg(r[b][1])}</output></td>
+    <td class="saved">${rulesSaved?.[b] ? `저장된 값 ${deg(rulesSaved[b][0])} ~ ${deg(rulesSaved[b][1])}` : "저장된 값 없음"}</td></tr>`;
+  $("rulesPane").innerHTML = `<p class="warn-box">${rules && rulesChanged() ? "저장하기 전에는 미리보기입니다. " : ""}각도는 기본 자세(${POSE_NAMES[0]})에서 돌린 양(도, + 는 시계 방향)입니다.
+      ${rulesSaved ? "" : "저장된 룰이 없어 지금은 모든 관절이 자유롭게 돕니다. 처음 값은 지금 포즈·모션이 쓰는 가장 넓은 범위(5° 단위)입니다. "}
+      저장하면 <code>tools/pose_rig_lab/joint_rules_v2.json</code>에 쓰고, 모든 포즈·모션·모아보기가 이 범위로 그려집니다. v2 모션·엔진은 이식할 때 이 파일을 읽습니다.
+      ${rulesCanSave ? "" : "스튜디오 서버에서 열어야 저장합니다(앱은 보기만)."}</p>
+    <table class="rules">${RULE_BONES.map(row).join("")}</table>
+    ${cut.length ? `<p style="margin:10px 0 0;font-size:13px"><b>범위를 넘어 잘리는 것 ${cut.length}개</b></p>
+      <ul class="rules-over">${cut.slice(0, 12).map(([n, b, p]) => `<li>${n} · ${LABEL[b]} ${p.toFixed(1)}° 넘음</li>`).join("")}${cut.length > 12 ? `<li>…</li>` : ""}</ul>`
+      : `<p class="note" style="margin:10px 0 0">지금 포즈·모션은 모두 범위 안입니다.</p>`}
+    <div class="rules-acts">
+      <button type="button" id="rulesBack" ${rulesChanged() ? "" : "disabled"} title="저장된 값으로 되돌립니다">저장된 값으로</button>
+      <button type="button" class="primary" id="rulesSave" ${rulesChanged() && rules && rulesCanSave ? "" : "disabled"}>저장</button>
+      <span class="note" id="rulesSaved" style="margin:0"></span></div>`;
+  $("rulesPane").querySelectorAll("input[data-rule]").forEach((el) => el.oninput = () => {
+    const b = el.dataset.rule, end = Number(el.dataset.end), v = Number(el.value);
+    rules = rules || widest();
+    rules[b] = end ? [Math.min(rules[b][0], v), v] : [v, Math.max(rules[b][1], v)];
+    sliderRanges(); toSliders();
+    if (!playing) draw();
+    clearTimeout(drawRules.t); drawRules.t = setTimeout(drawRules, 120);  // (the list once the slider rests)
+  });
+  $("rulesBack").onclick = () => { rules = rulesSaved && structuredClone(rulesSaved); sliderRanges(); toSliders(); if (!playing) draw(); drawRules(); };
+  $("rulesSave").onclick = async () => {
+    $("rulesSave").disabled = true; $("rulesSaved").textContent = "저장 중…";
+    try {
+      const res = await fetch("/api/rig-test/rules", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rules }) });
+      const got = await res.json();
+      if (!res.ok) throw new Error(got.error || res.status);
+      rulesSaved = cleanRules(got.saved); rules = rulesSaved && structuredClone(rulesSaved);
+      drawRules(); $("rulesSaved").textContent = "저장됨";
+    } catch (e) { $("rulesSaved").textContent = "저장 못 함: " + e.message; $("rulesSave").disabled = false; }
+  };
+}
+document.querySelector('#labNav button[data-pane="rules"]').addEventListener("click", drawRules);
+
+sliderRanges(); toSliders();
+if (location.protocol !== "file:") {
+  fetch("/api/rig-test/rules").then((r) => r.ok ? r.json() : Promise.reject()).then((got) => {
+    rulesCanSave = !!got.canSave;
+    if (!rulesChanged()) { rulesSaved = cleanRules(got.saved); rules = rulesSaved && structuredClone(rulesSaved); }  // (the file now)
+    sliderRanges(); toSliders(); if (!playing) draw();
+    if (!$("rulesPane").closest("section").hidden) drawRules();
+  }).catch(() => {});
+}
 
 // 아바타 [편집 조합 | 샘플 의상]: 샘플 의상, the sample's shirt and trousers (the 옷 menu's picks shut); off, the top and bottom the studio's 편집
 // has on (the studio sends them: rig-test:avatar), each in its v2 conversion where there is one, the sample's where

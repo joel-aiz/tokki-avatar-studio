@@ -68,6 +68,11 @@ API (JSON)
                               409 meanwhile; run_part_check): the 조각 card's piece checked by Claude, its result
                               {"report": {verdict, summary, issues: [{severity, title, detail, fix}]}, "dropped", "usage"}
                               (pipeline/part_check.py). Not in the app
+  GET  /api/rig-test/rules    {"saved": {bone: [lo, hi]} | null, "canSave": bool}: the 리깅 테스트's 각도 룰 (파츠 v2's
+                              joints' ranges, degrees from the rest pose, tools/pose_rig_lab/joint_rules_v2.json; null:
+                              none saved, every joint free)
+  PUT  /api/rig-test/rules    {"rules": {bone: [lo, hi]} | null} -> written there (null or {} takes the file's rules away);
+                              the app: 404, another site's page: 403
   PUT  /api/rig-test/hips     {"item": "bottom/<id>", "mode": "" | "match" | "half" | "orig"} -> written to
                               tools/pose_rig_lab/hip_widths.json (git: the page is built from it, docs/parts-v2.md);
                               the app answers it as a left-out feature's (the file is in its bundle)
@@ -4455,6 +4460,56 @@ def save_hip_width(body):
     return saved
 
 
+# the 리깅 테스트's 각도 룰: each v2 joint's range, degrees turned from the rest pose (기본 대기), as the page saves it (② 공통 규칙). Read by
+# the page only, for now: the v2 port to the pipeline and the engine will read this file (docs/parts-v2.md)
+JOINT_RULES_V2 = ROOT / "tools" / "pose_rig_lab" / "joint_rules_v2.json"  # (the app only reads it, as HIP_WIDTHS)
+RULE_BONES_V2 = ("torso", "head", "upperL", "foreL", "upperR", "foreR", "thighL", "calfL", "thighR", "calfR")
+joint_rules_v2_lock = threading.Lock()
+
+
+def clean_joint_rules_v2(rules):
+    """{bone: [lo, hi]} of the v2 joints, degrees from the rest pose, checked (-180 ≤ lo ≤ hi ≤ 180, rounded to 0.5);
+    None or {} for none. ValueError with the reason."""
+    if rules is None or rules == {}:
+        return None
+    if not isinstance(rules, dict):
+        raise ValueError("rules: {뼈: [최소, 최대]}")
+    out = {}
+    for bone, r in rules.items():
+        if bone not in RULE_BONES_V2:
+            raise ValueError(f"모르는 관절: {str(bone)[:40]}")
+        if not (isinstance(r, list) and len(r) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in r)):
+            raise ValueError(f"{bone}: [최소, 최대] 숫자 둘")
+        lo, hi = (round(float(v) * 2) / 2 for v in r)
+        if not -180 <= lo <= hi <= 180:
+            raise ValueError(f"{bone}: -180 ≤ 최소 ≤ 최대 ≤ 180")
+        out[bone] = [lo, hi]
+    return {b: out[b] for b in RULE_BONES_V2 if b in out}
+
+
+def joint_rules_v2():
+    """GET /api/rig-test/rules: {bone: [lo, hi]} as saved, or None (no file, or not one)."""
+    try:
+        return clean_joint_rules_v2(json.loads(JOINT_RULES_V2.read_text()))
+    except (OSError, ValueError):
+        return None
+
+
+def save_joint_rules_v2(body):
+    """PUT /api/rig-test/rules {"rules"}: written (none: the file taken away) -> the rules now."""
+    if not isinstance(body, dict) or "rules" not in body:
+        raise ValueError("rules: {뼈: [최소, 최대]} 또는 null")
+    rules = clean_joint_rules_v2(body["rules"])
+    with joint_rules_v2_lock:
+        if rules is None:
+            JOINT_RULES_V2.unlink(missing_ok=True)
+        else:
+            tmp = JOINT_RULES_V2.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rules, ensure_ascii=False, indent=1) + "\n")
+            tmp.replace(JOINT_RULES_V2)
+    return rules
+
+
 PART_OVERRIDES = ROOT / "tools" / "pose_rig_lab" / "part_overrides.json"  # (the app only reads it, as HIP_WIDTHS)
 PART_ITEM = re.compile(r"(?:top|bottom|setup|base)/[A-Za-z0-9_]{1,40}")
 PART_D = re.compile(r"[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\- \n]{1,400000}")
@@ -5352,6 +5407,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"saved": hip_widths(), "canSave": not APP_MODE})
         if path == "/api/rig-test/parts":
             return self.send_json({"saved": part_overrides(), "canSave": not APP_MODE})
+        if path == "/api/rig-test/rules":
+            return self.send_json({"saved": joint_rules_v2(), "canSave": not APP_MODE})
         if path == "/api/rig/options":
             import rig_pose
             return self.send_json(rig_pose.options())
@@ -5651,6 +5708,19 @@ class Handler(SimpleHTTPRequestHandler):
                 if length <= 0 or length > MAX_BODY:
                     raise ValueError("body required")
                 return self.send_json(save_hip_width(json.loads(self.rfile.read(length))))
+            except (ValueError, TypeError) as e:
+                return self.send_refusal(e)
+        if path == "/api/rig-test/rules":  # (the 리깅 테스트's 각도 룰: a git file, as the hips)
+            if APP_MODE:
+                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
+            refused = self.foreign_origin()
+            if refused:
+                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                if length <= 0 or length > MAX_BODY:
+                    raise ValueError("body required")
+                return self.send_json({"saved": save_joint_rules_v2(json.loads(self.rfile.read(length)))})
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
         if path == "/api/rig-test/parts":  # (the 리깅 테스트's 조각 card: a git file, as the hips)
