@@ -307,8 +307,9 @@ def every_tab_opens(server):
     # 파츠 시스템 in the header: 리깅 shows 파츠 v1 (the rig) or 파츠 v2 (the 리깅 테스트, its page in a frame); with v2 the
     # motion tab says it shows v1 alone and its '+' card is shut; the pick kept over a reload
     rig = shown["rig"]
-    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "note": "", "plus": False}, rig
+    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "button": "파츠 v1 ▾", "open": False, "note": "", "plus": False}, rig
     assert rig["v2"]["panels"] == ["panel-rigtest"] and rig["v2"]["tab"] == "rig" and rig["v2"]["pressed"] == ["v2"], rig
+    assert rig["v2"]["button"] == "파츠 v2 ▾" and rig["v2"]["open"] is False, rig
     assert rig["v2"]["note"] == "" and rig["frame"] == "rig_test/index.html", rig  # (the rig tab makes no motion)
     assert rig["motionV2"]["plus"] is True and "파츠 v2" in rig["motionV2"]["note"] and "v1" in rig["motionV2"]["note"], rig
     lab = rig["labV2"]  # (모아보기 with v2: the v2 outfits in every pose of the 리깅 테스트)

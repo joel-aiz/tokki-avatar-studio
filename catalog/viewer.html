@@ -465,12 +465,18 @@
   #ask-yes-text { margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-line; }
   header .header-end { margin-left: auto; }
   header .header-actions { display: flex; gap: 10px; align-items: center; }
-  /* the header's buttons (카탈로그, ⚠, 작업 ▾, 설정): one size, centred on the title's line with the version text */
-  .catalog-menu > button, .work-menu > button, header .header-actions > button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
+  /* the header's buttons (카탈로그, ⚠, 파츠 ▾, 작업 ▾, 설정): one size, centred on the title's line with the version text */
+  .catalog-menu > button, .parts-menu > button, .work-menu > button, header .header-actions > button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
   /* the catalog menu beside the version (catalogs.js): its button, what it is doing, and the list it opens */
   .catalog-menu { position: relative; display: flex; gap: 8px; align-items: center; }
-  .parts-pick { display: flex; gap: 2px; margin-left: 8px; }
-  .parts-pick > button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
+  /* 파츠 ▾ (main.js setParts): beside the catalog menu, one check on the parts system picked */
+  .parts-menu { position: relative; display: flex; align-items: center; }
+  .parts-menu[hidden] { display: none; }
+  .parts-list { min-width: 260px; }
+  .parts-option { display: grid; grid-template-columns: 16px 1fr; column-gap: 6px; align-items: baseline; }
+  .parts-option .parts-check { visibility: hidden; color: var(--accent); font-weight: 700; }
+  .parts-option[aria-checked="true"] .parts-check { visibility: visible; }
+  .parts-option .catalog-when { grid-column: 2; }
   .card.new-motion.blocked { opacity: 0.45; cursor: not-allowed; }
   .catalog-status { color: var(--muted); font-size: 13px; }
   .catalog-status.bad { color: var(--danger); }
@@ -875,10 +881,14 @@
 <body>
 <header><h1>Avatar Studio</h1><span id="meta"></span>
   <div class="catalog-menu" id="catalog-menu"></div>
-  <!-- 파츠 시스템 (avatar.js partsSystem, main.js setParts): the parts the motions are made and kept with -->
-  <div class="chips parts-pick" id="parts-pick" role="group" aria-label="파츠 시스템" hidden>
-    <button type="button" data-parts="v1" title="지금 파이프라인·엔진이 쓰는 파츠: 모션을 만들고 고칩니다">파츠 v1</button>
-    <button type="button" data-parts="v2" title="v2로 바꾼 파츠: 리깅 탭에서 리깅 테스트를 봅니다. v2 모션은 아직 만들 수 없고, v1 모션·아이템은 보기만 합니다">파츠 v2</button>
+  <!-- 파츠 ▾ (avatar.js partsSystem, main.js setParts): the parts the motions are made and kept with, one checked -->
+  <!-- 파츠 ▾ (avatar.js partsSystem, main.js setParts): the parts the motions are made and kept with, one checked -->
+  <div class="parts-menu" id="parts-pick" hidden>
+    <button type="button" id="btn-parts-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="parts-list" title="모션을 만들고 보는 파츠 시스템">파츠 v1 ▾</button>
+    <div class="catalog-list parts-list" id="parts-list" role="menu" aria-label="파츠 시스템" hidden>
+      <button type="button" class="catalog-pick parts-option" role="menuitemradio" aria-checked="false" data-parts="v1"><span class="parts-check">✓</span><span>파츠 v1</span><span class="catalog-when">지금 파이프라인·엔진이 쓰는 파츠: 모션을 만들고 고칩니다</span></button>
+      <button type="button" class="catalog-pick parts-option" role="menuitemradio" aria-checked="false" data-parts="v2"><span class="parts-check">✓</span><span>파츠 v2</span><span class="catalog-when">리깅 탭에서 리깅 테스트를 봅니다. v2 모션은 아직 만들 수 없고, v1 모션·아이템은 보기만 합니다</span></button>
+    </div>
   </div>
   <div class="header-end header-actions">
     <!-- 작업 ▾ (work.js): the designer's work out to others (작업 내보내기) and in from them (작업 가져오기), the exports made -->

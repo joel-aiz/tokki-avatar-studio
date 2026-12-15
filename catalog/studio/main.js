@@ -30,7 +30,7 @@
   function setParts(next) {
     partsSystem = next === "v2" ? "v2" : "v1";
     try { localStorage.setItem(PARTS_KEY, partsSystem); } catch { /* (a private window: for this page only) */ }
-    document.querySelectorAll("#parts-pick button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.parts === partsSystem)));
+    renderPartsMenu();
     tabView.rig = partsSystem === "v2" ? "rigtest" : "rig";
     if (tabOf(mode) === "rig") setMode(tabView.rig);
     else renderPartsNote();
@@ -102,9 +102,24 @@
     setMode(tabView[b.dataset.mode] || b.dataset.mode);
   }; });
   document.querySelectorAll(".tab-view button").forEach((b) => { b.onclick = () => setMode(b.dataset.view); });
-  document.querySelectorAll("#parts-pick button").forEach((b) => { b.onclick = () => setParts(b.dataset.parts); });
+  // 파츠 ▾: the button names the parts system in use, its list checks it; a pick shuts the list
+  function renderPartsMenu() {
+    $("btn-parts-menu").textContent = `파츠 ${partsSystem} ▾`;
+    document.querySelectorAll("#parts-list .parts-option").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.parts === partsSystem)));
+  }
+  function partsMenuShow(open) {
+    $("parts-list").hidden = !open;
+    $("btn-parts-menu").setAttribute("aria-expanded", String(open));
+  }
+  $("btn-parts-menu").onclick = () => partsMenuShow($("parts-list").hidden);
+  document.querySelectorAll("#parts-list .parts-option").forEach((b) => { b.onclick = () => {
+    partsMenuShow(false);
+    if (b.dataset.parts !== partsSystem) setParts(b.dataset.parts);
+  }; });
+  document.addEventListener("click", (e) => { if (!$("parts-pick").contains(e.target)) partsMenuShow(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") partsMenuShow(false); });
   $("parts-pick").hidden = false;
-  document.querySelectorAll("#parts-pick button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.parts === partsSystem)));
+  renderPartsMenu();
 
   // ---------------------------------------------------------------- 모아보기
   // 파츠 v1: the avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a

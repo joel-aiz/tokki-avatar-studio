@@ -37,13 +37,16 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // 파츠 시스템 (the header): v1 at first; v2 shows the 리깅 tab's 리깅 테스트, says the motion tabs show v1 alone and
     // shuts their makes; kept over a reload; v1 again opens them
     const parts = () => page.evaluate(() => ({
-      pressed: [...document.querySelectorAll('#parts-pick button[aria-pressed="true"]')].map((b) => b.dataset.parts),
+      pressed: [...document.querySelectorAll('#parts-list .parts-option[aria-checked="true"]')].map((b) => b.dataset.parts),
+      button: document.querySelector('#btn-parts-menu').textContent,
+      open: !document.querySelector('#parts-list').hidden,
       note: document.querySelector('#parts-note').hidden ? '' : document.querySelector('#parts-note').textContent,
       plus: document.querySelector('#motion-cards .card.new-motion')?.classList.contains('blocked') ?? null }));
     await page.click('#modes button[data-mode="rig"]');
     await new Promise((r) => setTimeout(r, 400));
     const v1 = { ...(await shown()), ...(await parts()) };
-    await page.click('#parts-pick button[data-parts="v2"]');
+    await page.click('#btn-parts-menu');
+    await page.click('#parts-list .parts-option[data-parts="v2"]');
     await new Promise((r) => setTimeout(r, 400));
     const v2 = { ...(await shown()), ...(await parts()) };
     const frame = await page.$eval('#rigtest-frame', (f) => f.getAttribute('src'));
@@ -66,7 +69,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#modes button[data-mode="rig"]');
     await new Promise((r) => setTimeout(r, 400));
     const reloaded = { ...(await shown()), ...(await parts()) };
-    await page.click('#parts-pick button[data-parts="v1"]');
+    await page.click('#btn-parts-menu');
+    await page.click('#parts-list .parts-option[data-parts="v1"]');
     await new Promise((r) => setTimeout(r, 400));
     const backV1 = { ...(await shown()), ...(await parts()) };
     process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back },
