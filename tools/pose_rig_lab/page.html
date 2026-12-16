@@ -147,6 +147,7 @@
   body.grid-view > .lab-main { display: none; }
   #grid { display: none; }
   body.grid-view #grid { display: block; }
+  #gridRows [hidden] { display: none; }  /* (a chip turned off: its rows or cells hidden, not laid out again) */
   #grid .pick { margin: 0 0 10px; }
   #grid .pick b { display: inline-block; min-width: 40px; }
   #grid .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -2455,18 +2456,54 @@ function gridCell(outfit, pose) {
   $("outfitV2").value = outfit.top ? outfit.id : ""; $("outfitV2Bottom").value = outfit.top ? "" : outfit.id;
   try { return rigSvg(clone(POSES[pose])); } finally { $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; }
 }
+// Drawn a little at a time (GRID_SLICE ms, then the page is let go): all the outfits in every pose at once (67 × 10)
+// froze the page for seconds as it opened. Every row and cell is laid out once, empty, and filled top down; a chip
+// only shows or hides its rows or cells (laid out again, the cells' markup read again froze it as long). A cell is
+// drawn again only when what it is drawn from changed (its outfit's 엉덩이 폭, a skirt's ranges, the joints' ranges:
+// the page's second drawing, at load), and a hidden one once it shows
+const GRID_SLICE = 12;
+let gridRun = 0, gridCells = null;
+const gridKey = (o, n) => `${hipModes[o.id] || ""}|${JSON.stringify(itemRules[o.id] || null)}|${JSON.stringify(rules || null)}`;
+function gridHeight() {
+  if (parent !== window) parent.postMessage({ type: "joint-lab:height", height: document.documentElement.scrollHeight + 20 }, location.origin === "null" ? "*" : location.origin);
+}
 function drawGrid() {
   const chips = (kind, keys, label) => keys.map((k) => `<button type="button" data-${kind}="${k}" aria-pressed="${gridOn(kind, k)}">${label(k)}</button>`).join("");
   $("gridPoses").innerHTML = chips("pose", POSE_NAMES, (n) => n);
   $("gridOutfits").innerHTML = chips("outfit", gridOutfits.map((o) => o.id), (id) => id.split("/").pop());
   $("gridPoses").querySelectorAll("button").forEach((b) => b.onclick = () => gridToggle("pose", b.dataset.pose));
   $("gridOutfits").querySelectorAll("button").forEach((b) => b.onclick = () => gridToggle("outfit", b.dataset.outfit));
-  const poses = POSE_NAMES.filter((n) => gridOn("pose", n));
-  $("gridRows").innerHTML = gridOutfits.filter((o) => gridOn("outfit", o.id)).map((o) =>
-    `<div class="row card" data-row="${o.id}"><h3>${o.id} <span style="color:#888;font-weight:400">${o.top ? "상의" : "하의"}</span></h3>` +
-    `<div class="cells">${poses.map((n) => `<figure data-pose="${n}"><svg viewBox="0 0 200 280">${gridCell(o, n)}</svg>${n}</figure>`).join("")}</div></div>`).join("")
-    || `<p class="note">고른 옷이 없습니다.</p>`;
-  if (parent !== window) parent.postMessage({ type: "joint-lab:height", height: document.documentElement.scrollHeight + 20 }, location.origin === "null" ? "*" : location.origin);
+  if (!gridCells) {
+    $("gridRows").innerHTML = gridOutfits.map((o) =>
+      `<div class="row card" data-row="${o.id}"><h3>${o.id} <span style="color:#888;font-weight:400">${o.top ? "상의" : "하의"}</span></h3>` +
+      `<div class="cells">${POSE_NAMES.map((n) => `<figure data-pose="${n}"><svg viewBox="0 0 200 280"></svg>${n}</figure>`).join("")}</div></div>`).join("") +
+      `<p class="note" id="gridNone" hidden>고른 옷이 없습니다.</p>`;
+    gridCells = [...$("gridRows").querySelectorAll(".row")].map((row, k) => ({ row, outfit: gridOutfits[k],
+      cells: [...row.querySelectorAll("figure")].map((fig) => ({ fig, svg: fig.querySelector("svg"), pose: fig.dataset.pose, key: null })) }));
+  }
+  const todo = [];
+  for (const { row, outfit, cells } of gridCells) {
+    row.hidden = !gridOn("outfit", outfit.id);
+    for (const c of cells) {
+      c.fig.hidden = !gridOn("pose", c.pose);
+      if (!row.hidden && !c.fig.hidden && c.key !== gridKey(outfit, c.pose)) todo.push([outfit, c]);
+    }
+  }
+  $("gridNone").hidden = gridCells.some((g) => !g.row.hidden);
+  gridHeight();
+  const run = ++gridRun;
+  $("gridRows").dataset.done = todo.length ? "0" : "1";
+  let i = 0;
+  const step = () => {
+    if (run !== gridRun) return;  // (drawn again since: that drawing goes on)
+    const until = performance.now() + GRID_SLICE;
+    while (i < todo.length && performance.now() < until) {
+      const [o, c] = todo[i++];
+      c.svg.innerHTML = gridCell(o, c.pose); c.key = gridKey(o, c.pose);
+    }
+    if (i < todo.length) setTimeout(step, 0); else $("gridRows").dataset.done = "1";
+  };
+  if (todo.length) setTimeout(step, 0);
 }
 if (new URLSearchParams(location.search).get("view") === "grid") {
   document.body.classList.add("grid-view");
