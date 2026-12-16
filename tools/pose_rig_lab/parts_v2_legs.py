@@ -30,6 +30,7 @@ EDGE_ROWS = (0.5, 2.5)  # lab from the knee: the rows a leg's two edges are read
 # 1 and 6: the warped edges curve a little, and the round on lines read that far stood off them, kinks 3-6°)
 SKIN_UNDER = 5.0  # lab: the skin leg reaches this far up under the bottom's lowest point (it shows below the hem only;
 # up to the crotch, its top corner showed between the trousers' thighs)
+SEAM_WIDE = 1.0   # lab: a line across the middle this narrow (and longer down) is the seam between the legs, left out
 SEAM_NEAR = 0.6   # lab: the seam's half on a leg shows only this near the other leg (over the background, a dark rim)
 SHOE_IN = 2.0     # lab: the skin leg reaches this far into the lab's shoe
 HIP_ROUND = 0.6  # the hip's flare: 0 starts flat at the waist (a hip like a shoulder), 1 at once (pelvis_warp).
@@ -418,7 +419,9 @@ def convert(cat, head_box, slot, item, lab, mode=None):
                 pieces.append({"bone": bone, "d": part, **paint, **(extra or {})})
 
     for s, paint, r, cut in drawn:
-        if r == TORSO:
+        # (a line drawn on the pelvis down past the crotch, a stripe down the side (bottom007): on to the legs below it as
+        # the legs' lines go. On the pelvis whole, the pelvis's round bottom cut it off over the thighs)
+        if r == TORSO and (legs_only or skirt or cut == "piece" or s.bounds[3] <= yc):
             if legs_only:
                 continue
             pieces.append({"bone": "pelvis", "d": warp_path(s, warp), **paint, **({"base": True} if s is pelvis_base else {})})
@@ -427,7 +430,9 @@ def convert(cat, head_box, slot, item, lab, mode=None):
             # a line down between the legs (the seam, across the middle): a bottom's is left out (the designer's call,
             # 2026-12-15: the legs part there, and its stub over the crotch only marked the slot). Other lines (a
             # pocket's, bottom004) and the skin's: over the crotch with the pelvis, below it each half on its own leg
-            if not legs_only and not skirt and s.bounds[0] < cs < s.bounds[2]:
+            # (narrow and down: a line across the middle otherwise, a check's or a cuff's, is cut in two at the middle)
+            b_ = s.bounds
+            if not legs_only and not skirt and b_[0] < cs < b_[2] and b_[2] - b_[0] <= SEAM_WIDE < b_[3] - b_[1]:
                 continue
             up = pv.op(s, above(yc), I)
             if not empty(up) and not legs_only:
@@ -435,7 +440,9 @@ def convert(cat, head_box, slot, item, lab, mode=None):
             low = pv.op(s, below(yc), I)
             for sd, half in (("L", pv.op(low, left, I)), ("R", pv.op(low, left, D))):
                 if not empty(half):
-                    leg(sd, half, paint, {"seam": True})
+                    # (a bottom's lines are its pattern, each on its leg's whole: as the seam's halves they showed only
+                    # near the other leg, so a pocket's, a pleat's or a stripe down the leg was gone below the crotch)
+                    leg(sd, half, paint, {"seam": True} if legs_only else None)
             continue
         sd = "L" if r == LEG_L else "R"
         leg(sd, s, paint, {"base": True} if base.get(sd, (None,))[0] is s else None)
@@ -460,8 +467,8 @@ def convert(cat, head_box, slot, item, lab, mode=None):
                 # extension shows, and in the base's colour alone it was a band across the hip that cut the stripes
                 # (bottom024: each outer yellow stripe stopped under the waist and began again on the thigh)
                 for s_, paint_, r_, cut_ in drawn:
-                    if r_ == TORSO and cut_ == "piece" and s_ is not pelvis_base:
-                        over_ = pv.op(warp_path(s_, warp), ext, I)
+                    if r_ == TORSO and s_ is not pelvis_base:
+                        over_ = pv.op(warp_path(pv.op(s_, above(yc + 1), I), warp), ext, I)
                         if not empty(over_):
                             pieces.append({"bone": "thigh" + sd, "d": over_, **paint_, "ext": True})
     if not legs_only and not skirt:
