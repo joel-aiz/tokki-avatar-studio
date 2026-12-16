@@ -1173,15 +1173,18 @@ function skinUpper(W, sd, from) {
     `A${f3(k.half)} ${f3(k.half)} 0 0 0 ${pt([e[0] + n[0], e[1] + n[1]])}Z"/>`;
 }
 // the torso's hem band bent by weights (as the studio bends arms and legs), so the shirt runs on into the trousers
-// whatever the torso, the pelvis and the thighs do: above HEM_BAND px over the waist joint a point follows the torso;
-// down the band (smoothstep) it follows the pelvis more, to all of it at the hem, so the hem stays along the trousers'
-// waist when the torso leans (동작02·03·05); and the farther out, the more it follows its side's thigh (HEM_THIGH at the
-// side), so the side seam bends into the trousers' hip when a thigh turns (동작06) and the hem's sides rise along a
-// curve in a spread squat (동작04). Points are moved, not the whole piece: the band's lines and curves are cut into
-// HEM_STEP px pieces first, so a long side seam bends instead of tilting.
+// whatever the torso, the pelvis and the thighs do: above the side seams' tops a point follows the torso;
+// down the shirt from the seams' tops (v2Torso) it follows the pelvis more, evenly with its height, to all of it at the
+// hem, so the hem stays along the trousers' waist when the torso leans (동작02·03·05) and every line down the shirt
+// stays straight. Points are moved, not the whole piece: the band's lines and curves are cut into HEM_STEP px pieces
+// first. (Over the band alone, smoothstep, the fronts' edges and a zip bent in an S at the band's top: top011·013·018;
+// the side seams were straight only because they are cut on a line)
 // Tried and dropped: a lift by the thighs alone, the hem cut in strips turned or sheared (a V at the middle, wings past
-// the sides, a pointed hem); it also left the seam broken where the torso leans or a thigh turns a little.
-const HEM_BAND = 10, HEM_THIGH = 0.5, HEM_STEP = 0.5, HEM_EXT = 3, SEAM_EXT = 4, SEAM_RAMP = 3, SEAM_TOL = 0.3;
+// the sides, a pointed hem); it also left the seam broken where the torso leans or a thigh turns a little. And the
+// thighs' pull on the sides (HEM_THIGH 0.5 at the side: the side seams bent into the hips when a thigh turned, the hem's
+// sides rose in a spread squat): a shirt longer than the hips (top011) was pulled out of shape with its hem's corners
+// below the hips, its side flared out by a thigh turned a little (동작06) and its lower side pulled in (동작05)
+const HEM_BAND = 10, HEM_STEP = 0.5, HEM_EXT = 3, SEAM_EXT = 4, SEAM_RAMP = 3, SEAM_TOL = 0.3;
 const PROFILE_STEP = 0.01, PROFILE_TOL = 0.005;  // px: a side's drawn shape read down, and kept to this near (0.05: a round corner showed in straight pieces, 25° apart: the outline check, top016)
 // a polyline kept to the points it turns at: none dropped farther than tol px from the line through those kept around it
 function simplify(pts, tol) {
@@ -1326,31 +1329,27 @@ function v2Torso(st, W, markup) {
   if (["pelvis", "thighL", "thighR"].every((b) => W[b].every((v, k) => Math.abs(v - W.torso[k]) < 1e-6)))
     return `<g transform="matrix(${W.torso.map(f6).join(" ")})">${markup}</g>`;
   const { pieces, half, hem, ends, seams, profiles } = v2HemPieces(markup, top);
+  // from the seams' tops (the lower of the two, across the whole shirt) down to the hem a point goes over to the
+  // pelvis by a share growing evenly with its height, all the hem's own move at the hem: every line down the shirt
+  // stays straight (the side seams, the fronts' edges, a zip, the stripes' ends). The armpits' rounds stay with the
+  // torso. Under the hem (cut away) on with the pelvis
+  const [S0, S1] = seams.map(([u]) => u), Y0 = Math.max(S0[1], S1[1]);
   const move = ([x, y]) => {
-    if (y <= top) return apply(W.torso, [x, y]);
-    const t = Math.min(1, (y - top) / (hem - top)), down = t * t * (3 - 2 * t);
-    const h = Math.min(1, Math.abs(x - cx) / half), thigh = down * h * h * HEM_THIGH;
-    const a = apply(W.torso, [x, y]), b = apply(W.pelvis, [x, y]), c = apply(W[x < cx ? "thighL" : "thighR"], [x, y]);
-    // the thigh's pull, past the pelvis: up, down and outward, never inward (a spread thigh turns a point by its side
-    // up and in, about the hip below it, and pinched the shirt's sides over the trousers' waist: 동작04)
-    const out = x < cx ? -1 : 1, pull = [c[0] - b[0], c[1] - b[1]];
-    if (pull[0] * out < 0) pull[0] = 0;
-    return [0, 1].map((k) => a[k] * (1 - down) + b[k] * down + pull[k] * thigh);
+    if (y <= Y0 || hem <= top + 1) return apply(W.torso, [x, y]);
+    if (y >= hem) return apply(W.pelvis, [x, y]);
+    const u = (y - Y0) / (hem - Y0), a = apply(W.torso, [x, y]);
+    const h0 = apply(W.torso, [x, hem]), h1 = apply(W.pelvis, [x, hem]);
+    return [a[0] + u * (h1[0] - h0[0]), a[1] + u * (h1[1] - h0[1])];
   };
-  // the shirt's shape below the armpits, as drawn: each side seam one straight line from its top (with the torso) to
-  // the hem's corner, and the hem one curve through its two corners and its middle, the corners and the middle where
-  // the weights put them (the outline's own points, each moved by its own weights, bent the seams at the band's top and
-  // made the hem bumpy). Outside it the shirt is cut away; above the seams' tops, nothing is
+  // the shirt's shape below the armpits, as drawn: each side seam from its top (with the torso) to the hem's corner,
+  // and the hem one curve through its two corners and its middle, where the map puts them. Outside it the shirt is cut
+  // away; above the seams' tops, nothing is
   const [L, R] = ends.map(move), mid = move([cx, hem]), T = (q) => apply(W.torso, q);
   const [UL, UR] = seams.map(([u]) => u);
   const ctl = [0, 1].map((k) => 2 * mid[k] - (L[k] + R[k]) / 2), P = (q) => q.map(f3).join(" ");
-  // each side's drawn shape swung as one piece (turned and stretched) from its top, with the torso, to its corner
-  const swing = (pts, to) => { const u = pts[0], c = pts[pts.length - 1], U = T(u);
-    const d0 = [c[0] - u[0], c[1] - u[1]], d1 = [to[0] - U[0], to[1] - U[1]], n = d0[0] ** 2 + d0[1] ** 2 || 1;
-    const z = [(d1[0] * d0[0] + d1[1] * d0[1]) / n, (d1[1] * d0[0] - d1[0] * d0[1]) / n];
-    return pts.slice(1, -1).map(([x, y]) => { const v = [x - u[0], y - u[1]];
-      return [U[0] + z[0] * v[0] - z[1] * v[1], U[1] + z[1] * v[0] + z[0] * v[1]]; }); };
-  const sideL = swing(profiles[0], L).map((q) => `L${P(q)}`).join(""), sideR = swing(profiles[1], R).reverse().map((q) => `L${P(q)}`).join("");
+  // each side's drawn shape moved as the pieces are (the same map: the cut and the edges of the pieces it does not
+  // reach meet; swung as one piece from its top, a stripe's end stood 0.9px out past the side, top020)
+  const sideL = profiles[0].slice(1, -1).map((q) => `L${P(move(q))}`).join(""), sideR = profiles[1].slice(1, -1).map((q) => `L${P(move(q))}`).reverse().join("");
   const cut = `<clipPath id="v2-hemline"><path d="M${P(T([UL[0] - 1000, UL[1]]))}L${P(T(UL))}${sideL}L${P(L)}Q${P(ctl)} ${P(R)}` +
     `${sideR}L${P(T(UR))}L${P(T([UR[0] + 1000, UR[1]]))}L${P(T([UR[0] + 1000, UR[1] - 1000]))}L${P(T([UL[0] - 1000, UL[1] - 1000]))}Z"/></clipPath>`;
   return `<defs>${cut}</defs><g clip-path="url(#v2-hemline)">` + pieces.map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
@@ -1588,6 +1587,7 @@ function v2Placed(item, warp = null) {
   if ((item.outlineStrips || []).length) {
     out.outlineStrips = item.outlineStrips.map(torsoD).join("");
     out.outlineM = `matrix(${mul(inv(W.torso), place.torso).map(f6).join(" ")})`;
+  }
   // how far from the elbow the upper arm's sleeve ends, as laid on the bone (px along the sleeve's line, SKIN_UPPER):
   // the skin upper arm is drawn from SKIN_UNDER px up under it to the elbow (skinUpper); none under a sleeve down to
   // the elbow, from the shoulder joint with none
@@ -1602,7 +1602,6 @@ function v2Placed(item, warp = null) {
       }
     }
     out["skinFrom:" + side] = hem === null ? k.shoulder : hem <= SKIN_BARE * k.shoulder ? null : Math.min(k.shoulder, hem + SKIN_UNDER);
-  }
   }
   V2_PLACE_OF[item.id] = place;
   return out;
