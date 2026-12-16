@@ -65,3 +65,12 @@ def test_a_line_inside_the_shirt_kinked_only_in_a_pose_is_found():
     assert inner(shirt("20 8L20 32"), rest) == []
     # drawn so at rest too: not a problem
     assert inner(kinked, shirt("20 8L20.6 20L20 32")) == []
+
+
+
+def test_a_drawn_corner_a_pose_turns_a_little_less_is_still_the_drawn_corner():
+    # a corner of about 38° at rest (past CORNER), about 33° in a pose (under it): the same corner, not a kink
+    corner = shirt("20 8L20 20L29.4 32")
+    bent = shirt("20 8L20 20L27.8 32")
+    assert inner(bent, corner) == []
+    assert [round(f["at"][1]) for f in inner(bent, shirt("20 8L20 32"))] == [20]  # (not drawn at rest: found)

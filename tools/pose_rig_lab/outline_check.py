@@ -67,6 +67,7 @@ SEAM_DIFF = 24      # how far off the skin (any channel) it must go
 INNER_SHARE = 0.002  # a paint of the torso pieces covering this share of them at least is one of theirs (less: antialiasing's blends)
 INNER_NEAR = 1.0    # lab: a kink inside this near one at rest (베이직), in the torso's own frame, is drawn so
 INNER_MIN = 1.0     # lab²: a patch of one paint this small is not read
+INNER_CORNER_DEG = 10.0  # degrees: a drawn corner (CORNER and more) a pose turns this much less or more is still it
 TORSO_GREY = 50     # the torso's grey in the bones figure (outline_poses.js BONE_GREY)
 REST_POSE = "베이직"  # the pose an outfit is drawn in: its torso as drawn (v2Torso bends nothing there)
 BACKDROP = re.compile(r'<path d="M0 20C[^"]*V260[^"]*"[^>]*?(?:/>|></path>)')  # the lab artboard's backdrop (rounded 200×280)
@@ -533,11 +534,12 @@ def render_rgba(svg_inner, box, scale):
     return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)
 
 
-def inner_kinks(figs, box, scale=SCALE, hidden=True):
+def inner_kinks(figs, box, scale=SCALE, hidden=True, corners=False):
     """[{"at", "local", "deg", "off"}] where a line inside the shirt (between two of its paints, the outfit on both sides
     and nothing over it) kinks: the torso pieces alone in their own paint (figs["torso"]), each paint's patches read
     as the outline's are (refine, points). local: the point in the torso's own frame (figs["torsoM"]). hidden False:
-    every line of the torso pieces, whatever is over them (the drawn shirt's own kinks, read at rest)."""
+    every line of the torso pieces, whatever is over them (the drawn shirt's own kinks, read at rest). corners: the
+    drawn corners too (CORNER and more: a corner the bend turns a little less is still the drawn corner)."""
     if not figs.get("torso") or not figs.get("torsoM"):
         return []
     im = render_rgba(figs["torso"], box, scale)
@@ -576,7 +578,7 @@ def inner_kinks(figs, box, scale=SCALE, hidden=True):
                 xi, yi = np.clip(np.round(r[:, 0]).astype(int), 0, w - 1), np.clip(np.round(r[:, 1]).astype(int), 0, h - 1)
                 off_inside |= ~shown[yi, xi]
             for i, deg, hid, off in points(q, scale, off_inside):
-                if hid or abs(deg) >= CORNER or off < FIT_TOL:
+                if hid or (abs(deg) >= CORNER and not corners) or off < FIT_TOL:
                     continue
                 at = lab(q[i])
                 if any(math.dist(at, f["at"]) < INNER_NEAR / 2 for f in found):
@@ -604,10 +606,11 @@ def check_pose(figs, rest=None):
         if key not in _rest_inner:
             rbox = bbox(rest["alone"])
             _rest_inner.clear()
-            _rest_inner[key] = inner_kinks(rest, rbox, hidden=False) if rbox else []
+            _rest_inner[key] = inner_kinks(rest, rbox, hidden=False, corners=True) if rbox else []
         drawn = _rest_inner[key]
         for f in inner_kinks(figs, box):
-            if not any(math.dist(f["local"], g["local"]) < INNER_NEAR for g in drawn):
+            if not any(math.dist(f["local"], g["local"]) < INNER_NEAR and (g["deg"] < CORNER or abs(g["deg"] - f["deg"]) <= INNER_CORNER_DEG)
+                       for g in drawn):
                 res["found"].append({"kind": "안쪽 꺾임", "at": f["at"], "deg": f["deg"], "off": f["off"]})
     return res, box
 

@@ -330,6 +330,8 @@ AVATAR_CATALOG_DIR=tests/fixtures/catalog .venv/bin/python tools/pose_rig_lab/ou
 - 실험실 페이지(`catalog/rig_test/index.html`)를 Chrome으로 열어 포즈마다 옷이 보이는 곳의 바깥 윤곽을 크게(그림 단위당 40px) 그려 뽑는다
   (`outline_poses.js`, node와 `tools/node_modules`가 필요하다). 머리·손·바지가 덮어 생긴 경계는 그것들의 선이라 빼고 본다.
   비교용으로 스튜디오 원래 그림(「원본」)도 같은 방법으로 본다.
+  베이직의 원래 모서리(35° 이상)는 포즈에서 각도가 10° 안으로 달라져도 같은 모서리로 본다(넥타이 끝이 휘며 34.8°로 줄어 잡혔다, top012).
+  10° 넘게 다르면 다른 꺾임이다(지퍼 고리와 막대가 만나는 90° 모서리 옆의 다각형 꺾임, top002).
 - 찾는 것(길이는 그림 단위, 200 × 280 에셋 기준):
 
 | 종류 | 뜻 |
