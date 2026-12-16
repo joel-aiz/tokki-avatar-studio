@@ -1,7 +1,7 @@
 // For the outline check (outline_check.py): open the lab page in Chrome, wear a parts v2 outfit, and for each pose
 // keep the drawn figure four ways: as drawn, as a mask of where the outfit shows (white; all else black on top of
 // it, the head and hands hiding it), as a mask of the outfit alone (nothing hiding it), and the outfit alone with each
-// bone's pieces in their own grey (BONE_GREY: where two bones' edges meet).
+// bone's pieces in their own grey (BONE_GREY: where two bones' edges meet); each arm's middle line (armLines).
 //
 // usage: node outline_poses.js <lab page .html> <outfit id, e.g. top/top001>  > poses.json
 const puppeteer = require('puppeteer-core');
@@ -61,7 +61,8 @@ async function main() {
         b.click();
         await new Promise((r) => setTimeout(r, 50));
         const name = b.dataset.p;
-        res[name] = { drawn: rig.innerHTML, visible: mask(false), alone: mask(true), bones: mask(true, true) };
+        res[name] = { drawn: rig.innerHTML, visible: mask(false), alone: mask(true), bones: mask(true, true),
+          arms: typeof armLines === 'function' ? armLines(state) : null };  // (a page from before armLines: none)
       }
       return res;
     }, outfit, SHAPES, BONE_GREY);

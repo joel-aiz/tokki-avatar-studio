@@ -642,7 +642,9 @@ function rigSvg(st) {
       return out;
     }
     if (v2 && SAMPLE_SHIRT.includes(id)) {
-      if (done.has(b) || !v2[b]) return "";
+      // the skin upper arm first, under the sleeve (and for a top without one: sleeveless)
+      const skin = /^upper/.test(b) && !done.has("skin:" + b) ? (done.add("skin:" + b), skinUpper(W, b[b.length - 1], v2["skinFrom:" + b[b.length - 1]])) : "";
+      if (done.has(b) || !v2[b]) return skin;
       done.add(b);
       // a forearm come in front (drawn after the torso, or in the front copy): its outline behind it, as the studio's
       // front copies (auto_rig.ARM_FRONT_LINE). Without it a striped sleeve over the upper arm or the body showed its
@@ -663,7 +665,7 @@ function rigSvg(st) {
         const id = `v2-trim-${b}-${++clipCount}`;
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
       }
-      return `<g data-v2="${b}">${b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + fill + half}</g>`;
+      return skin + `<g data-v2="${b}">${b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + fill + half}</g>`;
     }
     return b ? at(b, (FM && FM[id]) || MARKUP[id]) : MARKUP[id]; };
   // each arm bone's patterns' caps past the elbow's cut kept on the sleeve: its base pieces and the elbow's round, in
@@ -1131,6 +1133,45 @@ const ELBOW_INSIDE = 0.05;  // px the elbow's inner round keeps inside the sleev
 const ELBOW_ROUND = 2, ELBOW_ROUND_DEG = 3;  // px along each sleeve edge a bent elbow's outside is rounded at least, bent this many degrees or more (elbowFillet)
 const ELBOW_CROOK = 2;  // px along each sleeve edge a bent elbow's crook is rounded from where they cross (elbowFillet)
 const SKIN_FORE = { L: "body", R: "body_2" };  // the base's skin forearms (with the hand)
+// the skin upper arm under a parts v2 top: the designer's drawing has none (the sample's long sleeve covers it), and a
+// short sleeve or none left the forearm's skin floating apart from the shoulder (top003, top011: 베이직 and every pose).
+// A round-ended band (both ends bulging out: turned in, its end showed a round hole past a short sleeve's hem and a
+// hairline round the forearm's round end, top011) from the shoulder joint to the elbow, as wide as the skin forearm and on its middle line at the
+// elbow, under the sleeve; the forearm's skin goes on from its round end at the elbow
+const SKIN_UPPER = Object.fromEntries(["L", "R"].map((sd) => {
+  const out_ = [RIG.pivots["fore" + sd][0] - RIG.pivots["upper" + sd][0], 0];
+  const { d, half, hand } = armAxis(SKIN_FORE[sd], out_), P = RIG.pivots["fore" + sd];
+  const t = (P[0] - hand[0]) * d[0] + (P[1] - hand[1]) * d[1];  // (the elbow on the forearm's middle line)
+  const elbow = [hand[0] + d[0] * t, hand[1] + d[1] * t], J = RIG.pivots["upper" + sd];
+  return [sd, { elbow, d, half, shoulder: (elbow[0] - J[0]) * d[0] + (elbow[1] - J[1]) * d[1],
+    fill: (MARKUP[SKIN_FORE[sd]].match(/fill="(#[0-9A-Fa-f]{3,8})"/) || [])[1] || "#F39F8D" }];
+}));
+const SKIN_BARE = 0.05;  // a sleeve ending this near the elbow (of the shoulder joint to it) covers the skin upper arm: none drawn
+const SKIN_UNDER = 1;  // px the skin upper arm goes on up under the sleeve's hem
+// each arm's middle line in a pose, as rigSvg draws it: the shoulder joint, the elbow, the hand's middle (the outline
+// check's 끊김 reads the drawing along it: no backdrop through it, no line across its bare skin)
+function armLines(st) {
+  st = ruled(st);
+  const W = worlds(st, $("useOffsets").checked);
+  return Object.fromEntries(["L", "R"].map((sd) => {
+    const out_ = [RIG.pivots["fore" + sd][0] - RIG.pivots["upper" + sd][0], 0];
+    return [sd, [apply(W["upper" + sd], RIG.pivots["upper" + sd]), apply(W["fore" + sd], SKIN_UPPER[sd].elbow),
+      apply(W["fore" + sd], armAxis(SKIN_FORE[sd], out_).hand)]];
+  }));
+}
+function skinUpper(W, sd, from) {
+  if (from === null || from === undefined) return "";
+  // on the upper arm's bone and on the sleeve's line (the forearm's, v2Placed lays the upper sleeve on it): from the
+  // elbow on the forearm's middle line back `from` px. Drawn toward the shoulder joint, it lay ~5° off the sleeve and
+  // the forearm, and its sides and round end stood out under a short sleeve's hem (top011, 베이직)
+  const k = SKIN_UPPER[sd], e = apply(W["upper" + sd], k.elbow);
+  const sh = apply(W["upper" + sd], [k.elbow[0] - k.d[0] * from, k.elbow[1] - k.d[1] * from]);
+  const L = Math.hypot(sh[0] - e[0], sh[1] - e[1]) || 1, u = [(sh[0] - e[0]) / L, (sh[1] - e[1]) / L], n = [-u[1] * k.half, u[0] * k.half];
+  const pt = (q) => q.map(f3).join(" ");
+  return `<path data-skin="upper${sd}" fill="${k.fill}" d="M${pt([e[0] + n[0], e[1] + n[1]])}L${pt([sh[0] + n[0], sh[1] + n[1]])}` +
+    `A${f3(k.half)} ${f3(k.half)} 0 0 0 ${pt([sh[0] - n[0], sh[1] - n[1]])}L${pt([e[0] - n[0], e[1] - n[1]])}` +
+    `A${f3(k.half)} ${f3(k.half)} 0 0 0 ${pt([e[0] + n[0], e[1] + n[1]])}Z"/>`;
+}
 // the torso's hem band bent by weights (as the studio bends arms and legs), so the shirt runs on into the trousers
 // whatever the torso, the pelvis and the thighs do: above HEM_BAND px over the waist joint a point follows the torso;
 // down the band (smoothstep) it follows the pelvis more, to all of it at the hem, so the hem stays along the trousers'
@@ -1547,6 +1588,21 @@ function v2Placed(item, warp = null) {
   if ((item.outlineStrips || []).length) {
     out.outlineStrips = item.outlineStrips.map(torsoD).join("");
     out.outlineM = `matrix(${mul(inv(W.torso), place.torso).map(f6).join(" ")})`;
+  // how far from the elbow the upper arm's sleeve ends, as laid on the bone (px along the sleeve's line, SKIN_UPPER):
+  // the skin upper arm is drawn from SKIN_UNDER px up under it to the elbow (skinUpper); none under a sleeve down to
+  // the elbow, from the shoulder joint with none
+  for (const side of ["L", "R"]) {
+    const k = SKIN_UPPER[side];
+    let hem = null;
+    for (const p of item.pieces) if (p.bone === "upper" + side) {
+      const m = mul(inv(W["upper" + side]), place["upper" + side]), n = (p.d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+      for (let i = 0; i + 1 < n.length; i += 2) {
+        const q = apply(m, [n[i], n[i + 1]]);
+        hem = Math.min(hem ?? 1e9, (k.elbow[0] - q[0]) * k.d[0] + (k.elbow[1] - q[1]) * k.d[1]);
+      }
+    }
+    out["skinFrom:" + side] = hem === null ? k.shoulder : hem <= SKIN_BARE * k.shoulder ? null : Math.min(k.shoulder, hem + SKIN_UNDER);
+  }
   }
   V2_PLACE_OF[item.id] = place;
   return out;

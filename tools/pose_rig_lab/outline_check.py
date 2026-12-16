@@ -56,6 +56,15 @@ FIT_TOL = 0.1       # lab: the traced line's distance from the edge
 REFINE_PX = 1.5    # px each way: how far a point is moved across the edge to where it is half covered
 HIDDEN_PX = 3.0     # px past the edge: what hides it (the head, a hand) read there
 MARGIN = 3.0        # lab round the outfit
+APART_SCALE = 4     # px per lab unit the whole figure is drawn at for 끊김
+APART_MIN = 1.0     # lab²: a part of the figure apart from the body this big is 끊김 (less: antialiasing's speck)
+LINE_SCALE = 8      # px per lab unit an arm's middle line is read at
+LINE_STEP = 0.05    # lab between its samples
+SKIN_BGR = np.array([0x8D, 0x9F, 0xF3])  # the lab body's skin (#F39F8D)
+SKIN_TOL = 14       # how far from it (0-255, any channel) a sample is still skin
+SEAM_MAX = 0.8      # lab: a run off the skin this short at most, skin both sides, is a seam
+SEAM_DIFF = 24      # how far off the skin (any channel) it must go
+BACKDROP = re.compile(r'<path d="M0 20C[^"]*V260[^"]*"[^>]*?(?:/>|></path>)')  # the lab artboard's backdrop (rounded 200×280)
 
 DEFAULT_PAGE = ROOT / "catalog" / "rig_test" / "index.html"
 OUT = ROOT / "build" / "outline_check"
@@ -433,13 +442,93 @@ def poses_of(page, item):
     return out["poses"]
 
 
+def apart(drawn):
+    """끊김: the figure as drawn (body, outfit, all) in pieces apart from one another. One figure is one piece; a part
+    off it (a forearm floating off the shoulder: a short sleeve with no skin upper arm under it, top011) is found at
+    its point nearest the body, with its area and how far it is from it (lab). The artboard's backdrop (a path over the
+    whole 200×280) is left out and what is painted read by its alpha: read by colour, a dark outfit as the backdrop's
+    grey was taken for it (top031's stripes)."""
+    figure = BACKDROP.sub("", drawn, count=1)
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{200 * APART_SCALE}" height="{280 * APART_SCALE}" '
+           f'viewBox="0 0 200 280">{figure}</svg>')
+    rgba = cv2.imdecode(np.frombuffer(bytes(resvg_py.svg_to_bytes(svg_string=svg)), np.uint8), cv2.IMREAD_UNCHANGED)
+    fig = (rgba[:, :, 3] > 128).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(fig, connectivity=8)
+    if n <= 2:
+        return []
+    main = 1 + int(stats[1:, cv2.CC_STAT_AREA].argmax())
+    dist = cv2.distanceTransform((labels != main).astype(np.uint8), cv2.DIST_L2, 3)
+    out = []
+    for i in range(1, n):
+        area = stats[i, cv2.CC_STAT_AREA] / APART_SCALE ** 2
+        if i == main or area < APART_MIN:
+            continue
+        ys, xs = np.nonzero(labels == i)
+        k = int(dist[ys, xs].argmin())
+        out.append({"kind": "끊김", "at": [round((xs[k] + 0.5) / APART_SCALE, 3), round((ys[k] + 0.5) / APART_SCALE, 3)],
+                    "area": round(float(area), 2), "gap": round(float(dist[ys[k], xs[k]]) / APART_SCALE, 2)})
+    return out
+
+
+def arm_breaks(drawn, arms):
+    """끊김 and 맨살 선 along each arm's middle line (armLines: shoulder, elbow, hand). The backdrop through the line is a
+    cut (a short sleeve with no skin upper arm under it, top011); a thin line across bare skin, the skin the same on
+    both sides of it, is a seam the drawing does not have (the skin upper arm's end turned in, a hairline round the
+    forearm's round end). One finding per run, at its middle."""
+    figure = BACKDROP.sub("", drawn, count=1)
+    k = LINE_SCALE
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{200 * k}" height="{280 * k}" viewBox="0 0 200 280">'
+           f'{figure}</svg>')
+    im = cv2.imdecode(np.frombuffer(bytes(resvg_py.svg_to_bytes(svg_string=svg)), np.uint8), cv2.IMREAD_UNCHANGED)
+    out = []
+    for side, pts in (arms or {}).items():
+        samples = []
+        for a, b in zip(pts, pts[1:]):
+            n = max(2, int(math.dist(a, b) / LINE_STEP))
+            samples += [(a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n) for t in range(n)]
+        px = [im[min(im.shape[0] - 1, int(y * k)), min(im.shape[1] - 1, int(x * k))].astype(int) for x, y in samples]
+        # cuts: runs of the backdrop
+        gone = [p[3] < 128 for p in px]
+        i = 0
+        while i < len(gone):
+            if not gone[i]:
+                i += 1
+                continue
+            j = i
+            while j < len(gone) and gone[j]:
+                j += 1
+            m = samples[(i + j) // 2]
+            out.append({"kind": "끊김", "at": [round(m[0], 3), round(m[1], 3)], "side": side,
+                        "length": round((j - i) * LINE_STEP, 2)})
+            i = j
+        # seams: a short run off the skin, skin of one colour on both sides of it
+        skin = [p[3] >= 128 and np.abs(p[:3] - SKIN_BGR).max() <= SKIN_TOL for p in px]
+        i = 0
+        while i < len(px):
+            if skin[i] or not (0 < i and skin[i - 1]):
+                i += 1
+                continue
+            j = i
+            while j < len(px) and not skin[j] and j - i <= SEAM_MAX / LINE_STEP:
+                j += 1
+            if j < len(px) and skin[j] and j - i <= SEAM_MAX / LINE_STEP and \
+                    np.abs(px[i - 1][:3] - px[j][:3]).max() <= SKIN_TOL and \
+                    max(np.abs(px[q][:3] - px[i - 1][:3]).max() for q in range(i, j)) >= SEAM_DIFF:
+                m = samples[(i + j) // 2]
+                out.append({"kind": "맨살 선", "at": [round(m[0], 3), round(m[1], 3)], "side": side})
+            i = j
+    return out
+
+
 def check_pose(figs):
     """(result, box) of one pose of poses_of, as main checks it; None when the outfit does not show."""
     box = bbox(figs["alone"])
     if box is None:
         return None
-    return check(render(figs["visible"], box, SCALE), render(figs["alone"], box, SCALE), box, SCALE,
-                 render(figs["bones"], box, SCALE)), box
+    res = check(render(figs["visible"], box, SCALE), render(figs["alone"], box, SCALE), box, SCALE,
+                render(figs["bones"], box, SCALE))
+    res["found"] += apart(figs["drawn"]) + arm_breaks(figs["drawn"], figs.get("arms"))
+    return res, box
 
 
 def main():

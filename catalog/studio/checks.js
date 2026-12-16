@@ -82,7 +82,7 @@
   // kept, its issues new or not against the last, dismissible
   const CHECK_GROUPS = { motions: "모션", acting: "액팅", parts: "의상 영역", arm: "몸 앞 팔", outline: "외곽선" };
   const CHECK_ORDER = Object.keys(CHECK_GROUPS);  // (공통, 파츠 v1, 파츠 v2: as the rows; an older run's in this order too)
-  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선" };
+  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선", apart: "끊김", seam: "맨살 선" };
   let checkRuns = [], checkRun = null, checkFilter = { group: null, show: "open", slots: new Set(), items: new Set() };
   async function renderCheckTab() {
     $("check-offline").hidden = SERVER;

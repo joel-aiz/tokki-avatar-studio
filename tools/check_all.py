@@ -57,7 +57,7 @@ CHECKLIST = Path(os.environ.get("AVATAR_CHECKLIST") or ROOT / "docs" / "check-ch
 SAMPLES = ROOT / "catalog" / "acting_samples.json"
 GROUPS = {"motions": "모션", "acting": "액팅", "parts": "의상 영역", "arm": "몸 앞 팔", "outline": "외곽선"}  # (run in this order)
 PARTS = {"motions": "common", "acting": "common", "parts": "v1", "arm": "v1", "outline": "v2"}  # each group's row
-OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet"}  # (outline_check's)
+OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet", "끊김": "apart", "맨살 선": "seam"}  # (outline_check's)
 ALL_KINDS = {"pop": "깜빡임", "jump": "급변", "rest": "시작·끝 자세", "arm": "몸 앞 팔", "mouth": "입 떨림",
              "parts": "의상 영역", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)
 QUICK_PARTS = ["top/top005", "top/top011", "top/top013", "top/top021", "top/top025", "top/top029", "top/top034",
@@ -505,7 +505,10 @@ def outline_message(f):
             "각진 곡선": lambda: f"곡선이 꺾인 점 {f.get('corners')}개로 그려짐 ({f['deg'][0]}~{f['deg'][1]}°)",
             "턱": lambda: f"꺾인 점 둘이 {f.get('length')} 사이로 붙어 턱이나 혹이 됨",
             "틈": lambda: f"조각 사이로 바탕이 보임 (넓이 {f.get('area')})",
-            "조각": lambda: f"옷에서 떨어진 작은 조각 (넓이 {f.get('area')})"}[f["kind"]]()
+            "조각": lambda: f"옷에서 떨어진 작은 조각 (넓이 {f.get('area')})",
+            "끊김": lambda: (f"팔 가운데로 바탕이 보임 (길이 {f.get('length')})" if "length" in f else
+                             f"몸에서 떨어져 보이는 부분 (넓이 {f.get('area')}, {f.get('gap')} 떨어짐)"),
+            "맨살 선": lambda: "맨살 위에 그림에 없는 선이 보임"}[f["kind"]]()
 
 
 def _outline_job(item):
