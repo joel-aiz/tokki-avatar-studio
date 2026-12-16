@@ -326,6 +326,8 @@ def every_tab_opens(server):
     assert all(n == len(lab["poses"]) for _, n in lab["rows"]), lab
     # 크게 보기's 세트에 추가: a set of the avatar on show with that top on
     assert rig["addSet"]["note"] == "'시험 조합' 세트에 추가했습니다." and rig["addSet"]["set"]["top"] == "top011", rig["addSet"]
+    z = rig["addSet"]["zoomOnScreen"]  # (크게 보기 in the middle of the window, not below it)
+    assert z["top"] >= 0 and (z["bottom"] <= z["height"] or z["top"] <= 8), z
     assert rig["reloaded"]["panels"] == ["panel-rigtest"] and rig["reloaded"]["pressed"] == ["v2"], rig
     assert rig["backV1"]["panels"] == ["panel-rig"] and rig["backV1"]["pressed"] == ["v1"], rig
     base = server.rsplit("/", 1)[0]

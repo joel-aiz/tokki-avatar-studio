@@ -95,12 +95,18 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // 크게 보기 → 세트에 추가: the avatar 편집 has on with top011 put on, kept under the name asked
     const lab = await (await page.$('#lab-frame')).contentFrame();
     await lab.click('#gridRows .row[data-row="top/top011"] figure');
+    // (opened in the middle of what the studio's window shows of the frame, not by the cell: no scrolling to it)
+    const zoomOnScreen = await page.evaluate(() => {
+      const f = document.querySelector('#lab-frame'), card = f.contentDocument.querySelector('#gridZoom .zoom-card');
+      const top = f.getBoundingClientRect().top + card.getBoundingClientRect().top, h = card.offsetHeight;
+      return { top: Math.round(top), bottom: Math.round(top + h), height: innerHeight };
+    });
     await lab.$eval('#gridZoomAdd', (b) => b.click());  // (puppeteer finds no point to click in the frame as tall as its rows)
     await page.waitForSelector('#ask:not([hidden])');
     await page.$eval('#ask-input', (i) => { i.value = '시험 조합'; });
     await page.click('#ask-ok');
     await lab.waitForFunction(() => /세트에 추가했습니다|저장 못 함/.test(document.getElementById('gridZoomSetNote').textContent), { timeout: 15000 });
-    const addSet = { note: await lab.$eval('#gridZoomSetNote', (e) => e.textContent),
+    const addSet = { zoomOnScreen, note: await lab.$eval('#gridZoomSetNote', (e) => e.textContent),
                      set: await page.evaluate(() => { const s = sets.find((x) => x.name === '시험 조합');
                        return s && { top: s.selection.top, setup: s.selection.setup ?? null }; }) };
     await page.reload({ waitUntil: 'networkidle0' });

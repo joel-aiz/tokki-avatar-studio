@@ -2498,10 +2498,18 @@ function gridZoom(outfit, pose, top) {
   $("gridZoomAdd").disabled = false;
   $("gridZoomSetNote").textContent = `지금 아바타의 ${o.top ? "상의" : "하의"}를 ${outfit.split("/").pop()}(으)로 바꿔 세트로 저장합니다.`;
   const card = $("gridZoom").querySelector(".zoom-card");
-  // (in the studio the page is as tall as its rows: by the cell clicked; alone, in the window's middle)
+  // in the middle of what the browser shows: alone, the window's; in the studio the page is as tall as its rows (the
+  // studio scrolls it), so the middle of the part of this frame in the studio's window (by the cell clicked, it opened
+  // below the fold for a cell low on the screen and had to be scrolled to)
   const tall = parent !== window, h = card.offsetHeight;
-  card.style.top = (tall ? Math.max(8, Math.min(gridZoomAt.top, document.documentElement.scrollHeight - h - 8))
-    : Math.max(8, (innerHeight - h) / 2)) + "px";
+  let shown = null;
+  if (tall) try {
+    const r = frameElement.getBoundingClientRect(), top = Math.max(0, -r.top), bottom = Math.min(r.height, parent.innerHeight - r.top);
+    if (bottom > top) shown = { top, height: bottom - top };
+  } catch { /* (not the studio's own frame: by the cell) */ }
+  card.style.top = (!tall ? Math.max(8, (innerHeight - h) / 2)
+    : shown ? Math.max(shown.top + 8, shown.top + (shown.height - h) / 2)
+    : Math.max(8, Math.min(gridZoomAt.top, document.documentElement.scrollHeight - h - 8))) + "px";
   if (!tall) card.style.position = "fixed";
 }
 function gridZoomStep(kind, d) {
