@@ -41,8 +41,8 @@ def make_run(run_id, issues, groups=("motions",)):
     return run.finish()
 
 
-def issue(frame, kind="pop", motion="wave"):
-    return {"group": "motions", "target": "인상1 · 반팔", "kind": kind, "mode": "motion", "selection": SEL,
+def issue(frame, kind="pop", motion="wave", sel=SEL):
+    return {"group": "motions", "target": "인상1 · 반팔", "kind": kind, "mode": "motion", "selection": sel,
             "motion": motion, "frame": frame, "message": "..."}
 
 
@@ -197,7 +197,7 @@ def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
         _, failures = catalog_rig.generate(catalog.selected_items(SEL), ["idle", "wave"], catalog=catalog)
         assert not failures
         make_run("20260101-000000", [issue(20)])
-        make_run("20260102-000000", [issue(21), issue(40, "jump")])
+        make_run("20260102-000000", [issue(21), issue(40, "jump", sel={**SEL, "top": "top004"})])
         env = {"AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_KEPT": str(check_all.KEPT),
                "AVATAR_CHECK_IGNORES": str(check_all.IGNORES),
                "AVATAR_CHECK_FIXED": str(check_all.FIXED), "AVATAR_CHECKLIST": str(check_all.CHECKLIST)}
@@ -211,6 +211,10 @@ def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
     assert shown["errors"] == [] and shown["listed"] == 2 and shown["fresh"] == 1 and "모션" in shown["summary"]
     assert shown["afterDismiss"] == 1 and shown["hidden"] == 1 and shown["back"] == 2
     assert shown["frame"] == "21"  # the first issue opened: wave stopped at its frame
+    # 부위 · 의상 (several at once): 상의 of both; top003 alone its one; top003 and top004 both; 전체 back
+    assert shown["picks"]["parts"][:1] == ["전체"] and "상의 2" in shown["picks"]["parts"], shown["picks"]
+    assert shown["picks"]["outfits"] == ["전체", "top003 1", "top004 1"], shown["picks"]  # (상의 picked: its outfits only)
+    assert shown["picks"]["top"] == 2 and shown["picks"]["one"] == 1 and shown["picks"]["two"] == 2 and shown["picks"]["all"] == 2, shown["picks"]
     assert json.loads(check_all.IGNORES.read_text()) == {}  # dismissed, then shown again
     # 기록: the latest shown first of the two; the older one picked shows its own issue, and is kept under a name
     assert shown["runs"] == 2 and shown["older"] == 1 and shown["keptButton"] == "보관 해제"

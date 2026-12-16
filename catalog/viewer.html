@@ -419,6 +419,11 @@
   .check-sum button { font-size: 13px; }
   .check-sum button .n { font-weight: 700; margin-left: 4px; }
   .check-sum button.bad .n { color: var(--danger); }
+  /* 부위 · 의상: several picked at once; each chip says how many issues it shows */
+  .check-pick button .n { font-weight: 400; color: var(--muted); margin-left: 2px; }
+  .check-pick button { font-variant-numeric: tabular-nums; }
+  #check-outfits { max-height: 120px; overflow-y: auto; }
+  .check-line[hidden] { display: none; }
   /* a list: the part's thumbnail, what is wrong, the check's picture */
   .check-issues { display: flex; flex-direction: column; gap: 8px; }
   .check-issue { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex;
@@ -1485,6 +1490,8 @@
           <button type="button" id="btn-check-unkeep-all" title="보관한 기록을 check_kept 폴더에서 모두 지웁니다(자동으로 남은 기록은 그대로)">전체삭제</button></div>
         <div class="check-line"><span class="check-label">보기</span><nav class="chips" id="check-filter"></nav></div>
         <div class="check-line"><span class="check-label">묶음</span><div class="check-sum" id="check-sum"></div></div>
+        <div class="check-line"><span class="check-label">부위</span><div class="check-sum check-pick" id="check-parts"></div></div>
+        <div class="check-line" id="check-outfits-line"><span class="check-label">의상</span><div class="check-sum check-pick" id="check-outfits"></div></div>
       </div>
       <div class="check-issues" id="check-issues"></div>
     </div>

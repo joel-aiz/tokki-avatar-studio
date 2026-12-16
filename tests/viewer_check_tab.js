@@ -48,12 +48,22 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await filter('열린 문제');
     await new Promise((r) => setTimeout(r, 300));
     const back = await count();
+    // 부위 · 의상: chips counted, several picked at once
+    const chipTexts = (id) => page.$$eval(`#${id} button`, (bs) => bs.map((b) => b.textContent.trim()));
+    const pick = (id, text) => page.evaluate((id, t) => [...document.querySelectorAll(`#${id} button`)]
+      .find((b) => b.textContent.trim().startsWith(t)).click(), id, text);
+    const picks = { parts: await chipTexts('check-parts') };
+    await pick('check-parts', '상의'); picks.top = await count();
+    picks.outfits = await chipTexts('check-outfits');
+    await pick('check-outfits', 'top003'); picks.one = await count();
+    await pick('check-outfits', 'top004'); picks.two = await count();
+    await pick('check-outfits', '전체'); await pick('check-parts', '전체'); picks.all = await count();
     await page.click('.check-issue .open');
     await page.waitForFunction(() => document.querySelector('#modes button[aria-pressed="true"]').dataset.mode === 'motion',
                                { timeout: 30000 });
     await new Promise((r) => setTimeout(r, 3000));
     const frame = await page.$eval('#scrub', (e) => e.value);  // where the bar stopped
-    process.stdout.write(JSON.stringify({ listed, summary, fresh, afterDismiss, hidden, back, frame, runs, older, keptButton, keptOption,
+    process.stdout.write(JSON.stringify({ listed, summary, fresh, afterDismiss, hidden, back, frame, picks, runs, older, keptButton, keptOption,
                                           cleared, clearOff, offered, errors }));
   } finally {
     await browser.close();

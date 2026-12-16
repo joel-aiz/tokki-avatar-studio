@@ -83,7 +83,7 @@
   const CHECK_GROUPS = { motions: "모션", acting: "액팅", parts: "의상 영역", arm: "몸 앞 팔", outline: "외곽선" };
   const CHECK_ORDER = Object.keys(CHECK_GROUPS);  // (공통, 파츠 v1, 파츠 v2: as the rows; an older run's in this order too)
   const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선" };
-  let checkRuns = [], checkRun = null, checkFilter = { group: null, show: "open" };
+  let checkRuns = [], checkRun = null, checkFilter = { group: null, show: "open", slots: new Set(), items: new Set() };
   async function renderCheckTab() {
     $("check-offline").hidden = SERVER;
     if (!SERVER) return;
@@ -145,13 +145,53 @@
       await renderCheckTab();
     } catch (e) { toast((run.kept ? "해제하지 못했습니다: " : "보관하지 못했습니다: ") + e.message); }
   };
+  // the items an issue is about: parts, the arm and the outline check one item (the target); a motion or an acting, a
+  // combination: every item it wears ([slot, item], the base body left out)
+  const issueOne = (it) => ["parts", "arm", "outline"].includes(it.group) && it.target.includes("/");
+  const issueParts = (it) => (issueOne(it) ? [it.target.split("/")] : selectedItems(it.selection || {}).filter(([s]) => s !== "base"));
+  // 부위 · 의상 (multi): an issue shows when one of its items is of a part picked (none picked: any) and is one of the
+  // outfits picked (none picked: any). Each chip counts the issues it would show among those shown otherwise
+  function partFilter(list, { slots = checkFilter.slots, items = checkFilter.items } = {}) {
+    return list.filter((it) => {
+      const parts = issueParts(it);
+      return (!slots.size || parts.some(([s]) => slots.has(s))) && (!items.size || parts.some(([s, i]) => items.has(`${s}/${i}`)));
+    });
+  }
+  function renderPartFilter(base) {
+    const toggle = (set, k) => { if (set.has(k)) set.delete(k); else set.add(k); renderCheckIssues(); };
+    const count = (list, f) => list.filter(f).length;
+    const slotsSeen = new Map();
+    for (const it of base) for (const [s] of issueParts(it)) slotsSeen.set(s, (slotsSeen.get(s) || 0));
+    for (const s of checkFilter.slots) if (!slotsSeen.has(s)) slotsSeen.set(s, 0);
+    const bySlot = partFilter(base, { slots: new Set() });  // (the outfits picked held: what each part would show)
+    const slotKeys = [...slotsSeen.keys()].sort((a, b) => Object.keys(slots).indexOf(a) - Object.keys(slots).indexOf(b));
+    const chip = (text, on, n, click) => { const b = button("", on, click); b.innerHTML = `${esc(text)} <span class="n">${n}</span>`; return b; };
+    $("check-parts").replaceChildren(
+      button("전체", !checkFilter.slots.size, () => { checkFilter.slots.clear(); renderCheckIssues(); }),
+      ...slotKeys.map((s) => chip(slotLabel(s) || s, checkFilter.slots.has(s), count(bySlot, (it) => issueParts(it).some(([q]) => q === s)),
+        () => toggle(checkFilter.slots, s))));
+    // 의상: the items of the parts picked (all, none picked) that the issues shown name, and those picked
+    const byItem = partFilter(base, { items: new Set() }), seen = new Map();
+    for (const it of byItem) for (const [s, i] of issueParts(it))
+      if (!checkFilter.slots.size || checkFilter.slots.has(s)) seen.set(`${s}/${i}`, (seen.get(`${s}/${i}`) || 0) + 1);
+    for (const k of checkFilter.items) if (!seen.has(k)) seen.set(k, 0);
+    const order = Object.keys(slots), keys = [...seen.keys()].sort((a, b) => {
+      const [sa, ia] = a.split("/"), [sb, ib] = b.split("/");
+      return order.indexOf(sa) - order.indexOf(sb) || ia.localeCompare(ib);
+    });
+    $("check-outfits").replaceChildren(
+      button("전체", !checkFilter.items.size, () => { checkFilter.items.clear(); renderCheckIssues(); }),
+      ...keys.map((k) => { const [s, i] = k.split("/"), b = chip(i, checkFilter.items.has(k), seen.get(k), () => toggle(checkFilter.items, k));
+        b.title = itemName(s, i); return b; }));
+    $("check-outfits-line").hidden = !keys.length;
+  }
   function renderCheckIssues() {
     const run = checkRun;
     const shows = [["open", "열린 문제"], ["new", "새로 생긴 것"], ["ignored", "숨긴 것"]];
     $("check-filter").replaceChildren(...shows.map(([k, text]) => button(text, checkFilter.show === k, () => {
       checkFilter.show = k; renderCheckIssues();
     })));
-    if (!run) { $("check-sum").innerHTML = ""; $("check-issues").innerHTML = ""; return; }
+    if (!run) { $("check-sum").innerHTML = ""; $("check-issues").innerHTML = ""; $("check-parts").innerHTML = ""; $("check-outfits").innerHTML = ""; return; }
     const open = run.issues.filter((i) => !i.ignored);
     $("check-sum").replaceChildren(
       button(`전체`, !checkFilter.group, () => { checkFilter.group = null; renderCheckIssues(); }),
@@ -167,16 +207,16 @@
         textContent: `실패 ${run.failed.length}개: ${run.failed.slice(0, 3).map((f) => f.target).join(", ")}${run.failed.length > 3 ? " …" : ""}` })] : []));
     // against the checklist (docs/check-checklist.md): a case once fixed back first, one hidden before last (faded)
     const rank = (i) => (i.fixedBefore ? 0 : i.hiddenBefore ? 2 : 1);
-    const shown = run.issues.filter((i) => (!checkFilter.group || i.group === checkFilter.group) &&
-      (checkFilter.show === "ignored" ? i.ignored : !i.ignored && (checkFilter.show !== "new" || i.new)))
-      .sort((a, b) => rank(a) - rank(b));
+    const base = run.issues.filter((i) => (!checkFilter.group || i.group === checkFilter.group) &&
+      (checkFilter.show === "ignored" ? i.ignored : !i.ignored && (checkFilter.show !== "new" || i.new)));
+    renderPartFilter(base);
+    const shown = partFilter(base).sort((a, b) => rank(a) - rank(b));
     const day = (t) => new Date(t * 1000).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
     $("check-issues").innerHTML = shown.length ? shown.map((it) => {
       const where = it.mode === "acting" ? `${it.t.toFixed(1)}초` : it.mode === "pose" ? `리깅 테스트 · ${it.pose} 포즈` : it.motion ? `${motionLabel(it.motion)}${it.frame != null ? ` · ${it.frame}프레임` : ""}` : "";
       // the part at fault: parts, the arm and the outline check one item (the target); a motion or an acting, a
       // combination: its items
-      const one = ["parts", "arm", "outline"].includes(it.group) && it.target.includes("/");
-      const parts = one ? [it.target.split("/")] : selectedItems(it.selection || {}).filter(([s]) => s !== "base");
+      const one = issueOne(it), parts = issueParts(it);
       const thumbs = parts.map(([s, i]) => {
         const src = THUMBS[`${s}/${i}`];
         return src ? `<img src="${esc(src)}" alt="" title="${esc(itemName(s, i))}" loading="lazy">` : "";
@@ -200,7 +240,7 @@
         `<button type="button" class="dismiss">${it.ignored ? "다시 보이기" : "문제 아님 (숨기기)"}</button></div></div>` +
         (it.image ? `<a class="shot" href="check-runs/${esc(run.id)}/${esc(it.image)}" target="_blank" title="크게 보기">` +
           `<img src="check-runs/${esc(run.id)}/${esc(it.image)}" alt="" loading="lazy"></a>` : "") + `</div>`;
-    }).join("") : `<p class="note">${checkFilter.show === "ignored" ? "숨긴 문제가 없습니다" : "문제가 없습니다"}</p>`;
+    }).join("") : `<p class="note">${checkFilter.slots.size || checkFilter.items.size ? "고른 부위·의상에 문제가 없습니다" : checkFilter.show === "ignored" ? "숨긴 문제가 없습니다" : "문제가 없습니다"}</p>`;
     $("check-issues").querySelectorAll(".check-issue").forEach((card) => {
       const it = run.issues.find((i) => i.id === card.dataset.id);
       card.querySelector(".open")?.addEventListener("click", () => openIssue(it));
@@ -282,7 +322,7 @@
         if (now.state === "failed") { box.classList.add("failed"); throw new Error(now.message); }
         await new Promise((r) => setTimeout(r, 1500));
       }
-      checkFilter = { group: null, show: "open" };
+      checkFilter = { group: null, show: "open", slots: new Set(), items: new Set() };
       if (mode === "check") await renderCheckTab();
       toast("전체 점검이 끝났습니다");
       window.studioCheckAllDone = (window.studioCheckAllDone || 0) + 1;  // tests/viewer_check_all.js
