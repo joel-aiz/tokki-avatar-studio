@@ -1197,7 +1197,9 @@ function simplify(pts, tol) {
 const hemPieces = new Map();  // markup → {pieces: [{attrs, rings}], half, hem} in the torso's space, the band cut fine
 // a markup's paths as rings of points ({attrs, rings}, each path's transform applied): reaching the band (below
 // top), cut every step px; above it, each piece's end (a curve: 8 points)
-function cutRings(markup, top, step = HEM_STEP) {
+// (curves: every curve cut every step px wherever it is, and each one kept as { at, n, ctrl, p1 } by where its n points
+// start in its ring (pieces' curves, a list for each ring), for v2Torso to draw it again as the curve it is)
+function cutRings(markup, top, step = HEM_STEP, curves = false) {
   const pieces = [];
   for (const [, attrs] of markup.matchAll(/<path\b([^>]*?)\/?>/g)) {
     const d = (attrs.match(/ d="([^"]*)"/) || [])[1];
@@ -1205,40 +1207,44 @@ function cutRings(markup, top, step = HEM_STEP) {
     const m = (attrs.match(/transform="matrix\(([^)]*)\)"/) || [])[1];
     const M = m ? m.trim().split(/[\s,]+/).map(Number) : [1, 0, 0, 1, 0, 0];
     const rings = [], toks = d.match(/[MLCQZ]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/gi);
-    let ring = null, at = null, start = null, i = 0, cmd = null;
+    let ring = null, at = null, start = null, i = 0, cmd = null, kept = null;
+    const cs = [];
     const pt = () => apply(M, [+toks[i++], +toks[i++]]);
     const push = (q) => { ring.push(q); at = q; };
-    // a piece of the outline as points: reaching the band, cut every HEM_STEP px; above it, its end (a curve: 8 points)
+    // a piece of the outline as points: reaching the band, cut every HEM_STEP px; above it, its end (a curve: 8 points,
+    // or every step px with curves)
     const along = (f, len, low, curve) => {
-      const n = low > top - 1 ? Math.max(1, Math.ceil(len / step)) : (curve ? 8 : 1);
+      const n = low > top - 1 || (curve && curves) ? Math.max(1, Math.ceil(len / step)) : (curve ? 8 : 1);
       for (let k = 1; k <= n; k++) push(f(k / n));
     };
     const line = (p0, p1) => along((t) => [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t],
       Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), Math.max(p0[1], p1[1]), false);
     while (i < toks.length) {
       if (/[A-Za-z]/.test(toks[i])) cmd = toks[i++].toUpperCase();
-      if (cmd === "M") { ring = []; rings.push(ring); start = pt(); push(start); cmd = "L"; continue; }
+      if (cmd === "M") { ring = []; rings.push(ring); kept = []; cs.push(kept); start = pt(); push(start); cmd = "L"; continue; }
       if (cmd === "Z") { line(at, start); ring.pop(); at = start; continue; }
       const p0 = at;
       if (cmd === "L") line(p0, pt());
       else if (cmd === "Q") {
-        const c = pt(), p1 = pt();
+        const c = pt(), p1 = pt(), k0 = ring.length;
         along((t) => [0, 1].map((k) => (1 - t) ** 2 * p0[k] + 2 * (1 - t) * t * c[k] + t * t * p1[k]),
           Math.hypot(c[0] - p0[0], c[1] - p0[1]) + Math.hypot(p1[0] - c[0], p1[1] - c[1]), Math.max(p0[1], c[1], p1[1]), true);
+        kept.push({ at: k0, n: ring.length - k0, ctrl: [c], p1 });
       } else if (cmd === "C") {
-        const c1 = pt(), c2 = pt(), p1 = pt();
+        const c1 = pt(), c2 = pt(), p1 = pt(), k0 = ring.length;
         along((t) => [0, 1].map((k) => (1 - t) ** 3 * p0[k] + 3 * (1 - t) ** 2 * t * c1[k] + 3 * (1 - t) * t * t * c2[k] + t ** 3 * p1[k]),
           Math.hypot(c1[0] - p0[0], c1[1] - p0[1]) + Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) + Math.hypot(p1[0] - c2[0], p1[1] - c2[1]),
           Math.max(p0[1], c1[1], c2[1], p1[1]), true);
+        kept.push({ at: k0, n: ring.length - k0, ctrl: [c1, c2], p1 });
       } else throw new Error(`v2 path: ${cmd}`);
     }
-    pieces.push({ attrs: attrs.replace(/\s*transform="[^"]*"/, "").replace(/\s*d="[^"]*"/, ""), rings });
+    pieces.push({ attrs: attrs.replace(/\s*transform="[^"]*"/, "").replace(/\s*d="[^"]*"/, ""), rings, ...(curves ? { curves: cs } : {}) });
   }
   return pieces;
 }
 function v2HemPieces(markup, top) {
   if (hemPieces.has(markup)) return hemPieces.get(markup);
-  const pieces = cutRings(markup, top);
+  const pieces = cutRings(markup, top, HEM_STEP, true);
   const cx = RIG.pivots.torso[0], below = pieces.flatMap((q) => q.rings.flat()).filter(([, y]) => y > top);
   const hem = Math.max(top + 1, ...below.map(([, y]) => y)), line = below.filter(([, y]) => y >= hem - 1);
   const side = (s) => line.reduce((p, q) => (q[0] - p[0]) * s > 0 ? q : p);
@@ -1319,7 +1325,13 @@ function v2HemPieces(markup, top) {
     if (y > seam[0][1] && e !== null && Math.abs(x - e) < 0.3) x += s * SEAM_EXT * Math.min(1, (y - seam[0][1]) / SEAM_RAMP);
     return [x, y >= hem - 1 ? y + HEM_EXT : y];
   })));
-  pieces.forEach((q, i) => { q.rings = pushed[i]; });
+  // a curve none of whose points was pushed is drawn as the curve it is (kept)
+  pieces.forEach((q, i) => {
+    q.rings.forEach((r, j) => q.curves[j].forEach((c) => {
+      c.kept = r.slice(c.at, c.at + c.n).every((p, k) => { const o = pushed[i][j][c.at + k]; return o[0] === p[0] && o[1] === p[1]; });
+    }));
+    q.rings = pushed[i];
+  });
   hemPieces.set(markup, { pieces, half: Math.max(1, ...below.map(([x]) => Math.abs(x - cx))), hem, ends, seams, profiles });
   return hemPieces.get(markup);
 }
@@ -1352,8 +1364,23 @@ function v2Torso(st, W, markup) {
   const sideL = profiles[0].slice(1, -1).map((q) => `L${P(move(q))}`).join(""), sideR = profiles[1].slice(1, -1).map((q) => `L${P(move(q))}`).reverse().join("");
   const cut = `<clipPath id="v2-hemline"><path d="M${P(T([UL[0] - 1000, UL[1]]))}L${P(T(UL))}${sideL}L${P(L)}Q${P(ctl)} ${P(R)}` +
     `${sideR}L${P(T(UR))}L${P(T([UR[0] + 1000, UR[1]]))}L${P(T([UR[0] + 1000, UR[1] - 1000]))}L${P(T([UL[0] - 1000, UL[1] - 1000]))}Z"/></clipPath>`;
-  return `<defs>${cut}</defs><g clip-path="url(#v2-hemline)">` + pieces.map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
-    "M" + r.map((q) => move(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") + "</g>";
+  // each ring through its moved points, a curve not pushed as the curve it is, its controls moved (above the seams'
+  // tops the move is the torso's alone and the curve is exact; below, near enough over a curve's few px). Its points
+  // moved, a curve was 8 straight pieces turned apart where they met: a round neck, a raglan's edge or a zip's ring
+  // kinked at their ends (top004, top015, top002: 안쪽 꺾임). Cut every HEM_STEP px only, a small ring was still a polygon
+  const M3 = (q) => move(q).map(f3).join(" ");
+  const ringD = (r, cs) => {
+    const whole = new Map(cs.filter((c) => c.kept).map((c) => [c.at, c]));
+    let d = "M" + M3(r[0]);
+    for (let k = 1; k < r.length;) {
+      const c = whole.get(k);
+      if (c) { d += (c.ctrl.length === 2 ? "C" : "Q") + [...c.ctrl, c.p1].map(M3).join(" "); k += c.n; }
+      else { d += "L" + M3(r[k]); k++; }
+    }
+    return d + "Z";
+  };
+  return `<defs>${cut}</defs><g clip-path="url(#v2-hemline)">` + pieces.map(({ attrs, rings, curves }) =>
+    `<path${attrs} d="${rings.map((r, j) => ringD(r, curves[j])).join("")}"/>`).join("") + "</g>";
 }
 // a bottom's pelvis and thighs bent by weights across the crotch (pelvisMove), as the shirt's hem band (v2Torso): from
 // PELVIS_BAND px over the crotch to THIGH_BAND px under it a point follows its side's thigh more (smoothstep), the
