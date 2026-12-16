@@ -92,6 +92,17 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
                rows: [...d.querySelectorAll('#gridRows .row')].map((r) => [r.dataset.row, r.querySelectorAll('figure svg').length]),
                poses: [...d.querySelectorAll('#gridPicks button[data-pose]')].map((b) => b.dataset.pose) };
     });
+    // 크게 보기 → 세트에 추가: the avatar 편집 has on with top011 put on, kept under the name asked
+    const lab = await (await page.$('#lab-frame')).contentFrame();
+    await lab.click('#gridRows .row[data-row="top/top011"] figure');
+    await lab.$eval('#gridZoomAdd', (b) => b.click());  // (puppeteer finds no point to click in the frame as tall as its rows)
+    await page.waitForSelector('#ask:not([hidden])');
+    await page.$eval('#ask-input', (i) => { i.value = '시험 조합'; });
+    await page.click('#ask-ok');
+    await lab.waitForFunction(() => /세트에 추가했습니다|저장 못 함/.test(document.getElementById('gridZoomSetNote').textContent), { timeout: 15000 });
+    const addSet = { note: await lab.$eval('#gridZoomSetNote', (e) => e.textContent),
+                     set: await page.evaluate(() => { const s = sets.find((x) => x.name === '시험 조합');
+                       return s && { top: s.selection.top, setup: s.selection.setup ?? null }; }) };
     await page.reload({ waitUntil: 'networkidle0' });
     await page.evaluate(() => window.studioSetsReady);
     await page.click('#modes button[data-mode="rig"]');
@@ -102,7 +113,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await new Promise((r) => setTimeout(r, 400));
     const backV1 = { ...(await shown()), ...(await parts()) };
     process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back },
-                                          rig: { v1, v2, frame, sizes, motionV2, labV2, reloaded, backV1 }, errors }));
+                                          rig: { v1, v2, frame, sizes, motionV2, labV2, addSet, reloaded, backV1 }, errors }));
   } finally {
     await browser.close();
   }

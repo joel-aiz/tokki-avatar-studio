@@ -166,6 +166,20 @@
   #grid .cells { display: flex; flex-wrap: wrap; gap: 4px; }
   #grid figure { margin: 0; text-align: center; font-size: 11px; color: #666; }
   #grid figure svg { width: 110px; height: 154px; display: block; background: #fafaf8; border-radius: 6px; }
+  #grid figure { cursor: zoom-in; }
+  #grid figure:hover svg { outline: 2px solid var(--accent-soft); }
+  /* a cell clicked: drawn large over the grid (by the cell's row: in the studio the page is as tall as its rows, so the
+     card stands where it was clicked, not in the middle of the whole page) */
+  #gridZoom { position: fixed; inset: 0; background: rgba(20, 20, 24, .45); z-index: 50; }
+  #gridZoom[hidden] { display: none; }
+  #gridZoom .zoom-card { position: absolute; left: 50%; transform: translateX(-50%); background: var(--panel); border-radius: 14px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, .25); padding: 10px 12px 12px; }
+  #gridZoom .zoom-bar { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 13px; }
+  #gridZoom .zoom-bar b { flex: 1; }
+  #gridZoom .zoom-bar span { color: var(--muted); font-size: 12px; }
+  #gridZoom .zoom-set { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 12px; color: var(--muted); max-width: 400px; }
+  #gridZoom .zoom-set button { margin: 0; color: var(--fg); flex: none; }
+  #gridZoom svg { width: 400px; height: 560px; display: block; background: #fafaf8; border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -289,6 +303,13 @@ document.querySelectorAll("#labNav button[data-pane]").forEach((b) => b.onclick 
   <p class="note" style="margin:0 0 10px">파츠 v2로 바꾼 옷을 리깅 테스트의 자세로 그립니다(상의는 샘플 바지, 하의는 샘플 셔츠와 함께).
     하나씩 움직여 보려면 상단에서 파츠 v2를 고른 채 리깅 탭을 엽니다.</p>
   <div class="rows" id="gridRows"></div>
+  <div id="gridZoom" hidden><div class="zoom-card" role="dialog" aria-label="크게 보기">
+    <div class="zoom-bar"><b id="gridZoomName"></b><span>← → 자세 · ↑ ↓ 옷 · Esc 닫기</span>
+      <button type="button" id="gridZoomPrev" aria-label="이전 자세">‹</button><button type="button" id="gridZoomNext" aria-label="다음 자세">›</button>
+      <button type="button" id="gridZoomClose" aria-label="닫기">✕</button></div>
+    <svg viewBox="0 0 200 280" id="gridZoomSvg"></svg>
+    <div class="zoom-set" id="gridZoomSet" hidden><button type="button" id="gridZoomAdd">세트에 추가</button>
+      <span id="gridZoomSetNote"></span></div></div></div>
 </div>
 <script>
 const RIG = /*RIG*/null;
@@ -2461,6 +2482,61 @@ function gridToggle(kind, k) {
   try { localStorage.setItem(GRID_KEY, JSON.stringify(gridPick)); } catch { /* (a private window) */ }
   drawGrid();
 }
+// 크게 보기: a cell clicked drawn large (drawn again, not copied: its clip ids its own); ← → the poses shown, ↑ ↓ the
+// outfits shown, Esc, ✕ or a click beside the card closes it
+let gridZoomAt = null;
+function gridZoom(outfit, pose, top) {
+  const poses = POSE_NAMES.filter((n) => gridOn("pose", n)), outfits = gridOutfits.filter((o) => gridOn("outfit", o.id));
+  if (!poses.includes(pose) || !outfits.some((o) => o.id === outfit)) return;
+  const o = outfits.find((q) => q.id === outfit);
+  gridZoomAt = { outfit, pose, top: top ?? gridZoomAt?.top ?? 20 };
+  $("gridZoomName").textContent = `${outfit.split("/").pop()} · ${pose}`;
+  $("gridZoomSvg").innerHTML = gridCell(o, pose);
+  $("gridZoom").hidden = false;
+  // 세트에 추가 (in the studio only: it keeps the sets): this top or bottom on the avatar 편집 has on
+  $("gridZoomSet").hidden = parent === window;
+  $("gridZoomAdd").disabled = false;
+  $("gridZoomSetNote").textContent = `지금 아바타의 ${o.top ? "상의" : "하의"}를 ${outfit.split("/").pop()}(으)로 바꿔 세트로 저장합니다.`;
+  const card = $("gridZoom").querySelector(".zoom-card");
+  // (in the studio the page is as tall as its rows: by the cell clicked; alone, in the window's middle)
+  const tall = parent !== window, h = card.offsetHeight;
+  card.style.top = (tall ? Math.max(8, Math.min(gridZoomAt.top, document.documentElement.scrollHeight - h - 8))
+    : Math.max(8, (innerHeight - h) / 2)) + "px";
+  if (!tall) card.style.position = "fixed";
+}
+function gridZoomStep(kind, d) {
+  if (!gridZoomAt) return;
+  const list = kind === "pose" ? POSE_NAMES.filter((n) => gridOn("pose", n)) : gridOutfits.filter((o) => gridOn("outfit", o.id)).map((o) => o.id);
+  const i = list.indexOf(kind === "pose" ? gridZoomAt.pose : gridZoomAt.outfit), j = (i + d + list.length) % list.length;
+  if (kind === "pose") gridZoom(gridZoomAt.outfit, list[j]); else gridZoom(list[j], gridZoomAt.pose);
+}
+$("gridZoomAdd").onclick = () => {
+  if (!gridZoomAt) return;
+  const [slot, item] = gridZoomAt.outfit.split("/");
+  $("gridZoomAdd").disabled = true; $("gridZoomSetNote").textContent = "세트 이름을 정하는 중…";
+  parent.postMessage({ type: "rig-test:add-set", slot, item }, location.origin === "null" ? "*" : location.origin);
+};
+window.addEventListener("message", (e) => {
+  if (e.source !== parent || e.data?.type !== "rig-test:set-added" || (e.origin !== location.origin && location.protocol !== "file:")) return;
+  $("gridZoomAdd").disabled = false;
+  const esc_ = (t) => String(t).replace(/[<>&"]/g, "");
+  $("gridZoomSetNote").textContent = e.data.error ? "저장 못 함: " + esc_(e.data.error) : e.data.cancelled ? "취소했습니다." : `'${esc_(e.data.name)}' 세트에 추가했습니다.`;
+});
+function gridZoomClose() { $("gridZoom").hidden = true; gridZoomAt = null; }
+$("gridRows").addEventListener("click", (e) => {
+  const fig = e.target.closest("figure"), row = fig && fig.closest(".row");
+  if (fig && row) gridZoom(row.dataset.row, fig.dataset.pose, fig.getBoundingClientRect().top + scrollY - 40);
+});
+$("gridZoom").addEventListener("click", (e) => { if (e.target === $("gridZoom")) gridZoomClose(); });
+$("gridZoomClose").onclick = gridZoomClose;
+$("gridZoomPrev").onclick = () => gridZoomStep("pose", -1);
+$("gridZoomNext").onclick = () => gridZoomStep("pose", 1);
+document.addEventListener("keydown", (e) => {
+  if (!gridZoomAt) return;
+  const k = { Escape: () => gridZoomClose(), ArrowLeft: () => gridZoomStep("pose", -1), ArrowRight: () => gridZoomStep("pose", 1),
+    ArrowUp: () => gridZoomStep("outfit", -1), ArrowDown: () => gridZoomStep("outfit", 1) }[e.key];
+  if (k) { e.preventDefault(); k(); }
+});
 // 전체 선택 · 전체 해제: every key of a group (자세, 상의 or 하의) picked or left out at once
 function gridAll(kind, keys, on) {
   const off = new Set(gridPick[kind] || []);

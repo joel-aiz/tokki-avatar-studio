@@ -324,6 +324,8 @@ def every_tab_opens(server):
     assert lab["src"] == "rig_test/index.html?view=grid" and "팔짱" in lab["poses"] and len(lab["poses"]) >= 7, lab
     assert {"top/top001", "bottom/bottom001"} <= {r[0] for r in lab["rows"]}, lab
     assert all(n == len(lab["poses"]) for _, n in lab["rows"]), lab
+    # 크게 보기's 세트에 추가: a set of the avatar on show with that top on
+    assert rig["addSet"]["note"] == "'시험 조합' 세트에 추가했습니다." and rig["addSet"]["set"]["top"] == "top011", rig["addSet"]
     assert rig["reloaded"]["panels"] == ["panel-rigtest"] and rig["reloaded"]["pressed"] == ["v2"], rig
     assert rig["backV1"]["panels"] == ["panel-rig"] and rig["backV1"]["pressed"] == ["v1"], rig
     base = server.rsplit("/", 1)[0]
