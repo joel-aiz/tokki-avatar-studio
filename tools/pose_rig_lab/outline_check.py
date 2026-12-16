@@ -117,7 +117,10 @@ def original_mask(item):
         return None
     s = path.read_text(encoding="utf-8")
     inner = re.sub(r"^.*?<svg[^>]*>|</svg>\s*$", "", s, flags=re.S)
-    return inner
+    # (the root's paint kept: an svg exported fill="none" leaves a stroke-only path unfilled, as the studio draws it)
+    root = re.search(r"<svg[^>]*>", s)
+    fill = re.search(r'\sfill="([^"]*)"', root.group(0)) if root else None
+    return f'<g fill="{fill.group(1)}">{inner}</g>' if fill else inner
 
 
 def alpha_render(svg_inner, box, scale):
