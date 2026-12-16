@@ -41,3 +41,27 @@ def test_a_kink_in_a_straight_side_is_found():
 def test_a_hairline_gap_between_two_pieces_is_found():
     assert "틈" in kinds(check('<path d="M10 8H30V20H10Z"/><path d="M10 20.05H30V32H10Z"/><path d="M10 19H14V22H10Z"/>'
                                '<path d="M26 19H30V22H26Z"/>'))
+
+
+def shirt(boundary):
+    """The figures of a pose (as outline_poses.js keeps them) of a two-paint shirt whose paints meet along boundary
+    (an SVG path's points, top to bottom)."""
+    left = f'<path d="M10 8L{boundary}L10 32Z" fill="#f00"/>'
+    right = f'<path d="M30 8L{boundary}L30 32Z" fill="#00f"/>'
+    whole = '<path d="M10 8H30V32H10Z" fill="#fff"/>'
+    return {"drawn": left + right, "visible": whole, "alone": whole, "bones": whole.replace("#fff", "#323232"),
+            "torso": f'<g data-v2="torso">{left}{right}</g>', "torsoM": [1, 0, 0, 1, 0, 0]}
+
+
+def inner(figs, rest):
+    return [f for f in oc.check_pose(figs, rest)[0]["found"] if f["kind"] == "안쪽 꺾임"]
+
+
+def test_a_line_inside_the_shirt_kinked_only_in_a_pose_is_found():
+    rest = shirt("20 8L20 32")
+    kinked = shirt("20 8L20.6 20L20 32")
+    found = inner(kinked, rest)
+    assert found and abs(found[0]["at"][1] - 20) < 0.5
+    assert inner(shirt("20 8L20 32"), rest) == []
+    # drawn so at rest too: not a problem
+    assert inner(kinked, shirt("20 8L20.6 20L20 32")) == []

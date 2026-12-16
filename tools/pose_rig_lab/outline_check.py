@@ -64,6 +64,11 @@ SKIN_BGR = np.array([0x8D, 0x9F, 0xF3])  # the lab body's skin (#F39F8D)
 SKIN_TOL = 14       # how far from it (0-255, any channel) a sample is still skin
 SEAM_MAX = 0.8      # lab: a run off the skin this short at most, skin both sides, is a seam
 SEAM_DIFF = 24      # how far off the skin (any channel) it must go
+INNER_SHARE = 0.002  # a paint of the torso pieces covering this share of them at least is one of theirs (less: antialiasing's blends)
+INNER_NEAR = 1.0    # lab: a kink inside this near one at rest (베이직), in the torso's own frame, is drawn so
+INNER_MIN = 1.0     # lab²: a patch of one paint this small is not read
+TORSO_GREY = 50     # the torso's grey in the bones figure (outline_poses.js BONE_GREY)
+REST_POSE = "베이직"  # the pose an outfit is drawn in: its torso as drawn (v2Torso bends nothing there)
 BACKDROP = re.compile(r'<path d="M0 20C[^"]*V260[^"]*"[^>]*?(?:/>|></path>)')  # the lab artboard's backdrop (rounded 200×280)
 
 DEFAULT_PAGE = ROOT / "catalog" / "rig_test" / "index.html"
@@ -520,14 +525,90 @@ def arm_breaks(drawn, arms):
     return out
 
 
-def check_pose(figs):
-    """(result, box) of one pose of poses_of, as main checks it; None when the outfit does not show."""
+def render_rgba(svg_inner, box, scale):
+    x, y, w, h = box
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * scale)}" height="{round(h * scale)}" '
+           f'viewBox="{x} {y} {w} {h}">{svg_inner}</svg>')
+    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)
+
+
+def inner_kinks(figs, box, scale=SCALE, hidden=True):
+    """[{"at", "local", "deg", "off"}] where a line inside the shirt (between two of its paints, the outfit on both sides
+    and nothing over it) kinks: the torso pieces alone in their own paint (figs["torso"]), each paint's patches read
+    as the outline's are (refine, points). local: the point in the torso's own frame (figs["torsoM"]). hidden False:
+    every line of the torso pieces, whatever is over them (the drawn shirt's own kinks, read at rest)."""
+    if not figs.get("torso") or not figs.get("torsoM"):
+        return []
+    im = render_rgba(figs["torso"], box, scale)
+    if im is None or im.ndim != 3 or im.shape[2] != 4:
+        return []
+    rgb, alpha = im[..., :3].astype(float), im[..., 3].astype(float) / 255
+    solid = alpha > 0.99
+    if not solid.any():
+        return []
+    cols, counts = np.unique(im[..., :3][solid].reshape(-1, 3), axis=0, return_counts=True)
+    pal = cols[counts >= INNER_SHARE * solid.sum()].astype(float)
+    if len(pal) < 2:
+        return []
+    # the torso's own pieces where they show (a sleeve or a cuff over them hides their lines as much as a hand does)
+    shown = ((np.abs(render(figs["bones"], box, scale).astype(int) - TORSO_GREY) <= 3) & (render(figs["visible"], box, scale) > 128)
+             if hidden else alpha > 0.5)
+    h, w = shown.shape
+    lab = lambda q: [round((float(q[0]) + 0.5) / scale + box[0], 3), round((float(q[1]) + 0.5) / scale + box[1], 3)]
+    m = np.array(figs["torsoM"], float)
+    inv = np.linalg.inv(np.array([[m[0], m[2], m[4]], [m[1], m[3], m[5]], [0, 0, 1]]))
+    found = []
+    for k, c in enumerate(pal):
+        sep = min(np.linalg.norm(c - d) for j, d in enumerate(pal) if j != k)
+        member = np.clip(1 - np.linalg.norm(rgb - c, axis=2) / max(sep, 1), 0, 1) * (alpha > 0.5)
+        member = (member * 255).astype(np.uint8)
+        for pts, hole, area in outlines(member):
+            if area / scale ** 2 < INNER_MIN:
+                continue
+            q = refine(resample(pts), member)
+            # a point off the shirt's inside (the outfit's edge, or something over it) on either side: not a line inside
+            t = np.roll(q, -2, axis=0) - np.roll(q, 2, axis=0)
+            n = np.stack([-t[:, 1], t[:, 0]], 1) / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
+            off_inside = np.zeros(len(q), bool)
+            for side in (1, -1):
+                r = q + side * n * HIDDEN_PX
+                xi, yi = np.clip(np.round(r[:, 0]).astype(int), 0, w - 1), np.clip(np.round(r[:, 1]).astype(int), 0, h - 1)
+                off_inside |= ~shown[yi, xi]
+            for i, deg, hid, off in points(q, scale, off_inside):
+                if hid or abs(deg) >= CORNER or off < FIT_TOL:
+                    continue
+                at = lab(q[i])
+                if any(math.dist(at, f["at"]) < INNER_NEAR / 2 for f in found):
+                    continue  # (the same line read from the paint on its other side)
+                local = (inv @ np.array([at[0], at[1], 1.0]))[:2]
+                found.append({"at": at, "local": [round(float(v), 3) for v in local], "deg": round(abs(deg), 1),
+                              "off": round(off, 3)})
+    return found
+
+
+_rest_inner = {}
+
+
+def check_pose(figs, rest=None):
+    """(result, box) of one pose of poses_of, as main checks it; None when the outfit does not show. rest: the figures
+    of the pose the outfit is drawn in (베이직): a line inside the shirt that kinks there too is drawn so (안쪽 꺾임)."""
     box = bbox(figs["alone"])
     if box is None:
         return None
     res = check(render(figs["visible"], box, SCALE), render(figs["alone"], box, SCALE), box, SCALE,
                 render(figs["bones"], box, SCALE))
     res["found"] += apart(figs["drawn"]) + arm_breaks(figs["drawn"], figs.get("arms"))
+    if rest is not None and rest is not figs and rest.get("torso"):
+        key = (rest["torso"], json.dumps(rest.get("torsoM")))
+        if key not in _rest_inner:
+            rbox = bbox(rest["alone"])
+            _rest_inner.clear()
+            _rest_inner[key] = inner_kinks(rest, rbox, hidden=False) if rbox else []
+        drawn = _rest_inner[key]
+        for f in inner_kinks(figs, box):
+            if not any(math.dist(f["local"], g["local"]) < INNER_NEAR for g in drawn):
+                res["found"].append({"kind": "안쪽 꺾임", "at": f["at"], "deg": f["deg"], "off": f["off"]})
     return res, box
 
 
@@ -550,10 +631,11 @@ def main():
             res = check(a, None, box, SCALE)
             overlay(orig, res, box, SCALE, out / item / "원본.png")
             rows["원본"] = res
-        for pose, figs in poses_of(Path(args.page).resolve(), item).items():
+        poses = poses_of(Path(args.page).resolve(), item)
+        for pose, figs in poses.items():
             if args.poses and pose not in args.poses.split(","):
                 continue
-            checked = check_pose(figs)
+            checked = check_pose(figs, poses.get(REST_POSE))
             if checked is None:
                 continue
             res, box = checked

@@ -57,7 +57,7 @@ CHECKLIST = Path(os.environ.get("AVATAR_CHECKLIST") or ROOT / "docs" / "check-ch
 SAMPLES = ROOT / "catalog" / "acting_samples.json"
 GROUPS = {"motions": "모션", "acting": "액팅", "parts": "의상 영역", "arm": "몸 앞 팔", "outline": "외곽선"}  # (run in this order)
 PARTS = {"motions": "common", "acting": "common", "parts": "v1", "arm": "v1", "outline": "v2"}  # each group's row
-OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet", "끊김": "apart", "맨살 선": "seam"}  # (outline_check's)
+OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet", "끊김": "apart", "맨살 선": "seam", "안쪽 꺾임": "inner"}  # (outline_check's)
 ALL_KINDS = {"pop": "깜빡임", "jump": "급변", "rest": "시작·끝 자세", "arm": "몸 앞 팔", "mouth": "입 떨림",
              "parts": "의상 영역", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)
 QUICK_PARTS = ["top/top005", "top/top011", "top/top013", "top/top021", "top/top025", "top/top029", "top/top034",
@@ -508,7 +508,8 @@ def outline_message(f):
             "조각": lambda: f"옷에서 떨어진 작은 조각 (넓이 {f.get('area')})",
             "끊김": lambda: (f"팔 가운데로 바탕이 보임 (길이 {f.get('length')})" if "length" in f else
                              f"몸에서 떨어져 보이는 부분 (넓이 {f.get('area')}, {f.get('gap')} 떨어짐)"),
-            "맨살 선": lambda: "맨살 위에 그림에 없는 선이 보임"}[f["kind"]]()
+            "맨살 선": lambda: "맨살 위에 그림에 없는 선이 보임",
+            "안쪽 꺾임": lambda: f"옷 안쪽 선이 {f.get('deg')}° 꺾임 (베이직에는 없는 꺾임, {f.get('off')} 벗어남)"}[f["kind"]]()
 
 
 def _outline_job(item):
@@ -517,8 +518,9 @@ def _outline_job(item):
     import cv2
     import outline_check as oc
     found = []
-    for pose, figs in oc.poses_of(oc.DEFAULT_PAGE, item).items():
-        checked = oc.check_pose(figs)
+    poses = oc.poses_of(oc.DEFAULT_PAGE, item)
+    for pose, figs in poses.items():
+        checked = oc.check_pose(figs, poses.get(oc.REST_POSE))
         if checked is None:
             continue
         res, box = checked

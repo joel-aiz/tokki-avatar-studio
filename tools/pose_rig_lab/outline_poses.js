@@ -1,7 +1,8 @@
 // For the outline check (outline_check.py): open the lab page in Chrome, wear a parts v2 outfit, and for each pose
 // keep the drawn figure four ways: as drawn, as a mask of where the outfit shows (white; all else black on top of
 // it, the head and hands hiding it), as a mask of the outfit alone (nothing hiding it), and the outfit alone with each
-// bone's pieces in their own grey (BONE_GREY: where two bones' edges meet); each arm's middle line (armLines).
+// bone's pieces in their own grey (BONE_GREY: where two bones' edges meet); each arm's middle line (armLines); and the
+// outfit's torso pieces alone in their own paint, with the torso's matrix (안쪽 꺾임).
 //
 // usage: node outline_poses.js <lab page .html> <outfit id, e.g. top/top001>  > poses.json
 const puppeteer = require('puppeteer-core');
@@ -56,13 +57,28 @@ async function main() {
         svg.remove();
         return s;
       };
+      // a copy of the figure with only a bone's pieces of the outfit, in their own paint (안쪽 꺾임: its lines inside)
+      const colors = (bone) => {
+        const svg = document.createElementNS(NS, 'svg');
+        svg.innerHTML = rig.innerHTML;
+        for (const el of svg.querySelectorAll(SHAPES)) {
+          if (el.closest('clipPath,mask,defs')) continue;
+          const group = el.closest('[data-v2]');
+          if (group && group.dataset.v2 === bone) continue;
+          el.setAttribute('fill', 'none');
+          el.setAttribute('stroke', 'none');
+          el.removeAttribute('style');
+        }
+        return svg.innerHTML;
+      };
       const res = {};
       for (const b of [...document.querySelectorAll('#poseBtns button')]) {
         b.click();
         await new Promise((r) => setTimeout(r, 50));
         const name = b.dataset.p;
         res[name] = { drawn: rig.innerHTML, visible: mask(false), alone: mask(true), bones: mask(true, true),
-          arms: typeof armLines === 'function' ? armLines(state) : null };  // (a page from before armLines: none)
+          arms: typeof armLines === 'function' ? armLines(state) : null,  // (a page from before armLines: none)
+          torso: colors('torso'), torsoM: worlds(ruled(clone(state)), document.getElementById('useOffsets').checked).torso };
       }
       return res;
     }, outfit, SHAPES, BONE_GREY);
