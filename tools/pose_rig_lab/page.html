@@ -238,6 +238,7 @@
         <label class="c">엉덩이 폭 <select id="hipMode"><option value="">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
           <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select>
           <span id="hipSaved" style="color:#888;font-size:12px"></span></label>
+        <div id="skirtRules" hidden></div>
         <label class="c" title="상의 밑단이 하의와 만나는 높이에서, 밑단 양옆을 그 높이의 하의 폭에 맞춥니다(겨드랑이 아래부터 서서히)"><input id="fitHemWidth" type="checkbox"> 상의 밑단 폭을 하의에 맞춤</label>
         <label class="c" title="상의 밑단이 하의 허리선에 닿게 겨드랑이 아래를 줄이거나 늘립니다(바지에 넣어 입은 것처럼 허리에서 끝남)"><input id="fitTuck" type="checkbox"> 상의 길이를 하의 허리에 맞춤 (넣어 입기)</label>
         <p class="note" id="fitNote" style="margin:4px 0 0"></p></section>
@@ -316,10 +317,39 @@ function cleanRules(r) {
 const REST_ANG = POSES[POSE_NAMES[0]].angles || {};
 const fromRest = (b, a) => normAng(a - (REST_ANG[b] || 0));
 let rulesSaved = cleanRules(JOINT_RULES_V2), rules = rulesSaved && structuredClone(rulesSaved), rulesCanSave = false;
+// ---- 다리 허용 범위 (the 의상 조정's, a skirt's own): under a skirt (all on the pelvis) the legs turn only so far that
+// they stay under it, how far only seen on the rig: a default for every skirt (SKIRT_RULES), each skirt's own as the
+// designer sets it (tools/pose_rig_lab/item_rules.json, the studio's PUT /api/rig-test/item-rules), within the joints'
+const ITEM_RULES = /*ITEM_RULES*/null;
+const ITEM_RULE_BONES = ["thighL", "calfL", "thighR", "calfR"];
+const SKIRT_RULES = { thighL: [-5, 5], calfL: [-15, 15], thighR: [-5, 5], calfR: [-15, 15] };  // degrees from rest (thighL + opens it outward, thighR -)
+function cleanItemRules(r) {
+  const out = {};
+  if (!r || typeof r !== "object") return out;
+  for (const [id, v] of Object.entries(r)) {
+    if (!/^bottom\/[A-Za-z0-9_]{1,40}$/.test(id) || !v || typeof v !== "object") continue;
+    const one = {};
+    for (const b of ITEM_RULE_BONES) {
+      const x = v[b];
+      if (Array.isArray(x) && x.length === 2 && x.every(Number.isFinite) && -180 <= x[0] && x[0] <= x[1] && x[1] <= 180) one[b] = [x[0], x[1]];
+    }
+    out[id] = one;
+  }
+  return out;
+}
+let itemRulesSaved = cleanItemRules(ITEM_RULES), itemRules = structuredClone(itemRulesSaved), itemRulesCanSave = false;
+const isSkirt = (id) => !!id && !!(PARTS_V2 || []).find((it) => it.id === id && it.skirt);
+// the worn bottom's own ranges (a skirt's: saved, or the default), or null
+function wornItemRules() {
+  const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
+  return isSkirt(id) ? itemRules[id] || SKIRT_RULES : null;
+}
 function ruled(st) {
-  if (!rules || !st.angles) return st;
+  const own = wornItemRules();
+  if ((!rules && !own) || !st.angles) return st;
   const angles = { ...st.angles };
-  for (const [b, [lo, hi]] of Object.entries(rules)) if (b in angles) angles[b] = (REST_ANG[b] || 0) + Math.max(lo, Math.min(hi, fromRest(b, angles[b])));
+  for (const r of [rules, own]) if (r)
+    for (const [b, [lo, hi]] of Object.entries(r)) if (b in angles) angles[b] = (REST_ANG[b] || 0) + Math.max(lo, Math.min(hi, fromRest(b, angles[b])));
   return { ...st, angles };
 }
 // the designer's files (the rig's own poses, added below, have no original to overlay)
@@ -333,6 +363,60 @@ const MARKUP = Object.fromEntries(RIG.elements.map((e) => [e.id, e.markup]));
 // fills the preview's box too, so the box's rounding shows no white around it
 { const back = RIG.elements.find((e) => e.id === "-")?.markup.match(/fill="(#[0-9A-Fa-f]{3,8})"/);
   if (back) document.querySelector(".lab-frame").style.background = back[1]; }
+
+// 다리 허용 범위 (의상 조정, a skirt worn): the skirt's own ranges, previewed as the sliders move, saved to item_rules.json
+function drawSkirtRules() {
+  const box = $("skirtRules"), id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
+  if (!box) return;
+  box.hidden = !isSkirt(id);
+  if (box.hidden) return;
+  const r = { ...SKIRT_RULES, ...(itemRules[id] || {}) }, deg = (v) => `${v}°`;
+  const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null), changed = !same(itemRules[id], itemRulesSaved[id]);
+  const row = (b) => { const v = r[b] || [-90, 90];
+    return `<tr><th>${LABEL[b]}</th>
+    <td><input type="range" min="-90" max="90" step="1" value="${v[0]}" data-skirt="${b}" data-end="0" aria-label="${LABEL[b]} 최소"></td>
+    <td><input type="range" min="-90" max="90" step="1" value="${v[1]}" data-skirt="${b}" data-end="1" aria-label="${LABEL[b]} 최대"></td>
+    <td><output>${r[b] ? `${deg(v[0])} ~ ${deg(v[1])}` : "제한 없음"}</output></td></tr>`; };
+  box.innerHTML = `<h4 style="margin:12px 0 4px">다리 허용 범위 (이 치마)</h4>
+    <p class="note" style="margin:0 0 6px">치마는 골반에 붙어 움직이지 않고, 다리는 이 범위까지만 돕니다. 각도는 기본 자세에서 돌린 양(허벅지 L은 + , 허벅지 R은 − 가 벌림)입니다.
+      ${itemRulesSaved[id] ? "이 치마에 저장된 값입니다." : `저장된 값이 없어 모든 치마의 기본값(허벅지 ±${SKIRT_RULES.thighL[1]}°, 종아리 ±${SKIRT_RULES.calfL[1]}°)입니다.`}
+      ${itemRulesCanSave ? "" : "스튜디오 서버에서 열어야 저장합니다."}</p>
+    <table class="rules">${ITEM_RULE_BONES.map(row).join("")}</table>
+    <div class="rules-acts">
+      <button type="button" id="skirtBack" ${changed ? "" : "disabled"}>저장된 값으로</button>
+      <button type="button" id="skirtDefault" ${itemRules[id] ? "" : "disabled"}>기본값으로</button>
+      <button type="button" class="primary" id="skirtSave" ${changed && itemRulesCanSave ? "" : "disabled"}>저장</button>
+      <span class="note" id="skirtSaved" style="margin:0"></span></div>`;
+  box.querySelectorAll("input[data-skirt]").forEach((el) => el.oninput = () => {
+    const b = el.dataset.skirt, end = Number(el.dataset.end), v = Number(el.value);
+    const one = { ...SKIRT_RULES, ...(itemRules[id] || {}) }, cur = one[b] || [-90, 90];
+    one[b] = end ? [Math.min(cur[0], v), v] : [v, Math.max(cur[1], v)];
+    itemRules[id] = one;
+    if (!playing) draw();
+    clearTimeout(drawSkirtRules.t); drawSkirtRules.t = setTimeout(drawSkirtRules, 120);
+  });
+  $("skirtBack").onclick = () => { if (itemRulesSaved[id]) itemRules[id] = structuredClone(itemRulesSaved[id]); else delete itemRules[id]; if (!playing) draw(); drawSkirtRules(); };
+  $("skirtDefault").onclick = () => { delete itemRules[id]; if (!playing) draw(); drawSkirtRules(); };
+  $("skirtSave").onclick = async () => {
+    $("skirtSave").disabled = true; $("skirtSaved").textContent = "저장 중…";
+    try {
+      const res = await fetch("/api/rig-test/item-rules", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ item: id, rules: itemRules[id] || null }) });
+      const got = await res.json();
+      if (!res.ok) throw new Error(got.error || res.status);
+      itemRulesSaved = cleanItemRules(got.saved);
+      if (itemRulesSaved[id]) itemRules[id] = structuredClone(itemRulesSaved[id]); else delete itemRules[id];
+      drawSkirtRules(); $("skirtSaved").textContent = "저장됨";
+    } catch (e) { $("skirtSaved").textContent = "저장 못 함: " + e.message; $("skirtSave").disabled = false; }
+  };
+}
+if (location.protocol !== "file:") {
+  fetch("/api/rig-test/item-rules").then((r) => r.ok ? r.json() : Promise.reject()).then((got) => {
+    itemRulesCanSave = !!got.canSave;
+    itemRulesSaved = cleanItemRules(got.saved); itemRules = structuredClone(itemRulesSaved);
+    drawSkirtRules(); if (typeof playing !== "undefined" && !playing) draw();
+  }).catch(() => {});
+}
 
 // ---- 2D affine matrices [a b c d e f]: x' = a x + c y + e, y' = b x + d y + f ----
 const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
@@ -514,7 +598,7 @@ function rigSvg(st) {
       // trousers' thigh, showed its knee's round as a ring round the trousers' knee
       // (a lifted knee's skin calf with its own calf, drawn over the thigh: its round top shows over the shorts'
       // leg, as a knee brought up in front of it)
-      const sd = b[b.length - 1], hem = legs.bottom.hem[sd] ?? -1e9, lifted = liftOf(legs.skin, sd) > KNEE_LIFT;
+      const sd = b[b.length - 1], hem = legs.bottom.hem[sd] ?? -1000, lifted = liftOf(legs.skin, sd) > KNEE_LIFT;
       if (b !== "pelvis" && !done.has("skin" + sd)) {
         done.add("skin" + sd);
         out += legLayer(legs.skin, "thigh" + sd, false, hem);
@@ -1477,7 +1561,8 @@ function legPlaced(item) {
   }
   for (const b of ["thighL", "calfL", "thighR", "calfR", "pelvis"]) out["rest:" + b] = inv(W[b]);
   // the pelvis as written (the rest's coordinates), its points moved by weights (v2Pelvis)
-  if (item.crotch) {
+  out.skirt = !!item.skirt;
+  if (item.crotch && !item.skirt) {  // (a skirt: all on the pelvis, one piece with it)
     out.pelvisRaw = item.pieces.filter((p) => p.bone === "pelvis").map((p) => `<path d="${p.d}"` +
       ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("") + "/>").join("");
     out.crotch = item.crotch; out.half = item.half; out.brief = item.brief;
@@ -1607,6 +1692,7 @@ if ($("outfitV2")) {
   $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => `<option value="${it.id}">${it.id} (파츠 v2)</option>`).join("");
   $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id} (파츠 v2)</option>`).join("");
   $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipModes[$("outfitV2Bottom").value] || ""; });
+  $("outfitV2Bottom").addEventListener("input", drawSkirtRules);
   $("hipMode").addEventListener("input", () => {
     const id = $("outfitV2Bottom").value, mode = $("hipMode").value;
     if (!id) return;
@@ -2317,7 +2403,7 @@ function wearAvatar() {
   }
   $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("hipMode").value = hipModes[bottom] || "";
   $("avatarNote").textContent = notes.join(" "); $("avatarNote").hidden = !notes.length;
-  v2Cache = null; wornText();
+  v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
 }
 // 입은 옷: what is worn (chosen in the studio's 편집 → 의상 → 상의 · 하의, where v2 is marked; 샘플 의상 at the top), and

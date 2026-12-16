@@ -51,7 +51,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       [...document.querySelectorAll('#grid .cell')].find((c) => c.querySelector('.name')?.textContent === id)
         ?.querySelector('.badge:not(.motion)')?.textContent ?? null])), ids);
     out.hairPrice = await priceOrV(['hair017']);
-    for (const [tab, ids] of [['상의', ['top001', 'top002']], ['하의', ['bottom002', 'bottom003']]]) {
+    for (const [tab, ids] of [['상의', ['top001', 'top002']], ['하의', ['bottom002', 'bottom012']]]) {
       await page.evaluate(() => [...document.querySelectorAll('#tabs button')].find((x) => x.textContent === '의상')?.click());
       const btn = await page.evaluate((tab) => { const b = [...document.querySelectorAll('#subtabs button')].find((x) => x.textContent === tab);
         if (b) b.click(); return !!b; }, tab);

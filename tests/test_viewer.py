@@ -269,7 +269,7 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["making"] == {"ring": True, "layers": 1, "bigger": True}, out["making"]  # (its one layer, not the avatar's)
     # a hair that bends has the 「모션」 badge an accessory that moves has, in 편집 and in 헤어; one too short to bend none
     assert out["editBadges"] == {"hair017": "모션", "hair005": None}, out["editBadges"]
-    assert out["versions"] == {"top001": "v2", "top002": "v1", "bottom002": "v2", "bottom003": "v1"}, out["versions"]
+    assert out["versions"] == {"top001": "v2", "top002": "v2", "bottom002": "v2", "bottom012": "v1"}, out["versions"]  # (every top is v2; bottom012 stays v1: legfix)
     assert out["hairPrice"]["hair017"] not in ("v1", "v2", None), out["hairPrice"]
     assert out["hairList"] == {"badges": {"hair017": "모션", "hair005": None},
                                "filter": ["전체", "모션 있음", "모션 없음"]}, out["hairList"]

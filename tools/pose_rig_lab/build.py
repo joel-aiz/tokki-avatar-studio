@@ -30,8 +30,12 @@ V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # the outfits convert
 PART_OVERRIDES = HERE / "part_overrides.json"  # the pieces the designer replaced (the page's 조각 card, PUT /api/rig-test/parts)
 PARTS_EDIT = HERE / "parts_edit.js"            # the 조각 card's script, put into the page
 JOINT_RULES_V2 = HERE / "joint_rules_v2.json"  # the 각도 룰 saved on the page (PUT /api/rig-test/rules); none: joints free
-V2_ITEMS = ["top/top001", "top/top005", "top/top016",                                # the outfits worn as parts v2
-            "bottom/bottom002", "bottom/bottom009", "bottom/bottom024", "bottom/bottom001", "bottom/bottom004"]
+ITEM_RULES = HERE / "item_rules.json"  # each outfit's own 다리 허용 범위 (a skirt's; PUT /api/rig-test/item-rules); none: the default
+# the outfits worn as parts v2: every top and every bottom but bottom012 (too many points: legfix, kept as drawn). A
+# skirt is all on the pelvis, the legs under it within its 다리 허용 범위 (item_rules.json)
+V2_SKIPPED = {"bottom012"}
+V2_ITEMS = [f"top/top{i:03d}" for i in range(1, 35)] + \
+    [f"bottom/bottom{i:03d}" for i in range(1, 35) if f"bottom{i:03d}" not in V2_SKIPPED]
 
 
 def studio_motions():
@@ -58,6 +62,7 @@ def main(page_only=False):
                    .replace("/*HIP_WIDTHS*/null", HIP_WIDTHS.read_text())
                    .replace("/*PART_OVERRIDES*/null", PART_OVERRIDES.read_text() if PART_OVERRIDES.exists() else "{}")
                    .replace("/*JOINT_RULES_V2*/null", JOINT_RULES_V2.read_text() if JOINT_RULES_V2.exists() else "null")
+                   .replace("/*ITEM_RULES*/null", ITEM_RULES.read_text() if ITEM_RULES.exists() else "{}")
                    .replace("/*PARTS_EDIT_JS*/", PARTS_EDIT.read_text()))
     V2_LIST.write_text(json.dumps(V2_ITEMS) + "\n")
     print(OUT, f"{OUT.stat().st_size // 1024} KB")

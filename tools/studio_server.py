@@ -73,6 +73,11 @@ API (JSON)
                               none saved, every joint free)
   PUT  /api/rig-test/rules    {"rules": {bone: [lo, hi]} | null} -> written there (null or {} takes the file's rules away);
                               the app: 404, another site's page: 403
+  GET  /api/rig-test/item-rules {"saved": {"bottom/<id>": {bone: [lo, hi]}}, "canSave": bool}: each skirt's own 다리
+                              허용 범위 (thighL · calfL · thighR · calfR, degrees from rest; tools/pose_rig_lab/item_rules.json),
+                              a skirt not in it takes the page's default
+  PUT  /api/rig-test/item-rules {"item": "bottom/<id>", "rules": {bone: [lo, hi]} | null} -> written there (null: back to
+                              the default), all of them back; the app: 404, another site's page: 403
   GET  /api/rig/reflect       {"engine": {"checked", "changed": [file]}, "rigTest": {"stale": [file]}}: the 리깅 tab's 반영:
                               the sources the engine's references were made from that changed since (engine/fixtures/
                               out/sources.json's hashes), and the files saved on the 리깅 테스트 that its page has not got
@@ -4520,6 +4525,50 @@ def save_joint_rules_v2(body):
     return rules
 
 
+# the 리깅 테스트's 다리 허용 범위 of each skirt (의상 조정): its legs' ranges, degrees from the rest pose, as the page saves them;
+# a skirt without its own takes the page's default (SKIRT_RULES)
+ITEM_RULES_V2 = ROOT / "tools" / "pose_rig_lab" / "item_rules.json"  # (the app only reads it, as HIP_WIDTHS)
+ITEM_RULE_BONES_V2 = ("thighL", "calfL", "thighR", "calfR")
+item_rules_v2_lock = threading.Lock()
+
+
+def item_rules_v2():
+    """GET /api/rig-test/item-rules: {"bottom/<id>": {bone: [lo, hi]}} as saved ({} when there is no file or it is not one)."""
+    try:
+        saved = json.loads(ITEM_RULES_V2.read_text())
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for item, rules in (saved.items() if isinstance(saved, dict) else ()):
+        try:
+            one = clean_joint_rules_v2(rules)
+        except ValueError:
+            continue
+        if HIP_ITEM.fullmatch(item) and one and set(one) <= set(ITEM_RULE_BONES_V2):
+            out[item] = one
+    return out
+
+
+def save_item_rules_v2(body):
+    """PUT /api/rig-test/item-rules {"item", "rules"}: a bottom's own leg ranges (null or {}: back to the default) -> all."""
+    item, rules = (body.get("item"), body.get("rules")) if isinstance(body, dict) else (None, None)
+    if not isinstance(item, str) or not HIP_ITEM.fullmatch(item):
+        raise ValueError('item: "bottom/<아이템>"')
+    one = clean_joint_rules_v2(rules)
+    if one and not set(one) <= set(ITEM_RULE_BONES_V2):
+        raise ValueError("다리 관절만: " + ", ".join(ITEM_RULE_BONES_V2))
+    with item_rules_v2_lock:
+        saved = item_rules_v2()
+        if one:
+            saved[item] = one
+        else:
+            saved.pop(item, None)
+        tmp = ITEM_RULES_V2.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(sorted(saved.items())), ensure_ascii=False, indent=1) + "\n")
+        tmp.replace(ITEM_RULES_V2)
+    return saved
+
+
 # 반영 (the 리깅 tab): what is to be made again after a save. The engine's references note each source's hash (sources.json:
 # every module and data file they were made from); the 리깅 테스트's page holds each saved file's text as it was built
 ENGINE_SOURCES = ROOT / "engine" / "fixtures" / "out" / "sources.json"
@@ -4552,7 +4601,7 @@ def reflect_info():
         page = ""
     stale = []
     for path, var, none in ((HIP_WIDTHS, "HIP_WIDTHS", None), (PART_OVERRIDES, "PART_OVERRIDES", "{}"),
-                            (JOINT_RULES_V2, "JOINT_RULES_V2", "null")):
+                            (JOINT_RULES_V2, "JOINT_RULES_V2", "null"), (ITEM_RULES_V2, "ITEM_RULES", None)):
         text = path.read_text() if path.exists() else none
         if text is not None and f"const {var} = {text}" not in page:
             stale.append(str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name)
@@ -5468,6 +5517,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"saved": part_overrides(), "canSave": not APP_MODE})
         if path == "/api/rig-test/rules":
             return self.send_json({"saved": joint_rules_v2(), "canSave": not APP_MODE})
+        if path == "/api/rig-test/item-rules":
+            return self.send_json({"saved": item_rules_v2(), "canSave": not APP_MODE})
         if path == "/api/rig/reflect":
             return self.send_json(reflect_info())
         if path == "/api/rig/options":
@@ -5787,6 +5838,19 @@ class Handler(SimpleHTTPRequestHandler):
                 if length <= 0 or length > MAX_BODY:
                     raise ValueError("body required")
                 return self.send_json({"saved": save_joint_rules_v2(json.loads(self.rfile.read(length)))})
+            except (ValueError, TypeError) as e:
+                return self.send_refusal(e)
+        if path == "/api/rig-test/item-rules":  # (the 리깅 테스트's skirts' 다리 허용 범위: a git file, as the hips)
+            if APP_MODE:
+                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
+            refused = self.foreign_origin()
+            if refused:
+                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                if length <= 0 or length > MAX_BODY:
+                    raise ValueError("body required")
+                return self.send_json({"saved": save_item_rules_v2(json.loads(self.rfile.read(length)))})
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
         if path == "/api/rig-test/parts":  # (the 리깅 테스트's 조각 card: a git file, as the hips)

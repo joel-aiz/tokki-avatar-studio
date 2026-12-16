@@ -201,6 +201,47 @@ def test_the_page_previews_the_rules_and_draws_within_the_saved(server, tmp_path
     assert out["reflect"]["build"] and "joint_rules_v2.json" in out["reflect"]["text"] and "v2 모션" in out["reflect"]["text"], out
 
 
+def test_a_skirts_leg_ranges_are_checked_saved_and_taken_back(server, tmp_path, monkeypatch):  # noqa: F811
+    """PUT / GET /api/rig-test/item-rules: a skirt's own 다리 허용 범위 (the legs' joints only, degrees from rest) checked
+    and written beside the others'; null takes it back to the default; another site's page cannot write them."""
+    monkeypatch.setattr(studio_server, "ITEM_RULES_V2", tmp_path / "item_rules.json")
+    json_ = {"Content-Type": "application/json"}
+    assert _raw(server, "GET", "/api/rig-test/item-rules") == (200, {"saved": {}, "canSave": True})
+    body = json.dumps({"item": "bottom/bottom014", "rules": {"thighR": [-4, 3.2], "thighL": [-3, 4]}}).encode()
+    assert _raw(server, "PUT", "/api/rig-test/item-rules", body, {**json_, "Origin": "http://evil.example"})[0] == 403
+    assert not (tmp_path / "item_rules.json").exists()
+    assert _raw(server, "PUT", "/api/rig-test/item-rules", body, json_) == \
+        (200, {"saved": {"bottom/bottom014": {"thighL": [-3.0, 4.0], "thighR": [-4.0, 3.0]}}})
+    two = json.dumps({"item": "bottom/bottom005", "rules": {"calfL": [-10, 10]}}).encode()
+    assert set(_raw(server, "PUT", "/api/rig-test/item-rules", two, json_)[1]["saved"]) == {"bottom/bottom005", "bottom/bottom014"}
+    for bad in ({"item": "bottom/bottom014", "rules": {"upperR": [0, 1]}}, {"item": "top/top001", "rules": {"thighL": [0, 1]}},
+                {"item": "bottom/bottom014", "rules": {"thighL": [5, -5]}}, {"item": "bottom/../x", "rules": None}, {"nope": 1}):
+        assert _raw(server, "PUT", "/api/rig-test/item-rules", json.dumps(bad).encode(), json_)[0] == 400, bad
+    back = json.dumps({"item": "bottom/bottom014", "rules": None}).encode()
+    assert _raw(server, "PUT", "/api/rig-test/item-rules", back, json_) == (200, {"saved": {"bottom/bottom005": {"calfL": [-10.0, 10.0]}}})
+    (tmp_path / "item_rules.json").write_text('{"bottom/bottom001": {"upperR": [0, 1]}, "x": {}}')  # (not one: left out)
+    assert _raw(server, "GET", "/api/rig-test/item-rules") == (200, {"saved": {}, "canSave": True})
+
+
+def test_a_skirt_is_worn_on_the_pelvis_its_legs_within_its_ranges(server, tmp_path, monkeypatch):  # noqa: F811
+    """A skirt worn: all on the pelvis, its legs within the skirts' default (±5° at the hips); 의상 조정's sliders narrow
+    this skirt's alone, saved a reload draws within them, another skirt keeps the default and trousers have none."""
+    monkeypatch.setattr(studio_server, "ITEM_RULES_V2", tmp_path / "item_rules.json")
+    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_skirt.js"), f"{server.base}/rig_test/index.html"],
+                          check=True, capture_output=True, text=True, cwd=ROOT)
+    got = json.loads(done.stdout)
+    assert got["errors"] == [], got
+    out = got["out"]
+    assert out["first"]["shown"] and out["first"]["rows"] == 4 and out["first"]["thighL"] == "-5° ~ 5°", out
+    assert out["first"]["widest"] <= 5 and out["first"]["skirtPelvis"] and not out["first"]["save"], out
+    assert out["narrowed"]["thighL"] == "-2° ~ 2°" and out["narrowed"]["widest"] <= 2 and out["narrowed"]["save"], out
+    assert out["saving"] == "저장됨", out
+    assert json.loads((tmp_path / "item_rules.json").read_text())["bottom/bottom014"]["thighL"] == [-2, 2]
+    assert out["reloaded"]["thighL"] == "-2° ~ 2°" and out["reloaded"]["widest"] <= 2 and not out["reloaded"]["save"], out
+    assert out["other"]["shown"] and out["other"]["thighL"] == "-5° ~ 5°" and out["other"]["widest"] <= 5, out
+    assert not out["trousers"]["shown"] and out["trousers"]["widest"] > 5, out
+
+
 def test_reflect_names_what_is_to_be_made_again(server, tmp_path, monkeypatch):  # noqa: F811
     """GET /api/rig/reflect: the engine's references' sources changed since they were made (their noted hashes), and the
     리깅 테스트's saved files its page has not got; POST /api/rig-test/build makes the page again (here a stand-in
