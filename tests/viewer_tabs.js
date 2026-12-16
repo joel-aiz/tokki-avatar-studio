@@ -90,7 +90,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const d = document.querySelector('#lab-frame').contentDocument;
       return { src: document.querySelector('#lab-frame').getAttribute('src'),
                rows: [...d.querySelectorAll('#gridRows .row')].map((r) => [r.dataset.row, r.querySelectorAll('figure svg').length]),
-               poses: [...d.querySelectorAll('#gridPoses button')].map((b) => b.dataset.pose) };
+               poses: [...d.querySelectorAll('#gridPicks button[data-pose]')].map((b) => b.dataset.pose) };
     });
     await page.reload({ waitUntil: 'networkidle0' });
     await page.evaluate(() => window.studioSetsReady);

@@ -148,8 +148,19 @@
   #grid { display: none; }
   body.grid-view #grid { display: block; }
   #gridRows [hidden] { display: none; }  /* (a chip turned off: its rows or cells hidden, not laid out again) */
-  #grid .pick { margin: 0 0 10px; }
-  #grid .pick b { display: inline-block; min-width: 40px; }
+  /* the chips: a card, a group a row (자세 · 상의 · 하의), each its name, how many picked, 전체 선택 · 전체 해제, chips alike in width */
+  #grid .picks { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px; margin: 0 0 12px; }
+  #grid .pick { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 4px 12px; padding: 10px 0; }
+  #grid .pick + .pick { border-top: 1px solid var(--line); }
+  #grid .pick-head { display: flex; flex-direction: column; gap: 4px; }
+  #grid .pick-head b { font-size: 13px; }
+  #grid .pick-head .count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #grid .pick-body { display: flex; flex-direction: column; gap: 6px; }
+  #grid .chips.acts button { color: var(--fg); }
+  #grid .chips.acts button:disabled { opacity: .4; cursor: default; }
+  #grid .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; align-content: start; }
+  #grid .chips button { margin: 0; padding: 4px 0; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; color: var(--muted); }
+  #grid .chips button[aria-pressed="true"] { color: var(--fg); }
   #grid .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   #grid .row h3 { margin: 0 0 4px; font-size: 13px; }
   #grid .cells { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -274,8 +285,7 @@ document.querySelectorAll("#labNav button[data-pane]").forEach((b) => b.onclick 
 </script>
 <!-- 모아보기 (the studio's 모아보기 tab with 파츠 v2 opens this page with ?view=grid): the v2 outfits in the rig's poses -->
 <div id="grid">
-  <div class="pick"><b>자세</b> <span id="gridPoses"></span></div>
-  <div class="pick"><b>옷</b> <span id="gridOutfits"></span></div>
+  <div class="picks" id="gridPicks"></div>
   <p class="note" style="margin:0 0 10px">파츠 v2로 바꾼 옷을 리깅 테스트의 자세로 그립니다(상의는 샘플 바지, 하의는 샘플 셔츠와 함께).
     하나씩 움직여 보려면 상단에서 파츠 v2를 고른 채 리깅 탭을 엽니다.</p>
   <div class="rows" id="gridRows"></div>
@@ -2451,6 +2461,14 @@ function gridToggle(kind, k) {
   try { localStorage.setItem(GRID_KEY, JSON.stringify(gridPick)); } catch { /* (a private window) */ }
   drawGrid();
 }
+// 전체 선택 · 전체 해제: every key of a group (자세, 상의 or 하의) picked or left out at once
+function gridAll(kind, keys, on) {
+  const off = new Set(gridPick[kind] || []);
+  for (const k of keys) if (on) off.delete(k); else off.add(k);
+  gridPick = { ...gridPick, [kind]: [...off] };
+  try { localStorage.setItem(GRID_KEY, JSON.stringify(gridPick)); } catch { /* (a private window) */ }
+  drawGrid();
+}
 function gridCell(outfit, pose) {
   const top = $("outfitV2").value, bottom = $("outfitV2Bottom").value;
   $("outfitV2").value = outfit.top ? outfit.id : ""; $("outfitV2Bottom").value = outfit.top ? "" : outfit.id;
@@ -2468,11 +2486,26 @@ function gridHeight() {
   if (parent !== window) parent.postMessage({ type: "joint-lab:height", height: document.documentElement.scrollHeight + 20 }, location.origin === "null" ? "*" : location.origin);
 }
 function drawGrid() {
-  const chips = (kind, keys, label) => keys.map((k) => `<button type="button" data-${kind}="${k}" aria-pressed="${gridOn(kind, k)}">${label(k)}</button>`).join("");
-  $("gridPoses").innerHTML = chips("pose", POSE_NAMES, (n) => n);
-  $("gridOutfits").innerHTML = chips("outfit", gridOutfits.map((o) => o.id), (id) => id.split("/").pop());
-  $("gridPoses").querySelectorAll("button").forEach((b) => b.onclick = () => gridToggle("pose", b.dataset.pose));
-  $("gridOutfits").querySelectorAll("button").forEach((b) => b.onclick = () => gridToggle("outfit", b.dataset.outfit));
+  // a group a row: 자세, 상의, 하의 (a top or a bottom's chip names its number only)
+  const groups = [["자세", "pose", POSE_NAMES, (n) => n],
+    ["상의", "outfit", gridOutfits.filter((o) => o.top).map((o) => o.id), (id) => id.replace(/^top\/top/, "")],
+    ["하의", "outfit", gridOutfits.filter((o) => !o.top).map((o) => o.id), (id) => id.replace(/^bottom\/bottom/, "")]];
+  $("gridPicks").innerHTML = groups.filter(([, , keys]) => keys.length).map(([name, kind, keys, label], g) => {
+    const on = keys.filter((k) => gridOn(kind, k)).length;
+    // (전체 선택 · 전체 해제 a line of their own over the chips, in the chips' grid: as wide as a chip)
+    const cls = "chips";  // (자세 · 상의 · 하의 alike: every chip one size)
+    return `<div class="pick" data-group="${g}"><div class="pick-head"><b>${name}</b><span class="count">${on} / ${keys.length}</span></div>` +
+      `<div class="pick-body"><div class="${cls} acts"><button type="button" data-all="1" ${on === keys.length ? "disabled" : ""}>전체 선택</button>` +
+      `<button type="button" data-all="0" ${on ? "" : "disabled"}>전체 해제</button></div>` +
+      `<div class="${cls}">${keys.map((k) =>
+        `<button type="button" data-${kind}="${k}" aria-pressed="${gridOn(kind, k)}" title="${k}">${label(k)}</button>`).join("")}</div></div></div>`;
+  }).join("");
+  $("gridPicks").querySelectorAll("button[data-pose]").forEach((b) => b.onclick = () => gridToggle("pose", b.dataset.pose));
+  $("gridPicks").querySelectorAll("button[data-outfit]").forEach((b) => b.onclick = () => gridToggle("outfit", b.dataset.outfit));
+  $("gridPicks").querySelectorAll(".pick").forEach((el) => {
+    const [, kind, keys] = groups.filter(([, , k]) => k.length)[Number(el.dataset.group)];
+    el.querySelectorAll("button[data-all]").forEach((b) => b.onclick = () => gridAll(kind, keys, b.dataset.all === "1"));
+  });
   if (!gridCells) {
     $("gridRows").innerHTML = gridOutfits.map((o) =>
       `<div class="row card" data-row="${o.id}"><h3>${o.id} <span style="color:#888;font-weight:400">${o.top ? "상의" : "하의"}</span></h3>` +
