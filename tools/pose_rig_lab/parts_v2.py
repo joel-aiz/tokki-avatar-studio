@@ -87,6 +87,9 @@ def torso_shape(rig, owned):
 COLLAR_DOWN = 3.0  # canvas px below the torso's top where the neck's sides are read
 PIT_DOWN = 3.0     # canvas px below the armpit where the torso's side is read
 SIDE_FIT = 25.0    # canvas px below the armpit of the second row read: the side's slope, carried up to the shoulder
+FILL_OVER = 0.3    # canvas px the notch's fill reaches over the side it fills
+SIDE_INSET = 0.8   # canvas px: the side under the armpit this far inside its line below (the studio's cut along the
+#                    sleeve, top011): set in; the line fitted below it carried up instead, the notch filled (side_fills)
 
 
 OUTLINE_NEAR = 1.5  # canvas px: a drawn line whose outer edge is this near the torso's side, row by row, outlines it
@@ -178,10 +181,12 @@ def side_outlines(geo, torso, lines):
     return out
 
 
-def shoulder_cuts(geo, torso, outlines=None):
+def shoulder_cuts(geo, torso, outlines=None, fills=None, set_in=("L", "R")):
     """({side: the shoulder's part of the torso}, {side: (outside the side below the armpit, for all the torso's
     paint or only its webs)}): outward of the seam from the armpit (the torso's own side there)
-    straight up the side to the shoulder's height, then in to the neck's side; above the armpit."""
+    straight up the side to the shoulder's height, then in to the neck's side; above the armpit. fills (a dict):
+    {side: (the notch between a side set in under the armpit and its line, the row it ends at)} put in it; only the
+    sides in set_in are read so (convert: those with a piece to fill it)."""
     pts = np.array([q for _, qs in torso for q in qs], float)
     if not len(pts):
         return {}, {}
@@ -219,6 +224,18 @@ def shoulder_cuts(geo, torso, outlines=None):
         # under the arm, 베이직); and leaning in past the neck was judged FAR up, where any lean in passes it
         lower = side_x(ay + SIDE_FIT)
         slope = (pit_x - lower) / (SIDE_FIT - PIT_DOWN) if lower is not None else 0.0
+        # set in under the armpit (the studio cut the torso along the sleeve there and the side stepped out below
+        # it: a notch in the side with the arm out, top011): the line through the rows below, from SIDE_FIT/2 down,
+        # carried up to the armpit, and the notch between it and the side filled
+        mid_y = ay + SIDE_FIT / 2
+        upper_x = side_x(mid_y)
+        set_line = None
+        if side in set_in and lower is not None and upper_x is not None:
+            k = (upper_x - lower) / (SIDE_FIT / 2)  # x per px up
+            rows = [(y_, side_x(y_)) for y_ in np.arange(ay + PIT_DOWN, mid_y, 1.0)]
+            inset = [((x_ - (upper_x + k * (mid_y - y_))) * sign * -1) for y_, x_ in rows if x_ is not None]
+            if inset and max(inset) > SIDE_INSET:
+                set_line = (upper_x, k, max(inset))
         top_y = pts[:, 1].min() - 1.0
         line = (outlines or {}).get(side)
         if line:  # the side is its outline: its outer edge (a hair inside, under the line), straight on up
@@ -232,6 +249,40 @@ def shoulder_cuts(geo, torso, outlines=None):
             top = np.array([pit[0], top_y])
         cuts[side] = splitting._polygon([pit, top, (top[0], top_y - FAR), (top[0] + sign * FAR, top_y - FAR),
                                          (pit[0] + sign * FAR, ay)])
+        if set_line and fills is not None:
+            upper_x, k, deepest = set_line
+            # only the notch: from the line in as far as the side is set in, less the torso there (to the middle,
+            # it was laid over the pieces inside it: a bar across the shirt, top011's dark front)
+            # and on up the line past the armpit to the torso's top: the shoulder's cut takes what is outside the
+            # line there, and the torso's side set in above the armpit showed a step at it (top011)
+            w, top_y = -sign * (deepest + 0.5), pts[:, 1].min() - 1.0
+            top_x = upper_x + k * (mid_y - top_y)
+            # inside, at least to the shoulder's cut (from the side as it was, leaning in going up) and a hair past it:
+            # a band only as wide as the notch left a slit between it and the cut above the armpit (top011, 베이직)
+            inner = lambda x0, x1: max(x0, x1) if sign < 0 else min(x0, x1)
+            cut_top = top[0] - sign * FILL_OVER
+            band = splitting._polygon([(top_x, top_y), (upper_x, mid_y), (upper_x + w, mid_y),
+                                       (inner(upper_x + k * (mid_y - ay) + w, pit[0] - sign * FILL_OVER), ay),
+                                       (inner(top_x + w, cut_top), top_y)])
+            # (above the armpit only within the torso as drawn,
+            # not up past its shoulder: from the row up where the drawn torso's side reaches the line, where the
+            # studio's cut along the sleeve comes down in to the armpit. Only from the armpit, a dent was left above it)
+            line_x = lambda y_: upper_x + k * (mid_y - y_)
+            reach = ay
+            for y_ in np.arange(ay, top_y, -1.0):
+                x_ = side_x(y_)
+                if x_ is not None and (x_ - line_x(y_)) * sign >= 0:
+                    break
+                reach = y_ - 1.0
+            # the band whole, put on the piece that is the side: less what the torso keeps, a slit showed where another
+            # piece (the armpit's web, trimmed at the side) had kept it
+            notch = op(band, op(torso, splitting._polygon([(-FAR, reach), (FAR * 2, reach), (FAR * 2, FAR * 2), (-FAR, FAR * 2)]),
+                                 pathops.PathOp.UNION), pathops.PathOp.INTERSECTION)
+            # a hair over the side it fills (FILL_OVER): edge to edge, a hairline gap showed between them (top008)
+            over = notch.transform()
+            over.stroke(FILL_OVER * 2, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+            over.convertConicsToQuads()
+            fills[side] = (op(op(notch, over, pathops.PathOp.UNION), band, pathops.PathOp.INTERSECTION), mid_y)
         # and on down past the armpit: what of the torso's webs lies outside it there (top016's ran down the side and
         # stuck out of it in ticks) is dropped. Above the armpit they fill its notch (top001). With an outline, all
         # the torso's paint outside it goes, down to the outline's corner at the hem
@@ -386,7 +437,28 @@ def convert(cat, head_box, slot, item):
         if c == "line":
             lines = op(lines, s_, pathops.PathOp.UNION)
     outlines = side_outlines(rig.geometry, torso, lines)
-    cuts, below = shoulder_cuts(rig.geometry, torso, outlines)
+
+    def row_x(shape, y_, sd):
+        band = op(shape, splitting._polygon([(-FAR, y_ - 0.5), (FAR * 2, y_ - 0.5), (FAR * 2, y_ + 0.5), (-FAR, y_ + 0.5)]),
+                  pathops.PathOp.INTERSECTION)
+        xs = [q[0] for _, qs in band for q in qs]
+        return (min(xs) if sd == "L" else max(xs)) if xs else None
+
+    def outermost(shape, sd, y_):  # the piece that is the torso's side at that row
+        x_, t_ = row_x(shape, y_, sd), row_x(torso, y_, sd)
+        return x_ is not None and t_ is not None and abs(x_ - t_) < 0.5
+
+    fills = {}
+    cuts, below = shoulder_cuts(rig.geometry, torso, outlines, fills)
+    # a side set in with no piece that is the side all the way down from the armpit to fill it (a drawn line or stripes
+    # along it, top008): read as before (its line moved alone bent the shoulder's cut there)
+    ay_ = float(rig.geometry["armpit_y"])
+    filled = {sd for sd, (_, y_) in fills.items() if any(region != "web" and c not in ("line", "stroke") and
+              all(outermost(shape, sd, r_) for r_ in np.arange(ay_ + PIT_DOWN, y_ + 0.01, 1.0))
+              for shape, _, region, c in drawn if region not in (ARM_L, ARM_R))}
+    if filled != set(fills):
+        fills = {}
+        cuts, below = shoulder_cuts(rig.geometry, torso, outlines, fills, filled)
     kept = torso
     for c in cuts.values():
         kept = op(kept, c, pathops.PathOp.DIFFERENCE)
@@ -505,6 +577,9 @@ def convert(cat, head_box, slot, item):
         b = shape.bounds
         return "L" if (b[0] + b[2]) / 2 < rig.geometry["torso_x"] else "R"
 
+    def torso_hull(sd, y_):  # (the notch only down to that row)
+        return splitting._polygon([(-FAR, -FAR), (FAR * 2, -FAR), (FAR * 2, y_ + 0.5), (-FAR, y_ + 0.5)])
+
     pieces = []
     for shape, paint, region, cut in drawn:
         if cut in ("line", "stroke"):
@@ -521,6 +596,14 @@ def convert(cat, head_box, slot, item):
                 pieces.append({"bone": ("upper" if on_up >= abs(c.area) / 2 else "fore") + sd, "d": c, **paint, "_line": cut})
             continue
         if region not in (ARM_L, ARM_R):
+            # a side set in under the armpit: its notch filled with the piece that is the side below it (side_fills),
+            # put on what the torso keeps after the shoulder's cut (the cut stays where it was: from the side moved
+            # out, the shoulder's piece that closed the armpit's corner went, and the backdrop showed up into it)
+            # (only a piece that is the side all the way down from the armpit: a side with a drawn line or stripes
+            # along it, top008's, was cut across by the fill)
+            ay_ = float(rig.geometry["armpit_y"])
+            to_fill = [op(fill, torso_hull(sd, y_), pathops.PathOp.INTERSECTION) for sd, (fill, y_) in fills.items()
+                       if region != "web" and all(outermost(shape, sd, r_) for r_ in np.arange(ay_ + PIT_DOWN, y_ + 0.01, 1.0))]
             for b, every in below.values():
                 if every or region == "web":
                     shape = op(shape, b, pathops.PathOp.DIFFERENCE)
@@ -534,6 +617,8 @@ def convert(cat, head_box, slot, item):
                 if not splitting._empty(sh):
                     pieces.append({"bone": "upper" + sd, "d": sh, **paint, **shoulder})
                 shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
+            for f_ in to_fill:
+                shape = op(shape, f_, pathops.PathOp.UNION)
             if not splitting._empty(shape):
                 pieces.append({"bone": "torso", "d": shape, **paint, **web})
             continue
