@@ -2,7 +2,7 @@
 // keep the drawn figure four ways: as drawn, as a mask of where the outfit shows (white; all else black on top of
 // it, the head and hands hiding it), as a mask of the outfit alone (nothing hiding it), and the outfit alone with each
 // bone's pieces in their own grey (BONE_GREY: where two bones' edges meet); each arm's middle line (armLines); and the
-// outfit's torso pieces alone in their own paint, with the torso's matrix (안쪽 꺾임).
+// outfit's torso pieces alone in their own paint, with the torso's matrix and its hem's bend (안쪽 꺾임).
 //
 // usage: node outline_poses.js <lab page .html> <outfit id, e.g. top/top001>  > poses.json
 const puppeteer = require('puppeteer-core');
@@ -64,7 +64,8 @@ async function main() {
         for (const el of svg.querySelectorAll(SHAPES)) {
           if (el.closest('clipPath,mask,defs')) continue;
           const group = el.closest('[data-v2]');
-          if (group && group.dataset.v2 === bone) continue;
+          // (an outline drawn only where it lies over other clothes, by design: not the piece's own line)
+          if (group && group.dataset.v2 === bone && el.getAttribute('data-outline') !== '1') continue;
           el.setAttribute('fill', 'none');
           el.setAttribute('stroke', 'none');
           el.removeAttribute('style');
@@ -78,7 +79,8 @@ async function main() {
         const name = b.dataset.p;
         res[name] = { drawn: rig.innerHTML, visible: mask(false), alone: mask(true), bones: mask(true, true),
           arms: typeof armLines === 'function' ? armLines(state) : null,  // (a page from before armLines: none)
-          torso: colors('torso'), torsoM: worlds(ruled(clone(state)), document.getElementById('useOffsets').checked).torso };
+          torso: colors('torso'), torsoM: worlds(ruled(clone(state)), document.getElementById('useOffsets').checked).torso,
+          bend: typeof v2Torso === 'function' ? v2Torso.bend || null : null };  // (a page from before: none)
       }
       return res;
     }, outfit, SHAPES, BONE_GREY);

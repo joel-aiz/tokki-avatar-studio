@@ -1338,14 +1338,17 @@ function v2HemPieces(markup, top) {
 function v2Torso(st, W, markup) {
   const [cx, wy] = RIG.pivots.torso, top = wy - HEM_BAND;
   // the torso, the pelvis and the thighs moving as one (the rest, arms only): the pieces as drawn, curves and all
-  if (["pelvis", "thighL", "thighR"].every((b) => W[b].every((v, k) => Math.abs(v - W.torso[k]) < 1e-6)))
+  if (["pelvis", "thighL", "thighR"].every((b) => W[b].every((v, k) => Math.abs(v - W.torso[k]) < 1e-6))) {
+    v2Torso.bend = null;
     return `<g transform="matrix(${W.torso.map(f6).join(" ")})">${markup}</g>`;
+  }
   const { pieces, half, hem, ends, seams, profiles } = v2HemPieces(markup, top);
   // from the seams' tops (the lower of the two, across the whole shirt) down to the hem a point goes over to the
   // pelvis by a share growing evenly with its height, all the hem's own move at the hem: every line down the shirt
   // stays straight (the side seams, the fronts' edges, a zip, the stripes' ends). The armpits' rounds stay with the
   // torso. Under the hem (cut away) on with the pelvis
   const [S0, S1] = seams.map(([u]) => u), Y0 = Math.max(S0[1], S1[1]);
+  v2Torso.bend = { Y0, hem, torso: W.torso, pelvis: W.pelvis };  // (the last drawn: the outline check reads it back, 안쪽 꺾임)
   const move = ([x, y]) => {
     if (y <= Y0 || hem <= top + 1) return apply(W.torso, [x, y]);
     if (y >= hem) return apply(W.pelvis, [x, y]);

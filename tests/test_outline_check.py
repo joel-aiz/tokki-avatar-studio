@@ -68,9 +68,33 @@ def test_a_line_inside_the_shirt_kinked_only_in_a_pose_is_found():
 
 
 
-def test_a_drawn_corner_a_pose_turns_a_little_less_is_still_the_drawn_corner():
-    # a corner of about 38° at rest (past CORNER), about 33° in a pose (under it): the same corner, not a kink
-    corner = shirt("20 8L20 20L29.4 32")
-    bent = shirt("20 8L20 20L27.8 32")
-    assert inner(bent, corner) == []
-    assert [round(f["at"][1]) for f in inner(bent, shirt("20 8L20 32"))] == [20]  # (not drawn at rest: found)
+def test_a_drawn_corner_turned_with_the_torso_is_not_a_kink():
+    # the same shirt turned 10° as a whole (the torso's matrix): its drawn corner reads a little apart in the turned
+    # raster, but the two pictures are the same (top022 동작06)
+    rest = shirt("20 8L20 20L26 32")
+    c, sn = np.cos(np.radians(10)), np.sin(np.radians(10))
+    m = [c, sn, -sn, c, 20 - c * 20 + sn * 20, 20 - sn * 20 - c * 20]
+    g = lambda x: f'<g transform="matrix({" ".join(map(str, m))})">{x}</g>'
+    turned = {k: g(v) for k, v in rest.items() if k != "torsoM"} | {"torsoM": m}
+    assert inner(turned, rest) == []
+    assert [round(f["at"][1]) for f in inner(shirt("20 8L20.6 20L20 32"), shirt("20 8L20 32"))] == [20]  # (one drawn otherwise: found)
+
+
+def test_the_hem_bend_is_undone_where_the_page_bends_it():
+    # v2Torso: down from Y0 a point goes over to the pelvis by a share growing evenly with its height
+    rot = lambda a, c: [np.cos(a), np.sin(a), -np.sin(a), np.cos(a), c[0] - np.cos(a) * c[0] + np.sin(a) * c[1],
+                        c[1] - np.sin(a) * c[0] - np.cos(a) * c[1]]
+    T, P = rot(0.05, (100, 170)), rot(-0.1, (100, 180))
+    bend = {"Y0": 160.0, "hem": 185.0, "torso": T, "pelvis": P}
+    by = lambda m, q: np.array([m[0] * q[0] + m[2] * q[1] + m[4], m[1] * q[0] + m[3] * q[1] + m[5]])
+
+    def forward(r):
+        if r[1] <= 160:
+            return by(T, r)
+        if r[1] >= 185:
+            return by(P, r)
+        u = (r[1] - 160) / 25
+        return by(T, r) + u * (by(P, [r[0], 185]) - by(T, [r[0], 185]))
+    drawn = np.array([[95.0, 150.0], [104.0, 168.0], [90.0, 184.0], [101.0, 190.0]])
+    back = oc.undo_bend({"torsoM": T, "bend": bend}, np.array([forward(r) for r in drawn]))
+    assert np.abs(back - drawn).max() < 1e-3
