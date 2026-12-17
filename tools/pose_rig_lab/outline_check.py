@@ -10,7 +10,9 @@ For each outfit and each pose of the lab page (and the studio's own drawing, "�
    kink (꺾임), where a straight or smoothly curved edge should have run on. Two points close together (STEP) are a
    step or a bump (턱); a small hole in the outfit (GAP) shows the background between pieces (틈);
 3. the edges between the points traced again with as few straight lines and Bezier curves as fit within FIT_TOL:
-   how many points a person would set (the anchors), and where.
+   how many points a person would set (the anchors), and where;
+4. at rest (기본 대기: the arms down as the asset is drawn; outline_poses.js's restOwn) the asset's paints the outfit keeps much less of (무늬
+   빠짐: pattern_lost, a bottom's lines gone below the crotch, a hem's lace).
 
     AVATAR_CATALOG_DIR=tests/fixtures/catalog .venv/bin/python tools/pose_rig_lab/outline_check.py top/top001 ...
 
@@ -71,6 +73,12 @@ INNER_DIFF = 24      # the two pictures' paints this far apart (RGB summed) diff
 INNER_HAIR = 0.025   # lab: a difference this thin or less is the edges' antialiasing (0.04: an 8-piece curve's 0.05 apart, top004)
 TORSO_GREY = 50     # the torso's grey in the bones figure (outline_poses.js BONE_GREY)
 REST_POSE = "베이직"  # the pose an outfit is drawn in: its torso as drawn (v2Torso bends nothing there)
+LOST_SCALE = 6      # px per lab unit the asset and the outfit are drawn at for 무늬 빠짐
+LOST_NEAR = 24      # how far (0-255, any channel) a pixel is from a colour still of it
+LOST_OWN = 0.004    # a colour of the asset over this share of it (its own pixels, eroded a pixel) is one of its paints
+LOST_SHARE = 0.5    # a paint of the asset whose share of the outfit falls under this much of its share of the asset: lost
+SEAM_BAND = 1.2     # lab each side of a bottom's middle: a paint mostly in it (SEAM_SHARE) is the seam's, left out of v2
+SEAM_SHARE = 0.6
 BACKDROP = re.compile(r'<path d="M0 20C[^"]*V260[^"]*"[^>]*?(?:/>|></path>)')  # the lab artboard's backdrop (rounded 200×280)
 
 DEFAULT_PAGE = ROOT / "catalog" / "rig_test" / "index.html"
@@ -129,6 +137,83 @@ def alpha_render(svg_inner, box, scale):
            f'viewBox="{x} {y} {w} {h}">{svg_inner}</svg>')
     png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
     return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)[:, :, 3]
+
+
+# ---- the pattern
+
+def _paint_box(svg_inner):
+    """The lab box round what svg_inner paints, MARGIN out (None if nothing)."""
+    k = 2
+    a = alpha_render(svg_inner, (0, 0, 200, 280), k)
+    ys, xs = np.nonzero(a > 128)
+    if not len(xs):
+        return None
+    x0, y0 = math.floor(xs.min() / k - MARGIN), math.floor(ys.min() / k - MARGIN)
+    return (x0, y0, math.ceil((xs.max() + 1) / k + MARGIN) - x0, math.ceil((ys.max() + 1) / k + MARGIN) - y0)
+
+
+def _own_pixels(bgr, painted, pal):
+    """Each paint's own pixels (nearest of pal, within LOST_NEAR), eroded a pixel: an edge's soft pixels (two paints
+    meeting on one row of pixels blend into a third) are no paint of their own."""
+    d = np.abs(bgr.astype(int)[:, :, None, :] - pal[None, None]).max(axis=3)
+    near, k = (d.min(axis=2) < LOST_NEAR) & painted, d.argmin(axis=2)
+    kernel = np.ones((3, 3), np.uint8)
+    return [cv2.erode(((k == i) & near).astype(np.uint8), kernel) > 0 for i in range(len(pal))]
+
+
+def pattern_lost(original, outfit, seam_x=None):
+    """무늬 빠짐: the paints of the asset (svg, the lab's units) that the outfit (svg: the converted outfit alone at
+    rest) keeps under LOST_SHARE of: each paint's share of all the drawing's pixels, the asset's against the
+    outfit's (shares, so a bottom widened at the hips compares as drawn). seam_x: a bottom's middle (lab), whose seam
+    line v2 leaves out by design: a paint mostly within SEAM_BAND of it is not read. Lines and patterns gone from part
+    of the outfit (a bottom's below the crotch, a hem's lace) show here; a stripe moved a little does not."""
+    bo, bv = _paint_box(original), _paint_box(outfit)
+    if bo is None or bv is None:
+        return []
+    o, v = render_rgba(original, bo, LOST_SCALE), render_rgba(outfit, bv, LOST_SCALE)
+    om, vm = o[:, :, 3] >= 250, v[:, :, 3] >= 250
+    if not om.any() or not vm.any():
+        return []
+    cols, cnt = np.unique((o[:, :, :3][om] // 4) * 4 + 2, axis=0, return_counts=True)
+    pal = []
+    for i in np.argsort(-cnt):
+        if cnt[i] < LOST_OWN * om.sum():
+            break
+        if all(np.abs(cols[i].astype(int) - q).max() >= LOST_NEAR for q in pal):
+            pal.append(cols[i].astype(int))
+    if not pal:
+        return []
+    pal = np.array(pal)
+    own_o, own_v = _own_pixels(o[:, :, :3], om, pal), _own_pixels(v[:, :, :3], vm, pal)
+    xs = bo[0] + (np.arange(om.shape[1]) + 0.5) / LOST_SCALE
+    band = (np.abs(xs - seam_x) < SEAM_BAND)[None, :] if seam_x is not None else None
+    found = []
+    for i, colour in enumerate(pal):
+        a, b = own_o[i].sum() / om.sum(), own_v[i].sum() / vm.sum()
+        if a < LOST_OWN or b >= LOST_SHARE * a:
+            continue
+        if band is not None and (own_o[i] & band).sum() >= SEAM_SHARE * own_o[i].sum():
+            continue
+        ys, xs_ = np.nonzero(own_o[i])
+        found.append({"kind": "무늬 빠짐", "at": [round(float(bo[0] + (xs_.mean() + 0.5) / LOST_SCALE), 3),
+                                              round(float(bo[1] + (ys.mean() + 0.5) / LOST_SCALE), 3)],
+                      "colour": "#%02x%02x%02x" % tuple(int(round(c)) for c in o[:, :, :3][own_o[i]].mean(axis=0)[::-1]),
+                      "share": [round(float(a), 4), round(float(b), 4)]})
+    return found
+
+
+def item_pattern_lost(item, poses):
+    """pattern_lost of an outfit, its asset against it at rest (poses: poses_of's, its restOwn); [] without them. A
+    bottom's seam is read about its asset's middle."""
+    own = (poses.get(REST_POSE) or {}).get("restOwn")
+    orig = original_mask(item)
+    if not own or orig is None:
+        return []
+    seam_x = None
+    if item.startswith("bottom/"):
+        box = _paint_box(orig)
+        seam_x = box[0] + box[2] / 2 if box else None
+    return pattern_lost(orig, own, seam_x)
 
 
 # ---- the outline
@@ -449,7 +534,10 @@ def poses_of(page, item):
     out = json.loads(r.stdout)
     if out["errors"]:
         raise RuntimeError(f"{item}: the page failed: {out['errors']}")
-    return out["poses"]
+    poses = out["poses"]
+    if out.get("restOwn") and REST_POSE in poses:  # (the outfit at rest in its paint, kept with the poses: 무늬 빠짐)
+        poses[REST_POSE]["restOwn"] = out["restOwn"]
+    return poses
 
 
 def apart(drawn):
@@ -704,6 +792,8 @@ def main():
             if checked is None:
                 continue
             res, box = checked
+            if pose == REST_POSE:  # (무늬 빠짐: shown with the pose the outfit is drawn in)
+                res["found"] += item_pattern_lost(item, poses)
             overlay(figs["drawn"], res, box, SCALE, out / item / f"{pose}.png")
             rows[pose] = res
         report[item] = rows

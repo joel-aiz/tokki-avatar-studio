@@ -18,7 +18,7 @@ groups (in the 점검 tab's rows: 공통, then 파츠 v1's, then 파츠 v2's)
   arm      (v1) the arm drawn in front (tools/arm_front_check.py): the rest pose as its copies switch on, every item
   outline  (v2) the outfits worn as parts v2 x the 리깅 테스트 poses (tools/pose_rig_lab/outline_check.py: kinks,
            steps, gaps, specks and curves drawn as polygons in the outline, as a person tracing it with a pen finds
-           them)
+           them; and at rest a paint of the asset the outfit lost much of, 무늬 빠짐)
 Each group is of a parts system (PARTS): v1's are of the items as the pipeline rigs them, v2's of the outfits converted
 for the 리깅 테스트 (a v1 item is not checked in v2's poses); the common ones look at what any parts system draws (a
 frame flickering, the face) and are run on v1's combinations till v2 is in the pipeline.
@@ -57,7 +57,7 @@ CHECKLIST = Path(os.environ.get("AVATAR_CHECKLIST") or ROOT / "docs" / "check-ch
 SAMPLES = ROOT / "catalog" / "acting_samples.json"
 GROUPS = {"motions": "모션", "acting": "액팅", "parts": "의상 영역", "arm": "몸 앞 팔", "outline": "외곽선"}  # (run in this order)
 PARTS = {"motions": "common", "acting": "common", "parts": "v1", "arm": "v1", "outline": "v2"}  # each group's row
-OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet", "끊김": "apart", "맨살 선": "seam", "안쪽 꺾임": "inner"}  # (outline_check's)
+OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet", "끊김": "apart", "맨살 선": "seam", "안쪽 꺾임": "inner", "무늬 빠짐": "lost"}  # (outline_check's)
 ALL_KINDS = {"pop": "깜빡임", "jump": "급변", "rest": "시작·끝 자세", "arm": "몸 앞 팔", "mouth": "입 떨림",
              "parts": "의상 영역", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)
 QUICK_PARTS = ["top/top005", "top/top011", "top/top013", "top/top021", "top/top025", "top/top029", "top/top034",
@@ -509,7 +509,9 @@ def outline_message(f):
             "끊김": lambda: (f"팔 가운데로 바탕이 보임 (길이 {f.get('length')})" if "length" in f else
                              f"몸에서 떨어져 보이는 부분 (넓이 {f.get('area')}, {f.get('gap')} 떨어짐)"),
             "맨살 선": lambda: "맨살 위에 그림에 없는 선이 보임",
-            "안쪽 꺾임": lambda: f"옷 안쪽 선이 {f.get('deg')}° 꺾임 (베이직에는 없는 꺾임, {f.get('off')} 벗어남)"}[f["kind"]]()
+            "안쪽 꺾임": lambda: f"옷 안쪽 선이 {f.get('deg')}° 꺾임 (베이직에는 없는 꺾임, {f.get('off')} 벗어남)",
+            "무늬 빠짐": lambda: (f"원본의 {f.get('colour')} 무늬가 기본 대기에서 줄어듦 "
+                                  f"(원본 {f['share'][0]:.1%} → v2 {f['share'][1]:.1%})")}[f["kind"]]()
 
 
 def _outline_job(item):
@@ -524,6 +526,8 @@ def _outline_job(item):
         if checked is None:
             continue
         res, box = checked
+        if pose == oc.REST_POSE:  # (무늬 빠짐: at rest, shown with the pose the outfit is drawn in)
+            res["found"] += oc.item_pattern_lost(item, poses)
         svg = oc.overlay_svg(figs["drawn"], res, box)
         for f in res["found"]:
             x, y = f["at"]

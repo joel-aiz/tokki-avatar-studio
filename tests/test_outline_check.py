@@ -98,3 +98,27 @@ def test_the_hem_bend_is_undone_where_the_page_bends_it():
     drawn = np.array([[95.0, 150.0], [104.0, 168.0], [90.0, 184.0], [101.0, 190.0]])
     back = oc.undo_bend({"torsoM": T, "bend": bend}, np.array([forward(r) for r in drawn]))
     assert np.abs(back - drawn).max() < 1e-3
+
+
+BODY = '<path d="M60 60H140V200H60Z" fill="#3366cc"/>'
+STRIPE = '<path d="M60 {y}H140V{y2}H60Z" fill="#ffcc00"/>'
+
+
+def test_a_pattern_the_outfit_lost_is_found_and_a_moved_one_is_not():
+    """무늬 빠짐: a paint of the asset the outfit keeps under half its share of is found (its colour, where it was);
+    a stripe moved a little, or the outfit drawn wider, is no loss."""
+    orig = BODY + STRIPE.format(y=120, y2=126)
+    lost = oc.pattern_lost(orig, BODY)
+    assert [f["kind"] for f in lost] == ["무늬 빠짐"] and lost[0]["colour"] == "#ffcc00", lost
+    assert abs(lost[0]["at"][1] - 123) < 0.5 and lost[0]["share"][1] == 0
+    assert oc.pattern_lost(orig, BODY + STRIPE.format(y=121, y2=127)) == []
+    wide = '<path d="M40 60H160V200H40Z" fill="#3366cc"/><path d="M40 120H160V126H40Z" fill="#ffcc00"/>'
+    assert oc.pattern_lost(orig, wide) == []
+
+
+def test_a_bottoms_seam_left_out_is_no_loss():
+    """The seam down a bottom's middle, left out of v2 by design, is not 무늬 빠짐; the same line off the middle is."""
+    seam = '<path d="M99.4 120H100.6V200H99.4Z" fill="#203060"/>'
+    assert oc.pattern_lost(BODY + seam, BODY, seam_x=100.0) == []
+    assert [f["kind"] for f in oc.pattern_lost(BODY + seam.replace("99.4", "79.4").replace("100.6", "80.6"), BODY,
+                                                seam_x=100.0)] == ["무늬 빠짐"]

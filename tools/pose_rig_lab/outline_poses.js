@@ -2,7 +2,8 @@
 // keep the drawn figure four ways: as drawn, as a mask of where the outfit shows (white; all else black on top of
 // it, the head and hands hiding it), as a mask of the outfit alone (nothing hiding it), and the outfit alone with each
 // bone's pieces in their own grey (BONE_GREY: where two bones' edges meet); each arm's middle line (armLines); and the
-// outfit's torso pieces alone in their own paint, with the torso's matrix and its hem's bend (안쪽 꺾임).
+// outfit's torso pieces alone in their own paint, with the torso's matrix and its hem's bend (안쪽 꺾임). And the
+// outfit alone in its paint at rest (restOwn, 무늬 빠짐).
 //
 // usage: node outline_poses.js <lab page .html> <outfit id, e.g. top/top001>  > poses.json
 const puppeteer = require('puppeteer-core');
@@ -58,6 +59,7 @@ async function main() {
         return s;
       };
       // a copy of the figure with only a bone's pieces of the outfit, in their own paint (안쪽 꺾임: its lines inside)
+      // (bone null: all of the outfit's pieces, in their paint: 무늬 빠짐 reads them against the asset)
       const colors = (bone) => {
         const svg = document.createElementNS(NS, 'svg');
         svg.innerHTML = rig.innerHTML;
@@ -65,6 +67,7 @@ async function main() {
           if (el.closest('clipPath,mask,defs')) continue;
           const group = el.closest('[data-v2]');
           // (an outline drawn only where it lies over other clothes, by design: not the piece's own line)
+          if (group && bone === null) continue;  // (all of it as the page draws it, its outlines over the arms too)
           if (group && group.dataset.v2 === bone && el.getAttribute('data-outline') !== '1') continue;
           el.setAttribute('fill', 'none');
           el.setAttribute('stroke', 'none');
@@ -82,9 +85,14 @@ async function main() {
           torso: colors('torso'), torsoM: worlds(ruled(clone(state)), document.getElementById('useOffsets').checked).torso,
           bend: typeof v2Torso === 'function' ? v2Torso.bend || null : null };  // (a page from before: none)
       }
-      return res;
+      // and the outfit alone in its paint as it stands at rest, the arms down as its asset is drawn (기본 대기, the
+      // idle's first frame: 무늬 빠짐 reads it against the asset; not a pose to check)
+      stopMotion();
+      state = clone(down);
+      draw();
+      return { res, restOwn: colors(null) };
     }, outfit, SHAPES, BONE_GREY);
-    process.stdout.write(JSON.stringify({ errors, poses: out }));
+    process.stdout.write(JSON.stringify({ errors, poses: out.res, restOwn: out.restOwn }));
   } finally {
     await browser.close();
   }
