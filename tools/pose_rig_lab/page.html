@@ -143,7 +143,7 @@
   table.gaps th:first-child, table.gaps td:first-child { text-align: left; }
   .gaps-note { max-width: 560px; line-height: 1.55; margin-top: 8px; }
   .warn { color: #c0392b; font-weight: 600; }
-  /* 모아보기 (?view=grid): the v2 outfits in the poses picked, two outfits a row */
+  /* 모아보기 (?view=grid): the v2 outfits in the poses picked, an outfit a row, its poses on one line as wide as the row */
   body.grid-view > .lab-main { display: none; }
   #grid { display: none; }
   body.grid-view #grid { display: block; }
@@ -161,11 +161,12 @@
   #grid .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; align-content: start; }
   #grid .chips button { margin: 0; padding: 4px 0; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; color: var(--muted); }
   #grid .chips button[aria-pressed="true"] { color: var(--fg); }
-  #grid .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  #grid .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
   #grid .row h3 { margin: 0 0 4px; font-size: 13px; }
-  #grid .cells { display: flex; flex-wrap: wrap; gap: 4px; }
+  /* (the poses shown share the row's width, each at most 240px: a few picked are not drawn huge) */
+  #grid .cells { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 240px); gap: 6px; }
   #grid figure { margin: 0; text-align: center; font-size: 11px; color: #666; }
-  #grid figure svg { width: 110px; height: 154px; display: block; background: #fafaf8; border-radius: 6px; }
+  #grid figure svg { width: 100%; height: auto; aspect-ratio: 200 / 280; display: block; background: #fafaf8; border-radius: 6px; }
   #grid figure { cursor: zoom-in; }
   #grid figure:hover svg { outline: 2px solid var(--accent-soft); }
   /* a cell clicked: drawn large over the grid (by the cell's row: in the studio the page is as tall as its rows, so the
