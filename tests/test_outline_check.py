@@ -143,3 +143,15 @@ def test_the_body_skin_showing_as_a_sliver_past_the_cloth_is_found():
     neck = f'<path d="M99 128H101V140H99Z" fill="{SKIN}"/>'  # (a thin skin above the cloth, round the neck)
     assert oc.skin_show(drawn(neck, cloth)) == []
     assert oc.skin_show(f'<path d="{cloth}" fill="#9A9FA4"/>') == []  # (no skin drawn)
+
+
+def test_a_slit_through_a_bare_leg_is_found():
+    """맨다리 틈: a thin notch into a skin leg (its thigh and calf apart at the knee's edge) is found; one in the
+    trousers' paint, a wide one and a leg whole are not."""
+    thigh, calf = "M90 180H100V200H90Z", "M90 200.6H100V220H90Z"
+    leg = lambda paint, d2=calf: f'<path d="{thigh}" fill="{paint}"/><path d="{d2}" fill="{paint}"/><path d="M93 199H100V202H93Z" fill="{paint}"/>'
+    found = oc.leg_slits(leg(SKIN))  # (a slit 0.6 wide from the left edge, 3 long)
+    assert [f["kind"] for f in found] == ["맨다리 틈"] and abs(found[0]["at"][0] - 91.5) < 0.6 and found[0]["length"] >= 2.5, found
+    assert oc.leg_slits(leg("#333333")) == []
+    assert oc.leg_slits(leg(SKIN, "M90 203H100V220H90Z").replace("M93 199H100V202H93Z", "M95 199H100V204H95Z")) == []  # (3 wide)
+    assert oc.leg_slits(f'<path d="M90 180H100V220H90Z" fill="{SKIN}"/>') == []

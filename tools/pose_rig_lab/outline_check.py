@@ -68,6 +68,9 @@ SKIN_SCALE = 8      # px per lab unit the body's skin under a top is read at for
 SKIN_OPEN = 0.8     # lab: skin thinner than twice this (with the arms' and the face's skin next to it) is a sliver
 SKIN_SHOW_LEN = 4.0  # lab: a sliver this long is 피부 비침 (the skin's corners round a crop top's belly ran to 3.9)
 SKIN_NEAR = 40      # a paint this near the skin's (per channel, 0–255) is skin too: the arms', the face's
+LEG_SLIT_CLOSE = 0.5  # lab: a notch into the figure narrower than twice this, with skin round it, is 맨다리 틈
+LEG_SLIT_LEN = 1.0    # lab long at least (a corner's soft pixels closed are shorter)
+LEG_SLIT_SKIN = 0.8   # its edge's share of skin
 SKIN_NECK = ((95, 128), (105, 158))  # lab, the torso at rest: round the neck the page keeps the skin whole (page.html SKIN_NECK)
 SKIN_BGR = np.array([0x8D, 0x9F, 0xF3])  # the lab body's skin (#F39F8D)
 SKIN_TOL = 14       # how far from it (0-255, any channel) a sample is still skin
@@ -864,16 +867,48 @@ def skin_show(drawn, torso_m=(1, 0, 0, 1, 0, 0)):
             for i in range(1, n) if max(st[i, 2], st[i, 3]) / k >= SKIN_SHOW_LEN]
 
 
-def check_pose(figs, rest=None):
+def leg_slits(drawn):
+    """맨다리 틈 (a bottom only: on a top's figure the neck's, the chin's and a sleeveless shoulder's own corners are
+    as narrow): a notch into the figure narrower than 2 × LEG_SLIT_CLOSE, its edge skin (LEG_SLIT_SKIN), LEG_SLIT_LEN
+    long or more: the backdrop through a bare leg where its thigh and calf came apart (bottom001 동작05·06: each turned
+    on its own, the pose's slid calf opened a slit past the knee's round)."""
+    k = SKIN_SCALE
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{200 * k}" height="{280 * k}" viewBox="0 0 200 280">'
+           f'{BACKDROP.sub("", drawn, count=1)}</svg>')
+    r = cv2.imdecode(np.frombuffer(svg_png(svg), np.uint8), cv2.IMREAD_UNCHANGED).astype(int)
+    fig = (r[..., 3] > 128).astype(np.uint8)
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(LEG_SLIT_CLOSE * k) + 1,) * 2)
+    gap = cv2.morphologyEx(fig, cv2.MORPH_CLOSE, ker) & (1 - fig)
+    skin = np.zeros_like(fig)
+    for c in {c.lower() for c in re.findall(r'fill="(#[0-9a-fA-F]{6})"', drawn)}:
+        rgb = [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+        if max(abs(rgb[i] - int(SKIN_BGR[2 - i])) for i in range(3)) > SKIN_NEAR:  # (the lab's skin, the legs' near it)
+            continue
+        skin |= ((np.abs(r[..., :3] - np.array(rgb[::-1])).max(axis=2) < 30) & (r[..., 3] > 200)).astype(np.uint8)
+    n, lab, st, cen = cv2.connectedComponentsWithStats(gap, connectivity=8)
+    out = []
+    for i in range(1, n):
+        length = max(int(st[i, 2]), int(st[i, 3])) / k
+        if length < LEG_SLIT_LEN:
+            continue
+        edge = cv2.dilate((lab == i).astype(np.uint8), np.ones((5, 5), np.uint8)) & fig
+        if (edge & skin).sum() > LEG_SLIT_SKIN * max(1, edge.sum()):
+            out.append({"kind": "맨다리 틈", "at": [round(float(cen[i][0]) / k, 3), round(float(cen[i][1]) / k, 3)],
+                        "length": round(length, 2)})
+    return out
+
+
+def check_pose(figs, rest=None, bottom=False):
     """(result, box) of one pose of poses_of, as main checks it; None when the outfit does not show. rest: the figures
-    of the pose the outfit is drawn in (베이직): a line inside the shirt that kinks only as the pose draws it (안쪽 꺾임)."""
+    of the pose the outfit is drawn in (베이직): a line inside the shirt that kinks only as the pose draws it (안쪽 꺾임).
+    bottom: the outfit is a bottom (맨다리 틈)."""
     box = bbox(figs["alone"])
     if box is None:
         return None
     res = check(render(figs["visible"], box, SCALE), render(figs["alone"], box, SCALE), box, SCALE,
                 render(figs["bones"], box, SCALE))
     res["found"] += apart(figs["drawn"]) + arm_breaks(figs["drawn"], figs.get("arms")) + \
-        skin_show(figs["drawn"], figs.get("torsoM") or (1, 0, 0, 1, 0, 0))
+        skin_show(figs["drawn"], figs.get("torsoM") or (1, 0, 0, 1, 0, 0)) + (leg_slits(figs["drawn"]) if bottom else [])
     if rest is not None and rest is not figs:
         for f in inner_kinks(figs, box, rest):
             res["found"].append({"kind": "안쪽 꺾임", "at": f["at"], "deg": f["deg"], "off": f["off"]})
@@ -903,7 +938,7 @@ def main():
         for pose, figs in poses.items():
             if args.poses and pose not in args.poses.split(","):
                 continue
-            checked = check_pose(figs, poses.get(REST_POSE))
+            checked = check_pose(figs, poses.get(REST_POSE), item.startswith("bottom/"))
             if checked is None:
                 continue
             res, box = checked
