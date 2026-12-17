@@ -118,6 +118,14 @@
    "cause": "실험 몸에 피부 몸통이 없었다(샘플 셔츠가 그 자리를 덮었음)",
    "fix": "기본 몸의 피부 몸통·어깨(base/body, parts_v2.body_skin)를 v2 상의 밑에 그린다(page.html BODY_SKIN)",
    "guard": "tests/test_parts_v2_convert.py: 피부 몸통과 어깨가 만들어지는지"
+  },
+  {
+   "date": "2026-12-17",
+   "cases": [],
+   "what": "파츠 v2 상의 가장자리(어깨·든 팔 옆·옆선)에 분홍 살색 실선이 비치고, 다리 자세에서 어깨·옆구리에 가는 살 조각이 튀어나옴",
+   "cause": "옷 밑에 그린 기본 몸의 피부(BODY_SKIN)의 가장자리가 옷의 가장자리와 겹쳐 안티앨리어싱으로 비쳤고, 몸통 옷은 골반을 따라 휘는데 피부는 휘지 않았다",
+   "fix": "피부를 드러나는 부분만 그린다: 옷을 검게 칠한 마스크를 SKIN_THIN(0.8)만큼 깎았다 SKIN_UNDER_CLOTH(1.5)만큼 더 넓혀 1.6보다 가는 살은 빼고 남은 살은 옷 밑으로 넣는다, 목둘레(SKIN_NECK)는 그대로(page.html bodySkin). resvg로 그리는 외곽선 점검은 이 필터를 OpenCV로 계산한다(outline_check.flat_skin)",
+   "guard": "외곽선 점검의 맨살 선(arm_breaks)과 끊김이 그대로 통과하는지, outline_check.flat_skin이 Chrome 그림과 같은지(확인: top019·top029 픽셀 비교)"
   }
  ]
 }

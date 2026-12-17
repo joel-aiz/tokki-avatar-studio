@@ -687,7 +687,7 @@ function rigSvg(st) {
     // a v2 top: the body's skin torso and shoulders first, under all of the body (BODY_SKIN, data-skin: not the outfit's)
     if (v2 && BODY_SKIN && !done.has("bodySkin") && BONE_OF[id] && BONE_OF[id] !== "head") {
       done.add("bodySkin");
-      s += `<g data-skin="body">${["upperL", "upperR", "torso"].filter((b) => BODY_SKIN[b]).map((b) => at(b, BODY_SKIN[b])).join("")}</g>`;
+      s += bodySkin(st, W, v2, at, ++clipCount);
     }
     s += part(id);
     if (id === "front_hair") s += faceLayer("over");
@@ -1340,6 +1340,31 @@ function v2HemPieces(markup, top) {
   });
   hemPieces.set(markup, { pieces, half: Math.max(1, ...below.map(([x]) => Math.abs(x - cx))), hem, ends, seams, profiles });
   return hemPieces.get(markup);
+}
+// the base body's skin under a v2 top only by where it shows (SKIN_THIN, SKIN_UNDER_CLOTH): the top's cloth drawn
+// black over it and what is left of it bare, a bare strip thinner than 2 × SKIN_THIN let go (the skin a hair past the
+// cloth's edge: a shoulder's, a side bent with the hips), and the rest SKIN_UNDER_CLOTH in under the cloth (a crop
+// top's hem lies on the belly's skin). Drawn whole, the skin's edge on the cloth's let it show as a thin line round the
+// shoulders and down a raised arm's side
+const SKIN_THIN = 0.8, SKIN_UNDER_CLOTH = 1.5;
+// (round the neck the skin is kept whole: a narrow V-neck's or an open jacket's skin is thinner than 2 × SKIN_THIN.
+// Lab x 95–105, y 128–158 on the torso at rest: the shoulders' and the sides' slivers lie outside it, the torso
+// turned too)
+const SKIN_NECK = `<g transform="matrix(${inv(worlds(down, true).torso).map(f6).join(" ")})"><rect x="95" y="128" width="10" height="30" fill="#fff"/></g>`;
+function bodySkin(st, W, v2, at, n) {
+  const skin = ["upperL", "upperR", "torso"].filter((b) => BODY_SKIN[b]).map((b) => at(b, BODY_SKIN[b])).join("");
+  // (the cloth as the mask's black: its see-through paints left out, its own paints taken off)
+  const bare = (m) => m.replace(/<path\b[^>]*\s(?:fill-opacity|opacity)="0?\.\d*"[^>]*\/>/g, "")
+    .replace(/\s(?:fill|fill-opacity|opacity|data-color|data-outline)="[^"]*"/g, "");
+  const bend = v2Torso.bend;
+  const cloth = (v2.torso ? v2Torso(st, W, v2.torso) : "") + ["upperL", "upperR"].filter((b) => v2[b]).map((b) => at(b, v2[b])).join("");
+  v2Torso.bend = bend;
+  const box = 'x="0" y="60" width="200" height="200"';  // (the body's skin lies in it in every pose: the filter drawn no larger)
+  return `<defs><filter id="v2-skin-open-${n}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" ${box}>` +
+    `<feMorphology operator="erode" radius="${SKIN_THIN}"/><feMorphology operator="dilate" radius="${SKIN_THIN + SKIN_UNDER_CLOTH}"/></filter>` +
+    `<mask id="v2-skin-${n}" maskUnits="userSpaceOnUse" ${box}><g filter="url(#v2-skin-open-${n})">` +
+    `<g fill="#fff">${bare(skin)}</g><g fill="#000">${bare(cloth)}</g></g>${at("torso", SKIN_NECK)}</mask></defs>` +
+    `<g data-skin="body" mask="url(#v2-skin-${n})">${skin}</g>`;
 }
 function v2Torso(st, W, markup) {
   const [cx, wy] = RIG.pivots.torso, top = wy - HEM_BAND;

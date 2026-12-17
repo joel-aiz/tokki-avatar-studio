@@ -23,6 +23,8 @@ Chrome (tools/node_modules, outline_poses.js).
 Lengths are in the lab's units (the studio asset's 200 × 280 drawing).
 """
 import argparse
+import base64
+import functools
 import json
 import math
 import re
@@ -87,13 +89,80 @@ OUT = ROOT / "build" / "outline_check"
 
 # ---- drawing
 
+# the page's filters that resvg draws too slowly, done here: the body's skin under a v2 top is masked by its bare part
+# opened (page.html bodySkin: feMorphology erode then dilate), and resvg's feMorphology takes time growing with the
+# cube of the scale (40 s a figure at 12 px/lab, SCALE is 40). The mask's content is drawn without the filter, opened
+# with OpenCV at no more than SKIN_MASK_SCALE px/lab and put back as an image: its edge lies SKIN_UNDER_CLOTH (1.5 lab)
+# out past the bare skin, under the cloth or off the figure, so the lower scale does not show
+SKIN_MASK_SCALE = 8
+SKIN_FILTER = re.compile(r'<filter id="(v2-skin-open-[^"]+)"([^>]*)>(.*?)</filter>', re.S)
+
+
+def _balanced_g(s, start):
+    """The end of the <g …> opened at start (after its </g>)."""
+    depth, i = 0, start
+    for m in re.compile(r"<g\b[^>]*?(/?)>|</g>").finditer(s, start):
+        if m.group(0) == "</g>":
+            depth -= 1
+        elif not m.group(1):
+            depth += 1
+        if depth == 0:
+            return m.end()
+    raise ValueError("unbalanced <g> in the skin's mask")
+
+
+def flat_skin(svg):
+    """svg with each skin filter (page.html bodySkin) applied here: the filtered group in the mask an image of it."""
+    for m in list(SKIN_FILTER.finditer(svg)):
+        fid, attrs, body = m.groups()
+        a = dict(re.findall(r'(\w+)="([^"]*)"', attrs))
+        x, y, w, h = (float(a[k]) for k in ("x", "y", "width", "height"))
+        erode, dilate = (float(re.search(rf'operator="{op}" radius="([^"]+)"', body).group(1)) for op in ("erode", "dilate"))
+        use = svg.find(f'<g filter="url(#{fid})">')
+        if use < 0:
+            continue
+        end = _balanced_g(svg, use)
+        inner = svg[svg.index(">", use) + 1:end - len("</g>")]
+        vb = re.search(r'<svg[^>]*\swidth="([\d.]+)"[^>]*\sviewBox="[^"]*\s([\d.]+)\s[\d.]+"', svg)
+        k = min(SKIN_MASK_SCALE, float(vb.group(1)) / float(vb.group(2))) if vb else SKIN_MASK_SCALE
+        cut = _opened(inner, (x, y, w, h), k, erode, dilate)
+        image = (f'<image x="{cut[0]}" y="{cut[1]}" width="{cut[2]}" height="{cut[3]}" preserveAspectRatio="none" '
+                 f'href="data:image/png;base64,{cut[4]}"/>' if cut else "")
+        svg = svg[:use] + image + svg[end:]
+    return SKIN_FILTER.sub("", svg)
+
+
+@functools.lru_cache(maxsize=64)
+def _opened(inner, box, k, erode, dilate):
+    """The mask's content (inner, over box) drawn at k px/lab and opened as the filter does: (x, y, w, h, base64 PNG)
+    of its white cut out (outside it the mask is black as it was: resvg stretches a smaller image the faster), None
+    when none is left. (Kept: a pose's four copies (drawn, visible, alone, bones) leave the mask's content as it is)"""
+    x, y, w, h = box
+    src = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * k)}" height="{round(h * k)}" viewBox="{x} {y} {w} {h}">'
+           f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#000"/>{inner}</svg>')
+    im = cv2.imdecode(np.frombuffer(bytes(resvg_py.svg_to_bytes(svg_string=src)), np.uint8), cv2.IMREAD_GRAYSCALE)
+    box_k = lambda r: cv2.getStructuringElement(cv2.MORPH_RECT, (2 * round(r * k) + 1,) * 2)  # (feMorphology: a rectangle)
+    im = cv2.dilate(cv2.erode((im > 127).astype(np.uint8) * 255, box_k(erode)), box_k(dilate))
+    ys, xs = np.nonzero(im)
+    if not len(xs):
+        return None
+    x0, x1, y0, y1 = max(0, xs.min() - 2), min(im.shape[1], xs.max() + 3), max(0, ys.min() - 2), min(im.shape[0], ys.max() + 3)
+    png = base64.b64encode(cv2.imencode(".png", im[y0:y1, x0:x1])[1].tobytes()).decode()
+    return (x + x0 / k, y + y0 / k, (x1 - x0) / k, (y1 - y0) / k, png)
+
+
+def svg_png(svg):
+    """An svg drawn to PNG bytes by resvg, the page's skin filters done here (flat_skin)."""
+    return bytes(resvg_py.svg_to_bytes(svg_string=flat_skin(svg) if "v2-skin-open-" in svg else svg))
+
+
 
 def render(svg_inner, box, scale, view="0 0 200 280"):
     """svg_inner drawn over the box (x, y, w, h, lab) as a grey image, black behind."""
     x, y, w, h = box
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * scale)}" height="{round(h * scale)}" '
            f'viewBox="{x} {y} {w} {h}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#000"/>{svg_inner}</svg>')
-    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    png = bytes(svg_png(svg))
     return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
 
 
@@ -101,7 +170,7 @@ def render_color(svg_inner, box, scale):
     x, y, w, h = box
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * scale)}" height="{round(h * scale)}" '
            f'viewBox="{x} {y} {w} {h}">{svg_inner}</svg>')
-    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    png = bytes(svg_png(svg))
     return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
 
 
@@ -135,7 +204,7 @@ def alpha_render(svg_inner, box, scale):
     x, y, w, h = box
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * scale)}" height="{round(h * scale)}" '
            f'viewBox="{x} {y} {w} {h}">{svg_inner}</svg>')
-    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    png = bytes(svg_png(svg))
     return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)[:, :, 3]
 
 
@@ -549,7 +618,7 @@ def apart(drawn):
     figure = BACKDROP.sub("", drawn, count=1)
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{200 * APART_SCALE}" height="{280 * APART_SCALE}" '
            f'viewBox="0 0 200 280">{figure}</svg>')
-    rgba = cv2.imdecode(np.frombuffer(bytes(resvg_py.svg_to_bytes(svg_string=svg)), np.uint8), cv2.IMREAD_UNCHANGED)
+    rgba = cv2.imdecode(np.frombuffer(bytes(svg_png(svg)), np.uint8), cv2.IMREAD_UNCHANGED)
     fig = (rgba[:, :, 3] > 128).astype(np.uint8)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(fig, connectivity=8)
     if n <= 2:
@@ -577,7 +646,7 @@ def arm_breaks(drawn, arms):
     k = LINE_SCALE
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{200 * k}" height="{280 * k}" viewBox="0 0 200 280">'
            f'{figure}</svg>')
-    im = cv2.imdecode(np.frombuffer(bytes(resvg_py.svg_to_bytes(svg_string=svg)), np.uint8), cv2.IMREAD_UNCHANGED)
+    im = cv2.imdecode(np.frombuffer(bytes(svg_png(svg)), np.uint8), cv2.IMREAD_UNCHANGED)
     out = []
     for side, pts in (arms or {}).items():
         samples = []
@@ -622,7 +691,7 @@ def render_rgba(svg_inner, box, scale):
     x, y, w, h = box
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * scale)}" height="{round(h * scale)}" '
            f'viewBox="{x} {y} {w} {h}">{svg_inner}</svg>')
-    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    png = bytes(svg_png(svg))
     return cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)
 
 
