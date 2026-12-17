@@ -4,7 +4,9 @@ the pieces they make (no page): each a rule the fix keeps, checked on the outfit
 - a bottom's pelvis round (BRIEF) shows what its thighs show under it: the pelvis's stripes were carried down over the
   legs', a U across the crotch (bottom018, 033), and a see-through check laid twice there (bottom025, 013);
 - the hips' sides show the pelvis's pattern down to the crotch (bottom033's stripes, a line of a leg's region);
-- what is drawn under a leg's base is its base's layer, under it (bottom013's lace below its hem).
+- what is drawn under a leg's base is its base's layer, under it (bottom013's lace below its hem);
+- a sleeve's colour over its base covers it across the forearm (top013: the base's fill showed past it, a pink tab);
+- the torso is the shirt's whole body, its region below the waist too (top015: its side read off the shirt under it).
 """
 import sys
 from pathlib import Path
@@ -106,6 +108,23 @@ def test_what_is_drawn_under_a_legs_base_stays_under_it_showing_below_the_hem(ma
         assert union(lace).bounds[3] > union(base).bounds[3] + 0.5  # (its scallops below the hem)
 
 
+def test_a_sleeves_colour_over_its_base_covers_it_across_the_forearm(made):
+    t = made("top/top013")
+    for bone, cover in (("foreL", "Subtract_3"), ("foreR", "Subtract_4")):
+        base = union([p for p in t["pieces"] if p["bone"] == bone and p.get("base")])
+        over = union([p for p in t["pieces"] if p["bone"] == bone and p.get("data-color") == cover])
+        assert over.bounds[0] <= base.bounds[0] + 0.05 and over.bounds[2] >= base.bounds[2] - 0.05, (bone, base.bounds, over.bounds)
+
+
+def test_the_torso_is_the_shirts_whole_body_its_side_straight(made):
+    t = made("top/top015")
+    tee = union([p for p in t["pieces"] if p["bone"] == "torso" and p.get("data-color") == "Subtract_2"])
+    rows = [(y, pv.row_xs(tee, y)) for y in np.arange(150, 186, 0.5)]
+    xs = np.array([[y, r[r < 100].min()] for y, r in rows if len(r[r < 100])])
+    fit = np.polyfit(xs[:, 0], xs[:, 1], 1)
+    assert np.abs(xs[:, 1] - np.polyval(fit, xs[:, 0])).max() < 0.05  # (stepped out 0.5 under the sleeve's hem)
+
+
 @pytest.mark.parametrize("item", ["bottom/bottom025", "bottom/bottom026", "bottom/bottom008"])
 def test_a_see_through_pattern_is_not_hidden_under_the_calfs_base_at_the_knee(made, item):
     """The calf is drawn after its thigh, its base reaching over the thigh's (KNEE_OVER): what of the thigh's
@@ -172,6 +191,7 @@ def test_a_check_line_down_the_middle_is_kept_in_halves_laid_by_each_leg(made):
 
 
 BOTTOMS = [f"bottom/bottom{i:03d}" for i in range(1, 35) if i != 12]
+TOPS = [f"top/top{i:03d}" for i in range(1, 35)]
 
 
 def _doubled(pieces):
@@ -187,11 +207,11 @@ def _doubled(pieces):
     return out
 
 
-@pytest.mark.parametrize("item", BOTTOMS)
+@pytest.mark.parametrize("item", BOTTOMS + TOPS)
 def test_a_see_through_paint_is_not_laid_twice_more_than_drawn(made, item):
     """A see-through paint is laid twice (two pieces over each other: darker) no more than the drawing lays it twice
     (a plaid's crossings, drawn so): more, it showed a band or a square (bottom025's checks over the crotch, bottom028's
-    middle line). Per bone, as the page draws each bone's pieces apart."""
+    middle line, top031's band by the armpit). Per bone, as the page draws each bone's pieces apart."""
     b = made(item)
     cat = Catalog()
     _, rig, _, owned = pv.catalog_rig.item_rig(cat, *item.split("/"), pv.catalog_rig.reference_head_box(cat))
@@ -206,3 +226,94 @@ def test_a_see_through_paint_is_not_laid_twice_more_than_drawn(made, item):
             if v > drawn.get(k, 0) + 0.02:
                 bad[(bone, k)] = (round(v, 3), round(drawn.get(k, 0), 3))
     assert not bad, bad
+
+
+def test_a_sleeves_check_is_not_copied_across_into_its_strip_to_the_shoulder(made):
+    """top032's sleeve check carried into the strip up to the shoulder only as far as it meets the strip's edge (a line
+    across the arm goes on): the whole check carried across in steps was a comb of copies of its lines by the armpit,
+    the upper arm's blue a fifth more than the sleeve's as drawn (0.19 of the sleeve, drawn 0.14)."""
+    t = made("top/top032")
+    for bone in ("upperL", "upperR"):
+        blue = union([p for p in t["pieces"] if p["bone"] == bone and p.get("fill") == "#4373F6"])
+        cloth = union([p for p in t["pieces"] if p["bone"] == bone and p.get("fill") == "#444444"])
+        assert abs(blue.area) / abs(cloth.area) < 0.165, (bone, abs(blue.area) / abs(cloth.area))
+
+
+def test_a_sleeveless_tops_edge_past_its_side_is_not_put_on_the_arm(made):
+    """top029 (sleeveless): nothing on the arms (its edge past the side's line, a sliver, stood up off the shoulder
+    turning with the arm); top026's sleeves, drawn on the torso, go with the arms still."""
+    assert not [p for p in made("top/top029")["pieces"] if p["bone"] != "torso"]
+    assert {p["bone"] for p in made("top/top026")["pieces"]} >= {"upperL", "upperR"}
+
+
+@pytest.mark.parametrize("item", TOPS)
+def test_a_see_through_line_past_the_torso_goes_with_the_arm_it_lies_on(made, item):
+    """A see-through paint of the torso's lies over the torso's own cloth: a part of it past that cloth over an arm's
+    (top018's line down the sleeve's inner edge) goes with that arm. Left on the torso, the arm moved off, it was a grey
+    line over the backdrop by the side. Not at the shoulder's top, where a collar's line ends on the shoulder carried
+    with the arm (top006's) and stays whole with the collar."""
+    t = made(item)
+    see = lambda p: float(p.get("fill-opacity", 1)) * float(p.get("opacity", 1)) < 1  # noqa: E731
+    cloth = union([p for p in t["pieces"] if p["bone"] == "torso" and not see(p)])
+    arms = union([p for p in t["pieces"] if p["bone"] != "torso" and not see(p)])
+    for p in t["pieces"]:
+        if p["bone"] == "torso" and see(p) and not p.get("frontLine"):
+            out = pv.op(pv.op(shape(p["d"]), cloth, pathops.PathOp.DIFFERENCE), arms, pathops.PathOp.INTERSECTION)
+            side = sum(abs(c.area) for c in pv.contours_of(out) if c.bounds[3] > cloth.bounds[1] + 6)
+            assert side < 0.2, (p.get("data-color"), side)
+
+
+def test_a_bent_elbows_round_takes_the_colour_drawn_over_the_whole_sleeve(made):
+    """The page rounds a bent elbow's outside in the sleeve's paint by the elbow: a colour drawn over all of the sleeve
+    there (top013's cream over pink, top021's grey over dark), not the base's under it (a crescent of it). A sleeve of
+    its base's colour alone, none (top001)."""
+    assert made("top/top013")["sleeves"]["L"]["paint"]["fill"] == "#F9F2ED"
+    assert made("top/top021")["sleeves"]["R"]["paint"]["fill"] == "#878E95"
+    assert "paint" not in made("top/top001")["sleeves"]["L"]
+
+
+def test_a_patterns_cap_past_the_elbow_reaches_back_over_its_own_half(made):
+    """A pattern's cap past the elbow's cut starts a little back over its own half (CAP_OVER): met at the cut, the
+    base under the pattern showed between them, a line across the elbow (top021)."""
+    t = made("top/top021")
+    deco = [p for p in t["pieces"] if p["bone"] == "upperL" and p.get("fill") == "#878E95"]
+    plain = union([p for p in deco if not p.get("capPast")])
+    cap = union([p for p in deco if p.get("capPast")])
+    assert abs(pv.op(plain, cap, pathops.PathOp.INTERSECTION).area) > 0.5
+
+
+def test_a_shoulders_round_stands_no_higher_than_the_shirt(made):
+    """The round at the shoulder of a sleeve's base goes no higher than the shirt's highest point: an off-shoulder
+    top's band had a bump on each shoulder over its straight top, at rest too (top017)."""
+    t = made("top/top017")
+    cat = Catalog()
+    _, rig, _, owned = pv.catalog_rig.item_rig(cat, "top", "top017", pv.catalog_rig.reference_head_box(cat))
+    top = pv.lab((0, min(s.bounds[1] for s, _, _, _ in pv.drawn_paths(rig, owned))))[1]
+    for bone in ("upperL", "upperR"):
+        assert union([p for p in t["pieces"] if p["bone"] == bone]).bounds[1] >= top - 0.05, bone
+
+
+def test_the_bodys_skin_torso_and_shoulders_are_made_for_under_a_top():
+    """The base body's skin torso and shoulders (kind "skin", base/body) for the page to lay under a v2 top: the lab's
+    body has none, a crop or sleeveless top floated on the backdrop (top033, top019). Its torso down to BODY_WAIST,
+    under the trousers' top."""
+    cat = Catalog()
+    b = pv.body_skin(cat, pv.catalog_rig.reference_head_box(cat))
+    assert b["id"] == "base/body" and b["kind"] == "skin"
+    bones = sorted(p["bone"] for p in b["pieces"])
+    assert bones == ["torso", "upperL", "upperR"]
+    torso = shape(next(p for p in b["pieces"] if p["bone"] == "torso")["d"])
+    assert torso.bounds[3] <= pv.BODY_WAIST + 1e-3 and torso.bounds[1] < 145
+
+
+def test_the_torsos_shape_is_its_cloth_not_a_see_through_line_past_its_side():
+    """The torso's shape (its side, read for the notch under the armpit) is its cloth: top018's see-through line down
+    the sleeve's inner edge, drawn on the torso past its side, put the side out there, and the notch was not filled
+    (a step at the side under the armpit raised)."""
+    cat = Catalog()
+    _, rig, _, owned = pv.catalog_rig.item_rig(cat, "top", "top018", pv.catalog_rig.reference_head_box(cat))
+    cloth = pv.torso_shape(rig, owned)
+    lines = [s for s, paint, r, _ in pv.drawn_paths(rig, owned)
+             if r == pv.TORSO and float(paint.get("fill-opacity", 1)) < 1]
+    past = sum(abs(pv.op(s, cloth, pathops.PathOp.DIFFERENCE).area) for s in lines)
+    assert past > 20  # the line lies past the cloth's side: the side is the cloth's, not the line's

@@ -683,6 +683,11 @@ function rigSvg(st) {
   for (const id of st.order) {
     if (sf && STUDIO_FACE_PARTS.includes(id)) continue;
     if (id === "front_hair") s += faceLayer("under");
+    // a v2 top: the body's skin torso and shoulders first, under all of the body (BODY_SKIN, data-skin: not the outfit's)
+    if (v2 && BODY_SKIN && !done.has("bodySkin") && BONE_OF[id] && BONE_OF[id] !== "head") {
+      done.add("bodySkin");
+      s += `<g data-skin="body">${["upperL", "upperR", "torso"].filter((b) => BODY_SKIN[b]).map((b) => at(b, BODY_SKIN[b])).join("")}</g>`;
+    }
     s += part(id);
     if (id === "front_hair") s += faceLayer("over");
   }
@@ -1598,6 +1603,8 @@ function v2Placed(item, warp = null) {
     place["capfore" + side] = turn(sl.foreDir ?? dirOf(j.elbow, j.hand), dirOf([0, 0], lin(W["fore" + side], axis)));
     // the sleeve's two edges through the elbow, each half's in its bone (elbowFillet rounds a bent elbow's outside on
     // them): the upper arm's from the cut up, the forearm's from the cut down
+    // the elbow's round in the paint the sleeve shows by the elbow (a colour drawn over all of it), else its base's
+    if (sl.paint) out["paint:" + side] = ["fill", "data-color"].filter((q) => sl.paint[q]).map((q) => ` ${q}="${sl.paint[q]}"`).join("");
     if (sl.edgeLo && sl.edgeHi) {
       const mu = mul(inv(W["upper" + side]), place["upper" + side]), mf = mul(inv(W["fore" + side]), place["fore" + side]);
       out["elbow" + side] = { side, skin: half, lines: [sl.edgeLo, sl.edgeHi].map(([e0, eUp, eDown]) =>
@@ -1662,6 +1669,9 @@ function piecesOf(id) {
 }
 for (const it of PARTS_V2 || []) it.pieces = piecesOf(it.id);
 const V2_PLACED = Object.fromEntries((PARTS_V2 || []).filter((it) => !it.kind).map((it) => [it.id, v2Placed(it)]));
+// the base body's skin torso and shoulders (parts_v2.body_skin): the lab's body has none, the sample's shirt stood in
+// for it, so a crop or sleeveless top floated on the backdrop (top033, top019). Laid as a top is, drawn under the body
+const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "base/body"); return it ? v2Placed(it) : null; })();
 // a bottom (or the body's skin legs) as parts v2 (parts_v2_legs.py): written in the rest's coordinates, each piece
 // laid on its bone as it is at the rest, and each knee's two edges in the thigh's and the calf's space (elbowFillet)
 const SAMPLE_PANTS = ["Union_4", "Union_3", "Union_5", "Union_7", "Union_6"];

@@ -28,6 +28,7 @@ LAB = (0.3665, 0.1116, 0.0956)  # studio canvas -> lab: scale, x, y (the studio 
 FAR = 400.0                      # canvas px: "off the arm" for the half planes cutting at the elbow
 CIRCLE_K = 0.5522847  # a quarter circle's Bezier handles, × the radius
 TORSO, ARM_L, ARM_R = "1", "2", "3"
+SKIRT = "6"  # regions.SKIRT: an outfit's paint below the waist
 
 
 def lab(p):
@@ -74,12 +75,17 @@ def span_across(piece, point, axis):
 
 
 def torso_shape(rig, owned):
-    """The item's torso pieces (region 1) as one shape (canvas px)."""
+    """The item's torso pieces (region 1, and the shirt's paint below the waist: region 6) as one shape (canvas px).
+    (A long tee's body is region 6 down from the waist (top015): read without it, the torso was the shirt worn under
+    it, and its side's line and fills were that shirt's.)"""
     out = pathops.Path()
     for part in rig.parts:
         if part["name"] in owned and "~" not in part["name"]:
             for el in ET.parse(ROOT / part["svg"]).getroot().iter(f"{NS}path"):
-                if el.get("data-region") == TORSO and el.get("fill") not in (None, "none"):
+                # (not a see-through paint: a line down the sleeve's inner edge drawn on the torso, past its side,
+                # top018's, put the side out there and the notch under the armpit was not filled)
+                see = float(el.get("fill-opacity") or 1) * float(el.get("opacity") or 1) < 1
+                if el.get("data-region") in (TORSO, SKIRT) and el.get("fill") not in (None, "none") and not see:
                     out = op(out, splitting._to_pathops(el.get("d"), el.get("fill-rule"), (0, 0)), pathops.PathOp.UNION)
     return out
 
@@ -181,6 +187,30 @@ def side_outlines(geo, torso, lines):
     return out
 
 
+SIDE_HEM = 4.0    # canvas px over the torso's lowest point: the hem's corner, not read as the side
+SIDE_RUN = 20.0   # canvas px at least of a straight side, for it to be the side's own line
+
+
+def straight_side_top(side_x, ay, bottom):
+    """The top row of the torso's side's straight run down to the hem (rows within EDGE_TOL of the line fitted to them,
+    read up from SIDE_HEM over the bottom), or None if it is shorter than SIDE_RUN."""
+    ys = np.arange(bottom - SIDE_HEM, ay + PIT_DOWN, -1.0)
+    rows = [(y, side_x(y)) for y in ys]
+    top = None
+    for k in range(2, len(rows) + 1):
+        part = [(y, x) for y, x in rows[:k] if x is not None]
+        if len(part) < k:
+            break
+        yy, xx = np.array(part).T
+        c = np.polyfit(yy, xx, 1)
+        if np.abs(xx - np.polyval(c, yy)).max() > EDGE_TOL:
+            break
+        top = float(yy[-1])
+    if top is None or bottom - SIDE_HEM - top < SIDE_RUN:
+        return None
+    return top
+
+
 def shoulder_cuts(geo, torso, outlines=None, fills=None, set_in=("L", "R")):
     """({side: the shoulder's part of the torso}, {side: (outside the side below the armpit, for all the torso's
     paint or only its webs)}): outward of the seam from the armpit (the torso's own side there)
@@ -228,6 +258,13 @@ def shoulder_cuts(geo, torso, outlines=None, fills=None, set_in=("L", "R")):
         # it: a notch in the side with the arm out, top011): the line through the rows below, from SIDE_FIT/2 down,
         # carried up to the armpit, and the notch between it and the side filled
         mid_y = ay + SIDE_FIT / 2
+        # (read where the side runs straight on down to the hem: top015's tee had its side under the short sleeve cut
+        # along the sleeve down to its hem, and the line read inside that cut left the side stepped in and out under the
+        # arm turned out. Only a straight run that starts below the rows read so moves them)
+        run_top = straight_side_top(side_x, ay, pts[:, 1].max())
+        if run_top is not None and run_top > ay + SIDE_FIT:
+            mid_y = run_top + SIDE_FIT / 2
+            lower = side_x(run_top + SIDE_FIT)
         upper_x = side_x(mid_y)
         set_line = None
         if side in set_in and lower is not None and upper_x is not None:
@@ -300,6 +337,7 @@ EDGE_TOL = 0.3     # canvas px: a sleeve's edge is straight while its rows stay 
 EDGE_STEP = 0.05   # share of the upper arm between the rows read across the sleeve
 EDGE_MIN = 5       # rows at least of a straight edge
 CUT_PAST = 0.5     # canvas px past a sleeve's edge: the torso there, the edge is the studio's cut along it
+COVER_SHARE = 0.9  # a sleeve's paint over this much of its base is the sleeve's colour (its fill as the base's)
 UPPER_PAST = 1.3   # share of the upper arm, from the elbow, the cut past the sleeve's inner edge runs up to
 
 
@@ -361,11 +399,11 @@ def sleeve_line(fore, e, h, axis, n=5):
 HEM_READ = 6.0  # lab: the hem's side corner is looked for this far up from the torso's lowest point
 
 
-def lab_d(path):
-    """A pathops path as SVG path data in the lab's units."""
+def lab_d(path, to=None):
+    """A pathops path as SVG path data in the lab's units (to: from what units, the studio canvas's)."""
     out = []
     for verb, pts in path:
-        pts = [lab(p) for p in pts]
+        pts = [(to or lab)(p) for p in pts]
         out.append({pathops.PathVerb.MOVE: "M", pathops.PathVerb.LINE: "L", pathops.PathVerb.CUBIC: "C",
                     pathops.PathVerb.QUAD: "Q", pathops.PathVerb.CLOSE: "Z"}[verb] +
                    " ".join("%g %g" % tuple(p) for p in pts))
@@ -374,6 +412,10 @@ def lab_d(path):
 
 LINE_NEAR = 4.0    # canvas px: a drawn line this near the torso (a seam along its side) goes whole with the torso
 SWEEP_STEP = 2.0   # canvas px: a sleeve's pattern carried across the arm in steps this long (into its strip to the shoulder)
+ELBOW_COVER = 0.95  # share of the sleeve by the elbow a paint over it covers to be the elbow's round's paint
+CAP_OVER = 0.8    # canvas px a pattern's cap past the elbow's cut reaches back over its own half
+SLIVER = 4.0      # canvas px: the torso's part past the side's line this narrow (area / height), no sleeve on it, stays
+SWEEP_EDGE = 0.6   # canvas px: the slice of a sleeve's pattern along the strip's edge that is carried across into it
 FRONT_LINE_WIDTH = 1.4  # canvas px: a forearm come in front outlined as the studio's copies (auto_rig.ARM_FRONT_LINE_WIDTH)
 FRONT_LINE_ALPHA = 0.15  # black over the color, like the outfits' own lines (auto_rig.ARM_FRONT_LINE_ALPHA)
 
@@ -467,6 +509,10 @@ def convert(cat, head_box, slot, item):
     near.convertConicsToQuads()
     near = op(near, kept, pathops.PathOp.UNION)
 
+    outline = pathops.Path()  # all the shirt draws
+    for s_, _, _, _ in drawn:
+        outline = op(outline, s_, pathops.PathOp.UNION)
+    under_top = half_plane(np.array([0.0, outline.bounds[1]]), np.array([0.0, 1.0]), 1)  # below the shirt's highest point
     # each sleeve (its base: the region's piece, data-cut "piece") cut at the elbow, with what it is drawn on with: a
     # round cap at the elbow, its width at the elbow carried up to the shoulder joint, a round cap at the shoulder
     sleeve, sleeves = {}, {}
@@ -534,8 +580,18 @@ def convert(cat, head_box, slot, item):
                 off = lambda a, b: abs((b - a) @ np.array([-(c - a)[1], (c - a)[0]])) / np.linalg.norm(b - a)  # noqa: E731
                 sl["shoulder"] = (c, min(off(P(0, k), P(1, k)) for k in (lo, hi)))
         sleeve[side] = sl
+        if sl["cap"] is not None and side in sleeves:
+            # the elbow's round (the page's, at a bent elbow) in the paint the sleeve shows there: the last drawn
+            # opaque paint over all of the sleeve by the elbow. In the base's, a colour drawn over the whole sleeve
+            # left a crescent of the base's at the elbow bent (top021's dark under grey, top013's pink under cream)
+            by = op(base, sl["cap"], pathops.PathOp.INTERSECTION)
+            for s_, paint_, r_, c_ in drawn:
+                if r_ != region or c_ == "line" or s_ is base or float(paint_.get("fill-opacity", 1)) * float(paint_.get("opacity", 1)) < 1:
+                    continue
+                if abs(op(s_, by, pathops.PathOp.INTERSECTION).area) >= ELBOW_COVER * abs(by.area):
+                    sleeves[side]["paint"] = {k: v for k, v in paint_.items() if k in ("fill", "data-color")}
 
-    def arm_piece(sd, shape, is_base):
+    def arm_piece(sd, shape, is_base, cover=False):
         """{half: shape} of a sleeve's path: cut at the elbow ("upper", "fore"), the base drawn on with its strip,
         and each half's round cap past the cut ("upperCap", "foreCap"; the base plain, a pattern carried on as drawn
         there, swept across the arm into the strip). The page lays a cap past the cut as the other half is laid
@@ -558,27 +614,53 @@ def convert(cat, head_box, slot, item):
             if not splitting._empty(upper):
                 top = sl.get("shoulder") or span_across(upper, sl["s"] + sl["axis"] * 1.0, sl["axis"])
                 if top:  # the shoulder: round under the torso, so the arm turning out shows no corner
-                    upper = op(upper, circle(top[0], top[1]), U)
+                    # (not above the shirt's highest point: an off-shoulder top's band had a bump on each shoulder
+                    # standing up over its straight top, at rest too (top017). Cut to what the shirt draws, a raised
+                    # arm's shoulder showed a notch past its slope (top018))
+                    upper = op(upper, op(circle(top[0], top[1]), under_top, I), U)
             return {"upper": upper, "fore": fore}
+        if cover and sl.get("fore_fill") is not None and not splitting._empty(fore):
+            # a paint over the whole sleeve (its colour drawn over the base: top013's cream) takes the base's fill along
+            # the forearm's inner edge too: else the base's fill showed past it, a pink tab off the forearm (기본 대기)
+            fore = op(op(fore, sl["fore_slab"], pathops.PathOp.DIFFERENCE), sl["fore_fill"], U)
         if cap is not None:  # a stripe across the elbow: plain in the caps it broke off at the cut (top005)
-            upper_cap, fore_cap = op(shape, op(cap, sl["fore"], I), I), op(shape, op(cap, sl["up"], I), I)
+            # (each from CAP_OVER back over its own half: met at the cut, the base under it showed through between
+            # them, a line across the elbow (top021's dark under its grey))
+            e, ax = sl["e"], sl["axis"]
+            upper_cap = op(shape, op(cap, half_plane(e - ax * CAP_OVER, ax, 1), I), I)
+            fore_cap = op(shape, op(cap, half_plane(e + ax * CAP_OVER, ax, -1), I), I)
         if sl["strip"] is not None and not splitting._empty(upper):
             # the strip up to the shoulder past where the sleeve is drawn: the pattern carried across the arm into it
             extra = op(sl["strip"], op(sl["base"], sl["up"], I), pathops.PathOp.DIFFERENCE)
             if not splitting._empty(extra):
                 n = np.array([-sl["axis"][1], sl["axis"][0]])
-                swept = upper.transform()
-                for t in np.arange(-2 * sl["half"], 2 * sl["half"] + SWEEP_STEP, SWEEP_STEP):
-                    swept = op(swept, upper.transform(1, 0, 0, 1, *(n * t)), U)
-                upper = op(upper, op(swept, extra, I), U)
+                # (only what the sleeve shows along the strip's edge, SWEEP_EDGE wide: a stripe across the arm goes on
+                # into it, a line along the arm (a check's) is not copied across. The whole pattern carried across in
+                # steps put a comb of copies of a check's lines by the armpit (top032))
+                rim = extra.transform()
+                rim.stroke(SWEEP_EDGE * 2, pathops.LineCap.BUTT_CAP, pathops.LineJoin.MITER_JOIN, 4)
+                rim.convertConicsToQuads()
+                edge = op(upper, rim, I)
+                if not splitting._empty(edge):
+                    swept = edge.transform()
+                    for t in np.arange(-2 * sl["half"], 2 * sl["half"] + SWEEP_EDGE / 2, SWEEP_EDGE / 2):
+                        swept = op(swept, edge.transform(1, 0, 0, 1, *(n * t)), U)
+                    upper = op(upper, op(swept, extra, I), U)
         return {"upper": upper, "fore": fore, "upperCap": upper_cap, "foreCap": fore_cap}
 
     def side_of(shape):
         b = shape.bounds
         return "L" if (b[0] + b[2]) / 2 < rig.geometry["torso_x"] else "R"
 
+    # all of the torso and below it: a notch's fill goes no higher than the torso's top edge (an off-shoulder band's
+    # slanted top, top017: the fill's level top stood a step over it)
+    under_torso = torso.transform()
+    for k in range(1, 60):
+        under_torso = op(under_torso, torso.transform(1, 0, 0, 1, 0, 2.0 * k), pathops.PathOp.UNION)
+
     def torso_hull(sd, y_):  # (the notch only down to that row)
-        return splitting._polygon([(-FAR, -FAR), (FAR * 2, -FAR), (FAR * 2, y_ + 0.5), (-FAR, y_ + 0.5)])
+        return op(splitting._polygon([(-FAR, -FAR), (FAR * 2, -FAR), (FAR * 2, y_ + 0.5), (-FAR, y_ + 0.5)]), under_torso,
+                  pathops.PathOp.INTERSECTION)
 
     pieces = []
     for shape, paint, region, cut in drawn:
@@ -614,6 +696,13 @@ def convert(cat, head_box, slot, item):
             shoulder = web or ({"part": "shoulder"} if cut == "piece" else {})
             for sd, cut_ in cuts.items():
                 sh = op(shape, cut_, pathops.PathOp.INTERSECTION)
+                if sd not in sleeve and not splitting._empty(sh) and \
+                        abs(sh.area) / max(sh.bounds[3] - sh.bounds[1], 1e-6) < SLIVER:
+                    # (a sleeveless top's edge past the side's line, no sleeve on it: left out, the side straight. On the
+                    # arm it stood up off the shoulder as a sliver (top029); kept on the torso, its side as drawn met the
+                    # hem's bend in a step under the armpit (동작02). A sleeve drawn on the torso (top026's) goes)
+                    shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
+                    continue
                 if not splitting._empty(sh):
                     pieces.append({"bone": "upper" + sd, "d": sh, **paint, **shoulder})
                 shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
@@ -626,7 +715,9 @@ def convert(cat, head_box, slot, item):
         if sd not in sleeve:
             continue
         is_base = shape is sleeve[sd]["base"]
-        for half, part in arm_piece(sd, shape, is_base).items():
+        base_ = sleeve[sd]["base"]
+        cover = not is_base and abs(op(shape, base_, pathops.PathOp.INTERSECTION).area) >= COVER_SHARE * abs(base_.area)
+        for half, part in arm_piece(sd, shape, is_base, cover).items():
             if not splitting._empty(part):
                 # the base marked: the page keeps the patterns' caps past the elbow's cut on it (elbowFillet)
                 flag = {"capPast": True} if half.endswith("Cap") else {"base": True} if is_base else {}
@@ -642,6 +733,37 @@ def convert(cat, head_box, slot, item):
                 ring = op(ring, circle(sl["mid"], sl["half"] + FRONT_LINE_WIDTH * 2), pathops.PathOp.DIFFERENCE)
             pieces.append({"bone": "fore" + sd, "d": ring, "fill": "#000", "fill-opacity": str(FRONT_LINE_ALPHA),
                            "frontLine": True, "_line": "front"})
+    # a see-through paint of the torso's lying past the torso's cloth over an arm's (a line down the sleeve's inner
+    # edge drawn on the torso, top018's): on with that arm. Left on the torso, the arm moved off, it was a grey line
+    # over the backdrop by the side. At rest it lies where it did, over the same arm's cloth
+    see = lambda p: float(p.get("fill-opacity", 1)) * float(p.get("opacity", 1)) < 1  # noqa: E731
+    cloth = {}
+    for p in pieces:
+        if not see(p) and not p.get("_line"):
+            cloth[p["bone"]] = op(cloth.get(p["bone"], pathops.Path()), p["d"], pathops.PathOp.UNION)
+    # (a drawn line's end too, of a line across the body: top018's pocket line reached the side's line over the
+    # sleeve, past the torso's side once that was read off its cloth, and stood out past the side with the arm raised.
+    # A line down the side is the side's outline, shown over the arms as it lies (outlineStrips), and a collar's line
+    # at the shoulder's top (SHOULDER_TOP), out to the shoulder carried with the arm (top006's, 011's), stays whole)
+    low = torso.bounds[1] + SHOULDER_TOP
+    across = lambda b: b[2] - b[0] > b[3] - b[1] and b[1] > low  # noqa: E731
+    for p in [p for p in pieces if p["bone"] == "torso" and see(p) and (not p.get("_line") or across(p["d"].bounds))]:
+        out = op(p["d"], cloth.get("torso", pathops.Path()), pathops.PathOp.DIFFERENCE)
+        for bone in ("upperL", "upperR", "foreL", "foreR"):
+            on = op(out, cloth.get(bone, pathops.Path()), pathops.PathOp.INTERSECTION)
+            if splitting._empty(on) or abs(on.area) < 1e-3:
+                continue
+            p["d"] = op(p["d"], on, pathops.PathOp.DIFFERENCE)
+            out = op(out, on, pathops.PathOp.DIFFERENCE)
+            pieces.append({**{k: v for k, v in p.items() if k != "d"}, "bone": bone, "d": on})
+    # a see-through paint of the torso's carried on to the arm with the shoulder less what the sleeve's own of that paint
+    # lays there: laid twice, it showed darker, a wedge by the armpit (top031's band)
+    paint_of = lambda p: (p.get("fill"), p.get("fill-opacity"), p.get("opacity"))  # noqa: E731
+    for p in pieces:
+        if p["bone"].startswith("upper") and p.get("part") == "shoulder" and see(p) and not p.get("_line"):
+            for q in pieces:
+                if q is not p and q["bone"] == p["bone"] and not q.get("part") and paint_of(q) == paint_of(p):
+                    p["d"] = op(p["d"], q["d"], pathops.PathOp.DIFFERENCE)
     for p in pieces:  # nothing of the upper arm past the sleeve's inner edge (above)
         sd = p["bone"][-1]
         if p["bone"].startswith("upper") and not p.get("_line") and sleeve.get(sd, {}).get("past") is not None:
@@ -700,15 +822,42 @@ def convert(cat, head_box, slot, item):
             "joints": {side: {k: lab(arms[side][k]) for k in ("shoulder", "elbow", "hand")} for side in "LR"},
             # each sleeve's middle across the elbow, its own axes (degrees) and narrowest half width: the page lays the
             # sleeve along the rig's arm and widens it to cover the skin arm
-            "sleeves": {side: {k: (round(float(v), 3) if not isinstance(v, list) else v) for k, v in sl.items()}
+            "sleeves": {side: {k: (round(float(v), 3) if not isinstance(v, (list, dict)) else v) for k, v in sl.items()}
                         for side, sl in sleeves.items()},
             "pieces": pieces}
+
+
+BODY_WAIST = 177.6  # lab: the base body's skin torso drawn down to here (a hair under the lab's trousers' top)
+SHOULDER_TOP = 16.0  # canvas px below the torso's top: a line across there is a collar's, whole with the torso
+
+
+def body_skin(cat, head_box):
+    """The base body's skin torso and shoulders, as a top on the lab's body (kind "skin"): the page lays it under a v2
+    top (the lab's body has none of its own, the sample's shirt stood in for it: a crop or sleeveless top floated on
+    the backdrop, top033, top019). Down to BODY_WAIST, under the trousers' top: lower, it stood out past the hips as
+    the pelvis turned."""
+    it = convert(cat, head_box, "base", "-")
+    cut = splitting._polygon([(-1e3, -1e3), (1e3, -1e3), (1e3, BODY_WAIST), (-1e3, BODY_WAIST)])
+    keep = []
+    for p in it["pieces"]:
+        if p.get("data-color") != "body":
+            continue
+        if p["bone"] == "torso":
+            d = op(splitting._to_pathops(p["d"], None, (0, 0)), cut, pathops.PathOp.INTERSECTION)
+            box = d.bounds if not splitting._empty(d) else None
+            if box and box[1] < BODY_WAIST - 20:  # (the chest down: not a leg's top)
+                keep.append({**p, "d": lab_d(d, lambda q: [round(float(q[0]), 3), round(float(q[1]), 3)])})
+        elif p["bone"].startswith("upper") and p.get("part") == "shoulder":
+            keep.append(p)
+    return {**it, "id": "base/body", "kind": "skin", "pieces": keep}
 
 
 def main(out, keys):
     cat = Catalog()
     head_box = catalog_rig.reference_head_box(cat)
     items = [convert(cat, head_box, *k.split("/", 1)) for k in keys if not k.startswith("bottom/")]
+    if items:  # the body's skin torso to show round a crop or sleeveless top
+        items += [body_skin(cat, head_box)]
     bottoms = [k for k in keys if k.startswith("bottom/")]
     if bottoms:  # a bottom on the lab's legs (parts_v2_legs.py), and the body's skin legs to show below shorts
         import parts_v2_legs

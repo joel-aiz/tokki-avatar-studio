@@ -44,6 +44,80 @@
    "cause": "말하기만 face_span이 모션 전체(0, 90)라 안경이 처음부터 끝까지 30%로 흐렸다. 안경을 흐리는 규칙이 생기면서 드러났다",
    "fix": "말하기의 face_span을 첫 음절과 마지막 음절 사이(4, 83)로 줄였다: 쉬는 얼굴에서 6프레임에 걸쳐 흐려졌다 돌아온다 (motions.talk)",
    "guard": "tests/test_fragments.py의 모션별 face_span 표, 가이드 2절 face_span 규칙"
+  },
+  {
+   "date": "2026-12-17",
+   "cases": ["outline|top/top015|베이직|step", "outline|top/top015|동작01|kink", "outline|top/top015|동작01|step",
+             "outline|top/top015|동작02|kink", "outline|top/top015|동작02|step", "outline|top/top015|동작03|kink",
+             "outline|top/top015|동작03|step", "outline|top/top015|동작04|kink", "outline|top/top015|동작05|kink",
+             "outline|top/top015|동작05|step", "outline|top/top015|동작06|kink", "outline|top/top015|동작06|step"],
+   "what": "파츠 v2 top015(긴 티)의 몸판 옆선이 소매 밑단 아래에서 바깥으로 꺾이고 턱이 짐, 옆선 장식선이 소매로 감",
+   "cause": "티의 허리 아래 몸판이 스튜디오에서 영역 6(치마)으로 나뉘어 있어, 몸판 모양을 영역 1만으로 읽으면 안에 입은 셔츠가 몸판이 되었다. 옆선도 소매를 따라 잘린 구간에서 읽혔다",
+   "fix": "몸판 모양에 영역 6을 넣고(parts_v2.torso_shape), 옆선 기울기는 밑단까지 곧게 이어지는 구간에서 읽는다(straight_side_top)",
+   "guard": "tests/test_parts_v2_convert.py: 몸판 옆선이 곧은지"
+  },
+  {
+   "date": "2026-12-16",
+   "cases": ["outline|bottom/bottom008|베이직|lost", "outline|bottom/bottom020|베이직|lost",
+             "outline|bottom/bottom023|베이직|lost", "outline|bottom/bottom028|베이직|lost",
+             "outline|bottom/bottom031|베이직|lost"],
+   "what": "파츠 v2 하의의 주머니·주름·줄무늬·체크 선이 가랑이 아래 다리에서 사라짐",
+   "cause": "다리의 선을 모두 솔기의 반쪽으로 보고 다른 다리 가까이에서만 그렸다",
+   "fix": "가운데의 좁은 세로선(SEAM_WIDE)만 솔기로 빼고 나머지 선은 다리의 무늬로 둔다(parts_v2_legs, 커밋 2af82b1)",
+   "guard": "외곽선 점검의 「무늬 빠짐」(원본 색의 넓이가 기본 대기에서 절반 아래로 줄면 나옴)"
+  },
+  {
+   "date": "2026-12-17",
+   "cases": ["outline|bottom/bottom013|베이직|lost"],
+   "what": "파츠 v2 bottom013(별무늬 반바지)의 밑단 레이스가 거의 보이지 않음",
+   "cause": "레이스는 원본에서 바탕 뒤에 깔려 밑단 아래로 물결만 보이는데, 페이지는 무늬를 바탕 위에 바탕 안으로 잘라 그려 가려졌다",
+   "fix": "원본에서 다리 바탕보다 먼저 그려진 조각은 바탕 층(under)으로 넣는다(parts_v2_legs.convert)",
+   "guard": "외곽선 점검의 「무늬 빠짐」, tests/test_parts_v2_convert.py"
+  },
+  {
+   "date": "2026-12-17",
+   "cases": ["outline|top/top018|동작01|gap", "outline|top/top018|동작02|gap", "outline|top/top018|동작03|gap",
+             "outline|top/top018|동작04|gap", "outline|top/top018|동작05|gap", "outline|top/top018|동작06|gap",
+             "outline|top/top018|팔짱|gap"],
+   "what": "파츠 v2 top018(작업복 재킷)의 소매 안쪽 회색 선이 팔이 떨어지면 몸판 옆 바탕 위에 떠 있고, 겨드랑이 아래 옆선에 턱·꺾임이 짐",
+   "cause": "소매 안쪽 가장자리를 따라 그린 반투명 선이 몸판 영역에 있어 몸판에 남았고, 몸판 모양도 그 선까지 넓게 읽혀 겨드랑이 아래 홈을 메우지 못했다",
+   "fix": "몸판 천 밖 팔의 천 위에 놓인 반투명 칠(가로로 그린 선의 끝도)은 그 팔 뼈로 보내고, 몸판 모양(torso_shape)은 반투명 칠을 빼고 읽는다(parts_v2.convert)",
+   "guard": "tests/test_parts_v2_convert.py: 몸판 밖의 반투명 선이 그 팔로 가는지, 몸판 모양이 반투명 선을 빼고 읽는지"
+  },
+  {
+   "date": "2026-12-17",
+   "cases": ["outline|top/top017|동작01|apart", "outline|top/top017|동작02|apart", "outline|top/top017|동작03|kink",
+             "outline|top/top017|동작03|step", "outline|top/top017|동작04|apart", "outline|top/top017|동작04|gap",
+             "outline|top/top017|동작04|kink", "outline|top/top017|동작04|speck", "outline|top/top017|뒷짐|apart",
+             "outline|top/top017|뒷짐|gap", "outline|top/top017|뒷짐|kink", "outline|top/top017|베이직|gap",
+             "outline|top/top017|팔짱|apart", "outline|top/top017|팔짱|kink"],
+   "what": "파츠 v2 top017(오프숄더)의 띠 위로 어깨마다 혹이 서고, 몸판 옆이 들쭉날쭉하고 띠 윗선에 턱이 짐",
+   "cause": "위팔 어깨 원이 옷의 가장 높은 점보다 위로 그려졌고, 반투명 칠까지 몸판 모양으로 읽어 옆선이 어긋났으며, 겨드랑이 아래 메움이 띠의 기울어진 윗선 위로 올라갔다",
+   "fix": "어깨 원은 옷의 가장 높은 점 아래로 자르고, 몸판 모양은 반투명 칠을 빼고 읽고, 메움은 몸판 윗선 아래로만 둔다(parts_v2.convert, torso_shape)",
+   "guard": "tests/test_parts_v2_convert.py: 어깨 원이 셔츠보다 높지 않은지"
+  },
+  {
+   "date": "2026-12-17",
+   "cases": ["outline|top/top029|동작01|seam", "outline|top/top029|동작02|seam", "outline|top/top029|동작03|seam",
+             "outline|top/top029|동작04|seam", "outline|top/top029|동작05|seam", "outline|top/top029|동작06|seam",
+             "outline|top/top029|베이직|seam"],
+   "what": "파츠 v2 top029(민소매)의 진동둘레 끝이 팔을 들면 어깨에서 가시처럼 섬",
+   "cause": "소매가 없는 쪽의 몸판 옆선 밖 가는 조각을 위팔로 보냈다",
+   "fix": "소매 없는 쪽의 옆선 밖 가는 조각(넓이/높이 SLIVER 4px 미만)은 버린다(parts_v2.convert)",
+   "guard": "tests/test_parts_v2_convert.py: 민소매의 옆선 밖 가장자리가 팔로 가지 않는지"
+  },
+  {
+   "date": "2026-12-17",
+   "cases": ["outline|top/top019|동작02|apart", "outline|top/top019|동작03|apart", "outline|top/top019|동작04|apart",
+             "outline|top/top019|베이직|apart", "outline|top/top019|팔짱|apart", "outline|top/top025|동작03|apart",
+             "outline|top/top029|동작02|apart", "outline|top/top029|동작03|apart", "outline|top/top029|베이직|apart",
+             "outline|top/top033|동작01|apart", "outline|top/top033|동작02|apart", "outline|top/top033|동작03|apart",
+             "outline|top/top033|동작04|apart", "outline|top/top033|동작05|apart", "outline|top/top033|뒷짐|apart",
+             "outline|top/top033|베이직|apart", "outline|top/top033|팔짱|apart"],
+   "what": "파츠 v2 짧은 상의·민소매가 실험 몸 위에서 바탕 위에 떠 보이고 그림이 끊김",
+   "cause": "실험 몸에 피부 몸통이 없었다(샘플 셔츠가 그 자리를 덮었음)",
+   "fix": "기본 몸의 피부 몸통·어깨(base/body, parts_v2.body_skin)를 v2 상의 밑에 그린다(page.html BODY_SKIN)",
+   "guard": "tests/test_parts_v2_convert.py: 피부 몸통과 어깨가 만들어지는지"
   }
  ]
 }
