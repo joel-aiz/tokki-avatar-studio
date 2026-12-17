@@ -122,3 +122,24 @@ def test_a_bottoms_seam_left_out_is_no_loss():
     assert oc.pattern_lost(BODY + seam, BODY, seam_x=100.0) == []
     assert [f["kind"] for f in oc.pattern_lost(BODY + seam.replace("99.4", "79.4").replace("100.6", "80.6"), BODY,
                                                 seam_x=100.0)] == ["무늬 빠짐"]
+
+
+SKIN = "#F39F8D"
+
+
+def test_the_body_skin_showing_as_a_sliver_past_the_cloth_is_found():
+    """피부 비침: the body's skin under a top (page.html bodySkin) seen as a hairline or sliver past the cloth's edge is
+    found; skin shown wide (a crop top's belly), a sliver beside the arm's skin (one skin with it) and the neck's are not."""
+    def drawn(skin, cloth, arm=""):
+        return f'<g data-skin="body">{skin}</g>{arm}<path d="{cloth}" fill="#9A9FA4"/>'
+    cloth = "M80 140H120V190H80Z"
+    sliver = f'<path d="M78.8 150H80V170H78.8Z" fill="{SKIN}"/>'  # (1.2 wide, 20 long, by the cloth's left side)
+    found = oc.skin_show(drawn(sliver, cloth))
+    assert [f["kind"] for f in found] == ["피부 비침"] and abs(found[0]["at"][0] - 79.4) < 0.3 and found[0]["length"] >= 19, found
+    belly = f'<path d="M80 180H120V200H80Z" fill="{SKIN}"/>'  # (20 high below the cloth's hem: shown wide)
+    assert oc.skin_show(drawn(belly, "M80 140H120V180H80Z")) == []
+    arm = f'<path d="M70 150H78.8V170H70Z" fill="#F39F8E"/>'  # (the arm's skin next to the sliver)
+    assert oc.skin_show(drawn(sliver, cloth, arm)) == []
+    neck = f'<path d="M99 128H101V140H99Z" fill="{SKIN}"/>'  # (a thin skin above the cloth, round the neck)
+    assert oc.skin_show(drawn(neck, cloth)) == []
+    assert oc.skin_show(f'<path d="{cloth}" fill="#9A9FA4"/>') == []  # (no skin drawn)

@@ -64,6 +64,11 @@ APART_SCALE = 4     # px per lab unit the whole figure is drawn at for 끊김
 APART_MIN = 1.0     # lab²: a part of the figure apart from the body this big is 끊김 (less: antialiasing's speck)
 LINE_SCALE = 8      # px per lab unit an arm's middle line is read at
 LINE_STEP = 0.05    # lab between its samples
+SKIN_SCALE = 8      # px per lab unit the body's skin under a top is read at for 피부 비침
+SKIN_OPEN = 0.8     # lab: skin thinner than twice this (with the arms' and the face's skin next to it) is a sliver
+SKIN_SHOW_LEN = 4.0  # lab: a sliver this long is 피부 비침 (the skin's corners round a crop top's belly ran to 3.9)
+SKIN_NEAR = 40      # a paint this near the skin's (per channel, 0–255) is skin too: the arms', the face's
+SKIN_NECK = ((95, 128), (105, 158))  # lab, the torso at rest: round the neck the page keeps the skin whole (page.html SKIN_NECK)
 SKIN_BGR = np.array([0x8D, 0x9F, 0xF3])  # the lab body's skin (#F39F8D)
 SKIN_TOL = 14       # how far from it (0-255, any channel) a sample is still skin
 SEAM_MAX = 0.8      # lab: a run off the skin this short at most, skin both sides, is a seam
@@ -819,6 +824,46 @@ def inner_kinks(figs, box, rest, scale=SCALE):
     return out
 
 
+def skin_show(drawn, torso_m=(1, 0, 0, 1, 0, 0)):
+    """피부 비침: the base body's skin under a v2 top (page.html bodySkin, <g data-skin="body">) showing as a sliver or a
+    hairline past the cloth: what it adds to the figure (drawn with and without it), thinner than 2 × SKIN_OPEN with the
+    other skin by it (an arm's, the face's: one with it), SKIN_SHOW_LEN long or more. Round the neck it is kept (a
+    V-neck's point is thin by design). The skin drawn whole had its edge on the cloth's as a pink line round the
+    shoulders, and stood out past a side bent with the hips."""
+    m = re.search(r'<g data-skin="body"[^>]*>', drawn)
+    if not m:
+        return []
+    end = _balanced_g(drawn, m.start())
+    k = SKIN_SCALE
+
+    def draw(markup):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{200 * k}" height="{280 * k}" viewBox="0 0 200 280">'
+               f'{BACKDROP.sub("", markup, count=1)}</svg>')
+        return cv2.imdecode(np.frombuffer(svg_png(svg), np.uint8), cv2.IMREAD_UNCHANGED).astype(int)
+    with_, without = draw(drawn), draw(drawn[:m.end()] + drawn[end - len("</g>"):])
+    shown = (np.abs(with_ - without).max(axis=2) > 24).astype(np.uint8)
+    paints = {c.lower() for c in re.findall(r'fill="(#[0-9a-fA-F]{6})"', drawn[m.end():end])}
+    near = set()
+    for c in set(re.findall(r'fill="(#[0-9a-fA-F]{6})"', drawn)):
+        rgb = [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+        if any(max(abs(rgb[i] - int(s[1 + 2 * i:3 + 2 * i], 16)) for i in range(3)) <= SKIN_NEAR for s in paints):
+            near.add(c.lower())
+    other = np.zeros_like(shown)
+    for c in near:
+        bgr = np.array([int(c[5:7], 16), int(c[3:5], 16), int(c[1:3], 16)])
+        other |= ((np.abs(without[..., :3] - bgr).max(axis=2) < 30) & (without[..., 3] > 200)).astype(np.uint8)
+    ker = cv2.getStructuringElement(cv2.MORPH_RECT, (2 * round(SKIN_OPEN * k) + 1,) * 2)
+    thin = shown & (1 - cv2.morphologyEx(shown | other, cv2.MORPH_OPEN, ker))
+    a, b, c, d, e, f = torso_m
+    (x0, y0), (x1, y1) = SKIN_NECK
+    neck = [[a * x + c * y + e, b * x + d * y + f] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    cv2.fillPoly(thin, [np.round(np.array(neck) * k).astype(np.int32)], 0)
+    n, _, st, cen = cv2.connectedComponentsWithStats(thin, connectivity=8)
+    return [{"kind": "피부 비침", "at": [round(float(cen[i][0]) / k, 3), round(float(cen[i][1]) / k, 3)],
+             "length": round(max(int(st[i, 2]), int(st[i, 3])) / k, 2)}
+            for i in range(1, n) if max(st[i, 2], st[i, 3]) / k >= SKIN_SHOW_LEN]
+
+
 def check_pose(figs, rest=None):
     """(result, box) of one pose of poses_of, as main checks it; None when the outfit does not show. rest: the figures
     of the pose the outfit is drawn in (베이직): a line inside the shirt that kinks only as the pose draws it (안쪽 꺾임)."""
@@ -827,7 +872,8 @@ def check_pose(figs, rest=None):
         return None
     res = check(render(figs["visible"], box, SCALE), render(figs["alone"], box, SCALE), box, SCALE,
                 render(figs["bones"], box, SCALE))
-    res["found"] += apart(figs["drawn"]) + arm_breaks(figs["drawn"], figs.get("arms"))
+    res["found"] += apart(figs["drawn"]) + arm_breaks(figs["drawn"], figs.get("arms")) + \
+        skin_show(figs["drawn"], figs.get("torsoM") or (1, 0, 0, 1, 0, 0))
     if rest is not None and rest is not figs:
         for f in inner_kinks(figs, box, rest):
             res["found"].append({"kind": "안쪽 꺾임", "at": f["at"], "deg": f["deg"], "off": f["off"]})
