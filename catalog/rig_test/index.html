@@ -700,7 +700,24 @@ function rigSvg(st) {
   if (st.face) s += `<g transform="matrix(${W.head.map(f6).join(" ")})">${faceMarks(st.face)}</g>`;
   if ($("ghost").checked && shownPose && RIG.originals[shownPose]) s += `<g opacity="0.45">${inner(RIG.originals[shownPose])}</g>`;
   if ($("showBones").checked) s += bonesSvg(W);
-  return s;
+  return ownIds(s);
+}
+// each drawing's ids its own: rigSvg names its clips, masks and filters (v2-hemline, v2-trim-thighR-3, v2-cap-upperL,
+// …) the same in every drawing, and drawings put together in one page or picture (모아보기's cells, 크게 보기, the poses
+// Claude 검사 is sent) shared them: Chrome took the first of a name, so every cell's torso was cut by the first cell's
+// hem (동작04's shirt short, 동작05's gone). Only the ids the drawing both names and points to (url(#…), href="#…") get
+// the drawing's mark, a hash of its markup: the same drawing is named the same each time it is drawn (one drawn again
+// is the same markup), two drawings apart; the parts' own ids (body, face, …) are kept
+function ownIds(markup) {
+  const named = new Set([...markup.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  const pointed = new Set([...markup.matchAll(/url\(#([^)]+)\)|href="#([^"]+)"/g)].map((m) => m[1] || m[2]).filter((id) => named.has(id)));
+  if (!pointed.size) return markup;
+  let h = 0x811c9dc5;  // (FNV-1a, 32 bits)
+  for (let i = 0; i < markup.length; i++) h = Math.imul(h ^ markup.charCodeAt(i), 0x01000193);
+  const k = (h >>> 0).toString(36), to = (id) => (pointed.has(id) ? `${id}-d${k}` : id);
+  return markup.replace(/(\sid=")([^"]+)"/g, (m, a, id) => `${a}${to(id)}"`)
+    .replace(/url\(#([^)]+)\)/g, (m, id) => `url(#${to(id)})`)
+    .replace(/(href=")#([^"]+)"/g, (m, a, id) => `${a}#${to(id)}"`);
 }
 function bonesSvg(W) {
   let s = "";
@@ -1357,7 +1374,9 @@ function bodySkin(st, W, v2, at, n) {
   const bare = (m) => m.replace(/<path\b[^>]*\s(?:fill-opacity|opacity)="0?\.\d*"[^>]*\/>/g, "")
     .replace(/\s(?:fill|fill-opacity|opacity|data-color|data-outline)="[^"]*"/g, "");
   const bend = v2Torso.bend;
-  const cloth = (v2.torso ? v2Torso(st, W, v2.torso) : "") + ["upperL", "upperR"].filter((b) => v2[b]).map((b) => at(b, v2[b])).join("");
+  // (the torso's hem clip named apart from the shirt's own: one name a drawing, ownIds)
+  const cloth = (v2.torso ? v2Torso(st, W, v2.torso).replace(/v2-hemline/g, "v2-hemline-skin") : "") +
+    ["upperL", "upperR"].filter((b) => v2[b]).map((b) => at(b, v2[b])).join("");
   v2Torso.bend = bend;
   const box = 'x="0" y="60" width="200" height="200"';  // (the body's skin lies in it in every pose: the filter drawn no larger)
   return `<defs><filter id="v2-skin-open-${n}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" ${box}>` +

@@ -322,3 +322,16 @@ def test_the_face_is_the_face_labs_direction_card():
     assert r["play"]["on"] and r["play"]["gx"] != 0, r
     assert r["front"] == {"on": False, "gx": 0, "turn": 0, "head": 0}, r
     assert r["keptOnPose"] and r["poseFaceSliders"] == 0 and r["resetFace"] is None, r
+
+
+def test_the_grids_cells_each_draw_with_their_own_clips():
+    """모아보기 puts every outfit's every pose in one page: no clip, mask or filter name is shared by two drawings
+    (rigSvg → ownIds), and a cell as shown is its own markup drawn alone (it was cut by the first cell's hem: top001's
+    동작04 shirt short, 동작05's torso gone)."""
+    page = (ROOT / "catalog" / "rig_test" / "index.html").as_uri()
+    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_grid_ids.js"), page], capture_output=True, text=True, cwd=ROOT, timeout=240)
+    assert done.returncode == 0, done.stderr
+    got = json.loads(done.stdout)
+    assert not got["errors"], got["errors"]
+    assert got["shared"] == [], got["shared"]
+    assert all(n <= 20 for n in got["cells"].values()), got["cells"]

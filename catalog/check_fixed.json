@@ -126,6 +126,14 @@
    "cause": "옷 밑에 그린 기본 몸의 피부(BODY_SKIN)의 가장자리가 옷의 가장자리와 겹쳐 안티앨리어싱으로 비쳤고, 몸통 옷은 골반을 따라 휘는데 피부는 휘지 않았다",
    "fix": "피부를 드러나는 부분만 그린다: 옷을 검게 칠한 마스크를 SKIN_THIN(0.8)만큼 깎았다 SKIN_UNDER_CLOTH(1.5)만큼 더 넓혀 1.6보다 가는 살은 빼고 남은 살은 옷 밑으로 넣는다, 목둘레(SKIN_NECK)는 그대로(page.html bodySkin). resvg로 그리는 외곽선 점검은 이 필터를 OpenCV로 계산한다(outline_check.flat_skin)",
    "guard": "외곽선 점검의 맨살 선(arm_breaks)과 끊김이 그대로 통과하는지, outline_check.flat_skin이 Chrome 그림과 같은지(확인: top019·top029 픽셀 비교)"
+  },
+  {
+   "date": "2026-12-17",
+   "cases": [],
+   "what": "모아보기에서 top001 동작04의 셔츠가 짧고 동작05의 몸통이 사라지는 등 칸마다 옷이 잘려 보임(조각 수정의 「Claude 검사」 포즈 그림도 같은 위험)",
+   "cause": "rigSvg가 자르기·마스크·필터 이름(v2-hemline, v2-trim-…)을 그림마다 같게 붙여 한 페이지의 칸들이 이름을 나눠 썼고, Chrome은 첫 칸의 것을 썼다",
+   "fix": "rigSvg가 그림이 정의하고 가리키는 이름에 그 그림 내용의 해시를 붙인다(page.html ownIds), 살색 마스크 안의 밑단 자르기는 다른 이름(v2-hemline-skin)",
+   "guard": "tests/test_rig_test_parts.py: 모아보기 페이지에 두 번 정의된 가리키는 이름이 없고 칸 그림이 따로 그린 그림과 같은지(viewer_rig_grid_ids.js)"
   }
  ]
 }
