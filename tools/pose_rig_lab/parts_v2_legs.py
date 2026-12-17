@@ -30,6 +30,8 @@ EDGE_ROWS = (0.5, 2.5)  # lab from the knee: the rows a leg's two edges are read
 # 1 and 6: the warped edges curve a little, and the round on lines read that far stood off them, kinks 3-6°)
 SKIN_UNDER = 5.0  # lab: the skin leg reaches this far up under the bottom's lowest point (it shows below the hem only;
 # up to the crotch, its top corner showed between the trousers' thighs)
+MOTIF = 4.5      # lab: a pattern's drawn piece this small, whole and inside the bottom, a motif kept its shape (motif)
+MOTIF_IN = 0.3   # lab: how far inside the bottom's other pieces a motif lies, all round
 SEAM_WIDE = 1.0   # lab: a line across the middle this narrow (and longer down) is the seam between the legs, left out
 SEAM_NEAR = 0.6   # lab: the seam's half on a leg shows only this near the other leg (over the background, a dark rim)
 SHOE_IN = 2.0     # lab: the skin leg reaches this far into the lab's shoe
@@ -47,7 +49,7 @@ CROTCH_GAP = (0.6, 0.3)
 # middle to its side, then up its side. Out past it the thighs, carried up under the pelvis, show (as the sample's)
 BRIEF = ((0.0, 0.738), (5.171, 0.738), (9.362, -1.443), (9.362, -3.229))
 HIP_BLEND = 6.0  # lab under the crotch over which a bottom's leg goes over from the pelvis's warp to its own (blended)
-BRIEF_REACH = 1.0  # lab: how far the pelvis's pieces are carried down to reach the round (they end 0.4 over its middle)
+BRIEF_REACH = 1.0  # lab: how far the pelvis's base is carried down to reach the round (it ends 0.4 over its middle)
 I, U, D = pathops.PathOp.INTERSECTION, pathops.PathOp.UNION, pathops.PathOp.DIFFERENCE
 
 
@@ -205,12 +207,15 @@ def warp_path(path, f):
     return out
 
 
-def pelvis_warp(maps, cs, cl, y0, sides):
+def pelvis_warp(maps, cs, cl, y0, sides, on=False):
     """x' = cl + (x - cs)·s(y): s 1 at y0 (the waist) to its side's S at the crotch (as the leg there: the pelvis's
     bottom meets the leg's top), flat at the waist, and at the crotch as steep as the leg's side runs on below it and
     not bending.
     sides: {side: (the pelvis's side x at the crotch, the drawn side's lean dx/dy there)}. The legs are shortened (sy)
-    as well as widened: matched on the lean alone, the hip's side met the leg's in a corner (17°)."""
+    as well as widened: matched on the lean alone, the hip's side met the leg's in a corner (17°).
+    on: under the crotch s goes on as steep as it ends there (the legs ease in from it there: blended). Held at S,
+    a stripe over the crotch turned there in a corner, the more the further out (bottom033, 034). A skirt's (on
+    False) is held: it widens the skirt down to its hem."""
     yc = maps["L"]["yc"]
     ease = {}
     for sd, (xe, lean) in sides.items():
@@ -225,6 +230,8 @@ def pelvis_warp(maps, cs, cl, y0, sides):
 
     def s(x, y):
         S, m = ease["L" if x < cs else "R"]
+        if on and yc > y0 and y > yc:
+            return S + (S - 1) * m * (y - yc) / (yc - y0)
         t = min(1.0, max(0.0, (y - y0) / (yc - y0))) if yc > y0 else 1.0
         # (a quartic: no bend left at the crotch. A cubic turned back from the hip's flare to the leg's lean all in
         # the last px over the crotch, a corner there: 7°)
@@ -280,20 +287,22 @@ def stripe_rows_of(pieces):
         return None
     out = {}
     for sd in "LR":
-        whole, leg_ = pathops.Path(), pathops.Path()
-        for p in pieces:
-            if not p.get("base") or p.get("seam"):
-                continue
-            if p["bone"] == "pelvis" or p["bone"] in ("thigh" + sd, "calf" + sd):
-                whole = pv.op(whole, p["d"], U)
-            if p["bone"] in ("thigh" + sd, "calf" + sd):
-                leg_ = pv.op(leg_, p["d"], U)
-        if empty(whole):
+        # (each piece's own row, the widest of them: pathops's union lost a thigh's base under its extension up
+        # under the pelvis where their edges all but met (bottom029), and the leg's inside was gone below the crotch)
+        whole = [p["d"] for p in pieces if p.get("base") and not p.get("seam") and not p.get("under")
+                 and (p["bone"] == "pelvis" or p["bone"] in ("thigh" + sd, "calf" + sd)) and not empty(p["d"])]
+        leg_ = [p["d"] for p in pieces if p.get("base") and not p.get("seam") and not p.get("under")
+                and p["bone"] in ("thigh" + sd, "calf" + sd) and not empty(p["d"])]
+        if not whole:
             return None
-        b = whole.bounds
+        top, bottom = min(q.bounds[1] for q in whole), max(q.bounds[3] for q in whole)
+
+        def widest(shapes, y):
+            got = [r_ for r_ in (row(q, y) for q in shapes) if r_]
+            return (min(r_[0] for r_ in got), max(r_[1] for r_ in got)) if got else None
         rows = []
-        for y in np.arange(math.floor(b[1] / STRIPE_ROW) * STRIPE_ROW, b[3] + STRIPE_ROW, STRIPE_ROW):
-            ra, rl = row(whole, float(y)), row(leg_, float(y))
+        for y in np.arange(math.floor(top / STRIPE_ROW) * STRIPE_ROW, bottom + STRIPE_ROW, STRIPE_ROW):
+            ra, rl = widest(whole, float(y)), widest(leg_, float(y))
             if not ra:
                 continue
             xout = ra[0] if sd == "L" else ra[1]  # (whole: the pelvis and this side's leg only)
@@ -321,6 +330,16 @@ def apart(leg_, sd, yc, knee_y, top):
     up = (xa + (xb - xa) * (top - ya) / (yb - ya), top)
     far = b[0] - pv.FAR if sd == "L" else b[2] + pv.FAR
     return splitting._polygon([(far, top), up, *pts, (pts[-1][0], b[3] + pv.FAR), (far, b[3] + pv.FAR)])
+
+
+def dark(fill):
+    """Is a fill black or nearly (a seam's, a fold's line)?"""
+    f = {"black": "#000000"}.get((fill or "").strip().lower(), (fill or "").strip().lower())
+    if not f.startswith("#") or len(f) not in (4, 7):
+        return False
+    if len(f) == 4:
+        f = "#" + "".join(c * 2 for c in f[1:])
+    return max(int(f[k:k + 2], 16) for k in (1, 3, 5)) <= 0x40
 
 
 def row(shape, y):
@@ -374,7 +393,7 @@ def convert(cat, head_box, slot, item, lab, mode=None):
             sides[sd] = (xs[j] if xs else r0[j], (r1[j] - r0[j]) / 2.0)
         else:
             sides[sd] = (xs[j] if xs else cs, 0.0)
-    warp = pelvis_warp(maps, cs, cl, y0, sides)
+    warp = pelvis_warp(maps, cs, cl, y0, sides, on=not skirt)
     # each leg's warp: a bottom's eased in from the pelvis's under the crotch (blended); the skin's its own
     lw = (lambda sd: leg_warp(maps[sd])) if legs_only or splitting._empty(pelvis) else \
         (lambda sd: blended(leg_warp(maps[sd]), warp, yc, HIP_BLEND))
@@ -384,6 +403,41 @@ def convert(cat, head_box, slot, item, lab, mode=None):
     above = lambda y: splitting._polygon([(-pv.FAR, -pv.FAR), (pv.FAR, -pv.FAR), (pv.FAR, y), (-pv.FAR, y)])  # noqa: E731
     below = lambda y: splitting._polygon([(-pv.FAR, y), (pv.FAR, y), (pv.FAR, pv.FAR), (-pv.FAR, pv.FAR)])  # noqa: E731
     left = splitting._polygon([(-pv.FAR, -pv.FAR), (cs, -pv.FAR), (cs, pv.FAR), (-pv.FAR, pv.FAR)])
+    # what the small motifs (dots, buttons) lie on: the bottom's other pieces
+    body = pathops.Path()
+    for s_, _, _, _ in drawn:
+        b_ = s_.bounds
+        if max(b_[2] - b_[0], b_[3] - b_[1]) > MOTIF:
+            body = pv.op(body, s_, U)
+
+    def motif(s, f):
+        """A small motif (a dot, a button: a drawn piece whole, not cut by the studio's regions, at most MOTIF across and
+        MOTIF_IN inside the bottom's other pieces) moved by f as one: its middle where f puts it, its shape as drawn,
+        as large as f widens the cloth there (its area's). Warped as the cloth is, a dot came out an oval 1.5 times
+        wider than high (bottom021). None for any other piece."""
+        b_ = s.bounds
+        if max(b_[2] - b_[0], b_[3] - b_[1]) > MOTIF:
+            return None
+        ring = splitting._polygon([(b_[0] - MOTIF_IN, b_[1] - MOTIF_IN), (b_[2] + MOTIF_IN, b_[1] - MOTIF_IN),
+                                   (b_[2] + MOTIF_IN, b_[3] + MOTIF_IN), (b_[0] - MOTIF_IN, b_[3] + MOTIF_IN)])
+        if abs(pv.op(ring, body, D).area) > 1e-3:
+            return None
+        c, e = np.array([(b_[0] + b_[2]) / 2, (b_[1] + b_[3]) / 2]), 0.25
+        dx = (np.array(f(c + (e, 0))) - np.array(f(c - (e, 0)))) / (2 * e)
+        dy = (np.array(f(c + (0, e))) - np.array(f(c - (0, e)))) / (2 * e)
+        k, at = math.sqrt(abs(dx[0] * dy[1] - dx[1] * dy[0])), np.array(f(c))
+        return warp_path(s, lambda q: at + (np.array(q) - c) * k)
+
+    def middle_line(s):
+        """A narrow line down the middle (SEAM_WIDE across, longer down) of a bottom with legs."""
+        b_ = s.bounds
+        return not legs_only and not skirt and b_[0] < cs < b_[2] and b_[2] - b_[0] <= SEAM_WIDE < b_[3] - b_[1]
+
+    def seam_line(s, paint):
+        # (a dark one: the seam is drawn black, 10-15% (every bottom's). bottom028's check line down the middle, of its
+        # checks' yellow, was left out as one)
+        return middle_line(s) and dark(paint.get("fill"))
+
     pieces, base = [], {}
     for s, paint, r, cut in drawn:
         if r in (LEG_L, LEG_R) and cut == "piece":
@@ -412,40 +466,64 @@ def convert(cat, head_box, slot, item, lab, mode=None):
         over = 0 if thin else KNEE_OVER * (1 if (extra or {}).get("base") else 2)
         th = warp_path(pv.op(s, above(mp["ks"][1] + over), I), lw(sd))
         cf = warp_path(pv.op(s, below(mp["ks"][1] - over), I), lw(sd))
+        if thin and not legs_only:
+            # a see-through pattern's calf half up under the calf's base as far as that reaches over the thigh
+            # (KNEE_OVER): the calf is drawn after its thigh, so there its base hid the thigh's half and nothing of the
+            # pattern showed, a band of the base across the knee (bottom025, 026). The thigh's half there hidden,
+            # it is not laid twice
+            cf = warp_path(pv.op(s, below(mp["ks"][1] - KNEE_OVER), I), lw(sd))
         if legs_only:  # into the lab's shoe only
             cf = pv.op(cf, above(lab[sd]["shoe"] + SHOE_IN), I)
         for bone, part in (("thigh" + sd, th), ("calf" + sd, cf)):
             if not empty(part):
                 pieces.append({"bone": bone, "d": part, **paint, **(extra or {})})
 
-    for s, paint, r, cut in drawn:
+    # what is drawn under a leg's base (before it): its base's layer too, under it (the page draws a bottom's pattern over
+    # its base and only on it: bottom013's lace under its hem, showing below it, was hidden, cut to the base). Not the
+    # leg's own (the knee's, the inside's) read off its base: "under"
+    first_base = min((k for k, (s, _, r, cut) in enumerate(drawn) if r in (LEG_L, LEG_R) and cut == "piece"), default=None)
+    for k_drawn, (s, paint, r, cut) in enumerate(drawn):
+        under = None if legs_only or skirt or first_base is None or k_drawn >= first_base else {"base": True, "under": True}
         # (a line drawn on the pelvis down past the crotch, a stripe down the side (bottom007): on to the legs below it as
         # the legs' lines go. On the pelvis whole, the pelvis's round bottom cut it off over the thighs)
         if r == TORSO and (legs_only or skirt or cut == "piece" or s.bounds[3] <= yc):
             if legs_only:
                 continue
-            pieces.append({"bone": "pelvis", "d": warp_path(s, warp), **paint, **({"base": True} if s is pelvis_base else {})})
+            whole = motif(s, warp) if cut is None and s is not pelvis_base else None
+            pieces.append({"bone": "pelvis", "d": whole if whole is not None else warp_path(s, warp), **paint,
+                           **({"base": True} if s is pelvis_base else {})})
             continue
         if cut != "piece":
             # a line down between the legs (the seam, across the middle): a bottom's is left out (the designer's call,
             # 2026-12-15: the legs part there, and its stub over the crotch only marked the slot). Other lines (a
             # pocket's, bottom004) and the skin's: over the crotch with the pelvis, below it each half on its own leg
             # (narrow and down: a line across the middle otherwise, a check's or a cuff's, is cut in two at the middle)
-            b_ = s.bounds
-            if not legs_only and not skirt and b_[0] < cs < b_[2] and b_[2] - b_[0] <= SEAM_WIDE < b_[3] - b_[1]:
+            if seam_line(s, paint):
                 continue
             up = pv.op(s, above(yc), I)
-            if not empty(up) and not legs_only:
+            if not empty(up) and not legs_only and middle_line(s):
+                # (a line down the middle in two over the crotch too, each half laid by its own leg (side): whole, the
+                # page laid its points by the leg on their side, and with the legs apart it spread across the crotch
+                # between them, a fan of it (bottom028's check line, 동작02·04))
+                for sd, half in (("L", pv.op(up, left, I)), ("R", pv.op(up, left, D))):
+                    if not empty(half):
+                        pieces.append({"bone": "pelvis", "d": warp_path(half, warp), **paint, "side": sd})
+            elif not empty(up) and not legs_only:
                 pieces.append({"bone": "pelvis", "d": warp_path(up, warp), **paint})
             low = pv.op(s, below(yc), I)
             for sd, half in (("L", pv.op(low, left, I)), ("R", pv.op(low, left, D))):
                 if not empty(half):
                     # (a bottom's lines are its pattern, each on its leg's whole: as the seam's halves they showed only
                     # near the other leg, so a pocket's, a pleat's or a stripe down the leg was gone below the crotch)
-                    leg(sd, half, paint, {"seam": True} if legs_only else None)
+                    leg(sd, half, paint, {"seam": True} if legs_only else under)
             continue
         sd = "L" if r == LEG_L else "R"
-        leg(sd, s, paint, {"base": True} if base.get(sd, (None,))[0] is s else None)
+        ks = maps[sd]["ks"][1]
+        whole = motif(s, lw(sd)) if cut is None and not under and not (s.bounds[1] < ks < s.bounds[3]) else None
+        if whole is not None:  # (one on the thigh or the calf: not across the knee)
+            pieces.append({"bone": ("thigh" if s.bounds[3] <= ks else "calf") + sd, "d": whole, **paint})
+            continue
+        leg(sd, s, paint, {"base": True} if base.get(sd, (None,))[0] is s else under)
 
     for sd, (s, paint) in base.items():
         mp = maps[sd]
@@ -466,17 +544,29 @@ def convert(cat, head_box, slot, item, lab, mode=None):
                 # and the pelvis's pattern over it, as the pelvis draws it there: beside the pelvis's round bottom the
                 # extension shows, and in the base's colour alone it was a band across the hip that cut the stripes
                 # (bottom024: each outer yellow stripe stopped under the waist and began again on the thigh)
-                for s_, paint_, r_, cut_ in drawn:
-                    if r_ == TORSO and s_ is not pelvis_base:
-                        over_ = pv.op(warp_path(pv.op(s_, above(yc + 1), I), warp), ext, I)
-                        if not empty(over_):
-                            pieces.append({"bone": "thigh" + sd, "d": over_, **paint_, "ext": True})
+                # (less what the thigh paints there in a see-through paint of its own: the drawn pelvis reaches 0.37
+                # under the crotch, over the thigh's top, and laid twice there it was a darker wedge (bottom025's checks))
+                # (the pelvis's pieces as made above: a line down the leg is on it over the crotch too (bottom033's
+                # stripes); read from the studio's torso pieces only, the hips' sides showed no stripes from the round's
+                # end down to the crotch)
+                for q_ in [q for q in pieces if q["bone"] == "pelvis" and not q.get("base")]:
+                    paint_ = {k: v for k, v in q_.items() if k not in ("bone", "d")}
+                    over_ = pv.op(q_["d"], ext, I)
+                    if paint_.get("opacity") or paint_.get("fill-opacity"):
+                        for q in pieces:
+                            if q["bone"] == "thigh" + sd and not q.get("ext") and \
+                                    all(q.get(k) == v for k, v in paint_.items()) and \
+                                    all(paint_.get(k) == q[k] for k in q if k not in ("bone", "d", "base", "seam")):
+                                over_ = pv.op(over_, q["d"], D)
+                    if not empty(over_):
+                        pieces.append({"bone": "thigh" + sd, "d": over_, **paint_, "ext": True})
     if not legs_only and not skirt:
         # the legs apart at the crotch (CROTCH_GAP) and the pelvis's bottom round (BRIEF), as the sample's
         for sd in base:
             own = pathops.Path()
             for p in pieces:
-                if p["bone"] in ("thigh" + sd, "calf" + sd) and p.get("base") and not p.get("seam") and not p.get("ext"):
+                if p["bone"] in ("thigh" + sd, "calf" + sd) and p.get("base") and not p.get("seam") and not p.get("ext") \
+                        and not p.get("under"):
                     own = pv.op(own, p["d"], U)
             keep = apart(own, sd, yc, lab[sd]["knee"][1], y0 - 5) if not empty(own) else None
             if keep is not None:
@@ -484,13 +574,50 @@ def convert(cat, head_box, slot, item, lab, mode=None):
                     if p["bone"] in ("thigh" + sd, "calf" + sd):
                         p["d"] = pv.op(p["d"], keep, I)
         # (the drawn pelvis ends flat 0.4 over the round's middle: cut by it alone, the crotch's top ran flat in the
-        # middle and round at its sides, a step where they met. Each piece carried down a little first, its stripes
-        # running on, so it reaches the round all across)
+        # middle and round at its sides, a step where they met. Its base is carried down to it (BRIEF_REACH: plain, it
+        # fills the middle, where the legs drew nothing over the crotch), and over the base the round shows what the
+        # legs draw there, warped as the legs are (blended), so the pattern there is the legs' and meets the thighs'. Each pelvis piece carried down instead, a stripe across the hips ran on down
+        # over the legs' next one, a U of it over the crotch (bottom018, 033))
         cut = brief(cl, yc)
         down = pv.op(cut, below(yc - 1), I)
         for p in pieces:
             if p["bone"] == "pelvis":
-                p["d"] = pv.op(pv.op(p["d"], pv.op(p["d"].transform(1, 0, 0, 1, 0, BRIEF_REACH), down, I), U), cut, I)
+                if p.get("base"):
+                    p["d"] = pv.op(p["d"], pv.op(p["d"].transform(1, 0, 0, 1, 0, BRIEF_REACH), down, I), U)
+                p["d"] = pv.op(p["d"], cut, I)
+        fill = []
+        for s, paint, r, cut_ in drawn:
+            if (r in (LEG_L, LEG_R) and cut_ == "piece") or (cut_ != "piece" and s.bounds[3] > yc and not seam_line(s, paint)):
+                # (each side warped as its leg is, the thighs' own warp there (blended), so it meets what the thigh shows
+                # below the round. The legs' pieces as drawn, so only where the legs drew: the drawn pelvis's base
+                # reaches 0.34 under its pattern there (bottom033's stripes), the stripes' ends were left bare)
+                low = pv.op(s, below(yc - 2), I)
+                # (a line down the middle in two whatever leg's region it was drawn in: as its halves over the crotch)
+                halves = {"L": low} if r == LEG_L and not middle_line(s) else {"R": low} if r == LEG_R and not middle_line(s) \
+                    else {"L": pv.op(low, left, I), "R": pv.op(low, left, D)}
+                for sd, half in halves.items():
+                    part = pv.op(warp_path(half, lw(sd)), cut, I) if not empty(half) else None
+                    if part is not None and not empty(part):
+                        fill.append({"bone": "pelvis", "d": part, **paint, "_sd": sd})
+        # each joined to the pelvis's piece of its paint (one shape: only meeting, the base showed between their soft
+        # pixels, a line across the crotch (bottom033's stripes), and a see-through one laid twice where they overlapped
+        # (bottom025)); one the pelvis has none of goes over its base, under its pattern (a line drawn on across the
+        # crotch, bottom015's cords, runs on over it: over all of the pelvis, the legs' base cut the cords' ends off)
+        key = lambda p: tuple(sorted((k, v) for k, v in p.items() if k not in ("bone", "d", "base", "side", "_sd")))  # noqa: E731
+        at = next((k for k, p in enumerate(pieces) if p["bone"] == "pelvis" and p.get("base")), None)
+        for f in fill:
+            sd_ = f.pop("_sd")  # (a half laid by its side's leg takes that side's only)
+            same = sorted([p for p in pieces if p["bone"] == "pelvis" and key(p) == key(f) and p.get("side", sd_) == sd_],
+                          key=lambda p: p.get("side") != sd_)
+            if same:
+                # (less what those already paint: the drawn pelvis reaches 0.37 under the crotch, over the legs' tops,
+                # and a see-through paint laid twice there was a band across (bottom013's star, bottom025's checks))
+                for p in same:
+                    f["d"] = pv.op(f["d"], p["d"], D)
+                same[0]["d"] = pv.op(same[0]["d"], f["d"], U)
+            elif at is not None:
+                at += 1
+                pieces.insert(at, f)
         pieces = [p for p in pieces if not empty(p["d"])]
 
     knees = {}
@@ -498,8 +625,8 @@ def convert(cat, head_box, slot, item, lab, mode=None):
         mp = maps[sd]
         # the knee's round (the page's elbowFillet): the leg's two edges through the knee, each half's
         K = lab[sd]["knee"]
-        th = [p["d"] for p in pieces if p["bone"] == "thigh" + sd and p.get("base") and not p.get("seam")]
-        cf = [p["d"] for p in pieces if p["bone"] == "calf" + sd and p.get("base") and not p.get("seam")]
+        th = [p["d"] for p in pieces if p["bone"] == "thigh" + sd and p.get("base") and not p.get("seam") and not p.get("under")]
+        cf = [p["d"] for p in pieces if p["bone"] == "calf" + sd and p.get("base") and not p.get("seam") and not p.get("under")]
         if not th or not cf:
             continue
         th_s, cf_s = th[0], cf[0]

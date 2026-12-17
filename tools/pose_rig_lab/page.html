@@ -1401,7 +1401,12 @@ function v2Pelvis(W, L) {
     "M" + r.map((q) => f(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("");
   if (!L.stripeRows) return moved(L.pelvisRaw, L.crotch - PELVIS_BAND, (q) => move(q));
   const base = moved(L.pelvisBaseRaw, L.crotch - PELVIS_BAND, (q) => move(q)), lay = stripeMove(W, L, move);
-  return patterned(base, moved(L.pelvisPatRaw, -1e9, (q) => lay(q)));
+  // (a half of a line down the middle laid by its own leg (data-side): with the legs apart its points went each by the
+  // leg on their side, and it spread across the crotch between them, bottom028)
+  return patterned(base, cutRings(L.pelvisPatRaw, -1e9, PELVIS_STEP).map(({ attrs, rings }) => {
+    const sd = (attrs.match(/ data-side="([LR])"/) || [])[1];
+    return `<path${attrs} d="${rings.map((r) => "M" + r.map((q) => lay(q, sd).map(f3).join(" ")).join("L") + "Z").join("")}"/>`;
+  }).join(""));
 }
 // a bottom's pattern laid across it as worn (stripeMove), shown only on its base: each point as far across the leg as
 // at rest, between the leg's outline and its inside as they move. Its stripes stay as wide and as far apart as the leg
@@ -1684,7 +1689,8 @@ function legPlaced(item) {
       ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("") + "/>").join("");
     out.crotch = item.crotch; out.half = item.half; out.brief = item.brief;
     if (item.stripeRows) {
-      const raw = (p) => `<path d="${p.d}"` + ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("") + "/>";
+      const raw = (p) => `<path d="${p.d}"` + ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("") +
+        (p.side ? ` data-side="${p.side}"` : "") + "/>";
       const pel = item.pieces.filter((p) => p.bone === "pelvis");
       out.stripeRows = item.stripeRows;
       out.pelvisBaseRaw = pel.filter((p) => p.base).map(raw).join("");
