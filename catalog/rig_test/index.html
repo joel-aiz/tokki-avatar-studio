@@ -598,7 +598,12 @@ function rigSvg(st) {
   const legLayer = (L, b, mark, hem) => {
     // (no round on a knee bent by weights, the bottom's not lifted (pelvisMove): its halves meet)
     const sd = b[b.length - 1], blended = hem === undefined && L["raw:calf" + sd] && liftOf(L, sd) <= KNEE_LIFT;
-    const knee = blended || (hem !== undefined && hem > (L["kneeY" + sd] ?? -1e9)) ? null : L["knee" + sd];
+    // the skin below a hem above the knee bent by weights too, its top cut where the hem's line went (v2HemClip): each
+    // half turned on its own, their knees came apart where the pose slid the calf (1.4, bottom001 동작06), a slit
+    // past the knee's round on the bare leg
+    const bare = hem !== undefined && b !== "pelvis" && L["raw:thigh" + sd] && L["raw:calf" + sd] &&
+      liftOf(L, sd) <= KNEE_LIFT && hem <= (L["kneeY" + sd] ?? -1e9);
+    const knee = blended || bare || (hem !== undefined && hem > (L["kneeY" + sd] ?? -1e9)) ? null : L["knee" + sd];
     const round = b === "pelvis" ? { fill: [], trim: [] } : elbowFillet(W, knee);
     // the knee's round once, under the half drawn first: drawn again with the calf, it lay plain over the thigh's
     // stripes, a disc on the knee (bottom024)
@@ -606,7 +611,11 @@ function rigSvg(st) {
     const fill = done.has(once) ? "" : round.fill.map((d) => `<path d="${d}"${knee ? knee.paint : ""}/>`).join("");
     done.add(once);
     let half = b.startsWith("calf") ? kneeCap(L, sd) : "";
-    if (L[b] && hem !== undefined) {
+    if (bare) {
+      // (the thigh and the calf one path, drawn with the thigh: two, a hairline across the knee where they meet)
+      const id = `v2-hem-${b}-${++clipCount}`;
+      if (b.startsWith("thigh")) half += `<defs><clipPath id="${id}">${v2HemClip(W, L, sd, hem)}</clipPath></defs><g clip-path="url(#${id})">${v2BareLeg(W, L, sd)}</g>`;
+    } else if (L[b] && hem !== undefined) {
       const id = `v2-hem-${b}-${++clipCount}`;
       half += at(b, `<defs><clipPath id="${id}"><path transform="matrix(${L["rest:" + b].map(f6).join(" ")})" d="M-1000 ${f3(hem)}H1000V1000H-1000Z"/></clipPath></defs><g clip-path="url(#${id})">${L[b]}</g>`);
     } else if (L["raw:" + b]) half += v2Thigh(W, L, b, sd);
@@ -1615,6 +1624,27 @@ function v2Thigh(W, L, key, sd) {
     (L.pelvisBaseRaw ? cutRings(L.pelvisBaseRaw, L.crotch - PELVIS_BAND, PELVIS_STEP).map(({ rings }) => `<path d="${rings.map((r) =>
       "M" + r.map((q) => move(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") : "");
   return base + patterned("", moved(L["pat:" + key], (q) => lay(q, sd)), all);
+}
+// the skin's leg below a bottom's hem (legLayer's bare): its thigh and calf moved by weights as a bottom's are
+// (v2Thigh), each paint's pieces one path; and where the hem cuts it, moved as its points are: below the rest's height
+// hem, HEM_CLIP_PAD past its knee's width each side, on down past the foot
+const HEM_CLIP_PAD = 8, HEM_CLIP_DOWN = 80;
+function v2LegMove(W, L, sd) {
+  const move = pelvisMove(W, L), knee = L["kneeY" + sd];
+  return (q, calf = q[1] > knee) => move(q, sd, calf).map(f3).join(" ");
+}
+function v2BareLeg(W, L, sd) {
+  const f = v2LegMove(W, L, sd), paths = new Map();
+  for (const [key, calf] of [["thigh" + sd, false], ["calf" + sd, true]])
+    for (const { attrs, rings } of cutRings(L["raw:" + key], -1e9, PELVIS_STEP))
+      paths.set(attrs, (paths.get(attrs) || "") + rings.map((r) => "M" + r.map((q) => f(q, calf)).join("L") + "Z").join(""));
+  return [...paths].map(([attrs, d]) => `<path${attrs} d="${d}"/>`).join("");
+}
+function v2HemClip(W, L, sd, hem) {
+  const f = v2LegMove(W, L, sd), span = L["kneeSpan" + sd], y1 = f3(L["kneeY" + sd] + HEM_CLIP_DOWN);
+  const x0 = f3(span[0] - HEM_CLIP_PAD), x1 = f3(span[1] + HEM_CLIP_PAD);  // (cutRings reads M L C Q Z only)
+  const ring = `<path d="M${x0} ${f3(hem)}L${x1} ${f3(hem)}L${x1} ${y1}L${x0} ${y1}Z"/>`;
+  return cutRings(ring, -1e9, PELVIS_STEP).map(({ rings }) => `<path d="${rings.map((r) => "M" + r.map((q) => f(q)).join("L") + "Z").join("")}"/>`).join("");
 }
 // each top's placing per bone (the studio's drawing -> the world at rest), kept for the conversion check (convert_poses.js)
 const V2_PLACE_OF = {};
