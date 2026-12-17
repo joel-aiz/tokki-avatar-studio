@@ -666,7 +666,8 @@ function rigSvg(st) {
         const id = `v2-trim-${b}-${++clipCount}`;
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
       }
-      return skin + `<g data-v2="${b}">${b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + fill + half}</g>`;
+      const anchored = v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "";  // (under the sleeve: v2Placed, SLEEVE_OFF_ARM)
+      return skin + `<g data-v2="${b}">${b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + anchored + fill + half}</g>`;
     }
     return b ? at(b, (FM && FM[id]) || MARKUP[id]) : MARKUP[id]; };
   // each arm bone's patterns' caps past the elbow's cut kept on the sleeve: its base pieces and the elbow's round, in
@@ -1376,7 +1377,7 @@ function bodySkin(st, W, v2, at, n) {
   const bend = v2Torso.bend;
   // (the torso's hem clip named apart from the shirt's own: one name a drawing, ownIds)
   const cloth = (v2.torso ? v2Torso(st, W, v2.torso).replace(/v2-hemline/g, "v2-hemline-skin") : "") +
-    ["upperL", "upperR"].filter((b) => v2[b]).map((b) => at(b, v2[b])).join("");
+    ["upperL", "upperR"].filter((b) => v2[b]).map((b) => at(b, v2[b]) + (v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "")).join("");
   v2Torso.bend = bend;
   const box = 'x="0" y="60" width="200" height="200"';  // (the body's skin lies in it in every pose: the filter drawn no larger)
   return `<defs><filter id="v2-skin-open-${n}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" ${box}>` +
@@ -1617,6 +1618,7 @@ function v2Thigh(W, L, key, sd) {
 }
 // each top's placing per bone (the studio's drawing -> the world at rest), kept for the conversion check (convert_poses.js)
 const V2_PLACE_OF = {};
+const SLEEVE_OFF_ARM = 2;  // degrees: a sleeve drawn further off the arm's line has its shoulder drawn on the joints' line too
 function v2Placed(item, warp = null) {
   const W = worlds(down, true), out = {};
   const torsoD = (d) => (warp ? warpFitD(d, warp.at) : d);  // (the top fitted to the bottom: its torso's pieces warped, topWarp)
@@ -1646,6 +1648,13 @@ function v2Placed(item, warp = null) {
     // the forearm, the forearm's not), so a straight arm shows the stripes in it on the other half's (top005, 베이직)
     place["capupper" + side] = turn(sl.foreDir ?? dirOf(j.shoulder, j.elbow), dirOf([0, 0], lin(W["upper" + side], axis)), long);
     place["capfore" + side] = turn(sl.foreDir ?? dirOf(j.elbow, j.hand), dirOf([0, 0], lin(W["fore" + side], axis)));
+    // a sleeve drawn off the arm's line (its forearm's line more than SLEEVE_OFF_ARM from the joints', top034's ~5°):
+    // turned on its own line its shoulder end went off the shoulder, and the skin's shoulder stood out past it (the
+    // arm down). Its base and shoulder pieces drawn again under it on the joints' line ("anchor:"), its shoulder where
+    // the drawing has it; the sleeve itself stays on its line (on the joints' its edges bent at the elbow)
+    const jointDir = dirOf(j.shoulder, j.elbow);
+    if (sl.foreDir != null && Math.abs(sl.foreDir - jointDir) > SLEEVE_OFF_ARM)
+      place["anchorupper" + side] = turn(jointDir, dirOf([0, 0], lin(W["upper" + side], axis)));
     // the sleeve's two edges through the elbow, each half's in its bone (elbowFillet rounds a bent elbow's outside on
     // them): the upper arm's from the cut up, the forearm's from the cut down
     // the elbow's round in the paint the sleeve shows by the elbow (a colour drawn over all of it), else its base's
@@ -1665,6 +1674,12 @@ function v2Placed(item, warp = null) {
     // a pattern's cap past the elbow's cut kept on the sleeve (its base and the elbow's round, v2-cap-<bone>): laid as
     // the other half is, it stood out past the base round a bent elbow (top005's stripes)
     out[key] = (out[key] || "") + (p.capPast ? `<g clip-path="url(#v2-cap-${p.bone})">${path}</g>` : path);
+    const anchor = place["anchor" + p.bone];
+    // (only the plain paint: a seam's line among the shoulder's pieces, laid off the sleeve's, showed as a tick past it, top018)
+    if (anchor && (p.base || p.part === "shoulder") && !p.capPast && !p["fill-opacity"] && !p.opacity) {
+      const ma = mul(inv(W[p.bone]), anchor);
+      out["anchor:" + p.bone] = (out["anchor:" + p.bone] || "") + path.replace(/transform="matrix\([^)]*\)"/, `transform="matrix(${ma.map(f6).join(" ")})"`);
+    }
     if (p.base) {
       out["base:" + p.bone] = (out["base:" + p.bone] || "") + path;
       if (!out["paint:" + p.bone[p.bone.length - 1]]) out["paint:" + p.bone[p.bone.length - 1]] = `${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}`;
