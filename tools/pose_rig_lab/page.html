@@ -578,6 +578,51 @@ function rigSvg(st) {
     return `<defs><clipPath id="${id}">${off}${arms}</clipPath></defs>` +
       markup.replace(/<path([^>]*data-outline="1"[^>]*?)\/?>/g, `<g clip-path="url(#${id})"><path$1/></g>`);
   };
+  // an arm drawn before the torso (뒷짐: behind the body): the torso's edge as a line over its sleeve, as a forearm come
+  // in front has its outline. A plain top's arms behind it showed one shape with the body (top001). Drawn right after
+  // the arm (the trousers and the other arm over it: at the torso's turn it lay over the trousers too), from the
+  // torso as drawn later (<use> of it: its hem's clip, its bend) grown BEHIND_LINE_WIDTH, the torso covering its
+  // inner side (its see-through paints' share of it ~2%: not seen). Its pieces stroked instead lost the line in a bent
+  // pose (동작06: the pieces reach past the outline, cut by the hem's clip). Not up the upper arm's first half
+  // (ARM_FRONT_LINE_FROM: by the shoulders it stood as braces), coming in over BEHIND_FADE (cut square it showed its
+  // end), nor on a top whose own side line shows over the arms (top016's, outlined: two lines). In the other poses the
+  // torso is drawn first and nothing changes (but 동작06's hand on the hip, its forearm behind the body). The outline
+  // check draws the filter with OpenCV (outline_check.flat_edge: resvg's took minutes a pose)
+  let behind = false;
+  const behindLine = (b) => {
+    if (done.has("torso") || inFront || !v2.torso || v2.outlineStrips) return "";
+    const sd = b[b.length - 1];
+    // an arm come in front (its forearm's front copy on: 팔짱) has that copy's outline; on its upper arm the line
+    // showed as a grey tick past the copy's edge by the elbow
+    if (st.front && st.front.a > 0.001 && st.front.bones.includes("fore" + sd)) return "";
+    behind = true;
+    const n = ++clipCount;
+    // the filter no larger than round the bone (BEHIND_BOX past its joints: its sleeve, the line)
+    const s0 = apply(W["upper" + sd], RIG.pivots["upper" + sd]), e = apply(W["fore" + sd], RIG.pivots["fore" + sd]);
+    const hand = apply(W["fore" + sd], armAxis(SKIN_FORE[sd], [RIG.pivots["fore" + sd][0] - RIG.pivots["upper" + sd][0], 0]).hand);
+    const ends = b.startsWith("upper") ? [s0, e] : [e, hand];
+    const x0 = Math.min(ends[0][0], ends[1][0]) - BEHIND_BOX, y0 = Math.min(ends[0][1], ends[1][1]) - BEHIND_BOX;
+    const box = `x="${f3(x0)}" y="${f3(y0)}" width="${f3(Math.abs(ends[0][0] - ends[1][0]) + 2 * BEHIND_BOX)}" height="${f3(Math.abs(ends[0][1] - ends[1][1]) + 2 * BEHIND_BOX)}"`;
+    let half = "";
+    if (b.startsWith("upper")) {
+      const m = [(s0[0] + e[0]) / 2, (s0[1] + e[1]) / 2], d = [e[0] - s0[0], e[1] - s0[1]];
+      const k = 400 / Math.hypot(d[0], d[1]), u = [d[0] * k, d[1] * k], v = [-u[1], u[0]];
+      const q = [[m[0] + v[0], m[1] + v[1]], [m[0] + v[0] + u[0], m[1] + v[1] + u[1]], [m[0] - v[0] + u[0], m[1] - v[1] + u[1]], [m[0] - v[0], m[1] - v[1]]];
+      const g = [m[0] + d[0] / Math.hypot(d[0], d[1]) * BEHIND_FADE, m[1] + d[1] / Math.hypot(d[0], d[1]) * BEHIND_FADE];
+      half = `<linearGradient id="v2-behind-fade-${n}" gradientUnits="userSpaceOnUse" x1="${f3(m[0])}" y1="${f3(m[1])}" ` +
+        `x2="${f3(g[0])}" y2="${f3(g[1])}"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/>` +
+        `</linearGradient><mask id="v2-behind-half-${n}" maskUnits="userSpaceOnUse" x="-50" y="-50" width="300" height="380">` +
+        `<path fill="url(#v2-behind-fade-${n})" d="M${q.map((p) => p.map(f3).join(" ")).join("L")}Z"/></mask>`;
+    }
+    const under = v2[b].replace(/transform="matrix\(/g, `transform="matrix(${W[b].map(f6).join(" ")}) matrix(`);
+    const line = `<g clip-path="url(#v2-behind-${n})"><use href="#v2-body" filter="url(#v2-edge-${n})"/></g>`;
+    return `<defs><clipPath id="v2-behind-${n}">${under}</clipPath>${half}` +
+      `<filter id="v2-edge-${n}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" ${box}>` +
+      `<feMorphology in="SourceAlpha" operator="dilate" radius="${BEHIND_LINE_WIDTH}" result="grown"/>` +
+      `<feComposite in="grown" in2="SourceAlpha" operator="out" result="ring"/>` +
+      `<feFlood flood-color="#000" flood-opacity="${BEHIND_LINE_ALPHA}"/><feComposite in2="ring" operator="in"/></filter></defs>` +
+      (half ? `<g mask="url(#v2-behind-half-${n})">${line}</g>` : line);
+  };
   const liftOf = (L, sd) => liftOfAt(W, L, sd);
   // a lifted knee's top (the designer's 동작01 draws the calf round on top, over the thigh): the thigh's pieces carried
   // on the calf as they lie at rest above its knee, as far as the calf has slid up and at most KNEE_CAP of the knee's
@@ -676,7 +721,7 @@ function rigSvg(st) {
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
       }
       const anchored = v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "";  // (under the sleeve: v2Placed, SLEEVE_OFF_ARM)
-      return skin + `<g data-v2="${b}">${b === "torso" ? outlined(v2Torso(st, W, v2.torso)) : line + anchored + fill + half}</g>`;
+      return skin + `<g data-v2="${b}">${b === "torso" ? (behind ? `<g id="v2-body">${outlined(v2Torso(st, W, v2.torso))}</g>` : outlined(v2Torso(st, W, v2.torso))) : line + anchored + fill + half + behindLine(b)}</g>`;
     }
     return b ? at(b, (FM && FM[id]) || MARKUP[id]) : MARKUP[id]; };
   // each arm bone's patterns' caps past the elbow's cut kept on the sleeve: its base pieces and the elbow's round, in
@@ -1374,6 +1419,11 @@ function v2HemPieces(markup, top) {
 // top's hem lies on the belly's skin). Drawn whole, the skin's edge on the cloth's let it show as a thin line round the
 // shoulders and down a raised arm's side
 const SKIN_THIN = 0.8, SKIN_UNDER_CLOTH = 1.5;
+// px, black's share: the torso's edge drawn over the arms behind it (rigSvg behindLine), as the outfits' own lines
+// (0.5–0.6 wide, black 15%: top018's). As wide as a forearm's front outline (parts_v2.FRONT_LINE_WIDTH, 1.4) it stood
+// out thick; its cloth cut to opaque first (feFuncA discrete) drew it in steps, the edge's antialiasing lost
+const BEHIND_LINE_WIDTH = 0.5, BEHIND_LINE_ALPHA = 0.15;
+const BEHIND_BOX = 24, BEHIND_FADE = 4;  // px round the bone's joints its filter reaches; down the upper arm the line comes in over
 // (round the neck the skin is kept whole: a narrow V-neck's or an open jacket's skin is thinner than 2 × SKIN_THIN.
 // Lab x 95–105, y 128–158 on the torso at rest: the shoulders' and the sides' slivers lie outside it, the torso
 // turned too)

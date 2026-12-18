@@ -159,8 +159,58 @@ def _opened(inner, box, k, erode, dilate):
     return (x + x0 / k, y + y0 / k, (x1 - x0) / k, (y1 - y0) / k, png)
 
 
+# the torso's edge over the arms behind it (page.html rigSvg behindLine: the torso grown, feMorphology,
+# less itself, black at the flood's opacity), done here as the skin's: drawn at the figure's own scale (the line shows)
+EDGE_FILTER = re.compile(r'<filter id="(v2-edge-[^"]+)"([^>]*)>(.*?)</filter>', re.S)
+
+
+def flat_edge(svg):
+    """svg with each torso edge filter (page.html behindLine) applied here: its <use> an image of the line."""
+    for m in list(EDGE_FILTER.finditer(svg)):
+        fid, attrs, body = m.groups()
+        a = dict(re.findall(r'(\w+)="([^"]*)"', attrs))
+        box = tuple(float(a[k]) for k in ("x", "y", "width", "height"))
+        radius = float(re.search(r'operator="dilate" radius="([^"]+)"', body).group(1))
+        alpha = float(re.search(r'flood-opacity="([^"]+)"', body).group(1))
+        use = re.search(rf'<use[^>]*filter="url\(#{re.escape(fid)}\)"[^>]*?(?:/>|></use>)', svg)
+        if not use:
+            continue
+        ref = re.search(r'href="#([^"]+)"', use.group(0)).group(1)
+        at = svg.find(f'<g id="{ref}"')
+        vb = re.search(r'<svg[^>]*\swidth="([\d.]+)"[^>]*\sviewBox="[^"]*\s([\d.]+)\s[\d.]+"', svg)
+        k = float(vb.group(1)) / float(vb.group(2)) if vb else SKIN_MASK_SCALE
+        cut = _edged(svg[at:_balanced_g(svg, at)], box, k, radius, alpha) if at >= 0 else None
+        image = (f'<image x="{cut[0]}" y="{cut[1]}" width="{cut[2]}" height="{cut[3]}" preserveAspectRatio="none" '
+                 f'href="data:image/png;base64,{cut[4]}"/>' if cut else "")
+        svg = svg[:use.start()] + image + svg[use.end():]
+    return EDGE_FILTER.sub("", svg)
+
+
+@functools.lru_cache(maxsize=64)
+def _edged(inner, box, k, radius, alpha):
+    """The torso (inner, over box) drawn at k px/lab, its alpha grown by radius (feMorphology: a rectangle) less
+    itself (feComposite out: its antialiased edge kept): (x, y, w, h, base64 PNG) of that ring in black at alpha, None
+    when none is in the box."""
+    x, y, w, h = box
+    src = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{round(w * k)}" height="{round(h * k)}" viewBox="{x} {y} {w} {h}">'
+           f'{inner}</svg>')
+    im = cv2.imdecode(np.frombuffer(bytes(resvg_py.svg_to_bytes(svg_string=src)), np.uint8), cv2.IMREAD_UNCHANGED)
+    cloth = im[..., 3].astype(np.float32) / 255
+    ring = cv2.dilate(cloth, cv2.getStructuringElement(cv2.MORPH_RECT, (2 * round(radius * k) + 1,) * 2)) * (1 - cloth)
+    ys, xs = np.nonzero(ring > 1 / 255)
+    if not len(xs):
+        return None
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    out = np.zeros((y1 - y0, x1 - x0, 4), np.uint8)
+    out[..., 3] = np.round(ring[y0:y1, x0:x1] * alpha * 255).astype(np.uint8)
+    png = base64.b64encode(cv2.imencode(".png", out)[1].tobytes()).decode()
+    return (x + x0 / k, y + y0 / k, (x1 - x0) / k, (y1 - y0) / k, png)
+
+
 def svg_png(svg):
-    """An svg drawn to PNG bytes by resvg, the page's skin filters done here (flat_skin)."""
+    """An svg drawn to PNG bytes by resvg, the page's skin and edge filters done here (flat_skin, flat_edge)."""
+    if "v2-edge-" in svg:
+        svg = flat_edge(svg)
     return bytes(resvg_py.svg_to_bytes(svg_string=flat_skin(svg) if "v2-skin-open-" in svg else svg))
 
 

@@ -155,3 +155,26 @@ def test_a_slit_through_a_bare_leg_is_found():
     assert oc.leg_slits(leg("#333333")) == []
     assert oc.leg_slits(leg(SKIN, "M90 203H100V220H90Z").replace("M93 199H100V202H93Z", "M95 199H100V204H95Z")) == []  # (3 wide)
     assert oc.leg_slits(f'<path d="M90 180H100V220H90Z" fill="{SKIN}"/>') == []
+
+
+def test_the_torso_edge_filter_drawn_here_is_the_filter_resvg_draws():
+    """page.html behindLine's filter (the torso grown less itself, black 15%) as flat_edge draws it with OpenCV: as
+    resvg draws the filter itself (that took minutes a pose at the check's 40×), a line only round the torso."""
+    import cv2
+    import resvg_py
+    filt = ('<defs><filter id="v2-edge-1-dx" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" '
+            'width="40" height="40"><feMorphology in="SourceAlpha" operator="dilate" radius="0.5" result="grown"/>'
+            '<feComposite in="grown" in2="SourceAlpha" operator="out" result="ring"/><feFlood flood-color="#000" '
+            'flood-opacity="0.15"/><feComposite in2="ring" operator="in"/></filter></defs>')
+    torso = '<g id="v2-body-dx"><path d="M12 8H28V32H12Z" fill="#9A9FA4"/><path d="M14 20H26" fill="#000" fill-opacity="0.15"/></g>'
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 40 40">{filt}'
+           f'<rect x="0" y="0" width="40" height="40" fill="#fff"/><use href="#v2-body-dx" filter="url(#v2-edge-1-dx)"/>{torso}</svg>')
+    here = cv2.imdecode(np.frombuffer(oc.svg_png(svg), np.uint8), cv2.IMREAD_UNCHANGED).astype(int)
+    there = cv2.imdecode(np.frombuffer(bytes(resvg_py.svg_to_bytes(svg_string=svg)), np.uint8), cv2.IMREAD_UNCHANGED).astype(int)
+    assert "<filter" not in oc.flat_edge(svg)
+    off = (np.abs(here - there).max(axis=2) > 24).astype(np.uint8)
+    assert off.sum() < 400  # (resvg grows a pixel more to the right and down: its rounding)
+    assert cv2.erode(off, np.ones((2, 2), np.uint8)).sum() == 0  # a pixel off along the line's edge at most
+    ring = here[..., 0] < 250  # (the line: 15% black on white, 217)
+    ring[8 * 8:32 * 8, 12 * 8:28 * 8] = False
+    assert ring.any() and ring[:8 * 6, :].sum() == 0  # round the torso only: none farther than its 0.5 off
