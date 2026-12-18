@@ -1954,9 +1954,11 @@ POSES["팔짱"] = withAngles(down, CROSSED, { front: { bones: ["foreL", "foreR"]
 POSE_NAMES.push("팔짱");
 // hands behind the back: the arms drawn behind the legs, the pelvis and the torso (over the legs, as the rest draws
 // them, the hands showed in front of the trousers). At the rest arms and legs do not touch, so a motion switches to
-// this order as its arms start to move and back once they are down again.
+// this order as its arms start to move and back once they are down again. The forearms turn back 67° from the upper
+// arms: at 62° the hands' tips hung below the crotch and showed through the gap between the legs (with the sample
+// trousers too), less bend dropped them further, and from 68° the fingertips peeked past the hips (top001, top015).
 const ARMS_BEHIND = byBones(down.order, ["foreL", "upperL", "foreR", "upperR", "thighL", "calfL", "pelvis", "thighR", "calfR", "torso", "head"]);
-POSES["뒷짐"] = withAngles(down, { upperL: -72, foreL: -62, upperR: 72, foreR: 62 }, { order: ARMS_BEHIND, gaps: {} });
+POSES["뒷짐"] = withAngles(down, { upperL: -72, foreL: -67, upperR: 72, foreR: 67 }, { order: ARMS_BEHIND, gaps: {} });
 POSE_NAMES.push("뒷짐");
 
 // ---- sampled motions: a curve per channel, so parts move apart in time (the head a few frames after the body).
