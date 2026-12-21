@@ -135,6 +135,9 @@ COLLAR_DOWN = 3.0  # canvas px below the torso's top where the neck's sides are 
 PIT_DOWN = 3.0     # canvas px below the armpit where the torso's side is read
 SIDE_FIT = 25.0    # canvas px below the armpit of the second row read: the side's slope, carried up to the shoulder
 FILL_OVER = 0.3    # canvas px the notch's fill reaches over the side it fills
+KEEP_GAP = 1.0     # canvas px: a shoulder's cut leaning in stops this short of a piece drawn on the torso (shoulder_cuts)
+KEEP_UP = 30.0     # canvas px over the armpit at least: such a cut turns straight up there (under the arm) or not at all
+KEEP_SHARE = 0.3   # ... a piece under this share of the torso's largest (a collar, a line), not one that is the torso
 SEAM_DEPTH = 1.5   # canvas px in from the side: the notch under the armpit filled within it (convert: side seams)
 SEAM_FIT_FROM = 6.0  # canvas px under the armpit: the side's own line read from here down
 SEAM_BLEND = 12.0  # canvas px under the armpit at least: the curve from the cut to the side's line this long
@@ -289,12 +292,13 @@ def straight_side_top(side_x, ay, bottom):
     return top
 
 
-def shoulder_cuts(geo, torso, outlines=None, fills=None, set_in=("L", "R"), seams=None):
+def shoulder_cuts(geo, torso, outlines=None, fills=None, set_in=("L", "R"), seams=None, keep=None):
     """({side: the shoulder's part of the torso}, {side: (outside the side below the armpit, for all the torso's
     paint or only its webs)}): outward of the seam from the armpit (the torso's own side there)
     straight up the side to the shoulder's height, then in to the neck's side; above the armpit. fills (a dict):
     {side: (the notch between a side set in under the armpit and its line, the row it ends at)} put in it; only the
-    sides in set_in are read so (convert: those with a piece to fill it)."""
+    sides in set_in are read so (convert: those with a piece to fill it). keep: the small pieces drawn on the torso
+    (a collar, its lines) a cut leaning in on a top with no neck at its top stops short of."""
     pts = np.array([q for _, qs in torso for q in qs], float)
     if not len(pts):
         return {}, {}
@@ -303,6 +307,7 @@ def shoulder_cuts(geo, torso, outlines=None, fills=None, set_in=("L", "R"), seam
               pathops.PathOp.INTERSECTION)
     row = np.array([q for _, qs in band for q in qs], float)
     mid = geo["torso_x"]
+    neck_open = not band.contains((mid, y))
     cuts, below = {}, {}
     for side, sign in (("L", -1), ("R", 1)):
         near = row[(row[:, 0] - mid) * sign > 0, 0] if len(row) else []
@@ -360,12 +365,34 @@ def shoulder_cuts(geo, torso, outlines=None, fills=None, set_in=("L", "R"), seam
             pit = np.array([a * ay + b, ay])
             slope = -a
         top = np.array([pit[0] + slope * (ay - top_y), top_y])
-        if (top[0] - neck[0]) * sign < 0:  # a side leaning in past the neck: straight up
+        bend = None
+        if (top[0] - neck[0]) * sign < 0 and not neck_open:
+            # a top drawn flat across with no neck in it (top006, top012): its outer end there was read as the neck,
+            # any lean in passed it and the cut went straight up, the side turned at the armpit from that to its own
+            # lean below (5°). The side's line on up instead, to where it comes within KEEP_GAP of a piece drawn on
+            # the torso (a collar, its lines: on the arm they turned with it, top010's, top018's), then straight up
+            # (the turn high on the shoulder, under the arm; lower than KEEP_UP over the armpit, where a raised arm
+            # shows it, the cut straight up as before)
+            if (top[0] - pit[0]) * sign < 0:
+                bend = pit
+                for y_ in np.arange(ay, top_y, -0.5):
+                    x_ = pit[0] + slope * (ay - y_)
+                    xs = row_xs(keep, y_) if keep is not None else np.array([])
+                    xs = xs[(xs - mid) * sign > 0]
+                    if len(xs) and ((xs.min() if sign < 0 else xs.max()) - x_) * sign > -KEEP_GAP:
+                        break
+                    bend = np.array([x_, y_])
+            if bend is not None and ay - bend[1] >= KEEP_UP:
+                top = np.array([bend[0], top_y])
+            else:
+                bend = None
+                top = np.array([pit[0], top_y])
+        elif (top[0] - neck[0]) * sign < 0:  # a side leaning in past the neck: straight up
             top = np.array([pit[0], top_y])
         if seams is not None and not line and not set_line:
-            seams[side] = (pit, slope, top)
-        cuts[side] = splitting._polygon([pit, top, (top[0], top_y - FAR), (top[0] + sign * FAR, top_y - FAR),
-                                         (pit[0] + sign * FAR, ay)])
+            seams[side] = (pit, slope, top if bend is None else bend)
+        cuts[side] = splitting._polygon([pit, *([] if bend is None else [bend]), top, (top[0], top_y - FAR),
+                                         (top[0] + sign * FAR, top_y - FAR), (pit[0] + sign * FAR, ay)])
         if set_line and fills is not None:
             upper_x, k, deepest = set_line
             # only the notch: from the line in as far as the side is set in, less the torso there (to the middle,
@@ -641,7 +668,13 @@ def convert(cat, head_box, slot, item):
         return x_ is not None and t_ is not None and abs(x_ - t_) < 0.5
 
     fills = {}
-    cuts, below = shoulder_cuts(rig.geometry, torso, outlines, fills)
+    # (the small pieces on the torso a cut leaning in stops short of: shoulder_cuts)
+    big = max([abs(sh.area) for sh, _, region, _ in drawn if region not in (ARM_L, ARM_R)] or [0.0])
+    keep = None
+    for sh, _, region, _ in drawn:
+        if region not in (ARM_L, ARM_R) and abs(sh.area) < KEEP_SHARE * big:
+            keep = sh if keep is None else op(keep, sh, pathops.PathOp.UNION)
+    cuts, below = shoulder_cuts(rig.geometry, torso, outlines, fills, keep=keep)
     # a side set in with no piece that is the side all the way down from the armpit to fill it (a drawn line or stripes
     # along it, top008): read as before (its line moved alone bent the shoulder's cut there)
     ay_ = float(rig.geometry["armpit_y"])
@@ -650,7 +683,7 @@ def convert(cat, head_box, slot, item):
               for shape, _, region, c in drawn if region not in (ARM_L, ARM_R))}
     if filled != set(fills):
         fills = {}
-        cuts, below = shoulder_cuts(rig.geometry, torso, outlines, fills, filled)
+        cuts, below = shoulder_cuts(rig.geometry, torso, outlines, fills, filled, keep=keep)
     # side seams: with the studio's armpit fills not drawn (drawn_paths), each side from the shoulder's cut (where it
     # was: moved, the torso's paint on the arm changed and the rest pose with it, top007's raglan seam) on down to the
     # side as drawn SEAM_BLEND under the armpit: the notch inside that filled, a bump past it trimmed. Below, as drawn
@@ -659,7 +692,7 @@ def convert(cat, head_box, slot, item):
     had_web = any(el.get("data-region") == "web" for part in rig.parts if part["name"] in owned and "~" not in part["name"]
                   for el in ET.parse(ROOT / part["svg"]).getroot().iter(f"{NS}path"))
     if had_web:
-        shoulder_cuts(rig.geometry, torso, outlines, {}, set(fills), seams)
+        shoulder_cuts(rig.geometry, torso, outlines, {}, set(fills), seams, keep)
     mid_x = rig.geometry["torso_x"]
     for sd, (pit, slope, top) in seams.items():
         if sd in fills:
