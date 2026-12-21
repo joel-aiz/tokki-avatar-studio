@@ -1748,6 +1748,9 @@ function v2Placed(item, warp = null) {
         ({ u0: apply(mu, e0), u1: apply(mu, eUp), f0: apply(mf, e0), f1: apply(mf, eDown) })) };
     }
   }
+  // each sleeve's base paint: the shoulder's pieces in it are laid again on the joints' line (anchor, below)
+  const baseFill = {};
+  for (const p of item.pieces) if (p.base) baseFill[p.bone] = p.fill;
   for (const p0 of item.pieces) {
     const p = p0.bone === "torso" && warp ? { ...p0, d: torsoD(p0.d) } : p0;
     const m = mul(inv(W[p.bone]), place[(p.capPast ? "cap" : "") + p.bone]);
@@ -1758,8 +1761,9 @@ function v2Placed(item, warp = null) {
     // the other half is, it stood out past the base round a bent elbow (top005's stripes)
     out[key] = (out[key] || "") + (p.capPast ? `<g clip-path="url(#v2-cap-${p.bone})">${path}</g>` : path);
     const anchor = place["anchor" + p.bone];
-    // (only the plain paint: a seam's line among the shoulder's pieces, laid off the sleeve's, showed as a tick past it, top018)
-    if (anchor && (p.base || p.part === "shoulder") && !p.capPast && !p["fill-opacity"] && !p.opacity) {
+    // (only the plain paint: a seam's line among the shoulder's pieces, laid off the sleeve's, showed as a tick past it, top018;
+    // a band's colour on the shoulder, laid off the sleeve's, showed as a corner past it by the armpit, top021, top031)
+    if (anchor && (p.base || (p.part === "shoulder" && p.fill === baseFill[p.bone])) && !p.capPast && !p["fill-opacity"] && !p.opacity) {
       const ma = mul(inv(W[p.bone]), anchor);
       out["anchor:" + p.bone] = (out["anchor:" + p.bone] || "") + path.replace(/transform="matrix\([^)]*\)"/, `transform="matrix(${ma.map(f6).join(" ")})"`);
     }
