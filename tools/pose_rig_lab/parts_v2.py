@@ -515,10 +515,29 @@ TIP_LONG = 3.0    # ... and this many times as long as it is wide, touching a sl
 TIP_NEAR = 0.5    # canvas px: touching a sleeve, this near its edge
 SLIVER = 4.0      # canvas px: the torso's part past the side's line this narrow (area / height), no sleeve on it, stays
 BAND_TURN = 25.0   # degrees: a sleeve's stripe whose lines lie within this of square across the arm is carried on along them
+STRIPE_FULL = 0.9   # of a stripe's span by the strip its own paint: carried on straight between its edges
+BAND_SAMPLES = 9    # points read along each of a pattern's segments, for whether it passes by the strip
 BAND_NEAR = 4.0    # canvas px: its lines read this near the strip
+STRIPE_TO_EDGE = 3.0  # canvas px: a long sleeve's stripe carried on over its own paint this near its inner edge
 SWEEP_EDGE = 0.6   # canvas px: the slice of a sleeve's pattern along the strip's edge that is carried across into it
 FRONT_LINE_WIDTH = 1.4  # canvas px: a forearm come in front outlined as the studio's copies (auto_rig.ARM_FRONT_LINE_WIDTH)
 FRONT_LINE_ALPHA = 0.15  # black over the color, like the outfits' own lines (auto_rig.ARM_FRONT_LINE_ALPHA)
+
+
+def band_segments(shape, near, cut):
+    """A pattern's own outline's segments that pass through near but not cut (each read at a few points along it: a
+    stripe's long edge passes the strip by its end, its middle far off). The clipped shape's outline is not read: its
+    edges along near's are no lines of the pattern's."""
+    segs = []
+    for c in shape.contours:
+        pts = [np.array(q, float) for _, qs in c for q in qs]
+        for p0, p1 in zip(pts, pts[1:] + pts[:1]):
+            if float(np.linalg.norm(p1 - p0)) < 1e-6:
+                continue
+            if any(near.contains(tuple(q)) and not cut.contains(tuple(q))
+                   for q in (p0 + (p1 - p0) * f for f in np.linspace(0.0, 1.0, BAND_SAMPLES))):
+                segs.append((p0, p1))
+    return segs
 
 
 def band_dir(shape, across, near, cut):
@@ -527,17 +546,25 @@ def band_dir(shape, across, near, cut):
     pattern's outline there: each segment's direction weighted by its length, but those along the arm (the sleeve's
     edges, the cut's)."""
     acc, ax = np.zeros(2), np.array([across[1], -across[0]])
-    by = op(op(shape, near, pathops.PathOp.INTERSECTION), cut, pathops.PathOp.DIFFERENCE)
-    for c in by.contours:
-        pts = [np.array(q, float) for _, qs in c for q in qs]
-        for p0, p1 in zip(pts, pts[1:] + pts[:1]):
-            v = p1 - p0
-            L = float(np.linalg.norm(v))
-            if L < 1e-6 or abs(float(v @ ax)) / L > np.sin(np.radians(BAND_TURN)):
-                continue
-            acc += (v if v @ across >= 0 else -v)
+    for p0, p1 in band_segments(shape, near, cut):
+        v = p1 - p0
+        L = float(np.linalg.norm(v))
+        if abs(float(v @ ax)) / L > np.sin(np.radians(BAND_TURN)):
+            continue
+        acc += (v if v @ across >= 0 else -v)
     L = float(np.linalg.norm(acc))
     return acc / L if L > 1e-6 else across
+
+
+def band_span(shape, d, near, cut):
+    """A stripe's two long edges by the strip, as (lo, hi) across d (each point's projection on d turned 90°): its
+    outline's segments there within BAND_TURN of d, as band_dir reads them. None when it has none."""
+    m, us = np.array([-d[1], d[0]]), []
+    for p0, p1 in band_segments(shape, near, cut):
+        v = p1 - p0
+        if abs(float(v @ m)) / float(np.linalg.norm(v)) <= np.sin(np.radians(BAND_TURN)):
+            us += [float(p0 @ m), float(p1 @ m)]
+    return (min(us), max(us)) if us else None
 
 
 def contours_of(shape):
@@ -940,6 +967,15 @@ def convert(cat, head_box, slot, item):
                 if sl.get("shoulder"):
                     reach_in = op(op(extra, op(circle(*sl["shoulder"]), under_top, I), U),
                                   op(sl["base"], sl["up"], I), pathops.PathOp.DIFFERENCE)
+                reach_edge = reach_in
+                if sl.get("past") is not None:
+                    # (and on over the sleeve's own paint up to its inner edge, STRIPE_TO_EDGE in from it: the stripe's
+                    # end past it left on the torso (left out, is_tip), the stripe stopped short of the edge, a wedge of
+                    # the base under the armpit and its corner a tab, top008's)
+                    edge_in = sl["past"].transform()
+                    edge_in.stroke(STRIPE_TO_EDGE * 2, pathops.LineCap.BUTT_CAP, pathops.LineJoin.MITER_JOIN, 4)
+                    edge_in.convertConicsToQuads()
+                    reach_edge = op(reach_in, op(op(edge_in, sl["strip"], I), sl["past"], pathops.PathOp.DIFFERENCE), U)
                 near_rim = extra.transform()
                 near_rim.stroke(BAND_NEAR * 2, pathops.LineCap.BUTT_CAP, pathops.LineJoin.MITER_JOIN, 4)
                 near_rim.convertConicsToQuads()
@@ -951,6 +987,25 @@ def convert(cat, head_box, slot, item):
                         continue
                     d = band_dir(band, n, near_rim, rim)
                     reach = 2 * sl["half"] / max(abs(float(d @ n)), 0.5)
+                    span_ = band_span(band, d, near_rim, rim) if d is not n else None
+                    if span_ is not None:
+                        # (between its own two edges, straight on: copies of its slice by the edge carried its end's
+                        # shape on, a tab over the edge and a saw along the other, top008's)
+                        m_ = np.array([-d[1], d[0]])
+                        t0 = float(np.mean([q for c_ in edge.contours for _, qs in c_ for q in qs], axis=0) @ d)
+                        P_ = lambda t, u: d * t + m_ * u  # noqa: E731
+                        run = splitting._polygon([P_(t0 - reach, span_[0]), P_(t0 + reach, span_[0]),
+                                                  P_(t0 + reach, span_[1]), P_(t0 - reach, span_[1])])
+                        # (only a stripe: between its edges by the strip, as far along as it is drawn there, all its own
+                        # paint. A check's lines across the arm read as one span from its first to its last, the
+                        # sleeve's edge painted along, top032)
+                        ts_ = [float(q @ d) for a_, b_ in band_segments(band, near_rim, rim) for q in (a_, b_)]
+                        own = splitting._polygon([P_(min(ts_), span_[0]), P_(max(ts_), span_[0]),
+                                                  P_(max(ts_), span_[1]), P_(min(ts_), span_[1])])
+                        by_ = op(op(own, near_rim, I), rim, pathops.PathOp.DIFFERENCE)
+                        if abs(by_.area) > 1e-3 and abs(op(band, by_, I).area) >= STRIPE_FULL * abs(by_.area):
+                            upper = op(upper, op(run, reach_edge, I), U)
+                            continue
                     swept = edge.transform()
                     for t in np.arange(-reach, reach + SWEEP_EDGE / 2, SWEEP_EDGE / 2):
                         try:  # (a step skiaops cannot join: the next ones cover it, SWEEP_EDGE / 2 apart)
@@ -1123,13 +1178,23 @@ def convert(cat, head_box, slot, item):
                         pathops.PathOp.UNION)
     # and no stripe of the torso's past its face's side under the armpit (its end past the side moved in by the side
     # seams, top024's right: a white tab past the body). Row by row where the face is: a hem band below it as drawn.
-    # Only a band across the body (is_band): an open jacket's front is no face's pattern (top011)
-    is_band = lambda sh, fb_: (sh.bounds[2] - sh.bounds[0] >= BAND_ACROSS * (fb_[2] - fb_[0]) and  # noqa: E731
-                               sh.bounds[3] - sh.bounds[1] <= BAND_THIN * (sh.bounds[2] - sh.bounds[0]))
+    # Only a band across the body (is_band: one piece of it across most of the torso's width on its middle row): an open
+    # jacket's front is no face's pattern (top011), nor its two pockets in one path (top013)
+    def is_band(sh):
+        b_ = sh.bounds
+        if b_[3] - b_[1] > BAND_THIN * (b_[2] - b_[0]):
+            return False
+        mid_ = (b_[1] + b_[3]) / 2  # (one piece of it across its middle row: two pockets in one path are no band)
+        row_ = splitting._polygon([(-FAR, mid_ - 0.25), (FAR * 2, mid_ - 0.25), (FAR * 2, mid_ + 0.25), (-FAR, mid_ + 0.25)])
+        body_ = op(kept, row_, pathops.PathOp.INTERSECTION)
+        if splitting._empty(body_):
+            return False
+        across = max((c.bounds[2] - c.bounds[0] for c in contours_of(op(sh, row_, pathops.PathOp.INTERSECTION))), default=0)
+        return across >= BAND_ACROSS * (body_.bounds[2] - body_.bounds[0])
     if face is not None:
         fb = face["d"].bounds
         bands = [q for q in pieces if q["bone"] == "torso" and q is not face and not q.get("_line") and not see(q)
-                 and is_band(q["d"], fb)]
+                 and is_band(q["d"])]
         # (the face's side read off the rows no band lies on, straight on across those: under a stripe the face is
         # drawn narrower, hidden, and cut to it the stripe's end bit in, top024's right)
         under = [(q["d"].bounds[1] - SIDE_FILL_PAD, q["d"].bounds[3] + SIDE_FILL_PAD) for q in bands]
@@ -1173,6 +1238,17 @@ def convert(cat, head_box, slot, item):
             if pts_ is None:
                 continue
             inside = splitting._polygon([*pts_, *[(x_ - sg * SIDE_FILL_IN, y_) for x_, y_ in reversed(pts_)]])
+            # (a band ending short of that line, its corner drawn round, carried on across to it: the face filled
+            # there showed under its corner, a step, top024's left)
+            in_kept = op(inside, op(kept, face["d"], pathops.PathOp.UNION), pathops.PathOp.INTERSECTION)
+            for q in bands:
+                edge_ = op(q["d"], inside, pathops.PathOp.INTERSECTION)
+                if splitting._empty(edge_):
+                    continue
+                swept = edge_.transform()
+                for dx in np.arange(0.2, SIDE_FILL_IN + 0.2, 0.2):
+                    swept = op(swept, edge_.transform(1, 0, 0, 1, sg * dx, 0), pathops.PathOp.UNION)
+                q["d"] = op(q["d"], op(swept, in_kept, pathops.PathOp.INTERSECTION), pathops.PathOp.UNION)
             for a_, b_ in under:
                 rows_ = splitting._polygon([(-FAR, a_), (FAR * 2, a_), (FAR * 2, b_), (-FAR, b_)])
                 face["d"] = op(face["d"], op(op(inside, rows_, pathops.PathOp.INTERSECTION),
