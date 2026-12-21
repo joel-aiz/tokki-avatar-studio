@@ -1366,7 +1366,10 @@ function v2HemPieces(markup, top) {
       if (!outside(p)) return;
       for (const [, y] of [r[(k + r.length - 1) % r.length], p, r[(k + 1) % r.length]]) if (y < top) up = Math.max(up, y);
     });
-    return [[at(up), up], c];
+    // (at the side as drawn there when it is within SEAM_TOL of the line: on the line, a side bowed out a little was
+    // cut in from there down, a step at the armpit under a raised arm, top023 동작01)
+    const ex = edge(up, s);
+    return [[ex !== null && Math.abs(ex - at(up)) <= SEAM_TOL ? ex : at(up), up], c];
   };
   // each side as drawn from the seam's top down to the hem's corner (its outer edge read every PROFILE_STEP px, kept to
   // the points it turns at): top016's side runs down a seam, rounds a corner and steps in to the waistband, and cut on

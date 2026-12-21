@@ -187,13 +187,11 @@
       `<p class="note" style="margin:8px 0 0">✎ 고쳐서 저장함 · * 저장 안 함 · ⚠ 저장한 뒤 자동 변환이 바뀜</p>`;
     $("peList").querySelectorAll("button").forEach((b) => b.onclick = () => pick(+b.dataset.i));
   }
-  // what a piece is, as the designer would call it, numbered within its bone: 바탕 (the sleeve's base), 겨드랑이 메움
-  // (the studio's fill under the armpit, parts_v2.py "part": "web"), 어깨 (the torso's shoulder gone with the arm,
-  // "part": "shoulder"), 관절 원 (a pattern's round past the elbow), 앞 팔 윤곽선, 그림자 (a dark see-through face),
+  // what a piece is, as the designer would call it, numbered within its bone: 바탕 (the sleeve's base), 어깨 (the
+  // torso's shoulder gone with the arm, parts_v2.py "part": "shoulder"), 관절 원 (a pattern's round past the elbow), 앞 팔 윤곽선, 그림자 (a dark see-through face),
   // 옷 색 면 (a face the catalog recolors), 무늬 (the rest: stripes, prints)
   function kindOf(p) {
     if (p.base) return "바탕";
-    if (p.part === "web") return "겨드랑이 메움";
     if (p.part === "shoulder") return "어깨";
     if (p.capPast) return "관절 원";
     if (p.frontLine) return "앞 팔 윤곽선";
@@ -210,7 +208,6 @@
   // move its bone (read off them: the bone's place from the body, the whole body's move and turn left out)
   const KIND_ABOUT = {
     "바탕": "소매의 바탕 면입니다. 무늬·그림자는 이 위에 그려지고, 이 면의 외곽이 소매의 모양이 됩니다. 옷 색을 바꾸면 이 면의 색이 바뀝니다.",
-    "겨드랑이 메움": "원래 그림의 겨드랑이 밑을 채우는 작은 면입니다. 팔을 들었을 때 몸통 옆 겨드랑이 밑이 파여 보이지 않게 메웁니다. 어깨선 안쪽 부분은 위팔에, 나머지는 몸통에 붙습니다.",
     "어깨": "몸통 그림의 어깨 부분을 떼어 팔에 붙인 면입니다(래글런 소매처럼). 팔을 돌릴 때 어깨가 몸통에 남아 팔 위로 튀어나오지 않고 팔과 함께 돕니다.",
     "관절 원": "팔꿈치에서 반대쪽 조각 위로 넘어가는 둥근 끝입니다. 팔꿈치를 굽혔을 때 위팔과 아래팔 사이가 벌어지거나 무늬가 끊겨 보이지 않게 메웁니다. 팔을 펴고 있으면 거의 가려집니다.",
     "앞 팔 윤곽선": "팔을 몸 앞으로 접을 때만 보이는 검정 15% 테두리입니다. 앞으로 온 아래팔과 몸통 사이를 갈라 줍니다. 쉬는 자세에서는 보이지 않습니다.",

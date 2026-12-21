@@ -67,16 +67,17 @@ def test_the_card_edits_a_piece_puts_an_svg_in_its_place_and_saves_it(server, tm
     shown = got["shown"]  # (the pieces' own box: narrower than the drawing's 200, the card as wide as the pane lets)
     assert shown["view"][0] < 200 and shown["view"][1] < 280 and shown["width"] > 300, shown
     assert shown["bones"][0] == "몸통" and all(not n.isdigit() for n in shown["names"]), shown
-    # (top001 is plain: its pieces are the sleeves' bases, the armpit's fills and the shoulders, no 무늬)
+    # (top001 is plain: its pieces are the sleeves' bases and the shoulders, no 무늬)
     assert {"바탕", "어깨", "옷 색 면"} <= set(shown["names"]) and not any(n.startswith("무늬") for n in shown["names"]), shown
     assert shown["groups"] == ["색", "리소스", "검사", "되돌리기"], shown  # (수정사항 적용하기 on its own row, no label)
-    assert shown["title"] == "top/top001 · 위팔 R · 겨드랑이 메움", shown  # (piece 0: the armpit's fill over the shoulder)
-    # under it, what the piece is, what moves it, and the motions and poses that turn the right upper arm
-    assert "겨드랑이 밑" in shown["about"] and "오른쪽 위팔" in shown["about"] and "움직이는 모션" in shown["about"], shown
+    assert shown["title"] == "top/top001 · 위팔 L · 어깨", shown  # (piece 0: the torso's shoulder gone with the left arm)
+    # under it, what the piece is, what moves it, and the motions and poses that turn the left upper arm
+    assert "어깨 부분" in shown["about"] and "왼쪽 위팔" in shown["about"] and "움직이는 모션" in shown["about"], shown
     assert "만세" in shown["about"] or "동작01" in shown["about"], shown
     assert got["changedByDrag"] and got["marked"].endswith("*") and got["saveOn"] and got["undone"], got
     assert "선" in got["warn"], got  # (the line left out, said)
-    assert got["replaced"] == [{"d": "M85 150L105 150L105 160L85 160Z", "fill": "#9A9FA4"}], got  # (top001 keeps no data-color)
+    # (the shoulder is the torso's recolorable face: the rect painted its color keeps its data-color)
+    assert got["replaced"] == [{"d": "M85 150L105 150L105 160L85 160Z", "fill": "#9A9FA4", "data-color": "top"}], got
     report = got["report"]  # (the fake connection: from the numbers, the area far from the converted piece's)
     assert report["verdict"] == "check" and "넓이" in got["card"] and "반영" in got["card"], report
     assert got["reverted"] is None and got["back"] == got["replaced"], got  # (the fix taken, then undone)
