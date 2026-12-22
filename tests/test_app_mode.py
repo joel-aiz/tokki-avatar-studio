@@ -113,6 +113,11 @@ def test_the_app_shows_the_rig_tests_hip_widths_without_saving_them(app_server):
     assert status == 200 and json.loads(raw)["canSave"] is False
     status, _, _, raw = app_server.call("PUT", "/api/rig-test/hips", {"item": "bottom/bottom024", "mode": "orig"})
     assert (status, json.loads(raw)) == (404, REFUSAL)
+    # (each top's 맞춤 the same: tools/pose_rig_lab/top_fits.json)
+    status, _, _, raw = app_server.call("GET", "/api/rig-test/top-fits")
+    assert status == 200 and json.loads(raw)["canSave"] is False
+    status, _, _, raw = app_server.call("PUT", "/api/rig-test/top-fits", {"item": "top/top009", "fit": {"tuck": True}})
+    assert (status, json.loads(raw)) == (404, REFUSAL)
 
 
 def test_jobs_of_left_out_features_are_refused_in_the_app(app_server):

@@ -78,6 +78,10 @@ API (JSON)
                               a skirt not in it takes the page's default
   PUT  /api/rig-test/item-rules {"item": "bottom/<id>", "rules": {bone: [lo, hi]} | null} -> written there (null: back to
                               the default), all of them back; the app: 404, another site's page: 403
+  GET  /api/rig-test/top-fits {"saved": {"top/<id>": {"tuck"?: true, "width"?: true}}, "canSave": bool}: each top's own fit
+                              to the bottom worn (넣어 입기 · 밑단 폭, tools/pose_rig_lab/top_fits.json); a top not in it: as drawn
+  PUT  /api/rig-test/top-fits {"item": "top/<id>", "fit": {"tuck"?: bool, "width"?: bool}} -> written there (none true:
+                              back to as drawn), all of them back; the app: 404, another site's page: 403
   GET  /api/rig/reflect       {"engine": {"checked", "changed": [file]}, "rigTest": {"stale": [file]}}: the 리깅 tab's 반영:
                               the sources the engine's references were made from that changed since (engine/fixtures/
                               out/sources.json's hashes), and the files saved on the 리깅 테스트 that its page has not got
@@ -4475,6 +4479,50 @@ def save_hip_width(body):
     return saved
 
 
+# the 리깅 테스트's 입은 옷 맞춤 of each top: tucked into the bottom's waist (tuck) and its hem as wide as the bottom (width),
+# as the page saves them (the top's own, as the hips are the bottom's: top009 is longer than the crotch)
+TOP_FITS = ROOT / "tools" / "pose_rig_lab" / "top_fits.json"  # (the app only reads it, as HIP_WIDTHS)
+TOP_FIT_KEYS = ("tuck", "width")
+TOP_ITEM = re.compile(r"top/[A-Za-z0-9_]{1,40}")
+top_fits_lock = threading.Lock()
+
+
+def top_fits():
+    """GET /api/rig-test/top-fits: {top: {key: true}} as saved ({} when there is no file or it is not one)."""
+    try:
+        saved = json.loads(TOP_FITS.read_text())
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for item, fit in (saved.items() if isinstance(saved, dict) else ()):
+        one = {k: True for k in TOP_FIT_KEYS if isinstance(fit, dict) and fit.get(k) is True}
+        if TOP_ITEM.fullmatch(item) and one:
+            out[item] = one
+    return out
+
+
+def save_top_fit(body):
+    """PUT /api/rig-test/top-fits {"item", "fit"}: a top's own fit (none true: back to as drawn) -> all of them."""
+    item, fit = (body.get("item"), body.get("fit")) if isinstance(body, dict) else (None, None)
+    if not isinstance(item, str) or not TOP_ITEM.fullmatch(item):
+        raise ValueError('item: "top/<아이템>"')
+    if fit is None:
+        fit = {}
+    if not isinstance(fit, dict) or not set(fit) <= set(TOP_FIT_KEYS) or any(not isinstance(v, bool) for v in fit.values()):
+        raise ValueError('fit: {"tuck": true|false, "width": true|false}')
+    one = {k: True for k in TOP_FIT_KEYS if fit.get(k)}
+    with top_fits_lock:
+        saved = top_fits()
+        if one:
+            saved[item] = one
+        else:
+            saved.pop(item, None)
+        tmp = TOP_FITS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(sorted(saved.items())), ensure_ascii=False, indent=1) + "\n")
+        tmp.replace(TOP_FITS)
+    return saved
+
+
 # the 리깅 테스트's 관절 허용 범위: each v2 joint's range, degrees turned from the rest pose (기본 대기), as the page saves it (② 공통 규칙). Read by
 # the page only, for now: the v2 port to the pipeline and the engine will read this file (docs/parts-v2.md)
 JOINT_RULES_V2 = ROOT / "tools" / "pose_rig_lab" / "joint_rules_v2.json"  # (the app only reads it, as HIP_WIDTHS)
@@ -4601,7 +4649,8 @@ def reflect_info():
         page = ""
     stale = []
     for path, var, none in ((HIP_WIDTHS, "HIP_WIDTHS", None), (PART_OVERRIDES, "PART_OVERRIDES", "{}"),
-                            (JOINT_RULES_V2, "JOINT_RULES_V2", "null"), (ITEM_RULES_V2, "ITEM_RULES", None)):
+                            (JOINT_RULES_V2, "JOINT_RULES_V2", "null"), (ITEM_RULES_V2, "ITEM_RULES", None),
+                            (TOP_FITS, "TOP_FITS", None)):
         text = path.read_text() if path.exists() else none
         if text is not None and f"const {var} = {text}" not in page:
             stale.append(str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name)
@@ -5513,6 +5562,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(motion_types_info())
         if path == "/api/rig-test/hips":
             return self.send_json({"saved": hip_widths(), "canSave": not APP_MODE})
+        if path == "/api/rig-test/top-fits":
+            return self.send_json({"saved": top_fits(), "canSave": not APP_MODE})
         if path == "/api/rig-test/parts":
             return self.send_json({"saved": part_overrides(), "canSave": not APP_MODE})
         if path == "/api/rig-test/rules":
@@ -5838,6 +5889,19 @@ class Handler(SimpleHTTPRequestHandler):
                 if length <= 0 or length > MAX_BODY:
                     raise ValueError("body required")
                 return self.send_json({"saved": save_joint_rules_v2(json.loads(self.rfile.read(length)))})
+            except (ValueError, TypeError) as e:
+                return self.send_refusal(e)
+        if path == "/api/rig-test/top-fits":  # (the 리깅 테스트's tops' 맞춤: a git file, as the hips)
+            if APP_MODE:
+                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
+            refused = self.foreign_origin()
+            if refused:
+                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                if length <= 0 or length > MAX_BODY:
+                    raise ValueError("body required")
+                return self.send_json({"saved": save_top_fit(json.loads(self.rfile.read(length)))})
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
         if path == "/api/rig-test/item-rules":  # (the 리깅 테스트's skirts' 다리 허용 범위: a git file, as the hips)

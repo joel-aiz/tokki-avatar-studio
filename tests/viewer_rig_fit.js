@@ -1,6 +1,7 @@
 // The 리깅 테스트's 의상 맞춤 (once 입은 옷): no outfit pickers (the studio's 편집 picks, 샘플 의상 at the top), what is worn said, and the
 // top fitted to the bottom: 밑단 폭 (the hem's sides as wide as the bottom where they meet) and 넣어 입기 (the top below
-// the armpit shortened to the waist). Each combination's torso box and the note under the options.
+// the armpit shortened to the waist), each top's own (top009 saved tucked): over the sample's trousers too, on their
+// waist. Each combination's torso box and the note under the options.
 // usage: node tests/viewer_rig_fit.js <page url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 (async () => {
@@ -30,10 +31,22 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       r[(w ? 'W' : '-') + (t ? 'T' : '-')] = { note: document.getElementById('fitNote').textContent, w: +bb.width.toFixed(1), h: +bb.height.toFixed(1),
         bottom: +(bb.y + bb.height).toFixed(1) };
     }
-    r.kept = localStorage.getItem('pose-rig-lab.topFit');
-    set('outfitV2Bottom', '');  // (the sample's trousers: nothing to fit to)
-    r.none = document.getElementById('fitNote').textContent;
+    r.kept = JSON.stringify(topFits['top/top005']);
     r.waist = PARTS_V2.find((it) => it.id === 'bottom/bottom002').pelvisRows[0][0];
+    // another top: its own fit (none), and top005's again when it is picked back
+    set('outfitV2', 'top/top001');
+    r.other = { w: document.getElementById('fitHemWidth').checked, t: document.getElementById('fitTuck').checked, note: document.getElementById('fitNote').textContent };
+    set('outfitV2', 'top/top005');
+    r.back = { w: document.getElementById('fitHemWidth').checked, t: document.getElementById('fitTuck').checked };
+    // over the sample's trousers (모아보기's tops): tucked into their waist
+    tick('fitHemWidth', false);
+    set('outfitV2Bottom', '');
+    const sb = document.querySelector('#rig [data-v2="torso"]').getBBox();
+    r.sample = { note: document.getElementById('fitNote').textContent, bottom: +(sb.y + sb.height).toFixed(1), waist: samplePelvis().rows[0][0] };
+    // top009: saved tucked (tools/pose_rig_lab/top_fits.json)
+    set('outfitV2', 'top/top009');
+    r.saved = { t: document.getElementById('fitTuck').checked, w: document.getElementById('fitHemWidth').checked };
+    set('outfitV2', ''); r.noTop = { note: document.getElementById('fitNote').textContent, off: document.getElementById('fitTuck').disabled };
     return r;
   });
   // 보기 옵션: the three checkboxes in a list opened by the button beside 크게 보기 (none left in 뼈대)
