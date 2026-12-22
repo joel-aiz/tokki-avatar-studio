@@ -1872,7 +1872,7 @@ const FOLD_BEND = [90, 115];  // degrees the elbow is bent: a patterned sleeve's
 const SEAM_ARM = 50;  // degrees: a raglan's seam stays this far off the arm's line at least (seamed)
 const SLEEVE_OFF_ARM = 2;  // degrees: a sleeve drawn further off the arm's line has its shoulder drawn on the joints' line too
 const FLARE_UP = 8, FLARE_IN = 4.6;  // px up the armhole's line and in from it the shoulder's cloth runs on over the arm
-const HEM_DOWN = 3, HEM_ARM = [20, 80];  // px a very short sleeve's hem runs on down an arm raised, over these degrees out from the body
+const HEM_DOWN = 2.5, HEM_ARM = [20, 80];  // px a very short sleeve's hem runs on down an arm raised, over these degrees out from the body
 function v2Placed(item, warp = null) {
   const W = worlds(down, true), out = {};
   // (the top fitted to the bottom: its torso's pieces warped, topWarp; a small one, a button, only moved with its middle:
