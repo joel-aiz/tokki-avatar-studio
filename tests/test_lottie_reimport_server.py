@@ -175,13 +175,13 @@ def test_check_lists_mine_with_the_markers_first(server, small_store, catalog, o
     assert got["replaceable"][0] == {"name": "u_mine", "label": "내 모션"}
 
 
-def test_save_replace_trashes_mine_and_keeps_its_release_mark(server, small_store, catalog, out_dir):
+def test_save_replace_trashes_mine_and_marks_it_a_test(server, small_store, catalog, out_dir):
     keep_mine()
     edited = edited_copy(export_of(server, out_dir, catalog), 0)
     got = server.post("/api/motion-reimport/save", {"lottie": edited, "as": "replace", "target": "u_mine"})
     assert got["name"] == "u_mine" and got["trashId"].startswith("u_mine-")
     record = json.loads((out_dir / "user_motions" / "u_mine.json").read_text())
-    assert record["release"] is True and record["label"] == "내 모션" and record["kind"] == "감정"
+    assert "release" not in record and record["label"] == "내 모션" and record["kind"] == "감정"
     assert record["motion"]["name"] == "u_mine" and record["base"] == "cry"
     assert [t["name"] for t in user_motions.trashed()] == ["u_mine"]
 
