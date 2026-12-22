@@ -209,6 +209,78 @@ def slant_alone(line, sd):
     return line
 
 
+def band_top(outline, joints):
+    """(slope, height) of the top of a shirt drawn as one straight line from sleeve to sleeve, past both shoulder joints
+    (an off-shoulder band, top017), else None."""
+    x0, x1 = sorted(float(j[0]) for j in joints)
+    xs = np.linspace(x0 - BAND_PAST / LAB[0], x1 + BAND_PAST / LAB[0], 25)
+    ys = []
+    for x in xs:
+        col = op(outline, splitting._polygon([(x - 0.15, -FAR), (x + 0.15, -FAR), (x + 0.15, FAR * 2), (x - 0.15, FAR * 2)]), pathops.PathOp.INTERSECTION)
+        if splitting._empty(col):
+            return None
+        ys.append(col.bounds[1])
+    k = np.polyfit(xs, ys, 1)
+    return k if np.abs(np.polyval(k, xs) - ys).max() * LAB[0] < 0.1 else None
+
+
+def flat_points(shape):
+    """A shape's outline as points, its curves in short steps."""
+    out, cur = [], None
+    for name, q in shape.segments:
+        if name in ("moveTo", "lineTo"):
+            out.append(tuple(q[0]))
+        elif name == "qCurveTo":
+            q = [np.array(z, float) for z in q]
+            for i, c in enumerate(q[:-1]):
+                e = q[-1] if i == len(q) - 2 else (c + q[i + 1]) / 2
+                out += [tuple((1 - t) ** 2 * cur + 2 * t * (1 - t) * c + t * t * e) for t in np.linspace(0.1, 1, 10)]
+                cur = e
+        elif name == "curveTo":
+            a, b, c, d = cur, *(np.array(z, float) for z in q)
+            out += [tuple((1 - t) ** 3 * a + 3 * t * (1 - t) ** 2 * b + 3 * t * t * (1 - t) * c + t ** 3 * d) for t in np.linspace(0.1, 1, 10)]
+        if q:
+            cur = np.array(q[-1], float)
+    return out
+
+
+def convex(points):
+    pts, hull = sorted({(float(x), float(y)) for x, y in points}), []
+    for seq in (pts, pts[::-1]):
+        side = []
+        for q in seq:
+            while len(side) > 1 and ((side[-1][0] - side[-2][0]) * (q[1] - side[-1][1])
+                                     - (side[-1][1] - side[-2][1]) * (q[0] - side[-1][0])) <= 0:
+                side.pop()
+            side.append(q)
+        hull += side[:-1]
+    return splitting._polygon(hull)
+
+
+def band_on_arm(cloths, hem, top, x_in, sd, strip):
+    """An off-shoulder band's part on an arm, redrawn as one plain piece on its cloths (the sleeve's base, the
+    shoulder's piece): its top the drawn straight line, down to its hem's line, its inner end one small round corner.
+    The round shoulder other shirts are given stood over the line in a lump, its inner end in teeth (top017). It is the
+    shoulder's piece; the sleeve's base keeps only the sleeve, its own width up under the band: the page lays the band
+    with the torso while the arm hangs as drawn (page.html bandLaid)."""
+    way, r = (1 if sd == "L" else -1), 1.0 / LAB[0]
+    half = lambda k, up: splitting._polygon([(-FAR, k(-FAR)), (FAR * 2, k(FAR * 2)), (FAR * 2, up), (-FAR, up)])  # noqa: E731
+    line = lambda x: float(np.polyval(top, x))  # noqa: E731
+    xs = np.linspace(hem.bounds[0], hem.bounds[2], 9)[1:-1]
+    ys = [op(hem, splitting._polygon([(x - 0.1, -FAR), (x + 0.1, -FAR), (x + 0.1, FAR * 2), (x - 0.1, FAR * 2)]), pathops.PathOp.INTERSECTION).bounds[1] for x in xs]
+    low = np.polyfit(xs, ys, 1)
+    base, shoulder = sorted(cloths, key=lambda p: not p.get("base"))
+    band = op(op(cloths[0]["d"], cloths[1]["d"], pathops.PathOp.UNION), half(lambda x: float(np.polyval(low, x)), -FAR), pathops.PathOp.INTERSECTION)
+    band = op(band, half(line, FAR * 2), pathops.PathOp.INTERSECTION)
+    c = np.array([x_in - way * r, line(x_in - way * r) + r])
+    pts = [q for q in flat_points(band) if (x_in - q[0]) * way > 0 or q[1] > c[1]]
+    pts += [(c[0] + way * r * np.sin(t), c[1] - r * np.cos(t)) for t in np.linspace(0, np.pi / 2, 12)]
+    shoulder["d"], shoulder["band"] = convex(pts), True
+    over = half(lambda x: float(np.polyval(low, x)), -FAR)
+    under = op(op(strip, over, pathops.PathOp.INTERSECTION), half(lambda x: line(x) + BAND_UNDER / LAB[0], FAR * 2), pathops.PathOp.INTERSECTION)
+    base["d"] = op(op(base["d"], over, pathops.PathOp.DIFFERENCE), under, pathops.PathOp.UNION)
+
+
 def shoulder_filled(shoulder, base, sd, y1):
     """The shoulder's piece with the hollow between its round and the sleeve's filled down to y1 (the outer side's convex
     hull): the two rounds met in a notch, a lump on the shoulder with the arm down (top018)."""
@@ -706,6 +778,8 @@ OVER_ACROSS = 1.0  # canvas px: a short sleeve over a long one reaches at its cu
 TIP_THIN = 2.0    # canvas px: a torso piece this narrow (area / height) ...
 TIP_LONG = 3.0    # ... and this many times as long as it is wide, touching a sleeve, is a sleeve's stripe's tip
 TIP_NEAR = 0.5    # canvas px: touching a sleeve, this near its edge
+BAND_UNDER = 2.5  # px under an off-shoulder band's top the sleeve runs up behind it
+BAND_PAST, BAND_IN = 4.0, 0.75  # px an off-shoulder band's straight top runs past the shoulder joints; its end past the sleeve's inner edge
 SHOULDER_FILL = 5.5  # canvas px under the shoulder joint the hollow between the shoulder's round and the sleeve's is filled down to
 FLARE_TALL = 10.0  # canvas px: that part this tall and at the torso's very side is its side widening up to the shoulder: kept
 FLARE_BELOW = 4.0  # lab px under the shoulder's corner the armhole's way is read at
@@ -1412,6 +1486,17 @@ def convert(cat, head_box, slot, item):
         sd = p["bone"][-1]
         if p["bone"].startswith("upper") and not p.get("_line") and sleeve.get(sd, {}).get("past") is not None:
             p["d"] = op(p["d"], sleeve[sd]["past"], pathops.PathOp.DIFFERENCE)
+    top_ = band_top(outline, [sl["s"] for sl in sleeve.values()]) if len(sleeve) == 2 else None
+    for sd in sleeve if top_ is not None else ():
+        ups = [p for p in pieces if p["bone"] == "upper" + sd]
+        cloths = [p for p in ups if p.get("base") or (p.get("part") == "shoulder" and not see(p))]
+        hem = next((p for p in ups if see(p) and not splitting._empty(p["d"])), None)
+        if hem is not None and len(cloths) == 2:
+            inner = sleeves[sd]["edgeHi" if sd == "R" else "edgeLo"][1][0]  # (lab px: the sleeve's inner edge at the joint)
+            x_lab = inner + (BAND_IN if sd == "L" else -BAND_IN)
+            x0_ = lab((0.0, 0.0))[0]
+            band_on_arm(cloths, hem["d"], top_, (x_lab - x0_) / LAB[0], sd, sleeve[sd]["strip"])
+            hem["band"] = True
     # a see-through line on the torso by its side under the armpit, short of the hem (the sleeve's inner edge drawn on
     # the body, top022's, top010's): left out. The torso's side is plain, as the drawing's bodies are; left on, it
     # stood by the side with the arm moved off, cut lengthwise by the side (동작02)

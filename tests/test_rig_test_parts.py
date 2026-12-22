@@ -1,10 +1,12 @@
 """The 리깅 테스트's 조각 card: a converted v2 outfit's pieces replaced by the designer's, kept in
 tools/pose_rig_lab/part_overrides.json (GET / PUT /api/rig-test/parts) and built into the page."""
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -390,3 +392,21 @@ def test_a_tops_fit_is_checked_saved_and_taken_back(server, tmp_path, monkeypatc
     assert _raw(server, "PUT", "/api/rig-test/top-fits", back, json_) == (200, {"saved": {"top/top015": {"width": "bottom"}}})
     (tmp_path / "top_fits.json").write_text('{"top/top001": {"length": "long"}, "x": {"length": "tuck"}}')  # (not one: left out)
     assert _raw(server, "GET", "/api/rig-test/top-fits") == (200, {"saved": {}, "canSave": True})
+
+
+def test_an_off_shoulder_band_lies_with_the_torso_while_the_arms_hang():
+    """top017's band and the line under it run on from sleeve to sleeve in 뒷짐, as drawn: both arms' parts laid alike,
+    with the torso. An arm raised (베이직) carries its own."""
+    out = subprocess.run(["node", "pose_rig_lab/outline_poses.js", str(ROOT / "catalog/rig_test/index.html"), "top/top017"],
+                         cwd=ROOT / "tools", capture_output=True, text=True, timeout=120)
+    poses = json.loads(out.stdout)["poses"]
+
+    def laid(pose, sd):  # the band's drawing -> the page
+        part = poses[pose]["drawn"].split(f'data-v2="upper{sd}">', 1)[1]
+        nums = lambda t: np.array([float(v) for v in t.split()]).reshape(3, 2).T  # noqa: E731
+        bone = nums(re.search(r'<g transform="matrix\(([^)]*)\)"', part)[1])
+        band = nums(re.search(r'<path transform="matrix\(([^)]*)\)"[^>]*data-band', part)[1])
+        return bone @ np.vstack([band, [0, 0, 1]]) @ [100, 160, 1]
+
+    assert np.abs(laid("뒷짐", "L") - laid("뒷짐", "R")).max() < 0.01
+    assert np.abs(laid("베이직", "L") - laid("베이직", "R")).max() > 5

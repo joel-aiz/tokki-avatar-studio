@@ -594,7 +594,7 @@ function rigSvg(st) {
   let s = "";
   // a parts v2 outfit in place of the sample's shirt: all its pieces on a bone where the first shirt part of that
   // bone is drawn (once per pass: the body, the front copy)
-  const v2 = capsTurned(outfitV2(), W), done = new Set(), legs = bottomV2();
+  const v2 = bandLaid(capsTurned(outfitV2(), W), W), done = new Set(), legs = bottomV2();
   // a parts v2 bottom in place of the sample's trousers, over the body's skin legs (parts_v2_legs.py): each leg bone's
   // pieces where its trousers part is drawn, the pelvis's after the last of them (over both thighs: their tops are
   // carried up under it, so a thigh turning shows no corner at the hip)
@@ -829,6 +829,7 @@ function rigSvg(st) {
   // each arm bone's patterns' caps past the elbow's cut kept on the sleeve: its base pieces and the elbow's round, in
   // the bone's own space (v2Placed)
   if (v2) for (const b of ["upperL", "upperR", "foreL", "foreR"]) {
+    if (v2["band:" + b]) s += `<defs><clipPath id="v2-band-${b}">${v2["base:" + b]}</clipPath></defs>`;
     const sd = b[b.length - 1], into = inv(W[b]), round = elbowFillet(W, v2["elbow" + sd]).fill;
     const base = (v2["base:" + b] || ""), el = v2["elbow" + sd];
     if (!base || !el) continue;
@@ -1872,6 +1873,7 @@ const FOLD_BEND = [90, 115];  // degrees the elbow is bent: a patterned sleeve's
 const SEAM_ARM = 50;  // degrees: a raglan's seam stays this far off the arm's line at least (seamed)
 const SLEEVE_OFF_ARM = 2;  // degrees: a sleeve drawn further off the arm's line has its shoulder drawn on the joints' line too
 const FLARE_UP = 8, FLARE_IN = 4.6;  // px up the armhole's line and in from it the shoulder's cloth runs on over the arm
+const BAND_ARM = [3, 9];  // degrees an arm is turned from as drawn: an off-shoulder band lies with the torso up to the first, with the arm from the second
 const HEM_DOWN = 2, HEM_ARM = [20, 80];  // px a very short sleeve's hem runs on down an arm raised, over these degrees out from the body
 function v2Placed(item, warp = null) {
   const W = worlds(down, true), out = {};
@@ -1976,7 +1978,8 @@ function v2Placed(item, warp = null) {
     }
     const paint = ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("");
     const key = p.frontLine ? "line:" + p.bone : p.bone;  // a forearm's outline: drawn only when it comes in front
-    const path = `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}${p.seam ? ` data-seam="1"` : ""}/>`;
+    const path = `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}${p.seam ? ` data-seam="1"` : ""}${p.band ? ` data-band="1"` : ""}/>`;
+    if (p.band) out["band:" + p.bone] = [m, inv(W.torso)];  // (the drawing -> the arm's bone, the torso's)
     // a pattern's cap past the elbow's cut kept on the sleeve (its base and the elbow's round, v2-cap-<bone>): laid as
     // the other half is, it stood out past the base round a bent elbow (top005's stripes)
     out[key] = (out[key] || "") + (p.capPast ? `<g clip-path="url(#v2-cap-${p.bone})">${path}</g>` : path);
@@ -2292,6 +2295,23 @@ function foldOf(W, el, b) {
 // a patterned sleeve's halves met across the elbow in one line (the converter's caps mark them: capPast): each shows the
 // other's paint, turned with it, from that line on (clip v2-cap-<bone>, rigSvg). The caps laid straight on broke in ragged
 // pieces round a bent elbow (top020's stripes)
+// an off-shoulder band's part on each arm (convert: band, top017): with the torso while the arm hangs about as drawn, the
+// band and the line under it one straight run from sleeve to sleeve, and over with the arm as it is raised (BAND_ARM)
+function bandLaid(v2, W) {
+  if (!v2 || !v2["band:upperL"]) return v2;
+  const out = { ...v2 };
+  for (const b of ["upperL", "upperR"]) {
+    const [mine, body] = v2["band:" + b], arm = mul(W[b], mine), torso = mul(W.torso, body), r = mul(inv(torso), arm);
+    const deg = Math.abs(Math.atan2(r[1], r[0]) * 180 / Math.PI), t = Math.min(1, Math.max(0, (deg - BAND_ARM[0]) / (BAND_ARM[1] - BAND_ARM[0]))), e = t * t * (3 - 2 * t);
+    const m = mul(inv(W[b]), torso.map((v, k) => v * (1 - e) + arm[k] * e)).map(f6).join(" ");
+    // (the line under it kept on the sleeve: past the sleeve's edge it stood on the backdrop)
+    out[b] = v2[b].replace(/transform="matrix\([^)]*\)"([^>]*data-band)/g, `transform="matrix(${m})"$1`)
+      .replace(/<path[^>]*fill-opacity[^>]*data-band[^>]*\/>/g, (line) => `<g clip-path="url(#v2-band-${b})">${line}</g>`);
+    // (the skin shoulder ends by the joint: over the band lying lower than the arm would carry it, the arm's skin up to it)
+    if (e < 1) out["skinFrom:" + b[5]] = SKIN_UPPER[b[5]].shoulder;
+  }
+  return out;
+}
 function capsTurned(v2, W) {
   if (!v2) return v2;
   const out = { ...v2 }, CAP = /<g clip-path="url\(#v2-cap-\w+\)">.*?<\/g>/g, bones = ["upperL", "upperR", "foreL", "foreR"];

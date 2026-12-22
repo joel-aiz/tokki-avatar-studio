@@ -316,6 +316,24 @@ def test_sleeves_partly_under_the_body_are_measured_alike_and_carry_no_broken_li
             assert len(p["d"]) < 700, len(p["d"])  # (filled, its curves went to hundreds of short straight lines)
 
 
+def test_an_off_shoulder_bands_top_is_one_straight_line_on_the_arms(made):
+    """top017's band runs straight from sleeve to sleeve, off the shoulders: its part on each arm has nothing over the
+    drawn line (the round shoulder other shirts are given stood over it in a lump) and no teeth at its inner end."""
+    t = made("top/top017")
+    top = lambda x: 150.996 + (149.038 - 150.996) * (x - 80.904) / (117.955 - 80.904)  # noqa: E731  (as drawn)
+    for sd, inner in (("L", 92.6), ("R", 107.3)):
+        ups = [p for p in t["pieces"] if p["bone"] == "upper" + sd]
+        assert sorted(p["fill"] for p in ups if p.get("band")) == ["#87BFFF", "black"]  # (the band and the line under it)
+        up = union([p for p in ups if p["fill"] != "black"])
+        over = splitting._polygon([(60, 100), (140, 100), (140, top(140) - 0.05), (60, top(60) - 0.05)])
+        assert abs(pv.op(up, over, pathops.PathOp.INTERSECTION).area) < 0.01, sd
+        ends = []
+        for y in np.arange(top(inner) + 1.2, 160, 0.5):
+            row = pv.op(up, splitting._polygon([(0, y - 0.15), (200, y - 0.15), (200, y + 0.15), (0, y + 0.15)]), pathops.PathOp.INTERSECTION).bounds
+            ends.append(row[2] if sd == "L" else -row[0])
+        assert np.diff(ends).max() < 0.05 and np.diff(ends, 2).max() < 0.1, (sd, ends)  # (in one straight run, no tooth)
+
+
 def test_a_bent_elbows_round_takes_the_colour_drawn_over_the_whole_sleeve(made):
     """The page rounds a bent elbow's outside in the sleeve's paint by the elbow: a colour drawn over all of the sleeve
     there (top013's cream over pink, top021's grey over dark), not the base's under it (a crescent of it). A sleeve of
