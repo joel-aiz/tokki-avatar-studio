@@ -307,6 +307,8 @@ def test_the_worn_top_fits_the_bottom():
         assert r["t"] == "normal" and r["w"] == "" and abs(r["bottom"] - 183.4) < 0.3 and r["hip"] is worn.endswith("|"), (worn, r)
         assert (r["v"] == 165) is worn.startswith("top/top009"), (worn, r)
     assert c["short"] is None, c
+    # a long skirt's side goes out over a leg kicked past it, left as drawn while the legs are inside
+    assert c["cover"]["rest"] and not c["cover"]["same"] and 4 < c["cover"]["more"] < 8, c["cover"]
     # 동작01's lifted leg goes under a skirt, the shoe over the leg, a long skirt's lifted less; over trousers as posed
     assert c["lift"] == {"014": [22.4, True, True], "005": [6, True, True], "002": [32.4, False, False]}, c["lift"]
     # a bottom's hips none picked: half, the top's hem fitted to that width; one with replaced pieces as now

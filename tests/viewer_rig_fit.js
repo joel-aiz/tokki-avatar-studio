@@ -68,6 +68,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         const st = ruled(clone(POSES['동작01'])), at = (e) => st.order.indexOf(e);
         r.lift[id.slice(-3)] = [+-(st.offsets.thighR[1] + st.offsets.calfR[1]).toFixed(1), at('Union_6') < at('Intersect_4'), at('Intersect_4') < at('Union_4')];
       } }
+    // a leg turned out past a skirt's side (bottom005 동작03): that side goes out over it to the hem; at rest as drawn
+    { set('outfitV2Bottom', 'bottom/bottom005');
+      const over = (pose) => { const L = bottomV2(), W = worlds(ruled(clone(POSES[pose])), true), m = skirtOver(W, L.bottom, L.skin);
+        const xs = cutRings(m, -1e9, 1e9).flatMap((p) => p.rings.flat()).map((q) => q[0]);
+        return [m === L.bottom.pelvis, Math.max(...cutRings(L.bottom.skirtRaw, -1e9, 1e9).flatMap((p) => p.rings.flat()).map((q) => q[0])), Math.max(...xs)]; };
+      const [same, drawn, wide] = over('동작03'); r.cover = { rest: over('베이직')[0], same, more: +(wide - drawn).toFixed(1) }; }
     // a top no longer than that is left as drawn
     set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
     // a drawn side line (top016's) over an arm hanging down only: the shapes its clip is made of, the arms out and down

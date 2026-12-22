@@ -766,7 +766,7 @@ function rigSvg(st) {
       }
       if (b === "calf" + sd && !done.has("skinCalf" + sd)) { done.add("skinCalf" + sd); out += legLayer(legs.skin, b, false, hem); }
       if (b !== "pelvis") out += legLayer(legs.bottom, b, true);
-      if (id === lastPants) out += legs.bottom.pelvisRaw ? `<g data-v2="pelvis">${v2Pelvis(W, legs.bottom)}</g>` : legLayer(legs.bottom, "pelvis", true);
+      if (id === lastPants) out += legs.bottom.pelvisRaw ? `<g data-v2="pelvis">${v2Pelvis(W, legs.bottom)}</g>` : legLayer(legs.bottom.skirt ? { ...legs.bottom, pelvis: skirtOver(W, legs.bottom, legs.skin) } : legs.bottom, "pelvis", true);
       return out;
     }
     if (v2 && SAMPLE_SHIRT.includes(id)) {
@@ -1799,6 +1799,38 @@ function v2BareLeg(W, L, sd) {
       paths.set(attrs, (paths.get(attrs) || "") + rings.map((r) => "M" + r.map((q) => f(q, calf)).join("L") + "Z").join(""));
   return [...paths].map(([attrs, d]) => `<path${attrs} d="${d}"/>`).join("");
 }
+// a skirt (one piece on the pelvis) whose side a leg turned out passes: that side goes out along the leg's own line, down
+// to the hem, eased in where the two lines meet (SKIRT_EASE); the legs inside it, as drawn. -> its markup on the pelvis
+const SKIRT_OVER = 0.4, SKIRT_EASE = 1.5, SKIRT_SMOOTH = 4;  // px: past the leg, how near the leg starts it, rows averaged each way
+function skirtOver(W, L, skin) {
+  if (!skin["raw:thighL"]) return L.pelvis;
+  const cx = RIG.pivots.torso[0], y0 = L.skirtTop, n = Math.floor(L.skirtHem - 2 - y0) + 1, into = inv(mul(W.pelvis, L["rest:pelvis"]));
+  // each side's reach from the middle at every px of height down to over the hem's round corners
+  const reach = (points, s) => { const out = Array(n).fill(0);
+    for (const q of points) { const i = Math.round(q[1] - y0); if (i >= 0 && i < n) out[i] = Math.max(out[i], s * (q[0] - cx)); }
+    return out; };
+  L.skirtPoints ||= cutRings(L.skirtRaw, -1e9, PELVIS_STEP).flatMap(({ rings }) => rings.flat());
+  const grow = {};
+  for (const [sd, s] of [["L", -1], ["R", 1]]) {
+    if (liftOfAt(W, skin, sd) > KNEE_LIFT) continue;  // (a lifted leg is behind the skirt: underSkirt)
+    const leg = [...v2BareLeg(W, skin, sd).matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => apply(into, [+m[1], +m[2]]));
+    const own = reach(L.skirtPoints, s), out = reach(leg, s).map((v, i) => { const d = v + SKIRT_OVER - own[i];
+      return d <= -SKIRT_EASE ? 0 : d >= SKIRT_EASE ? d : (d + SKIRT_EASE) ** 2 / (4 * SKIRT_EASE); });
+    if (!out.some((v) => v > 0)) continue;
+    const slope = out[n - 1] - out[n - 2], row = (i) => (i < 0 ? 0 : i < n ? out[i] : Math.max(0, out[n - 1] + slope * (i - n + 1)));
+    const even = Array.from({ length: n + 3 }, (_, i) => { let v = 0; for (let k = -SKIRT_SMOOTH; k <= SKIRT_SMOOTH; k++) v += row(i + k); return v / (2 * SKIRT_SMOOTH + 1); });
+    grow[sd] = { own, even };
+  }
+  if (!grow.L && !grow.R) return L.pelvis;
+  const at = (q) => {
+    const s = q[0] < cx ? -1 : 1, g = grow[s < 0 ? "L" : "R"], y = q[1] - y0;
+    if (!g || y <= 0) return q;
+    const i = Math.min(Math.floor(y), n + 1), v = g.even[i] + (g.even[i + 1] - g.even[i]) * Math.min(1, y - i);
+    return [q[0] + s * v * Math.min(1, s * (q[0] - cx) / (g.own[Math.min(i, n - 1)] || 1e9)), q[1]];
+  };
+  return `<g transform="matrix(${L["rest:pelvis"].map(f6).join(" ")})">` + cutRings(L.skirtRaw, -1e9, PELVIS_STEP).map(({ attrs, rings }) =>
+    `<path${attrs} d="${rings.map((r) => "M" + r.map((q) => at(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") + "</g>";
+}
 function v2HemClip(W, L, sd, hem) {
   const f = v2LegMove(W, L, sd), span = L["kneeSpan" + sd], y1 = f3(L["kneeY" + sd] + HEM_CLIP_DOWN);
   const x0 = f3(span[0] - HEM_CLIP_PAD), x1 = f3(span[1] + HEM_CLIP_PAD);  // (cutRings reads M L C Q Z only)
@@ -1985,6 +2017,8 @@ const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "bas
 // a bottom (or the body's skin legs) as parts v2 (parts_v2_legs.py): written in the rest's coordinates, each piece
 // laid on its bone as it is at the rest, and each knee's two edges in the thigh's and the calf's space (elbowFillet)
 const SAMPLE_PANTS = ["Union_4", "Union_3", "Union_5", "Union_7", "Union_6"];
+const lowestY = (d) => { let lo = -Infinity; const v = d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [];
+  for (let i = 1; i < v.length; i += 2) lo = Math.max(lo, +v[i]); return lo; };
 function legPlaced(item) {
   const W = worlds(down, true), out = {};
   // (the seam's halves apart: drawn only near the other leg; and each leg's outline grown a little, that clip)
@@ -2016,6 +2050,10 @@ function legPlaced(item) {
       out.pelvisBaseRaw = pel.filter((p) => p.base).map(raw).join("");
       out.pelvisPatRaw = pel.filter((p) => !p.base).map(raw).join("");
     }
+  }
+  if (item.skirt) {
+    out.skirtRaw = item.pieces.map((p) => `<path d="${p.d}"` + ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("") + "/>").join("");
+    out.skirtHem = Math.max(...item.pieces.map((p) => lowestY(p.d))); out.skirtTop = item.crotch - 4;
   }
   out.hem = item.hem || {};
   for (const [sd, k] of Object.entries(item.knees || {})) {
@@ -2134,8 +2172,6 @@ function warpFitD(d, f) {  // (not warpD: that one, the face's, reads H and V to
     return c + out.join(" ");
   });
 }
-const lowestY = (d) => { let lo = -Infinity; const v = d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [];
-  for (let i = 1; i < v.length; i += 2) lo = Math.max(lo, +v[i]); return lo; };
 // how far a top's side is from the middle at a height below the armpit (sign -1: left, 1: right), read off its body's outline
 function sideReach(top, y0, sign) {
   const cx = RIG.pivots.torso[0], pts = (d) => { const v = (d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
