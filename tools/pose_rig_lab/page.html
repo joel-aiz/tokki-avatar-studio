@@ -2996,16 +2996,15 @@ if (location.protocol !== "file:") {
   }).catch(() => {});
 }
 
-// 아바타 [편집 조합 | 샘플 의상] 상의 · 하의: 샘플 의상, the sample's shirt and trousers (상의 · 하의 shut); off, the top and bottom the studio's 편집
+// 아바타 [편집 조합 | 샘플 의상] 상의 · 하의: 샘플 의상, the sample's shirt and trousers; off, the top and bottom the studio's 편집
 // has on (the studio sends them: rig-test:avatar), each in its v2 conversion where there is one, the sample's where
-// not (said under the bar); 상의 · 하의 change it here alone, 편집 조합 puts 편집's back. Opened alone (no studio), off leaves
+// not (said under the bar); 상의 · 하의 change either here alone, its button pressed again puts it back. Opened alone (no studio), off leaves
 // them as they are. Kept in this browser (the picks are not).
 const SAMPLE_KEY = "studio.rig.sample";
 let editAvatar = null;  // {top, bottom, setup}: item ids, null for none or the inner wear
 function wearAvatar() {
   const on = sampleOn, notes = [];
   $("avatarTarget").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.target === "sample") === on)));
-  $("outfitV2").disabled = $("outfitV2Bottom").disabled = on;
   if (!on && !editAvatar) { $("avatarNote").hidden = true; return; }
   let top = "", bottom = "";
   if (!on) {

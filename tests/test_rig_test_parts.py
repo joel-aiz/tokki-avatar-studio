@@ -158,7 +158,8 @@ def test_the_page_plays_as_the_studios_rig_tab():
     wear = out["wear"]
     assert wear["alone"] == {"top": "", "bottom": "", "shut": False, "note": "", "on": False}, wear
     assert wear["edit"]["top"] == "top/top001" and wear["edit"]["bottom"] == "" and "bottom999" in wear["edit"]["note"], wear
-    assert wear["sample"] == {"top": "", "bottom": "", "shut": True, "note": "", "on": True}, wear
+    assert wear["sample"] == {"top": "", "bottom": "", "shut": False, "note": "", "on": True}, wear
+    assert wear["over"]["top"] == "top/top005" and wear["sampleBack"] == wear["sample"], wear  # (picked over the samples, 샘플 의상 puts them back)
     assert wear["back"] == wear["edit"], wear
     # 상의 · 하의 picked here: kept when the studio sends the same outfit again, 편집 조합 puts 편집's back
     assert wear["picked"]["top"] == "top/top005" and wear["picked"]["note"] == "" and wear["again"] == wear["picked"], wear
