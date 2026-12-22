@@ -61,6 +61,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       hipModes = {}; partOverrides = { [id]: { 0: { from: '', paths: [] } } }; replacePieces(id); partOverrides = over;  // (as parts_edit.js shows an edit not saved yet)
       r.hips.replaced = hipOf(id); replacePieces(id); r.hips.back = hipOf(id);
       hipModes = kept; set('topHemWidth', ''); }
+    // a knee lifted (동작01) under a skirt: its leg and shoe before the skirt, lifted by the skirt's length; trousers as posed
+    { r.lift = {};
+      for (const id of ['bottom/bottom014', 'bottom/bottom005', 'bottom/bottom002']) {
+        set('outfitV2Bottom', id);
+        const st = ruled(clone(POSES['동작01'])), at = (e) => st.order.indexOf(e);
+        r.lift[id.slice(-3)] = [+-(st.offsets.thighR[1] + st.offsets.calfR[1]).toFixed(1), at('Union_6') < at('Intersect_4'), at('Intersect_4') < at('Union_4')];
+      } }
     // a top no longer than that is left as drawn
     set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
     // a drawn side line (top016's) over an arm hanging down only: the shapes its clip is made of, the arms out and down

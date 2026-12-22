@@ -393,7 +393,26 @@ function ruled(st) {
   const angles = { ...st.angles };
   for (const r of [rules, own]) if (r)
     for (const [b, [lo, hi]] of Object.entries(r)) if (b in angles) angles[b] = (REST_ANG[b] || 0) + Math.max(lo, Math.min(hi, fromRest(b, angles[b])));
-  return { ...st, angles };
+  return own ? underSkirt({ ...st, angles }) : { ...st, angles };
+}
+// a knee lifted under a skirt (동작01): the calf and its shoe drawn under the skirt, not over it, and the leg lifted only
+// so far that its shoe shows below the hem: at least SKIRT_LIFT[0] (a long skirt), at most [1] (more, the knee came out
+// at the waist)
+const SOLE_Y = 235, SHOE_BELOW = 9, SKIRT_LIFT = [6, 23];  // px: the standing sole's height, how much of the shoe shows
+function underSkirt(st) {
+  const offsets = { ...st.offsets };
+  let order = st.order;
+  for (const sd of ["L", "R"]) {
+    const t = offsets["thigh" + sd], c = offsets["calf" + sd];
+    if (!t || !c || -c[1] <= KNEE_LIFT) continue;
+    const skirt = PARTS_V2.find((it) => it.id === $("outfitV2Bottom").value), hem = Math.max(...skirt.pieces.map((p) => lowestY(p.d)));
+    const most = Math.max(SKIRT_LIFT[0], Math.min(SKIRT_LIFT[1], SOLE_Y - SHOE_BELOW - hem)), up = -(t[1] + c[1]);
+    if (up > most) for (const b of ["thigh" + sd, "calf" + sd]) offsets[b] = offsets[b].map((v) => v * most / up);
+    const leg = order.filter((id) => BONE_OF[id] === "calf" + sd), rest = order.filter((id) => !leg.includes(id));
+    leg.sort((a, b) => SAMPLE_PANTS.includes(b) - SAMPLE_PANTS.includes(a));  // the shoe over the leg
+    order = rest.toSpliced(rest.indexOf(SAMPLE_PANTS[0]), 0, ...leg);
+  }
+  return { ...st, offsets, order };
 }
 // the designer's files (the rig's own poses, added below, have no original to overlay)
 const DESIGN_POSES = POSE_NAMES.slice();
