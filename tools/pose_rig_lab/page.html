@@ -696,6 +696,11 @@ function rigSvg(st) {
       `<feFlood flood-color="#000" flood-opacity="${BEHIND_LINE_ALPHA}"/><feComposite in2="ring" operator="in"/></filter></defs>` +
       (half ? `<g mask="url(#v2-behind-half-${n})">${line}</g>` : line);
   };
+  const flareOn = () => ["L", "R"].filter((sd) => v2["flare:" + sd]).map((sd) => {
+    const b = "upper" + sd, id = `v2-flare-${++clipCount}`;
+    const arm = (v2[b] ? "" : skinUpper(W, sd, v2["skinFrom:" + sd])) + (v2[b] || BODY_SKIN[b]).replace(/transform="matrix\(/g, `transform="matrix(${W[b].map(f6).join(" ")}) matrix(`);
+    return `<defs><clipPath id="${id}">${arm}</clipPath></defs><g clip-path="url(#${id})">${at("torso", v2["flare:" + sd])}</g>`;
+  }).join("");
   const liftOf = (L, sd) => liftOfAt(W, L, sd);
   // a lifted knee's top (the designer's 동작01 draws the calf round on top, over the thigh): the thigh's pieces carried
   // on the calf as they lie at rest above its knee, as far as the calf has slid up and at most KNEE_CAP of the knee's
@@ -803,7 +808,7 @@ function rigSvg(st) {
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
       }
       const anchored = v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "";  // (under the sleeve: v2Placed, SLEEVE_OFF_ARM)
-      return skin + `<g data-v2="${b}">${b === "torso" ? (behind ? `<g id="v2-body">${outlined(v2Torso(st, W, v2.torso))}</g>` : outlined(v2Torso(st, W, v2.torso))) : line + anchored + fill + half + behindLine(b)}</g>`;
+      return skin + `<g data-v2="${b}">${b === "torso" ? (behind ? `<g id="v2-body">${outlined(v2Torso(st, W, v2.torso) + flareOn())}</g>` : outlined(v2Torso(st, W, v2.torso) + flareOn())) : line + anchored + fill + half + behindLine(b)}</g>`;
     }
     // the skin forearm under a sleeve down past the elbow a little in from its edges (on them it showed as a hairline, top013)
     if (b && /^fore/.test(b) && id === SKIN_FORE[b[4]] && v2 && v2["skinTo:" + b[4]] && !(FM && FM[id])) {
@@ -1856,6 +1861,7 @@ const FOLD_PAST = 9;  // px past the elbow: the half over whole, its round too
 const FOLD_BEND = [90, 115];  // degrees the elbow is bent: a patterned sleeve's forearm over the upper arm meets it in the fold up to the first, and lies on it whole from the second (its outline shows there; rigSvg)
 const SEAM_ARM = 50;  // degrees: a raglan's seam stays this far off the arm's line at least (seamed)
 const SLEEVE_OFF_ARM = 2;  // degrees: a sleeve drawn further off the arm's line has its shoulder drawn on the joints' line too
+const FLARE_UP = 8, FLARE_IN = 4.6;  // px up the armhole's line and in from it the shoulder's cloth runs on over the arm
 function v2Placed(item, warp = null) {
   const W = worlds(down, true), out = {};
   // (the top fitted to the bottom: its torso's pieces warped, topWarp; a small one, a button, only moved with its middle:
@@ -1914,6 +1920,12 @@ function v2Placed(item, warp = null) {
   }
   // a raglan's seam (convert: seams), its armpit's and outer ends in the torso's space (rigSvg)
   for (const [side, s] of Object.entries(item.seams || {})) out["seam:" + side] = s;
+  // a side widening up to the shoulder (convert: flare): the cloth inside its armhole's line run on up, drawn where it
+  // lies on the arm (rigSvg flareOn). The shoulder as drawn alone ended in the middle of an arm raised (동작03)
+  for (const [side, { corner: c, below: b, paint }] of Object.entries(item.flare || {})) {
+    const way = side === "L" ? 1 : -1, k = FLARE_UP / (b[1] - c[1]), up = [c[0] + (c[0] - b[0]) * k, c[1] - FLARE_UP], x = c[0] + way * FLARE_IN;
+    out["flare:" + side] = `<path fill="${paint.fill}"${paint["data-color"] ? ` data-color="${paint["data-color"]}"` : ""} d="M${[b, c, up, [x, up[1]], [x, b[1]]].map((q) => q.map(f3).join(" ")).join("L")}Z"/>`;
+  }
   // each sleeve's base paint: the shoulder's pieces in it are laid again on the joints' line (anchor, below)
   const baseFill = {};
   for (const p of item.pieces) if (p.base) baseFill[p.bone] = p.fill;

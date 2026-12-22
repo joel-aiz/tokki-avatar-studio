@@ -657,7 +657,8 @@ TIP_THIN = 2.0    # canvas px: a torso piece this narrow (area / height) ...
 TIP_LONG = 3.0    # ... and this many times as long as it is wide, touching a sleeve, is a sleeve's stripe's tip
 TIP_NEAR = 0.5    # canvas px: touching a sleeve, this near its edge
 FLARE_TALL = 10.0  # canvas px: that part this tall and at the torso's very side is its side widening up to the shoulder: kept
-SHOULDER_LIFT, LIFT_FULL, LIFT_FROM = 1.5, 145.0, 156.0  # lab px: a widened shoulder up onto the rig's arm (its top ~2px over the drawing's), whole above LIFT_FULL, nothing under LIFT_FROM (the armpit)
+FLARE_BELOW = 4.0  # lab px under the shoulder's corner the armhole's way is read at
+SHOULDER_LIFT, LIFT_FULL, LIFT_FROM = 1.1, 145.0, 156.0  # lab px: a widened shoulder up onto the rig's arm (its top ~2px over the drawing's), whole above LIFT_FULL, nothing under LIFT_FROM (the armpit)
 SLIVER = 4.0      # canvas px: the torso's part past the side's line this narrow (area / height), no sleeve on it, stays
 BAND_TURN = 25.0   # degrees: a sleeve's stripe whose lines lie within this of square across the arm is carried on along them
 STRIPE_FULL = 0.9   # of a stripe's span by the strip its own paint: carried on straight between its edges
@@ -768,6 +769,20 @@ def shoulder_up(d):
         1.0, max(0.0, (LIFT_FROM - float(m[2])) / (LIFT_FROM - LIFT_FULL)))), d)
 
 
+def armhole_lines(piece):
+    """Each side's armhole by the shoulder: its outermost point near the top, the edge FLARE_BELOW under it, and the
+    cloth's paint (the page runs the cloth on up that line over the arm: rigSvg flareOn)."""
+    body, out = splitting._to_pathops(piece["d"], None, (0, 0)), {}
+    for sd, way in (("L", 1), ("R", -1)):
+        def edge(y):
+            xs = row_xs(body, y)
+            return float(xs.min() if sd == "L" else xs.max())
+        y = float(min(np.arange(body.bounds[1] + 0.3, body.bounds[1] + 6, 0.1), key=lambda y_: edge(y_) * way))
+        out[sd] = {"corner": [round(edge(y), 3), round(y, 3)], "below": [round(edge(y + FLARE_BELOW), 3), round(y + FLARE_BELOW, 3)],
+                   "paint": {k: piece[k] for k in ("fill", "data-color") if k in piece}}
+    return out
+
+
 def convert(cat, head_box, slot, item):
     _, rig, _, owned = catalog_rig.item_rig(cat, slot, item, head_box)
     arms = rig.geometry["arms"]
@@ -792,7 +807,7 @@ def convert(cat, head_box, slot, item):
         x_, t_ = row_x(shape, y_, sd), row_x(torso, y_, sd)
         return x_ is not None and t_ is not None and abs(x_ - t_) < 0.5
 
-    fills, flared = {}, False
+    fills, flared = {}, None
     # (the small pieces on the torso a cut leaning in stops short of: shoulder_cuts)
     big = max([abs(sh.area) for sh, _, region, _ in drawn if region not in (ARM_L, ARM_R)] or [0.0])
     keep = None
@@ -1236,7 +1251,7 @@ def convert(cat, head_box, slot, item):
                     # The torso's own side widening up to the shoulder (a vest's, top014, top029): the torso's, as drawn
                     sb, tb = sh.bounds, shape.bounds
                     if sb[3] - sb[1] > FLARE_TALL and (sb[0] - tb[0] < 0.1 if sd == "L" else tb[2] - sb[2] < 0.1):
-                        flared = True
+                        flared = paint
                         continue
                     shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
                     continue
@@ -1468,6 +1483,7 @@ def convert(cat, head_box, slot, item):
     pieces = [{**p, "d": lab_d(p["d"])} for p in pieces if not splitting._empty(p["d"])]
     if flared:
         pieces = [{**p, "d": shoulder_up(p["d"])} if p["bone"] == "torso" else p for p in pieces]
+        flare = armhole_lines(max((p for p in pieces if p["bone"] == "torso" and p["fill"] == flared["fill"]), key=lambda p: len(p["d"])))
     # the hem's side corners at rest (its widest row in the torso's lowest HEM_READ): where a bottom under it meets it
     body = pathops.Path()
     for p in pieces:
@@ -1491,6 +1507,7 @@ def convert(cat, head_box, slot, item):
             "sleeves": {side: {k: (round(float(v), 3) if not isinstance(v, (list, dict)) else v) for k, v in sl.items()}
                         for side, sl in sleeves.items()},
             **({"seams": seams} if seams else {}),
+            **({"flare": flare} if flared else {}),
             "pieces": pieces}
 
 

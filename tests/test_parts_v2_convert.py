@@ -255,7 +255,10 @@ def test_a_side_widening_up_to_the_shoulder_stays_and_reaches_the_arms_top(made,
                                         key=len), None, (0, 0))
     wide = lambda y: np.ptp(pv.row_xs(body, y))
     assert wide(145.0) > wide(158.0) + 1.5, (wide(145.0), wide(158.0))
-    assert 140.8 < body.bounds[1] < 141.4, body.bounds
+    assert 141.2 < body.bounds[1] < 141.8, body.bounds
+    for sd, way in (("L", -1), ("R", 1)):  # (the armhole's line leaning out going up: the page runs the cloth on along it)
+        f = made(item)["flare"][sd]
+        assert f["corner"][1] < f["below"][1] and (f["corner"][0] - f["below"][0]) * way > 0 and f["paint"]["fill"] == "#77D75F", f
 
 
 @pytest.mark.parametrize("item", TOPS)
