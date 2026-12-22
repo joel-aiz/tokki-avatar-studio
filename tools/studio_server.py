@@ -78,9 +78,9 @@ API (JSON)
                               a skirt not in it takes the page's default
   PUT  /api/rig-test/item-rules {"item": "bottom/<id>", "rules": {bone: [lo, hi]} | null} -> written there (null: back to
                               the default), all of them back; the app: 404, another site's page: 403
-  GET  /api/rig-test/top-fits {"saved": {"top/<id>": {"tuck"?: true, "width"?: true}}, "canSave": bool}: each top's own fit
-                              to the bottom worn (넣어 입기 · 밑단 폭, tools/pose_rig_lab/top_fits.json); a top not in it: as drawn
-  PUT  /api/rig-test/top-fits {"item": "top/<id>", "fit": {"tuck"?: bool, "width"?: bool}} -> written there (none true:
+  GET  /api/rig-test/top-fits {"saved": {"top/<id>": {"length"?: "normal" | "tuck", "width"?: "bottom"}}, "canSave": bool}:
+                              each top's own 길이 · 밑단 폭 (tools/pose_rig_lab/top_fits.json); a top not in it: as drawn
+  PUT  /api/rig-test/top-fits {"item": "top/<id>", "fit": as above ("": as drawn)} -> written there (none:
                               back to as drawn), all of them back; the app: 404, another site's page: 403
   GET  /api/rig/reflect       {"engine": {"checked", "changed": [file]}, "rigTest": {"stale": [file]}}: the 리깅 tab's 반영:
                               the sources the engine's references were made from that changed since (engine/fixtures/
@@ -4479,38 +4479,38 @@ def save_hip_width(body):
     return saved
 
 
-# the 리깅 테스트's 입은 옷 맞춤 of each top: tucked into the bottom's waist (tuck) and its hem as wide as the bottom (width),
-# as the page saves them (the top's own, as the hips are the bottom's: top009 is longer than the crotch)
+# the 리깅 테스트's 의상 조정 of each top: its length (normal: a long one to most tops' hem; tuck: into the bottom's waist) and
+# its hem's width (bottom: as wide as the bottom), as the page saves them (the top's own, as the hips are the bottom's)
 TOP_FITS = ROOT / "tools" / "pose_rig_lab" / "top_fits.json"  # (the app only reads it, as HIP_WIDTHS)
-TOP_FIT_KEYS = ("tuck", "width")
+TOP_FIT_MODES = {"length": ("normal", "tuck"), "width": ("bottom",)}  # ("" or none: as drawn, not written)
 TOP_ITEM = re.compile(r"top/[A-Za-z0-9_]{1,40}")
 top_fits_lock = threading.Lock()
 
 
 def top_fits():
-    """GET /api/rig-test/top-fits: {top: {key: true}} as saved ({} when there is no file or it is not one)."""
+    """GET /api/rig-test/top-fits: {top: {"length", "width"}} as saved ({} when there is no file or it is not one)."""
     try:
         saved = json.loads(TOP_FITS.read_text())
     except (OSError, ValueError):
         return {}
     out = {}
     for item, fit in (saved.items() if isinstance(saved, dict) else ()):
-        one = {k: True for k in TOP_FIT_KEYS if isinstance(fit, dict) and fit.get(k) is True}
+        one = {k: fit[k] for k, modes in TOP_FIT_MODES.items() if isinstance(fit, dict) and fit.get(k) in modes}
         if TOP_ITEM.fullmatch(item) and one:
             out[item] = one
     return out
 
 
 def save_top_fit(body):
-    """PUT /api/rig-test/top-fits {"item", "fit"}: a top's own fit (none true: back to as drawn) -> all of them."""
+    """PUT /api/rig-test/top-fits {"item", "fit"}: a top's own fit (none: back to as drawn) -> all of them."""
     item, fit = (body.get("item"), body.get("fit")) if isinstance(body, dict) else (None, None)
     if not isinstance(item, str) or not TOP_ITEM.fullmatch(item):
         raise ValueError('item: "top/<아이템>"')
     if fit is None:
         fit = {}
-    if not isinstance(fit, dict) or not set(fit) <= set(TOP_FIT_KEYS) or any(not isinstance(v, bool) for v in fit.values()):
-        raise ValueError('fit: {"tuck": true|false, "width": true|false}')
-    one = {k: True for k in TOP_FIT_KEYS if fit.get(k)}
+    if not isinstance(fit, dict) or any(k not in TOP_FIT_MODES or v not in ("", *TOP_FIT_MODES[k]) for k, v in fit.items()):
+        raise ValueError('fit: {"length": "" | "normal" | "tuck", "width": "" | "bottom"}')
+    one = {k: fit[k] for k in TOP_FIT_MODES if fit.get(k)}
     with top_fits_lock:
         saved = top_fits()
         if one:

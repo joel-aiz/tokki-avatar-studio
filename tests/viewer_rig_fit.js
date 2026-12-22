@@ -1,6 +1,6 @@
 // The 리깅 테스트's 의상 맞춤 (once 입은 옷): no outfit pickers (the studio's 편집 picks, 샘플 의상 at the top), what is worn said, and the
 // top fitted to the bottom: 밑단 폭 (the hem's sides as wide as the bottom where they meet) and 넣어 입기 (the top below
-// the armpit shortened to the waist), each top's own (top009 saved tucked): over the sample's trousers too, on their
+// the armpit shortened to the waist), each top's own (top009 and top015 saved 보통 상의 길이): over the sample's trousers too, on their
 // waist. Each combination's torso box and the note under the options.
 // usage: node tests/viewer_rig_fit.js <page url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
@@ -22,11 +22,11 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   out.pickers = await p.evaluate(() => ['outfitV2', 'outfitV2Bottom'].map((id) => document.getElementById(id).getBoundingClientRect().width));
   out.combos = await p.evaluate(() => {
     const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); };
-    const tick = (id, on) => { const e = document.getElementById(id); e.checked = on; e.dispatchEvent(new Event('input')); };
+    const val = (id) => document.getElementById(id).value;
     set('outfitV2', 'top/top005'); set('outfitV2Bottom', 'bottom/bottom002');
     const r = { worn: document.getElementById('wornNow').textContent };
     for (const [w, t] of [[false, false], [true, false], [false, true], [true, true]]) {
-      tick('fitHemWidth', w); tick('fitTuck', t);
+      set('topHemWidth', w ? 'bottom' : ''); set('topLength', t ? 'tuck' : '');
       const bb = document.querySelector('#rig [data-v2="torso"]').getBBox();
       r[(w ? 'W' : '-') + (t ? 'T' : '-')] = { note: document.getElementById('fitNote').textContent, w: +bb.width.toFixed(1), h: +bb.height.toFixed(1),
         bottom: +(bb.y + bb.height).toFixed(1) };
@@ -35,18 +35,26 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     r.waist = PARTS_V2.find((it) => it.id === 'bottom/bottom002').pelvisRows[0][0];
     // another top: its own fit (none), and top005's again when it is picked back
     set('outfitV2', 'top/top001');
-    r.other = { w: document.getElementById('fitHemWidth').checked, t: document.getElementById('fitTuck').checked, note: document.getElementById('fitNote').textContent };
+    r.other = { w: val('topHemWidth'), t: val('topLength'), note: document.getElementById('fitNote').textContent };
     set('outfitV2', 'top/top005');
-    r.back = { w: document.getElementById('fitHemWidth').checked, t: document.getElementById('fitTuck').checked };
+    r.back = { w: val('topHemWidth'), t: val('topLength') };
     // over the sample's trousers (모아보기's tops): tucked into their waist
-    tick('fitHemWidth', false);
+    set('topHemWidth', '');
     set('outfitV2Bottom', '');
     const sb = document.querySelector('#rig [data-v2="torso"]').getBBox();
     r.sample = { note: document.getElementById('fitNote').textContent, bottom: +(sb.y + sb.height).toFixed(1), waist: samplePelvis().rows[0][0] };
-    // top009: saved tucked (tools/pose_rig_lab/top_fits.json)
-    set('outfitV2', 'top/top009');
-    r.saved = { t: document.getElementById('fitTuck').checked, w: document.getElementById('fitHemWidth').checked };
-    set('outfitV2', ''); r.noTop = { note: document.getElementById('fitNote').textContent, off: document.getElementById('fitTuck').disabled };
+    // top009, top015: saved shortened to most tops' length (tools/pose_rig_lab/top_fits.json), top009 from under its V;
+    // worn with no input event, as the studio's 편집 does; under a skirt (no waist) as well
+    r.saved = {};
+    for (const id of ['top/top009', 'top/top015']) for (const b of ['', 'bottom/bottom014']) {
+      document.getElementById('outfitV2').value = id; document.getElementById('outfitV2Bottom').value = b; wornText(); draw();
+      const bb = document.querySelector('#rig [data-v2="torso"]').getBBox(), w = topWarp();
+      r.saved[id + '|' + b] = { t: val('topLength'), w: val('topHemWidth'), bottom: +(bb.y + bb.height).toFixed(1), v: w.at([100, 165])[1], hip: document.getElementById('hipMode').disabled };
+    }
+    // a top no longer than that is left as drawn
+    set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
+    r.groups = [...document.querySelectorAll('section[data-pane="outfit"] .fit-of, section[data-pane="outfit"] label.fit')].map((e) => e.firstChild.textContent.trim());
+    set('outfitV2', ''); r.noTop = { note: document.getElementById('fitNote').textContent, off: document.getElementById('topLength').disabled };
     return r;
   });
   // 보기 옵션: the three checkboxes in a list opened by the button beside 크게 보기 (none left in 뼈대)

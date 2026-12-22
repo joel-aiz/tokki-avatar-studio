@@ -138,6 +138,11 @@
   label.s { display: grid; grid-template-columns: 70px 1fr 48px; align-items: center; gap: 6px; font-size: 13px; }
   label.s output { text-align: right; font-variant-numeric: tabular-nums; color: #555; }
   label.c { display: block; font-size: 13px; margin: 3px 0; }
+  /* 의상 조정: the top's and the bottom's choices, a dropdown each, their names in one column */
+  .fit-of { margin: 14px 0 4px; font-size: 13px; }
+  .fit-of .saved { color: #888; font-size: 12px; font-weight: 400; margin-left: 6px; }
+  label.c.fit { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; }
+  label.c.fit select { width: 100%; margin: 0; }
   table.gaps { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
   table.gaps td, table.gaps th { padding: 2px 6px; text-align: right; border-bottom: 1px solid #eee; }
   table.gaps th:first-child, table.gaps td:first-child { text-align: left; }
@@ -259,17 +264,19 @@
       <section data-pane="outfit" hidden><h3>의상 조정</h3>
         <p class="note" id="wornNow" style="margin:0 0 8px"></p>
         <select id="outfitV2" hidden></select><select id="outfitV2Bottom" hidden></select>
-        <label class="c">상의 색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
+        <h4 class="fit-of">상의 <span class="saved" id="fitSaved"></span></h4>
+        <label class="c fit">색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
           <option value="#E0483E">빨강</option><option value="#3E9E5A">초록</option><option value="#F2C230">노랑</option>
           <option value="#2E2E2E">검정</option></select></label>
-        <label class="c">엉덩이 폭 <select id="hipMode"><option value="">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
-          <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select>
-          <span id="hipSaved" style="color:#888;font-size:12px"></span></label>
-        <div id="skirtRules" hidden></div>
-        <label class="c" title="상의 밑단이 하의와 만나는 높이에서, 밑단 양옆을 그 높이의 하의 폭에 맞춥니다(겨드랑이 아래부터 서서히)"><input id="fitHemWidth" type="checkbox"> 상의 밑단 폭을 하의에 맞춤</label>
-        <label class="c" title="상의 밑단이 하의 허리선에 닿게 겨드랑이 아래를 줄이거나 늘립니다(바지에 넣어 입은 것처럼 허리에서 끝남)"><input id="fitTuck" type="checkbox"> 상의 길이를 하의 허리에 맞춤 (넣어 입기)</label>
-        <span id="fitSaved" style="color:#888;font-size:12px"></span>
-        <p class="note" id="fitNote" style="margin:4px 0 0"></p></section>
+        <label class="c fit" title="1: 보통 상의보다 긴 옷(재킷, 긴 티)의 밑단을 보통 상의 길이로 올립니다. 2: 밑단이 하의 허리선에서 끝납니다(넣어 입은 것처럼)">길이 <select id="topLength"><option value="">지금</option>
+          <option value="normal">1 보통 상의 길이로 줄임</option><option value="tuck">2 하의 허리까지 (넣어 입기)</option></select></label>
+        <label class="c fit" title="밑단이 하의와 만나는 높이에서, 밑단 양옆을 그 높이의 하의 폭에 맞춥니다(겨드랑이 아래부터 서서히)">밑단 폭 <select id="topHemWidth"><option value="">지금</option>
+          <option value="bottom">1 하의 폭에 맞춤</option></select></label>
+        <p class="note" id="fitNote" style="margin:4px 0 0"></p>
+        <h4 class="fit-of">하의 <span class="saved" id="hipSaved"></span></h4>
+        <label class="c fit">엉덩이 폭 <select id="hipMode"><option value="">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
+          <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select></label>
+        <div id="skirtRules" hidden></div></section>
       <section data-pane="parts" id="paneParts" hidden></section>
       <section data-pane="reflect" hidden><h3>업데이트 필요</h3><div id="reflectPane"></div></section>
       <section data-pane="gaps" hidden><h3>동작별 관절 어긋남 (오프셋 크기, px)</h3><div id="gaps"></div></section>
@@ -1895,21 +1902,39 @@ let hipModes = { ...(HIP_WIDTHS || {}) }, hipSaving = false;
 // 입은 옷's top fitted to the bottom, each top's own choice (tools/pose_rig_lab/top_fits.json, built in; the studio's
 // /api/rig-test/top-fits reads and writes it, as the hips): 밑단 폭 — the hem's sides, where they meet the bottom, as
 // wide as the bottom there (from the armpit down, eased); 넣어 입기 — the top below the armpit shortened or lengthened
-// so its lowest point lies on the bottom's waist (TUCK_OVER over it: the top is drawn over the bottom, no gap shows).
+// so its lowest point lies on the bottom's waist (TUCK_OVER over it: the top is drawn over the bottom, no gap shows);
+// 보통 상의 길이 — a longer top (top009, top015: past the crotch) shortened to most tops' hem (TOP_LENGTH), from under its
+// neckline's V down (neckEnd), a shorter one as drawn: tucked, a jacket was a bolero and skin showed at its waist (동작05).
+// {length: "normal" | "tuck", width: "bottom"}
 // Only the torso's pieces are warped (in the rest's coordinates, as they are drawn); the arms are as they are. Worn
 // over the sample's trousers (모아보기's tops) too, on their pelvis (samplePelvis): a top longer than the crotch
 // (top009) over them stood wider than the legs and they came out from under it (2026-12-21, docs/parts-v2.md)
 // (once one choice for all the tops, kept in the browser: the fit is the top's, as the hips are the bottom's)
 const TOP_FITS = {
  "top/top009": {
-  "tuck": true
+  "length": "normal"
+ },
+ "top/top015": {
+  "length": "normal"
  }
 }
 ;
 const TUCK_OVER = 1.0;  // lab: the tucked hem this far below the waist's top
 const FIT_RIGID = 2.0;  // lab: a torso piece no wider and no taller than this (a button) keeps its shape in the fit, moved only
 let topFits = { ...(TOP_FITS || {}) }, topFitSaving = false;
-const fitOf = (id) => ({ width: false, tuck: false, ...((id && topFits[id]) || {}) });
+const fitOf = (id) => ({ length: "", width: "", ...((id && topFits[id]) || {}) });
+const TOP_LENGTH = 183.43;  // lab: the tops' median hem (top001's)
+// where a top may start to shorten: under what comes down from its neck in its middle (top009's V), or the armpit
+function neckEnd(top, y0) {
+  const cx = RIG.pivots.torso[0];
+  const box = (d) => { const v = (d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number), xs = v.filter((_, i) => i % 2 === 0), ys = v.filter((_, i) => i % 2);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  const all = top.pieces.filter((p) => p.bone === "torso").map((p) => box(p.d));
+  const wide = Math.max(...all.map((b) => b.x1 - b.x0)), high = Math.min(...all.map((b) => b.y0));
+  // (narrow, from the neck, ended well over the hem: not a shirt under the top or a zip down to it)
+  const necks = all.filter((b) => b.x0 < cx && b.x1 > cx && b.x1 - b.x0 < wide * 0.6 && b.y0 < high + 3 && b.y1 < TOP_LENGTH - 10);
+  return Math.max(y0, ...necks.map((b) => b.y1));
+}
 // the sample's trousers' pelvis ({rows, crotch}, as a v2 bottom's pelvisRows: [y, left x, right x] every 0.5 lab down
 // from its top to the crotch), read off its drawn piece at rest
 let samplePelvisMemo;
@@ -1959,27 +1984,49 @@ function warpFitD(d, f) {  // (not warpD: that one, the face's, reads H and V to
 }
 const lowestY = (d) => { let lo = -Infinity; const v = d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [];
   for (let i = 1; i < v.length; i += 2) lo = Math.max(lo, +v[i]); return lo; };
+// how far a top's side is from the middle at a height below the armpit (sign -1: left, 1: right), read off its body's outline
+function sideReach(top, y0, sign) {
+  const cx = RIG.pivots.torso[0], pts = (d) => { const v = (d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
+    return v.flatMap((x, i) => (i % 2 ? [] : [[(x - cx) * sign, v[i + 1]]])); };
+  const all = top.pieces.filter((p) => p.bone === "torso").map((p) => pts(p.d));
+  const wide = (p) => Math.max(...p.map((q) => q[0])), body = all.reduce((a, b) => (wide(b) > wide(a) ? b : a));
+  const side = body.filter(([x, y]) => x > wide(body) * 0.6 && y > y0 - 3).sort((a, b) => a[1] - b[1]);
+  return (y) => {
+    const i = side.findIndex((q) => q[1] >= y);
+    if (i <= 0) return (side[i] || side[side.length - 1])[0];
+    const a = side[i - 1], b = side[i];
+    return b[1] > a[1] ? a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) : b[0];
+  };
+}
 // the warp for the top and bottom worn ({at: point -> point, hem: the hem's side corner as fitted, key}), or null
 function topWarp() {
   const tid = $("outfitV2") && $("outfitV2").value, bid = $("outfitV2Bottom") && $("outfitV2Bottom").value;
   const topFit = fitOf(tid);
-  if (!topFit.width && !topFit.tuck) return null;
+  if (!topFit.width && !topFit.length) return null;
   const top = tid && (PARTS_V2 || []).find((it) => it.id === tid), bot = bid && (PARTS_V2 || []).find((it) => it.id === bid);
-  const pelvis = bid ? bot && { rows: bot.pelvisRows, crotch: bot.crotch } : samplePelvis(), rows = pelvis && pelvis.rows;
-  if (!top || !rows || !rows.length || !top.joints) return null;
-  const cx = RIG.pivots.torso[0], waist = rows[0][0];
+  const pelvis = bid ? bot && { rows: bot.pelvisRows, crotch: bot.crotch } : samplePelvis();
+  const rows = (pelvis && pelvis.rows) || [];  // (none under a skirt: only the length that needs no waist)
+  if (!top || !top.joints) return null;
+  const cx = RIG.pivots.torso[0], waist = rows.length ? rows[0][0] : null;
   const y0 = Math.max(top.joints.L.shoulder[1], top.joints.R.shoulder[1]);  // the armpit: above it, the top as drawn
-  let k = 1;
-  if (topFit.tuck) {
-    const low = Math.max(...top.pieces.filter((p) => p.bone === "torso").map((p) => lowestY(p.d)));
-    if (low > y0 + 1 && waist + TUCK_OVER > y0 + 1) k = (waist + TUCK_OVER - y0) / (low - y0);
-  }
-  const yAt = (y) => (y <= y0 ? y : y0 + (y - y0) * k);
+  const tuck = topFit.length === "tuck" && waist !== null;
+  let k = 1, from = y0;  // (below from, the length k times as drawn)
+  const low = Math.max(...top.pieces.filter((p) => p.bone === "torso").map((p) => lowestY(p.d)));
+  if (tuck && low > y0 + 1 && waist + TUCK_OVER > y0 + 1) k = (waist + TUCK_OVER - y0) / (low - y0);
+  if (topFit.length === "normal" && low > TOP_LENGTH + 0.5) { from = neckEnd(top, y0); k = (TOP_LENGTH - from) / (low - from); }
+  const yAt = (y) => (y <= from ? y : from + (y - from) * k);
+  // shortened from under the neck only, the sides would bend there: they run as if shortened evenly from the armpit
+  const even = from > y0 ? (TOP_LENGTH - y0) / (low - y0) : 0, reach = even ? { L: sideReach(top, y0, -1), R: sideReach(top, y0, 1) } : null;
+  const xAt = (x, y) => {
+    if (!reach || y <= y0) return x;
+    const w = x < cx ? reach.L : reach.R;
+    return cx + (x - cx) * w(y0 + (yAt(y) - y0) / even) / w(y);
+  };
   const hem0 = top.hemSide;
   let hem = hem0 && [yAt(hem0[0]), hem0[1], hem0[2]], side = null;
-  if (topFit.width && hem) {
+  if (topFit.width && hem && rows.length) {
     // where the hem meets the bottom: tucked, at its waist at least; else only a hem over the bottom's hips
-    const y = topFit.tuck ? Math.max(hem[0], waist) : hem[0];
+    const y = tuck ? Math.max(hem[0], waist) : hem[0];
     if (y >= waist && y < (pelvis.crotch ?? Infinity)) {
       const i = Math.max(1, rows.findIndex((r) => r[0] >= y)), a = rows[i - 1], b = rows[i] || a;
       const t = b[0] > a[0] ? Math.min(1, Math.max(0, (y - a[0]) / (b[0] - a[0]))) : 0;
@@ -1988,14 +2035,14 @@ function topWarp() {
     }
   }
   if (k === 1 && !side) return null;
-  const at = ([x, y]) => {
-    const y2 = yAt(y);
+  const at = ([x0, y]) => {
+    const y2 = yAt(y), x = xAt(x0, y);
     if (!side || side.y <= y0) return [x, y2];
     const u = Math.min(1, Math.max(0, (y2 - y0) / (side.y - y0))), e = u * u * (3 - 2 * u);
     return [cx + (x - cx) * (1 + ((x < cx ? side.L : side.R) - 1) * e), y2];
   };
   if (side) hem = [hem[0], ...[hem[1], hem[2]].map((x) => at([x, hem0[0]])[0])];
-  return { at, hem, k, side, key: `${tid}|${bid}|${k.toFixed(4)}|${side ? side.L.toFixed(4) + "," + side.R.toFixed(4) : ""}` };
+  return { at, hem, k, side, key: `${tid}|${bid}|${k.toFixed(4)}|${from}|${side ? side.L.toFixed(4) + "," + side.R.toFixed(4) : ""}` };
 }
 // the bottom chosen and the skin legs under it, or null for the sample's trousers
 function bottomV2() {
@@ -2055,15 +2102,11 @@ if ($("outfitV2")) {
     })
     .catch(() => { $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
   for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom", "hipMode"]) $(id).addEventListener("input", () => { wornText(); if (!playing) draw(); });
-  // the top's own fit: shown for the top chosen, saved for it (no top of v2: nothing to save it for)
-  const showFit = () => { const f = fitOf($("outfitV2").value), on = !!$("outfitV2").value;
-    $("fitHemWidth").checked = f.width; $("fitTuck").checked = f.tuck; $("fitHemWidth").disabled = $("fitTuck").disabled = !on; };
-  $("outfitV2").addEventListener("input", showFit);
-  showFit();
-  for (const [el, k] of [["fitHemWidth", "width"], ["fitTuck", "tuck"]]) $(el).addEventListener("input", () => {
+  // the top's own fit, saved for it as it is picked (shown for the top worn: wornText)
+  for (const [el, k] of [["topLength", "length"], ["topHemWidth", "width"]]) $(el).addEventListener("input", () => {
     const id = $("outfitV2").value;
     if (!id) return;
-    const f = { ...fitOf(id), [k]: $(el).checked }, one = Object.fromEntries(Object.entries(f).filter(([, v]) => v));
+    const one = Object.fromEntries(Object.entries({ ...fitOf(id), [k]: $(el).value }).filter(([, v]) => v));
     if (Object.keys(one).length) topFits[id] = one; else delete topFits[id];
     wornText(); if (!playing) draw();
     if (!topFitSaving) return;
@@ -2076,8 +2119,8 @@ if ($("outfitV2")) {
   fetch("/api/rig-test/top-fits").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       topFits = got.saved || {}; topFitSaving = !!got.canSave;
-      $("fitSaved").textContent = topFitSaving ? "상의마다 저장" : "보기만(앱에서는 저장하지 않음)";
-      showFit(); wornText();
+      $("fitSaved").textContent = topFitSaving ? "" : "보기만(앱에서는 저장하지 않음)";
+      wornText();
       if (!playing) draw();
     })
     .catch(() => { $("fitSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
@@ -2777,8 +2820,11 @@ function wornText() {
   const t = $("outfitV2").value, b = $("outfitV2Bottom").value;
   $("wornNow").textContent = `상의 ${t ? t.replace(/^top\//, "") + " (v2)" : "샘플 셔츠"} · 하의 ${b ? b.replace(/^bottom\//, "") + " (v2)" : "샘플 바지"}. ` +
     "옷은 스튜디오 편집 → 의상 → 상의·하의에서 v2 표시가 있는 옷을 고르고, 샘플로 보려면 위의 「샘플 의상」을 누릅니다.";
-  const w = topWarp(), f = fitOf(t), on = f.width || f.tuck;
-  $("fitNote").textContent = !t ? "v2 상의를 고르면 그 상의의 맞춤을 보이고 저장합니다." : !on ? "" : !w ? "맞출 곳이 없습니다(밑단이 하의와 만나지 않음)." :
+  // (here, not on the pickers' input: the studio's 편집 wears an outfit with no such event)
+  const w = topWarp(), f = fitOf(t), on = f.width || f.length;
+  $("topLength").value = f.length; $("topHemWidth").value = f.width; $("topLength").disabled = $("topHemWidth").disabled = !t;
+  $("hipMode").disabled = !b;
+  $("fitNote").textContent = !on ? "" : !w ? "바뀌는 곳이 없습니다(이미 그 길이이거나 밑단이 하의와 만나지 않음)." :
     [w.k !== 1 ? `길이 ${w.k < 1 ? "줄임" : "늘림"} ×${w.k.toFixed(2)}` : "", w.side ? `밑단 폭 왼쪽 ×${w.side.L.toFixed(2)} · 오른쪽 ×${w.side.R.toFixed(2)}` : ""].filter(Boolean).join(" · ");
 }
 let sampleOn = (() => { try { return localStorage.getItem(SAMPLE_KEY) === "1"; } catch { return false; } })();

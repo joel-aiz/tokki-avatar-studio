@@ -276,7 +276,7 @@ def test_reflect_names_what_is_to_be_made_again(server, tmp_path, monkeypatch): 
 
 def test_the_worn_top_fits_the_bottom():
     """의상 맞춤 picks no outfit (the studio's 편집 does) and fits the top to the bottom: 밑단 폭, 넣어 입기, both, each top's
-    own (top009 saved tucked), over the sample's trousers too."""
+    own (top009 and top015 saved 보통 상의 길이), over the sample's trousers too."""
     page = (ROOT / "catalog" / "rig_test" / "index.html").as_uri()
     done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_fit.js"), page], capture_output=True, text=True, cwd=ROOT, timeout=180)
     assert done.returncode == 0, done.stderr
@@ -294,12 +294,18 @@ def test_the_worn_top_fits_the_bottom():
     # tucked: the top's lowest point on the waist (TUCK_OVER below its top), as wide as drawn
     assert c["-T"]["w"] == rest["w"] and abs(c["-T"]["bottom"] - (c["waist"] + 1.0)) < 0.3 and "길이 줄임" in c["-T"]["note"], c
     assert c["WT"]["h"] == c["-T"]["h"] and "밑단 폭" in c["WT"]["note"], c
-    assert json.loads(c["kept"]) == {"width": True, "tuck": True}, c  # (the top's own: top005's)
-    assert c["other"] == {"w": False, "t": False, "note": ""} and c["back"] == {"w": True, "t": True}, c
+    assert json.loads(c["kept"]) == {"width": "bottom", "length": "tuck"}, c  # (the top's own: top005's)
+    assert c["other"] == {"w": "", "t": "", "note": ""} and c["back"] == {"w": "bottom", "t": "tuck"}, c
     # over the sample's trousers: tucked into their waist (top009 stood longer than their crotch, 모아보기)
     assert abs(c["sample"]["bottom"] - (c["sample"]["waist"] + 1.0)) < 0.3 and "길이 줄임" in c["sample"]["note"], c
-    assert c["saved"] == {"t": True, "w": False}, c  # (tools/pose_rig_lab/top_fits.json)
-    assert c["noTop"] == {"note": "v2 상의를 고르면 그 상의의 맞춤을 보이고 저장합니다.", "off": True}, c
+    # top009, top015: saved to most tops' length (top_fits.json), whatever the bottom; top009's V as drawn
+    assert len(c["saved"]) == 4, c
+    for worn, r in c["saved"].items():
+        assert r["t"] == "normal" and r["w"] == "" and abs(r["bottom"] - 183.4) < 0.3 and r["hip"] is worn.endswith("|"), (worn, r)
+        assert (r["v"] == 165) is worn.startswith("top/top009"), (worn, r)
+    assert c["short"] is None, c
+    assert c["groups"] == ["상의", "색", "길이", "밑단 폭", "하의", "엉덩이 폭"], c
+    assert c["noTop"] == {"note": "", "off": True}, c
     pose = got["pose"]
     assert pose["menu"] == ["자세", "모션", "얼굴", "관절 허용 범위", "의상 조정", "조각 수정", "관절 어긋남", "업데이트 필요"], pose  # (no 관절 각도, no 뼈대)
     assert pose["groups"] == ["움직임", "공통 규칙", "세부 조정", "점검·적용"], pose
@@ -345,21 +351,21 @@ def test_the_grids_cells_each_draw_with_their_own_clips():
 
 
 def test_a_tops_fit_is_checked_saved_and_taken_back(server, tmp_path, monkeypatch):  # noqa: F811
-    """PUT / GET /api/rig-test/top-fits: a top's own 넣어 입기 · 밑단 폭 written beside the others'; none true takes it back
+    """PUT / GET /api/rig-test/top-fits: a top's own 길이 · 밑단 폭 written beside the others'; none takes it back
     to as drawn; another site's page cannot write them."""
     monkeypatch.setattr(studio_server, "TOP_FITS", tmp_path / "top_fits.json")
     json_ = {"Content-Type": "application/json"}
     assert _raw(server, "GET", "/api/rig-test/top-fits") == (200, {"saved": {}, "canSave": True})
-    body = json.dumps({"item": "top/top009", "fit": {"tuck": True, "width": False}}).encode()
+    body = json.dumps({"item": "top/top009", "fit": {"length": "normal", "width": ""}}).encode()
     assert _raw(server, "PUT", "/api/rig-test/top-fits", body, {**json_, "Origin": "http://evil.example"})[0] == 403
     assert not (tmp_path / "top_fits.json").exists()
-    assert _raw(server, "PUT", "/api/rig-test/top-fits", body, json_) == (200, {"saved": {"top/top009": {"tuck": True}}})
-    two = json.dumps({"item": "top/top015", "fit": {"width": True}}).encode()
+    assert _raw(server, "PUT", "/api/rig-test/top-fits", body, json_) == (200, {"saved": {"top/top009": {"length": "normal"}}})
+    two = json.dumps({"item": "top/top015", "fit": {"width": "bottom"}}).encode()
     assert set(_raw(server, "PUT", "/api/rig-test/top-fits", two, json_)[1]["saved"]) == {"top/top009", "top/top015"}
-    for bad in ({"item": "bottom/bottom001", "fit": {"tuck": True}}, {"item": "top/top009", "fit": {"long": True}},
-                {"item": "top/top009", "fit": {"tuck": 1}}, {"item": "top/../x", "fit": {}}, {"nope": 1}):
+    for bad in ({"item": "bottom/bottom001", "fit": {"length": "tuck"}}, {"item": "top/top009", "fit": {"long": "tuck"}},
+                {"item": "top/top009", "fit": {"length": True}}, {"item": "top/top009", "fit": {"length": ["tuck"]}}, {"item": "top/../x", "fit": {}}, {"nope": 1}):
         assert _raw(server, "PUT", "/api/rig-test/top-fits", json.dumps(bad).encode(), json_)[0] == 400, bad
     back = json.dumps({"item": "top/top009", "fit": {}}).encode()
-    assert _raw(server, "PUT", "/api/rig-test/top-fits", back, json_) == (200, {"saved": {"top/top015": {"width": True}}})
-    (tmp_path / "top_fits.json").write_text('{"top/top001": {"tuck": "yes"}, "x": {"tuck": true}}')  # (not one: left out)
+    assert _raw(server, "PUT", "/api/rig-test/top-fits", back, json_) == (200, {"saved": {"top/top015": {"width": "bottom"}}})
+    (tmp_path / "top_fits.json").write_text('{"top/top001": {"length": "long"}, "x": {"length": "tuck"}}')  # (not one: left out)
     assert _raw(server, "GET", "/api/rig-test/top-fits") == (200, {"saved": {}, "canSave": True})
