@@ -1,4 +1,4 @@
-// The 리깅 테스트's 의상 맞춤 (once 입은 옷): no outfit pickers (the studio's 편집 picks, 샘플 의상 at the top), what is worn said, and the
+// The 리깅 테스트's 의상 맞춤 (once 입은 옷): the outfit pickers at the top (상의 · 하의), what is worn said, and the
 // top fitted to the bottom: 밑단 폭 (the hem's sides as wide as the bottom where they meet) and 넣어 입기 (the top below
 // the armpit shortened to the waist), each top's own (top009 and top015 saved 보통 상의 길이): over the sample's trousers too, on their
 // waist. Each combination's torso box and the note under the options.
@@ -19,7 +19,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const img = new Image(); img.src = url || ''; await img.decode().catch(() => {});
     return { url: url && url.split('/').slice(-3).join('/'), size: cs.backgroundSize, at: cs.backgroundPosition, pad: cs.paddingRight, w: img.naturalWidth, h: img.naturalHeight };
   });
-  out.pickers = await p.evaluate(() => ['outfitV2', 'outfitV2Bottom'].map((id) => document.getElementById(id).getBoundingClientRect().width));
+  out.pickers = await p.evaluate(() => ['outfitV2', 'outfitV2Bottom'].map((id) => { const e = document.getElementById(id);
+    return e.getBoundingClientRect().width > 0 && !!e.closest('.rig-target') && e.options.length > 20; }));
   out.combos = await p.evaluate(() => {
     const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); };
     const val = (id) => document.getElementById(id).value;

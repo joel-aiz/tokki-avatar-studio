@@ -66,6 +66,7 @@
   /* one height: the buttons as tall as the switch (its 2px rim around 26px buttons) */
   .rig-target .seg button { height: 26px; padding: 0 12px; line-height: 1; }
   .rig-target > button { height: 30px; padding: 0 12px; font-size: 13px; line-height: 1; margin: 0; box-sizing: border-box; }
+  .rig-target > select { height: 30px; padding-block: 0; box-sizing: border-box; }
   .rig-target-label { font-size: 12.5px; color: var(--muted); }
   .seg { display: inline-flex; gap: 2px; background: var(--chip); border-radius: 10px; padding: 2px; }
   .seg button { border: 0; background: transparent; border-radius: 8px; padding: 4px 12px; font-size: 13px; color: var(--muted); margin: 0; }
@@ -227,6 +228,8 @@
       <button type="button" data-target="edit" aria-pressed="true" title="스튜디오 편집에서 조합한 아바타의 상의·하의를 v2로 바꾼 것으로 봅니다(v2가 없는 옷은 샘플)">편집 조합</button>
       <button type="button" data-target="sample" aria-pressed="false" title="샘플 셔츠·바지를 입힌 아바타로 리깅을 봅니다">샘플 의상</button>
     </div>
+    <span class="rig-target-label">상의</span><select id="outfitV2" aria-label="상의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
+    <span class="rig-target-label">하의</span><select id="outfitV2Bottom" aria-label="하의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
     <span class="rig-target-label">자세</span>
     <button type="button" class="primary" id="btnRigPlay" title="쉬는 자세에서 지금 자세로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
     <button type="button" id="btnRigReset" title="기본 자세로 되돌립니다">초기화</button>
@@ -263,7 +266,6 @@
       <section data-pane="rules" hidden><h3>관절 허용 범위</h3><div id="rulesPane"></div></section>
       <section data-pane="outfit" hidden><h3>의상 조정</h3>
         <p class="note" id="wornNow" style="margin:0 0 8px"></p>
-        <select id="outfitV2" hidden></select><select id="outfitV2Bottom" hidden></select>
         <h4 class="fit-of">상의 <span class="saved" id="fitSaved"></span></h4>
         <label class="c fit">색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
           <option value="#E0483E">빨강</option><option value="#3E9E5A">초록</option><option value="#F2C230">노랑</option>
@@ -2231,8 +2233,8 @@ function outfitV2() {
   return v;
 }
 if ($("outfitV2")) {
-  $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => `<option value="${it.id}">${it.id} (파츠 v2)</option>`).join("");
-  $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id} (파츠 v2)</option>`).join("");
+  $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => `<option value="${it.id}">${it.id.replace("top/", "")}</option>`).join("");
+  $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id.replace("bottom/", "")}</option>`).join("");
   $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipModes[$("outfitV2Bottom").value] || ""; });
   $("outfitV2Bottom").addEventListener("input", drawSkirtRules);
   $("hipMode").addEventListener("input", () => {
@@ -2255,6 +2257,7 @@ if ($("outfitV2")) {
     })
     .catch(() => { $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
   for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom", "hipMode"]) $(id).addEventListener("input", () => { wornText(); if (!playing) draw(); });
+  for (const id of ["outfitV2", "outfitV2Bottom"]) $(id).addEventListener("input", () => { $("avatarNote").hidden = true; });  // (it told of 편집's outfit)
   // the top's own fit, saved for it as it is picked (shown for the top worn: wornText)
   for (const [el, k] of [["topLength", "length"], ["topHemWidth", "width"]]) $(el).addEventListener("input", () => {
     const id = $("outfitV2").value;
@@ -2942,9 +2945,10 @@ if (location.protocol !== "file:") {
   }).catch(() => {});
 }
 
-// 아바타 [편집 조합 | 샘플 의상]: 샘플 의상, the sample's shirt and trousers (the 옷 menu's picks shut); off, the top and bottom the studio's 편집
+// 아바타 [편집 조합 | 샘플 의상] 상의 · 하의: 샘플 의상, the sample's shirt and trousers (상의 · 하의 shut); off, the top and bottom the studio's 편집
 // has on (the studio sends them: rig-test:avatar), each in its v2 conversion where there is one, the sample's where
-// not (said under the bar). Opened alone (no studio), off leaves the 옷 menu's picks as they are. Kept in this browser.
+// not (said under the bar); 상의 · 하의 change it here alone, 편집 조합 puts 편집's back. Opened alone (no studio), off leaves
+// them as they are. Kept in this browser (the picks are not).
 const SAMPLE_KEY = "studio.rig.sample";
 let editAvatar = null;  // {top, bottom, setup}: item ids, null for none or the inner wear
 function wearAvatar() {
@@ -2966,13 +2970,13 @@ function wearAvatar() {
   v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
 }
-// 입은 옷: what is worn (chosen in the studio's 편집 → 의상 → 상의 · 하의, where v2 is marked; 샘플 의상 at the top), and
+// 입은 옷: what is worn (the studio's 편집, or picked at the top), and
 // what the top's fit did
 function wornText() {
   if (!$("wornNow")) return;
   const t = $("outfitV2").value, b = $("outfitV2Bottom").value;
   $("wornNow").textContent = `상의 ${t ? t.replace(/^top\//, "") + " (v2)" : "샘플 셔츠"} · 하의 ${b ? b.replace(/^bottom\//, "") + " (v2)" : "샘플 바지"}. ` +
-    "옷은 스튜디오 편집 → 의상 → 상의·하의에서 v2 표시가 있는 옷을 고르고, 샘플로 보려면 위의 「샘플 의상」을 누릅니다.";
+    "옷은 위의 「상의」·「하의」에서 바꿉니다(이 화면에서만). 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다.";
   // (here, not on the pickers' input: the studio's 편집 wears an outfit with no such event)
   const w = topWarp(), f = fitOf(t), on = f.width || f.length;
   $("topLength").value = f.length; $("topHemWidth").value = f.width; $("topLength").disabled = $("topHemWidth").disabled = !t;
@@ -2991,7 +2995,9 @@ window.addEventListener("message", (e) => {
   const own = e.origin === location.origin || (location.protocol === "file:" && e.origin === "null");
   if (e.source !== parent || !own || e.data?.type !== "rig-test:avatar") return;
   const id = (v) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : null);  // (item ids only: they name keys here)
-  editAvatar = { top: id(e.data.top), bottom: id(e.data.bottom), setup: id(e.data.setup) };
+  const now = { top: id(e.data.top), bottom: id(e.data.bottom), setup: id(e.data.setup) };
+  if (JSON.stringify(now) === JSON.stringify(editAvatar)) return;  // (편집's outfit is the same: what is picked here stays)
+  editAvatar = now;
   wearAvatar();
 });
 wearAvatar();

@@ -141,7 +141,7 @@ def test_the_page_plays_as_the_studios_rig_tab():
     got = json.loads(done.stdout)
     assert got["errors"] == [], got
     out = got["out"]
-    assert out["top"]["labels"] == ["아바타", "자세"] and len(set(out["top"]["heights"])) == 1, out
+    assert out["top"]["labels"] == ["아바타", "상의", "하의", "자세"] and len(set(out["top"]["heights"])) == 1, out
     assert out["start"]["dis"] and out["start"]["btn"] == "▶", out
     assert out["back"] == "rgb(97, 97, 97)", out  # (the box filled with the drawing's backdrop: no white in its rounding)
     assert out["playing"]["btn"] == "❚❚" and int(out["playing"]["max"]) > 0 and int(out["playing"]["v"]) > 0, out
@@ -160,6 +160,9 @@ def test_the_page_plays_as_the_studios_rig_tab():
     assert wear["edit"]["top"] == "top/top001" and wear["edit"]["bottom"] == "" and "bottom999" in wear["edit"]["note"], wear
     assert wear["sample"] == {"top": "", "bottom": "", "shut": True, "note": "", "on": True}, wear
     assert wear["back"] == wear["edit"], wear
+    # 상의 · 하의 picked here: kept when the studio sends the same outfit again, 편집 조합 puts 편집's back
+    assert wear["picked"]["top"] == "top/top005" and wear["picked"]["note"] == "" and wear["again"] == wear["picked"], wear
+    assert wear["undone"] == wear["edit"], wear
 
 
 def test_the_rules_are_checked_saved_and_taken_away(server, tmp_path, monkeypatch):  # noqa: F811
@@ -275,20 +278,20 @@ def test_reflect_names_what_is_to_be_made_again(server, tmp_path, monkeypatch): 
 
 
 def test_the_worn_top_fits_the_bottom():
-    """의상 맞춤 picks no outfit (the studio's 편집 does) and fits the top to the bottom: 밑단 폭, 넣어 입기, both, each top's
+    """The outfit is picked at the top (상의 · 하의); 의상 맞춤 fits the top to the bottom: 밑단 폭, 넣어 입기, both, each top's
     own (top009 and top015 saved 보통 상의 길이), over the sample's trousers too."""
     page = (ROOT / "catalog" / "rig_test" / "index.html").as_uri()
     done = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig_fit.js"), page], capture_output=True, text=True, cwd=ROOT, timeout=180)
     assert done.returncode == 0, done.stderr
     got = json.loads(done.stdout)
     assert not got["errors"], got["errors"]
-    assert got["pickers"] == [0, 0], got  # (kept for the grid and the 조각 card, not shown)
+    assert got["pickers"] == [True, True], got  # (at the top, by 편집 조합 | 샘플 의상)
     assert got["chevron"] == {"url": "studio/icons/dropdown.svg", "size": "8px 5px", "at": "calc(100% - 10px) 50%", "pad": "24px", "w": 8, "h": 5}, got
     # the studio's dropdowns use the same file (viewer.html select, button.dd)
     viewer = (ROOT / "catalog" / "viewer.html").read_text()
     assert '--dd-arrow: url("studio/icons/dropdown.svg")' in viewer and "background-size: 8px 5px" in viewer
     c = got["combos"]
-    assert c["worn"].startswith("상의 top005 (v2) · 하의 bottom002 (v2)") and "편집 → 의상" in c["worn"], c
+    assert c["worn"].startswith("상의 top005 (v2) · 하의 bottom002 (v2)") and "위의 「상의」·「하의」" in c["worn"], c
     rest = c["--"]
     assert rest["note"] == "" and c["W-"]["h"] == rest["h"] and c["W-"]["w"] > rest["w"] and "밑단 폭" in c["W-"]["note"], c
     # tucked: the top's lowest point on the waist (TUCK_OVER below its top), as wide as drawn

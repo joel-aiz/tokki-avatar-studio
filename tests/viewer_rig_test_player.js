@@ -38,7 +38,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   await p.click('#btnPlay'); await new Promise((r) => setTimeout(r, 300)); out.previewPlay = await st();
   await p.click('#btnRigReset');
   // 아바타 [편집 조합 | 샘플 의상]: 편집 조합, the outfit the studio sends (here posted as the studio would) in its v2 conversion where
-  // there is one (top001), the sample's where not (said); on, the samples and the 옷 picks shut
+  // there is one (top001), the sample's where not (said); on, the samples and 상의 · 하의 shut
   const wear = () => p.evaluate(() => { const el = (id) => document.getElementById(id);
     return { top: el('outfitV2').value, bottom: el('outfitV2Bottom').value, shut: el('outfitV2').disabled,
              note: el('avatarNote').hidden ? '' : el('avatarNote').textContent, on: el('avatarTarget').querySelector('[data-target="sample"]').getAttribute('aria-pressed') === 'true' }; });
@@ -48,5 +48,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   out.wear.edit = await wear();
   await p.click('#avatarTarget [data-target="sample"]'); out.wear.sample = await wear();
   await p.click('#avatarTarget [data-target="edit"]'); out.wear.back = await wear();
+  await p.select('#outfitV2', 'top/top005'); out.wear.picked = await wear();
+  await p.evaluate(() => window.postMessage({ type: 'rig-test:avatar', top: 'top001', bottom: 'bottom999', setup: null }, '*'));
+  await new Promise((r) => setTimeout(r, 200)); out.wear.again = await wear();
+  await p.click('#avatarTarget [data-target="edit"]'); out.wear.undone = await wear();
   process.stdout.write(JSON.stringify({ out, errors })); await b.close();
 })();
