@@ -52,6 +52,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const bb = document.querySelector('#rig [data-v2="torso"]').getBBox(), w = topWarp();
       r.saved[id + '|' + b] = { t: val('topLength'), w: val('topHemWidth'), bottom: +(bb.y + bb.height).toFixed(1), v: w.at([100, 165])[1], hip: document.getElementById('hipMode').disabled };
     }
+    // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces are in 지금 only
+    { const id = 'bottom/bottom001', kept = hipModes, over = partOverrides; hipModes = {};
+      const legs = () => LEGS_PLACED[id + hipSfx(id)] === bottomV2().bottom;
+      set('outfitV2', 'top/top005'); set('topLength', ''); set('topHemWidth', 'bottom'); set('outfitV2Bottom', id);
+      r.hips = { none: [val('hipMode'), hipSfx(id), legs()], half: topWarp().side.L };
+      hipModes = { [id]: 'now' }; v2Cache = null; r.hips.now = [hipSfx(id), legs()]; r.hips.wide = topWarp().side.L;
+      hipModes = {}; partOverrides = { [id]: { 0: { from: '', paths: [] } } }; replacePieces(id); partOverrides = over;  // (as parts_edit.js shows an edit not saved yet)
+      r.hips.replaced = hipOf(id); replacePieces(id); r.hips.back = hipOf(id);
+      hipModes = kept; set('topHemWidth', ''); }
     // a top no longer than that is left as drawn
     set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
     // a drawn side line (top016's) over an arm hanging down only: the shapes its clip is made of, the arms out and down

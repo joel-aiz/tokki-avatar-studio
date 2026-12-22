@@ -276,7 +276,7 @@
           <option value="bottom">1 하의 폭에 맞춤</option></select></label>
         <p class="note" id="fitNote" style="margin:4px 0 0"></p>
         <h4 class="fit-of">하의 <span class="saved" id="hipSaved"></span></h4>
-        <label class="c fit">엉덩이 폭 <select id="hipMode"><option value="">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
+        <label class="c fit">엉덩이 폭 <select id="hipMode"><option value="now">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
           <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select></label>
         <div id="skirtRules" hidden></div></section>
       <section data-pane="parts" id="paneParts" hidden></section>
@@ -1946,8 +1946,10 @@ let partOverrides = JSON.parse(JSON.stringify(PART_OVERRIDES || {}));
 const PIECES_AS_CONVERTED = Object.fromEntries((PARTS_V2 || []).map((it) => [it.id, JSON.parse(JSON.stringify(it.pieces || []))]));
 const pieceHash = (d) => { let h = 0x811c9dc5; for (let i = 0; i < d.length; i++) { h ^= d.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, "0"); };
+const withReplaced = new Set();  // the items with pieces replaced, being edited (not saved yet) too: hipOf
 function piecesOf(id) {
   const over = partOverrides[id] || {};
+  withReplaced[Object.keys(over).length ? "add" : "delete"](id);
   return (PIECES_AS_CONVERTED[id] || []).flatMap((p, i) => {
     const o = over[i];
     if (!o) return [{ ...p, at: i }];
@@ -2013,6 +2015,7 @@ function replacePieces(id) {
   if (!it) return;
   it.pieces = piecesOf(id);
   if (it.kind) LEGS_PLACED[id] = legPlaced(it); else V2_PLACED[id] = v2Placed(it);
+  if (it.kind) $("hipMode").value = hipOf($("outfitV2Bottom").value);  // (replaced pieces are in the 지금 width only)
   v2Cache = null;
 }
 // 엉덩이 폭: each bottom's own choice, as the designer picked it (tools/pose_rig_lab/hip_widths.json, built in; the studio's
@@ -2021,6 +2024,9 @@ function replacePieces(id) {
 // the worn top's hem meets them (hipFit)
 const HIP_WIDTHS = /*HIP_WIDTHS*/null;
 let hipModes = { ...(HIP_WIDTHS || {}) }, hipSaving = false;
+// none picked: half (the user's, 2026-12-22); a bottom whose pieces the designer replaced as now, the only width they are in
+const hipOf = (id) => hipModes[id] || (withReplaced.has(id) ? "now" : "half");
+const hipSfx = (id) => { const m = hipOf(id); return m === "half" || m === "orig" ? "#" + m : ""; };
 // 입은 옷's top fitted to the bottom, each top's own choice (tools/pose_rig_lab/top_fits.json, built in; the studio's
 // /api/rig-test/top-fits reads and writes it, as the hips): 밑단 폭 — the hem's sides, where they meet the bottom, as
 // wide as the bottom there (from the armpit down, eased); 넣어 입기 — the top below the armpit shortened or lengthened
@@ -2117,7 +2123,7 @@ function topWarp() {
   const tid = $("outfitV2") && $("outfitV2").value, bid = $("outfitV2Bottom") && $("outfitV2Bottom").value;
   const topFit = fitOf(tid);
   if (!topFit.width && !topFit.length) return null;
-  const top = tid && (PARTS_V2 || []).find((it) => it.id === tid), bot = bid && (PARTS_V2 || []).find((it) => it.id === bid);
+  const top = tid && (PARTS_V2 || []).find((it) => it.id === tid), bot = bid && (PARTS_V2 || []).find((it) => it.id === bid + hipSfx(bid));
   const pelvis = bid ? bot && { rows: bot.pelvisRows, crotch: bot.crotch } : samplePelvis();
   const rows = (pelvis && pelvis.rows) || [];  // (none under a skirt: only the length that needs no waist)
   if (!top || !top.joints) return null;
@@ -2162,7 +2168,7 @@ function topWarp() {
 function bottomV2() {
   const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
   if (!id || !LEGS_PLACED[id]) return null;
-  const mode = hipModes[id] || "", sfx = mode === "half" || mode === "orig" ? "#" + mode : "";
+  const mode = hipOf(id), sfx = hipSfx(id);
   const bottom = LEGS_PLACED[id + sfx] || LEGS_PLACED[id];
   const top = $("outfitV2").value && (PARTS_V2 || []).find((it) => it.id === $("outfitV2").value);
   const fit = mode === "match" && top ? hipFit(topWarp()?.hem || top.hemSide, (PARTS_V2.find((it) => it.id === id) || {}).pelvisRows, bottom.crotch) : null;
@@ -2225,12 +2231,12 @@ function outfitV2() {
 if ($("outfitV2")) {
   $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => `<option value="${it.id}">${it.id.replace("top/", "")}</option>`).join("");
   $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id.replace("bottom/", "")}</option>`).join("");
-  $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipModes[$("outfitV2Bottom").value] || ""; });
+  $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipOf($("outfitV2Bottom").value); });
   $("outfitV2Bottom").addEventListener("input", drawSkirtRules);
   $("hipMode").addEventListener("input", () => {
     const id = $("outfitV2Bottom").value, mode = $("hipMode").value;
     if (!id) return;
-    if (mode) hipModes[id] = mode; else delete hipModes[id];
+    hipModes[id] = mode;
     if (!hipSaving) return;
     $("hipSaved").textContent = "저장 중…";
     fetch("/api/rig-test/hips", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: id, mode }) })
@@ -2242,7 +2248,7 @@ if ($("outfitV2")) {
     .then((got) => {
       hipModes = got.saved || {}; hipSaving = !!got.canSave;
       if (!hipSaving) $("hipSaved").textContent = "보기만(앱에서는 저장하지 않음)";
-      $("hipMode").value = hipModes[$("outfitV2Bottom").value] || "";
+      $("hipMode").value = hipOf($("outfitV2Bottom").value);
       if (!playing) draw();
     })
     .catch(() => { $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
@@ -2955,7 +2961,7 @@ function wearAvatar() {
       if (b && LEGS_PLACED[b]) bottom = b; else if (b) notes.push(`하의 ${editAvatar.bottom}는 아직 v2가 없어 샘플 바지로 봅니다.`);
     }
   }
-  $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("hipMode").value = hipModes[bottom] || "";
+  $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("hipMode").value = hipOf(bottom);
   $("avatarNote").textContent = notes.join(" "); $("avatarNote").hidden = !notes.length;
   v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
@@ -3092,7 +3098,7 @@ function gridCell(outfit, pose) {
 // the page's second drawing, at load), and a hidden one once it shows
 const GRID_SLICE = 12;
 let gridRun = 0, gridCells = null;
-const gridKey = (o, n) => `${hipModes[o.id] || ""}|${JSON.stringify(topFits[o.id] || null)}|${JSON.stringify(itemRules[o.id] || null)}|${JSON.stringify(rules || null)}`;
+const gridKey = (o, n) => `${hipOf(o.id)}|${JSON.stringify(topFits[o.id] || null)}|${JSON.stringify(itemRules[o.id] || null)}|${JSON.stringify(rules || null)}`;
 function gridHeight() {
   if (parent !== window) parent.postMessage({ type: "joint-lab:height", height: document.documentElement.scrollHeight + 20 }, location.origin === "null" ? "*" : location.origin);
 }

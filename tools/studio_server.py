@@ -4448,7 +4448,7 @@ def save_motion_type(item, body, catalog=None):
 
 
 HIP_WIDTHS = ROOT / "tools" / "pose_rig_lab" / "hip_widths.json"  # (the app only reads it: it is in the app's bundle)
-HIP_MODES = ("match", "half", "orig")  # ("": as converted, not written)
+HIP_MODES = ("now", "match", "half", "orig")  # (none written: the page's default, half)
 HIP_ITEM = re.compile(r"bottom/[A-Za-z0-9_]{1,40}")
 hip_widths_lock = threading.Lock()
 
@@ -4463,12 +4463,12 @@ def hip_widths():
 
 
 def save_hip_width(body):
-    """PUT /api/rig-test/hips {"item", "mode"}: a bottom's 엉덩이 폭 ("" takes it back to as converted) -> all of them."""
+    """PUT /api/rig-test/hips {"item", "mode"}: a bottom's 엉덩이 폭 ("" takes it out: the default) -> all of them."""
     item, mode = (body.get("item"), body.get("mode")) if isinstance(body, dict) else (None, None)
     if not isinstance(item, str) or not HIP_ITEM.fullmatch(item):
         raise ValueError('item: "bottom/<아이템>"')
     if mode not in ("", *HIP_MODES):
-        raise ValueError('mode: "", "match", "half", "orig" 중 하나')
+        raise ValueError('mode: "", "now", "match", "half", "orig" 중 하나')
     with hip_widths_lock:
         saved = hip_widths()
         if mode:

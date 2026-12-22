@@ -435,6 +435,8 @@ def test_the_rig_test_pages_hip_widths_are_kept_for_each_bottom(tmp_path, monkey
     studio_server.save_hip_width({"item": "bottom/bottom004", "mode": "half"})
     studio_server.save_hip_width({"item": "bottom/bottom024", "mode": ""})
     assert studio_server.hip_widths() == {"bottom/bottom004": "half"}
+    # (as converted is a choice of its own: none written is the page's default, half)
+    assert studio_server.save_hip_width({"item": "bottom/bottom001", "mode": "now"})["bottom/bottom001"] == "now"
     for bad in ({"item": "top/top001", "mode": "half"}, {"item": "bottom/bottom004", "mode": "wide"},
                 {"item": "bottom/../x", "mode": "half"}, "half"):
         with pytest.raises(ValueError):
