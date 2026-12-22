@@ -76,6 +76,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const ids = (top, pose, start) => { set('outfitV2', top);
       return (rigSvg(clone(POSES[pose])).match(new RegExp(`<clipPath id="${start}`, 'g')) || []).length; };
     r.stripes = ['top/top005', 'top/top020', 'top/top032'].map((id) => ids(id, '동작01', 'v2-cut-'));
+    r.folds = ['top/top020', 'top/top032'].map((id) => ids(id, '동작06', 'v2-fold-upper'));  // (the upper arm over: cut in the fold)
     r.bare = ids('top/top019', '동작01', 'v2-skin-upper'); r.cuffs = ['top/top013', 'top/top019'].map((id) => ids(id, '베이직', 'v2-arm-fore'));
     r.groups = [...document.querySelectorAll('section[data-pane="outfit"] .fit-of, section[data-pane="outfit"] label.fit')].map((e) => e.firstChild.textContent.trim());
     set('outfitV2', ''); r.noTop = { note: document.getElementById('fitNote').textContent, off: document.getElementById('topLength').disabled };

@@ -768,6 +768,15 @@ function rigSvg(st) {
       const sd = b[b.length - 1], round = b === "torso" ? { fill: [], trim: [] } : elbowFillet(W, v2["elbow" + sd]);  // with both halves: the skin of the arm drawn between them
       const fill = round.fill.map((d) => `<path d="${d}"${v2["paint:" + sd] || ""}/>`).join("");
       let half = b === "torso" ? "" : at(b, seamed(b));
+      // a patterned sleeve's half drawn over the other: cut in the fold, the other's stripes from there on (each over the
+      // other up to its own edge, their stripes met in steps: top020, 동작06)
+      const over = b !== "torso" && v2["met:" + b] && (done.has((b.startsWith("fore") ? "upper" : "fore") + sd) || (inFront && b.startsWith("fore")));
+      if (over) {
+        const { e, n, mine, bend } = foldOf(W, v2["elbow" + sd], b), w = b.startsWith("upper") ? 1 : Math.max(0, Math.min(1, (FOLD_BEND[1] - bend) / (FOLD_BEND[1] - FOLD_BEND[0])));
+        const v = [0, 1].map((k) => n[k] * w - mine[k] * (1 - w)), l = Math.hypot(...v), m = v.map((x) => x / l), u = [-m[1], m[0]], off = (1 - w) * FOLD_PAST;
+        const q = (x, y) => [0, 1].map((k) => f6(e[k] + u[k] * x + m[k] * (y + off))).join(" "), id = `v2-fold-${b}-${++clipCount}`;
+        half = `<defs><clipPath id="${id}"><path d="M${q(-60, 0)}L${q(60, 0)}L${q(60, -90)}L${q(-60, -90)}Z"/></clipPath></defs>${w ? at(b, v2["cap:" + b]) : ""}<g clip-path="url(#${id})">${fill}${at(b, v2["met:" + b])}</g>`;
+      }
       if (round.trim.length) {
         const id = `v2-trim-${b}-${++clipCount}`;
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
@@ -792,19 +801,11 @@ function rigSvg(st) {
       s += `<defs><clipPath id="v2-cap-${b}">${both}${round.map((d) => `<path transform="matrix(${into.map(f6).join(" ")})" d="${d}"/>`).join("")}</clipPath></defs>`;
       continue;
     }
-    // the line the halves meet in, through the elbow: halfway between their own cuts; bent past CAP_BEND[0] degrees it
-    // goes over to the half's own cut (at CAP_BEND[1]): a forearm folded over the upper arm lies on it whole
-    const line = (o, a, z) => el.lines.map((l) => [apply(W[o], l[a]), apply(W[o], l[z])]), U = line("upper" + sd, "u0", "u1"), F = line("fore" + sd, "f0", "f1");
-    const unit = (v) => { const n = Math.hypot(...v) || 1; return [v[0] / n, v[1] / n]; };
-    const away = (ls) => unit([0, 1].map((k) => ls[0][1][k] - ls[0][0][k] + ls[1][1][k] - ls[1][0][k]));
-    const mine = away(b.startsWith("upper") ? U : F), other = away(b.startsWith("upper") ? F : U), e = [0, 1].map((k) => (U[0][0][k] + U[1][0][k]) / 2);
-    const bend = Math.acos(Math.max(-1, Math.min(1, -(mine[0] * other[0] + mine[1] * other[1])))) * 180 / Math.PI;
-    const w = Math.max(0, Math.min(1, (CAP_BEND[1] - bend) / (CAP_BEND[1] - CAP_BEND[0]))), half = unit([other[0] - mine[0], other[1] - mine[1]]);
-    const n = unit([0, 1].map((k) => half[k] * w - mine[k] * (1 - w))), t = [-n[1], n[0]];
+    const { e, n, t } = foldOf(W, el, b);
     // (a hair past its base: edge on edge, the base showed as a faint line round the elbow)
     const c = apply(into, e), wider = base.replace(/transform="matrix\(/g, `transform="matrix(${mul(tr(...c), mul([1.03, 0, 0, 1.03, 0, 0], tr(-c[0], -c[1]))).map(f6).join(" ")}) matrix(`);
     const q = (u, v) => apply(into, [e[0] + t[0] * u + n[0] * v, e[1] + t[1] * u + n[1] * v]).map(f6).join(" ");
-    s += `<defs><clipPath id="v2-cut-${b}"><path d="M${q(-60, 0)}L${q(60, 0)}L${q(60, 60)}L${q(-60, 60)}Z"/></clipPath></defs>`;
+    s += `<defs><clipPath id="v2-cut-${b}"><path d="M${q(-60, -0.2)}L${q(60, -0.2)}L${q(60, 60)}L${q(-60, 60)}Z"/></clipPath></defs>`;
     s += `<defs><clipPath id="v2-cap-${b}" clip-path="url(#v2-cut-${b})">${wider}${round.map((d) => `<path transform="matrix(${into.map(f6).join(" ")})" d="${d}"/>`).join("")}</clipPath></defs>`;
   }
   const sf = st.studio && STUDIO_FACE && STUDIO_FACE.motions[st.studio.name];
@@ -1788,7 +1789,8 @@ const V2_PLACE_OF = {};
 const ALONG_ARM = 2.4;  // of the arm's half width: a paint longer than this along the arm runs along it (v2Placed)
 const TORSO_HALF = 10;  // px: about half a top's torso (PAINT_OVER across it)
 const PAINT_OVER = 0.03;  // px each side: a sleeve's paint drawn this much wider than its base
-const CAP_BEND = [90, 120];  // degrees the elbow is bent: a patterned sleeve's halves meet halfway up to the first (rigSvg)
+const FOLD_PAST = 9;  // px past the elbow: the half over whole, its round too
+const FOLD_BEND = [90, 115];  // degrees the elbow is bent: a patterned sleeve's forearm over the upper arm meets it in the fold up to the first, and lies on it whole from the second (its outline shows there; rigSvg)
 const SEAM_ARM = 50;  // degrees: a raglan's seam stays this far off the arm's line at least (seamed)
 const SLEEVE_OFF_ARM = 2;  // degrees: a sleeve drawn further off the arm's line has its shoulder drawn on the joints' line too
 function v2Placed(item, warp = null) {
@@ -2176,6 +2178,15 @@ function hipFit(hem, rows, crotch) {
 }
 // the outfit chosen ({bone: markup}) with the chosen color on its data-color paths, or null for the sample's shirt
 let v2Cache = null;
+// the fold of a patterned sleeve at the elbow (e): halfway between the halves' own cuts, from the inside of the bend to
+// its outside; n: from the bone's half to the other's, t: along the fold, bend: degrees
+function foldOf(W, el, b) {
+  const sd = b[b.length - 1], line = (o, a, z) => el.lines.map((l) => [apply(W[o], l[a]), apply(W[o], l[z])]), U = line("upper" + sd, "u0", "u1"), F = line("fore" + sd, "f0", "f1");
+  const unit = (v) => { const k = Math.hypot(...v) || 1; return [v[0] / k, v[1] / k]; };
+  const away = (ls) => unit([0, 1].map((k) => ls[0][1][k] - ls[0][0][k] + ls[1][1][k] - ls[1][0][k]));
+  const mine = away(b.startsWith("upper") ? U : F), other = away(b.startsWith("upper") ? F : U), n = unit([other[0] - mine[0], other[1] - mine[1]]);
+  return { e: [0, 1].map((k) => (U[0][0][k] + U[1][0][k]) / 2), n, t: [-n[1], n[0]], mine, bend: Math.acos(Math.max(-1, Math.min(1, -(mine[0] * other[0] + mine[1] * other[1])))) * 180 / Math.PI };
+}
 // a patterned sleeve's halves met across the elbow in one line (the converter's caps mark them: capPast): each shows the
 // other's paint, turned with it, from that line on (clip v2-cap-<bone>, rigSvg). The caps laid straight on broke in ragged
 // pieces round a bent elbow (top020's stripes)
@@ -2187,7 +2198,9 @@ function capsTurned(v2, W) {
     const o = (b.startsWith("upper") ? "fore" : "upper") + b[b.length - 1];
     if (own[b] === (v2[b] || "") || !own[o] || v2["whole:" + b[b.length - 1]]) continue;  // (a paint along the arm: its caps as they are, top013, 021, 032)
     const m = mul(inv(W[b]), W[o]).map(f6).join(" ");
-    out[b] = own[b] + `<g clip-path="url(#v2-cap-${b})">${own[o].replace(/<path[^>]*data-seam="1"[^>]*\/>/g, "").replace(/transform="matrix\(/g, `transform="matrix(${m}) matrix(`)}</g>`;
+    out["met:" + b] = own[b];
+    out["cap:" + b] = `<g clip-path="url(#v2-cap-${b})">${own[o].replace(/<path[^>]*data-seam="1"[^>]*\/>/g, "").replace(/transform="matrix\(/g, `transform="matrix(${m}) matrix(`)}</g>`;
+    out[b] = own[b] + out["cap:" + b];
   }
   return out;
 }
