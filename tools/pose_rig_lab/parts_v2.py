@@ -182,6 +182,56 @@ def row_xs(shape, y):
     return np.array([q[0] for _, qs in band for q in qs], float)
 
 
+def slant_alone(line, sd):
+    """A shoulder's slanted seam drawn in one path with the side's line it runs down to (top018): the slant alone, one
+    line round at both ends. The side's leg turned with the arm, a hook at the seam's end."""
+    way = 1 if sd == "L" else -1
+    y1 = line.bounds[3]
+    leg = row_xs(line, y1 - 1.0)
+    if not len(leg):
+        return line
+    w = (leg.max() - leg.min()) / 2
+    out = line.bounds[0] if sd == "L" else line.bounds[2]
+    to_x = (leg.min() if sd == "L" else leg.max()) - way * w
+    ends = []
+    for x in (out + way * w, to_x):
+        band = op(line, splitting._polygon([(x - 0.1, -FAR), (x + 0.1, -FAR), (x + 0.1, FAR * 2), (x - 0.1, FAR * 2)]), pathops.PathOp.INTERSECTION)
+        ys = [q[1] for _, qs in band for q in qs]
+        if not ys:
+            return line
+        ends.append(np.array([x, (min(ys) + max(ys)) / 2]))
+    a, b = ends
+    d = (b - a) / max(np.hypot(*(b - a)), 1e-6)
+    a, n = np.array([a[0], line.bounds[1] + w]), np.array([-d[1], d[0]]) * w
+    line = splitting._polygon([tuple(a - n), tuple(b - n), tuple(b + n), tuple(a + n)])
+    for c in (a, b):
+        line = op(line, circle(c, w), pathops.PathOp.UNION)
+    return line
+
+
+def shoulder_filled(shoulder, base, sd, y1):
+    """The shoulder's piece with the hollow between its round and the sleeve's filled down to y1 (the outer side's convex
+    hull): the two rounds met in a notch, a lump on the shoulder with the arm down (top018)."""
+    way = 1 if sd == "L" else -1
+    both = op(shoulder, base, pathops.PathOp.UNION)
+    hull = []
+    for y in np.arange(shoulder.bounds[1] + 0.1, y1, 0.25):
+        xs = row_xs(both, float(y))
+        if not len(xs):
+            continue
+        p = np.array([xs.min() if sd == "L" else xs.max(), y])
+        turn = lambda u, v: (u[0] * v[1] - u[1] * v[0]) * way  # noqa: E731
+        while len(hull) > 1 and turn(hull[-1] - hull[-2], p - hull[-1]) >= 0:
+            hull.pop()
+        hull.append(p)
+    if len(hull) < 2:
+        return shoulder
+    inner = shoulder.bounds[2] if sd == "L" else shoulder.bounds[0]
+    x_in = float(min(max(p[0] * way for p in hull) + 1.0, inner * way) * way)
+    fill = splitting._polygon([tuple(map(float, p)) for p in hull] + [(x_in, float(hull[-1][1])), (x_in, float(hull[0][1]))])
+    return op(shoulder, fill, pathops.PathOp.UNION)
+
+
 def without_side_leg(line, torso_x):
     """A line on a sleeve less its leg along the sleeve's inner edge (the armpit's line and the cuff's drawn as one path,
     top011: the body's side with the arm down, an L in the sleeve with the arm out), the cuff's line's end round there."""
@@ -656,6 +706,7 @@ OVER_ACROSS = 1.0  # canvas px: a short sleeve over a long one reaches at its cu
 TIP_THIN = 2.0    # canvas px: a torso piece this narrow (area / height) ...
 TIP_LONG = 3.0    # ... and this many times as long as it is wide, touching a sleeve, is a sleeve's stripe's tip
 TIP_NEAR = 0.5    # canvas px: touching a sleeve, this near its edge
+SHOULDER_FILL = 5.5  # canvas px under the shoulder joint the hollow between the shoulder's round and the sleeve's is filled down to
 FLARE_TALL = 10.0  # canvas px: that part this tall and at the torso's very side is its side widening up to the shoulder: kept
 FLARE_BELOW = 4.0  # lab px under the shoulder's corner the armhole's way is read at
 SHOULDER_LIFT, LIFT_FULL, LIFT_FROM = 1.1, 145.0, 156.0  # lab px: a widened shoulder up onto the rig's arm (its top ~2px over the drawing's), whole above LIFT_FULL, nothing under LIFT_FROM (the armpit)
@@ -976,6 +1027,16 @@ def convert(cat, head_box, slot, item):
                 # up to the shoulder (t 1) and down to the hand (t -1)
                 for key, k in (("edgeLo", lo), ("edgeHi", hi)):
                     sleeves[side][key] = [lab(P(0, k)), lab(P(1, k)), lab(P(-1, k))]
+                if sleeves[side].get("narrowest", FAR) < skin_half - 0.1:  # (the skin arm itself measures a hair under)
+                    # narrower than the arm: measured where the body hides its inner edge. Its axis and half width by
+                    # its two edges' lines instead: laid 4° off and widened 29% on the left, 11% on the right, the
+                    # sleeves were unlike and the hands off their middles (top018)
+                    q0, q1 = (np.array(sleeves[side][key]) for key in ("edgeLo", "edgeHi"))
+                    d_ = (q0[2] + q1[2] - q0[0] - q1[0]) / 2
+                    n_ = np.array([-d_[1], d_[0]]) / np.hypot(*d_)
+                    sleeves[side]["foreDir"] = float(np.degrees(np.arctan2(d_[1], d_[0])))
+                    sleeves[side]["narrowest"] = float(min(abs((q0[i] - q1[i]) @ n_) for i in (0, 2)) / 2)
+                    sl["hidden"] = True
                 body_side = n @ (np.array([rig.geometry["torso_x"], e[1]]) - e) > 0
                 inner, sign = (hi, 1) if body_side else (lo, -1)
                 a, b = P(0, inner), P(UPPER_PAST, inner)
@@ -1313,8 +1374,8 @@ def convert(cat, head_box, slot, item):
             pieces.append({"bone": "fore" + sd, "d": ring, "fill": "#000", "fill-opacity": str(FRONT_LINE_ALPHA),
                            "frontLine": True, "_line": "front"})
     # a see-through paint of the torso's lying past the torso's cloth over an arm's (a line down the sleeve's inner
-    # edge drawn on the torso, top018's): on with that arm. Left on the torso, the arm moved off, it was a grey line
-    # over the backdrop by the side. At rest it lies where it did, over the same arm's cloth
+    # edge drawn on the torso, top018's): left out. Left on the torso, the arm moved off, it was a grey line over the
+    # backdrop by the side; gone with the arm, broken bits of a line over the sleeve
     see = lambda p: float(p.get("fill-opacity", 1)) * float(p.get("opacity", 1)) < 1  # noqa: E731
     cloth = {}
     for p in pieces:
@@ -1334,7 +1395,6 @@ def convert(cat, head_box, slot, item):
                 continue
             p["d"] = op(p["d"], on, pathops.PathOp.DIFFERENCE)
             out = op(out, on, pathops.PathOp.DIFFERENCE)
-            pieces.append({**{k: v for k, v in p.items() if k != "d"}, "bone": bone, "d": on})
     # a see-through paint of the torso's carried on to the arm with the shoulder less what the sleeve's own of that paint
     # lays there: laid twice, it showed darker, a wedge by the armpit (top031's band)
     paint_of = lambda p: (p.get("fill"), p.get("fill-opacity"), p.get("opacity"))  # noqa: E731
@@ -1343,6 +1403,11 @@ def convert(cat, head_box, slot, item):
             for q in pieces:
                 if q is not p and q["bone"] == p["bone"] and not q.get("part") and paint_of(q) == paint_of(p):
                     p["d"] = op(p["d"], q["d"], pathops.PathOp.DIFFERENCE)
+    for sd in [sd for sd in sleeve if sleeve[sd].get("hidden")]:
+        parts = [p for p in pieces if p["bone"] == "upper" + sd and p.get("part") == "shoulder"]
+        base_ = next(p["d"] for p in pieces if p["bone"] == "upper" + sd and p.get("base"))
+        for p in parts:
+            p["d"] = slant_alone(p["d"], sd) if see(p) else shoulder_filled(p["d"], base_, sd, float(sleeve[sd]["s"][1]) + SHOULDER_FILL)
     for p in pieces:  # nothing of the upper arm past the sleeve's inner edge (above)
         sd = p["bone"][-1]
         if p["bone"].startswith("upper") and not p.get("_line") and sleeve.get(sd, {}).get("past") is not None:

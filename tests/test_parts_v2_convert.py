@@ -274,9 +274,9 @@ def test_a_side_widening_up_to_the_shoulder_stays_and_reaches_the_arms_top(made,
 
 
 @pytest.mark.parametrize("item", TOPS)
-def test_a_see_through_line_past_the_torso_goes_with_the_arm_it_lies_on(made, item):
+def test_a_see_through_line_past_the_torso_is_not_left_on_it(made, item):
     """A see-through paint of the torso's lies over the torso's own cloth: a part of it past that cloth over an arm's
-    (top018's line down the sleeve's inner edge) goes with that arm. Left on the torso, the arm moved off, it was a grey
+    (top018's line down the sleeve's inner edge) is left out. Left on the torso, the arm moved off, it was a grey
     line over the backdrop by the side. Not at the shoulder's top, where a collar's line ends on the shoulder carried
     with the arm (top006's) and stays whole with the collar."""
     t = made(item)
@@ -288,6 +288,32 @@ def test_a_see_through_line_past_the_torso_goes_with_the_arm_it_lies_on(made, it
             out = pv.op(pv.op(shape(p["d"]), cloth, pathops.PathOp.DIFFERENCE), arms, pathops.PathOp.INTERSECTION)
             side = sum(abs(c.area) for c in pv.contours_of(out) if c.bounds[3] > cloth.bounds[1] + 6)
             assert side < 0.2, (p.get("data-color"), side)
+
+
+def test_sleeves_partly_under_the_body_are_measured_alike_and_carry_no_broken_line(made):
+    """top018's sleeves, their inner edges hidden by the body, were measured narrower than the arm and off its way, the
+    left worse: widened unlike, the hands off their middles. No bit of the body's side line on them either, the shoulder's
+    slant alone, and no hollow between the shoulder's round and the sleeve."""
+    t = made("top/top018")
+    L, R = t["sleeves"]["L"], t["sleeves"]["R"]
+    assert min(L["narrowest"], R["narrowest"]) >= pv.lab_skin_half() and abs(L["narrowest"] - R["narrowest"]) < 0.1
+    assert abs(L["foreDir"] + R["foreDir"] - 180) < 0.5
+    lines = [p for p in t["pieces"] if p["bone"] != "torso" and p.get("fill") == "black"]
+    assert sorted((p["bone"], p.get("part")) for p in lines) == [("upperL", "shoulder"), ("upperR", "shoulder")]
+    for sd, way in (("L", 1), ("R", -1)):
+        slant = shape(next(p["d"] for p in lines if p["bone"][-1] == sd)).bounds
+        assert 4 < slant[2] - slant[0] < 8, slant
+        up = union([p for p in t["pieces"] if p["bone"] == "upper" + sd and p.get("fill") != "black"])
+        ys = np.arange(up.bounds[1] + 1, up.bounds[1] + 9, 0.5)
+        xs = np.array([(min if sd == "L" else max)(q[0] for _, qs in pv.op(up, splitting._polygon(
+            [(0, y - 0.02), (200, y - 0.02), (200, y + 0.02), (0, y + 0.02)]), pathops.PathOp.INTERSECTION) for q in qs) for y in ys]) * way
+        assert np.diff(xs, 2).min() > -0.12, (sd, np.diff(xs, 2).min())  # (convex: no notch)
+    # the body's own skin arm, a hair under the arm's width by the measure, keeps its round shoulder as it is
+    cat = pv.Catalog()
+    skin = pv.body_skin(cat, pv.catalog_rig.reference_head_box(cat))
+    for p in skin["pieces"]:
+        if p.get("part") == "shoulder":
+            assert len(p["d"]) < 700, len(p["d"])  # (filled, its curves went to hundreds of short straight lines)
 
 
 def test_a_bent_elbows_round_takes_the_colour_drawn_over_the_whole_sleeve(made):
