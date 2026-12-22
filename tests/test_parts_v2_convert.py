@@ -247,6 +247,18 @@ def test_a_sleeveless_tops_edge_past_its_side_is_not_put_on_the_arm(made):
     assert {p["bone"] for p in made("top/top026")["pieces"]} >= {"upperL", "upperR"}
 
 
+def test_a_very_short_sleeve_covers_the_arm_across_down_to_its_hem(made):
+    """top026's sleeve, drawn to the armpit only, covers the arm's inner half too (its corner stood up on an arm raised,
+    the skin under it), its hem's ends told to the page; no other top's sleeve is taken for one."""
+    it = made("top/top026")
+    for sd, way in (("L", 1), ("R", -1)):
+        out, inn = it["sleeveHem"][sd]["out"], it["sleeveHem"][sd]["in"]
+        xs = [q[0] for p in it["pieces"] if p["bone"] == "upper" + sd for _, qs in splitting._to_pathops(p["d"], None, (0, 0)) for q in qs]
+        assert (inn[0] - out[0]) * way > 1.9 * pv.lab_skin_half(), (sd, out, inn)
+        assert abs((max(xs) if sd == "L" else min(xs)) - inn[0]) < 0.6, (sd, inn, min(xs), max(xs))
+    assert not any("sleeveHem" in made(t) for t in ("top/top011", "top/top022", "top/top029"))
+
+
 @pytest.mark.parametrize("item", ["top/top014", "top/top029"])
 def test_a_side_widening_up_to_the_shoulder_stays_and_reaches_the_arms_top(made, item):
     """The torso wider at the shoulder than at the armpit, as drawn (dropped as slivers, the side ran straight), and

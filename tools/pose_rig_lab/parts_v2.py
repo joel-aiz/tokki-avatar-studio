@@ -783,6 +783,31 @@ def armhole_lines(piece):
     return out
 
 
+def short_sleeve(piece, sd, shoulder, elbow):
+    """A very short sleeve drawn on the torso (top026; lab units): its cloth on over the arm's inner half down to its
+    drawn hem's line, and that hem's two ends over the arm (the page runs it on down an arm raised: rigSvg hemDown).
+    As drawn it stopped at the armpit: on an arm raised its corner stood up and the skin showed under it."""
+    O, half = pathops.PathOp, lab_skin_half()
+    cloth = splitting._to_pathops(piece["d"], None, (0, 0))
+    pts = [q for _, qs in cloth for q in qs]
+    way = 1 if sd == "L" else -1
+    a, b = np.array(min(pts, key=lambda q: q[0] * way)), np.array(max(pts, key=lambda q: q[1]))  # the hem: outer end, armpit
+    s, e = np.array(shoulder), np.array(elbow)
+    u = (e - s) / np.hypot(*(e - s))
+    n = np.array([-u[1], u[0]])
+    n = n if n[0] * way > 0 else -n  # toward the body
+    h = (b - a) / np.hypot(*(b - a))
+    up = np.array([h[1], -h[0]]) * (1 if -h[0] < 0 else -1)
+    quad = lambda *q: splitting._polygon([tuple(v) for v in q])
+    arm = op(quad(s + n * half, s + n * half + u * 20, s - n * half + u * 20, s - n * half), circle(tuple(s), half), O.UNION)
+    inner = op(arm, quad(s - u * 20, s + u * 30, s + u * 30 + n * 20, s - u * 20 + n * 20), O.INTERSECTION)
+    inner = op(inner, quad(a - h * 40, a + h * 60, a + h * 60 + up * 60, a - h * 40 + up * 60), O.INTERSECTION)
+    end = a + h * np.linalg.solve(np.array([h, -u]).T, s + n * half - a)[0]
+    return ({**piece, "d": lab_d(op(cloth, inner, O.UNION), to=lambda q: q)},
+            {"out": [round(float(v), 3) for v in a], "in": [round(float(v), 3) for v in end],
+             "paint": {k: piece[k] for k in ("fill", "data-color") if k in piece}})
+
+
 def convert(cat, head_box, slot, item):
     _, rig, _, owned = catalog_rig.item_rig(cat, slot, item, head_box)
     arms = rig.geometry["arms"]
@@ -1256,7 +1281,7 @@ def convert(cat, head_box, slot, item):
                     shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
                     continue
                 if not splitting._empty(sh):
-                    pieces.append({"bone": "upper" + sd, "d": sh, **paint, **shoulder})
+                    pieces.append({"bone": "upper" + sd, "d": sh, **paint, **shoulder, **({} if sd in sleeve else {"_short": True})})
                 shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
             for f_ in to_fill:
                 shape = op(shape, f_, pathops.PathOp.UNION)
@@ -1484,6 +1509,11 @@ def convert(cat, head_box, slot, item):
     if flared:
         pieces = [{**p, "d": shoulder_up(p["d"])} if p["bone"] == "torso" else p for p in pieces]
         flare = armhole_lines(max((p for p in pieces if p["bone"] == "torso" and p["fill"] == flared["fill"]), key=lambda p: len(p["d"])))
+    hems = {}
+    for i, p in enumerate(pieces):
+        if p.pop("_short", None):
+            sd = p["bone"][-1]
+            pieces[i], hems[sd] = short_sleeve(p, sd, lab(arms[sd]["shoulder"]), lab(arms[sd]["elbow"]))
     # the hem's side corners at rest (its widest row in the torso's lowest HEM_READ): where a bottom under it meets it
     body = pathops.Path()
     for p in pieces:
@@ -1508,6 +1538,7 @@ def convert(cat, head_box, slot, item):
                         for side, sl in sleeves.items()},
             **({"seams": seams} if seams else {}),
             **({"flare": flare} if flared else {}),
+            **({"sleeveHem": hems} if hems else {}),
             "pieces": pieces}
 
 

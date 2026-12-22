@@ -696,6 +696,16 @@ function rigSvg(st) {
       `<feFlood flood-color="#000" flood-opacity="${BEHIND_LINE_ALPHA}"/><feComposite in2="ring" operator="in"/></filter></defs>` +
       (half ? `<g mask="url(#v2-behind-half-${n})">${line}</g>` : line);
   };
+  // a very short sleeve's hem down the arm as it is raised: turning about the shoulder joint inside the body, the sleeve
+  // was left a sliver past the torso's side, as if rolled up (top026, 베이직)
+  const hemDown = (sd) => {
+    const h = v2["sleeveHem:" + sd], b = "upper" + sd;
+    if (!h) return "";
+    const k = SKIN_UPPER[sd], m = mul(inv(W.torso), W[b]), dx = m[0] * k.d[0] + m[2] * k.d[1], dy = m[1] * k.d[0] + m[3] * k.d[1];
+    const t = Math.min(1, Math.max(0, (Math.atan2(Math.abs(dx), dy) * 180 / Math.PI - HEM_ARM[0]) / (HEM_ARM[1] - HEM_ARM[0]))), e = HEM_DOWN * t * t * (3 - 2 * t);
+    const go = ([x, y], l) => [x + k.d[0] * l, y + k.d[1] * l].map(f3).join(" ");
+    return e < 0.01 ? "" : at(b, `<path${v2["sleeveHemPaint:" + sd]} d="M${go(h[0], 0)}L${go(h[0], e)}L${go(h[1], e)}L${go(h[1], -1)}L${go([0, 1].map((i) => (h[0][i] + h[1][i]) / 2), -1)}Z"/>`);
+  };
   const flareOn = () => ["L", "R"].filter((sd) => v2["flare:" + sd]).map((sd) => {
     const b = "upper" + sd, id = `v2-flare-${++clipCount}`;
     const arm = (v2[b] ? "" : skinUpper(W, sd, v2["skinFrom:" + sd])) + (v2[b] || BODY_SKIN[b]).replace(/transform="matrix\(/g, `transform="matrix(${W[b].map(f6).join(" ")}) matrix(`);
@@ -793,7 +803,7 @@ function rigSvg(st) {
       // marked for the outline check (tools/pose_rig_lab/outline_check.py: the outfit's pieces, apart from the body)
       const sd = b[b.length - 1], round = b === "torso" ? { fill: [], trim: [] } : elbowFillet(W, v2["elbow" + sd]);  // with both halves: the skin of the arm drawn between them
       const fill = round.fill.map((d) => `<path d="${d}"${v2["paint:" + sd] || ""}/>`).join("");
-      let half = b === "torso" ? "" : at(b, seamed(b));
+      let half = b === "torso" ? "" : at(b, seamed(b)) + (b.startsWith("upper") ? hemDown(sd) : "");
       // a patterned sleeve's half drawn over the other: cut in the fold, the other's stripes from there on (each over the
       // other up to its own edge, their stripes met in steps: top020, 동작06)
       const over = b !== "torso" && v2["met:" + b] && (done.has((b.startsWith("fore") ? "upper" : "fore") + sd) || (inFront && b.startsWith("fore")));
@@ -1862,6 +1872,7 @@ const FOLD_BEND = [90, 115];  // degrees the elbow is bent: a patterned sleeve's
 const SEAM_ARM = 50;  // degrees: a raglan's seam stays this far off the arm's line at least (seamed)
 const SLEEVE_OFF_ARM = 2;  // degrees: a sleeve drawn further off the arm's line has its shoulder drawn on the joints' line too
 const FLARE_UP = 8, FLARE_IN = 4.6;  // px up the armhole's line and in from it the shoulder's cloth runs on over the arm
+const HEM_DOWN = 3, HEM_ARM = [20, 80];  // px a very short sleeve's hem runs on down an arm raised, over these degrees out from the body
 function v2Placed(item, warp = null) {
   const W = worlds(down, true), out = {};
   // (the top fitted to the bottom: its torso's pieces warped, topWarp; a small one, a button, only moved with its middle:
@@ -1920,6 +1931,12 @@ function v2Placed(item, warp = null) {
   }
   // a raglan's seam (convert: seams), its armpit's and outer ends in the torso's space (rigSvg)
   for (const [side, s] of Object.entries(item.seams || {})) out["seam:" + side] = s;
+  // a very short sleeve's hem (convert: sleeveHem), its two ends in its bone's space (rigSvg hemDown)
+  for (const [side, h] of Object.entries(item.sleeveHem || {})) {
+    const m = mul(inv(W["upper" + side]), place["upper" + side]);
+    out["sleeveHem:" + side] = [apply(m, h.out), apply(m, h.in)];
+    out["sleeveHemPaint:" + side] = ["fill", "data-color"].filter((q) => h.paint[q]).map((q) => ` ${q}="${h.paint[q]}"`).join("");
+  }
   // a side widening up to the shoulder (convert: flare): the cloth inside its armhole's line run on up, drawn where it
   // lies on the arm (rigSvg flareOn). The shoulder as drawn alone ended in the middle of an arm raised (동작03)
   for (const [side, { corner: c, below: b, paint }] of Object.entries(item.flare || {})) {
