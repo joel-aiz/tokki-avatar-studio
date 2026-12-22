@@ -317,3 +317,16 @@ def test_the_torsos_shape_is_its_cloth_not_a_see_through_line_past_its_side():
              if r == pv.TORSO and float(paint.get("fill-opacity", 1)) < 1]
     past = sum(abs(pv.op(s, cloth, pathops.PathOp.DIFFERENCE).area) for s in lines)
     assert past > 20  # the line lies past the cloth's side: the side is the cloth's, not the line's
+
+
+def test_a_line_drawn_along_a_sleeves_inner_edge_is_not_left_in_the_sleeve(made):
+    """The armpit's line drawn in one path with the cuff's (top011: an L in the sleeve with the arm out) is left out, the
+    cuff's line kept; a collar's crease on the slant is no such line (top002)."""
+    for bone in ("upperL", "upperR"):
+        b = union([p for p in made("top/top011")["pieces"] if p["bone"] == bone and p.get("data-color") == "Union"]).bounds
+        assert b[2] - b[0] > 7 and b[3] - b[1] < 3, (bone, b)  # (it was 8.5 tall)
+    L = pv.splitting._polygon([(300, 400), (301.4, 400), (301.4, 420), (330, 415), (330, 416.4), (301.4, 421.4), (301.4, 425), (300, 425)])
+    b = pv.without_side_leg(L, 272.0).bounds
+    assert b[3] - b[1] < 8 and b[2] > 329, b  # (the leg 25 tall gone, the cuff's line whole)
+    crease = pv.splitting._polygon([(300, 400), (302, 400), (322, 412), (320, 412)])
+    assert pv.without_side_leg(crease, 272.0) is crease

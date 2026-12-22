@@ -304,6 +304,9 @@ def test_the_worn_top_fits_the_bottom():
         assert r["t"] == "normal" and r["w"] == "" and abs(r["bottom"] - 183.4) < 0.3 and r["hip"] is worn.endswith("|"), (worn, r)
         assert (r["v"] == 165) is worn.startswith("top/top009"), (worn, r)
     assert c["short"] is None, c
+    # a drawn side line shows over the arms only as they hang down; a straight elbow's cut is painted under
+    assert c["side"]["out"] == 1 and c["side"]["down"] > 4, c
+    assert min(c["seam"]) >= 3, c
     assert c["groups"] == ["상의", "색", "길이", "밑단 폭", "하의", "엉덩이 폭"], c
     assert c["noTop"] == {"note": "", "off": True}, c
     pose = got["pose"]

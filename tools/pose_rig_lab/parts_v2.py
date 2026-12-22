@@ -166,6 +166,8 @@ OUTLINE_INSET = -0.3  # canvas px: the paint cut this far inside the outline's o
 #                     The line is 15% black: cut inside it, its outer half lay on the background and the edge showed no line
 CORNER_STEP = 0.1   # canvas px: rows read down the outline's round corner
 OUTLINE_STRIP = 3.0  # canvas px each way of an outline's edge: the part of it the page shows only over the arms
+LEG_SLANT = 0.3       # a side leg is this near upright (x for each y; without_side_leg)
+LEG_PAST = 0.2        # canvas px past a side leg's width cut with it (without_side_leg)
 LINE_HALF = 0.7      # canvas px: half the outfits' lines' width (1.36-1.4)
 CORNER_IN = 6.0      # canvas px in from the outline's edge: its corner at the hem, painted under
 
@@ -174,6 +176,35 @@ def row_xs(shape, y):
     band = op(shape, splitting._polygon([(-FAR, y - 0.05), (FAR * 2, y - 0.05), (FAR * 2, y + 0.05), (-FAR, y + 0.05)]),
               pathops.PathOp.INTERSECTION)
     return np.array([q[0] for _, qs in band for q in qs], float)
+
+
+def without_side_leg(line, torso_x):
+    """A line on a sleeve less its leg along the sleeve's inner edge (the armpit's line and the cuff's drawn as one path,
+    top011: the body's side with the arm down, an L in the sleeve with the arm out), the cuff's line's end round there."""
+    x0, y0, x1, y1 = line.bounds
+    left = (x0 + x1) / 2 < torso_x  # (the inner edge: this sleeve's right)
+    if y1 - y0 < SIDE_LINE_LONG or x1 - x0 < SIDE_LINE_LONG:
+        return line
+    ys, xs = [], []
+    for y in np.arange(y0 + 0.5, y1 - 0.5 + 1e-6, 0.5):
+        row = row_xs(line, y)
+        if len(row):
+            ys.append(y)
+            xs.append(row.max() if left else row.min())
+    k = np.polyfit(ys, xs, 1) if len(ys) > 5 else None
+    if k is None or abs(k[0]) > LEG_SLANT or np.abs(np.polyval(k, ys) - xs).max() > LINE_HALF:
+        return line  # (no straight leg all down its inner end; a crease on the slant, top002's collar, is none)
+    sg = -1 if left else 1  # (out along the sleeve from the leg)
+    e0, e1 = (float(np.polyval(k, y)) for y in (y0 - 1, y1 + 1))
+    w = 2 * LINE_HALF + LEG_PAST
+    leg = splitting._polygon([(e0 - sg * 2, y0 - 1), (e0 + sg * w, y0 - 1), (e1 + sg * w, y1 + 1), (e1 - sg * 2, y1 + 1)])
+    rest = op(line, leg, pathops.PathOp.DIFFERENCE)
+    if splitting._empty(rest) or rest.bounds[2] - rest.bounds[0] < SIDE_LINE_LONG:
+        return line
+    at = rest.bounds[2] if left else rest.bounds[0]  # the cuff's line's cut end: round, as its other
+    row = [q[1] for _, qs in op(rest, splitting._polygon([(at - 0.3, y0 - 1), (at + 0.3, y0 - 1), (at + 0.3, y1 + 1), (at - 0.3, y1 + 1)]),
+                                pathops.PathOp.INTERSECTION) for q in qs]
+    return op(rest, circle((at, (min(row) + max(row)) / 2), (max(row) - min(row)) / 2), pathops.PathOp.UNION)
 
 
 def side_outlines(geo, torso, lines):
@@ -1122,6 +1153,8 @@ def convert(cat, head_box, slot, item):
         if sd not in sleeve:
             continue
         is_base = shape is sleeve[sd]["base"]
+        if not is_base and float(paint.get("fill-opacity", 1)) * float(paint.get("opacity", 1)) < 1:
+            shape = without_side_leg(shape, rig.geometry["torso_x"])
         base_ = sleeve[sd]["base"]
         cover = not is_base and abs(op(shape, base_, pathops.PathOp.INTERSECTION).area) >= COVER_SHARE * abs(base_.area)
         for half, part in arm_piece(sd, shape, is_base, cover).items():

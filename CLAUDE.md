@@ -142,10 +142,9 @@ M/L/C/Z 경로)로만 받고 `part_check.clean_report`를 거친다. 화면은 A
 
 대표 상의·일체형을 고른 자세로 한 번에 보는 페이지(`tools/joint_split/`, 스튜디오의 모아보기 탭 또는
 `.venv/bin/python tools/joint_split/server.py` → http://127.0.0.1:8777/). 엔진과 같은 방식(가중치로 휨)으로만 그린다.
-자세는 `catalog/studio/rig.js`의 `RIG_ARMS`·`RIG_LEGS`(리깅 탭에서는 2026-12-14에 자세 타일을 빼서 모아보기만 쓴다)이고 팔 줄과 다리 줄로 나뉜다. 한 줄만 고르면 나머지는 쉬는 자세로, 두 줄에서
+자세는 `catalog/studio/rig.js`의 `RIG_ARMS`·`RIG_LEGS`(모아보기만 쓴다)이고 팔 줄과 다리 줄로 나뉜다. 한 줄만 고르면 나머지는 쉬는 자세로, 두 줄에서
 함께 고르면 팔 자세마다 다리 자세를 합쳐 그린다. 결과는 의상을 2열로 놓는다. 치마·코트 밑 다리는 그 옷의 한계(`leg_limits`)까지만 돌린다.
 팔꿈치를 몸 앞으로 접으면 리깅 탭의 엔진(`catalog/rig_engine.js`)과 같은 규칙으로 그 팔의 앞 사본을 켠다.
-각도를 직접 돌려 보던 화면(관절 각도)은 뺐다.
 
 - 상단에서 파츠 v2를 고르면 모아보기는 이 페이지 대신 리깅 테스트 페이지의 모아보기(`catalog/rig_test/index.html?view=grid`, `tools/pose_rig_lab/page.html`)를
   연다: v2로 바꾼 옷(상의는 샘플 바지, 하의는 샘플 셔츠와)을 리깅 테스트의 포즈로 한 줄에 옷 하나씩, 고른 포즈를 그 줄 폭에 맞춰(포즈 하나 최대 240px) 그린다. 서버 없이도 열린다.

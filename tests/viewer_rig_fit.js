@@ -53,6 +53,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     }
     // a top no longer than that is left as drawn
     set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
+    // a drawn side line (top016's) over an arm hanging down only: the shapes its clip is made of, the arms out and down
+    set('outfitV2', 'top/top016');
+    const clip = (pose) => { const d = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + rigSvg(clone(POSES[pose])) + '</svg>', 'text/html');
+      return d.querySelector('clipPath[id*="v2-outline-"]').children.length; };
+    r.side = { out: clip('동작01'), down: clip('뒷짐') };
+    // the elbow's cut painted under both halves, the arm straight too (top034's hairline)
+    set('outfitV2', 'top/top034'); { const W = worlds(clone(POSES['베이직']), true); r.seam = ['L', 'R'].map((sd) => elbowFillet(W, outfitV2()['elbow' + sd]).fill.length); }
     r.groups = [...document.querySelectorAll('section[data-pane="outfit"] .fit-of, section[data-pane="outfit"] label.fit')].map((e) => e.firstChild.textContent.trim());
     set('outfitV2', ''); r.noTop = { note: document.getElementById('fitNote').textContent, off: document.getElementById('topLength').disabled };
     return r;

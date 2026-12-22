@@ -555,6 +555,13 @@ function elbowFillet(W, edges) {
   const off = (p, a, b) => { const t = unit(sub(b, a)); return Math.abs(cross(t, sub(p, a))); };
   const r = Math.min(edges.skin + SLEEVE_OVER / 2, ...edges.lines.flatMap((e) =>
     [off(c, apply(U, e.u0), apply(U, e.u1)), off(c, apply(F, e.f0), apply(F, e.f1))]).map((v) => v - ELBOW_INSIDE));
+  // and the cut itself, from edge to edge: the halves only meet there, and past the round (a sleeve wider than the skin
+  // arm: top034, top016) the backdrop showed between them as a hairline
+  if (edges.lines.length === 2) for (const [w, key] of [[U, "u"], [F, "f"]]) {
+    const [p, q] = edges.lines.map((e) => apply(w, e[key + "0"])), t = unit(sub(q, p)), v = [-t[1] * ELBOW_SEAM, t[0] * ELBOW_SEAM];
+    const a = at(p, t, ELBOW_INSIDE), b = at(q, t, -ELBOW_INSIDE);
+    d.push(`M${[sub(a, v), sub(b, v), at(b, v, 1), at(a, v, 1)].map((z) => `${f6(z[0])} ${f6(z[1])}`).join("L")}Z`);
+  }
   d.push(`M${f6(c[0] + r)} ${f6(c[1])}A${f6(r)} ${f6(r)} 0 1 0 ${f6(c[0] - r)} ${f6(c[1])}A${f6(r)} ${f6(r)} 0 1 0 ${f6(c[0] + r)} ${f6(c[1])}Z`);
   return { fill: d, trim };
 }
@@ -581,10 +588,22 @@ function rigSvg(st) {
     const S = ["pelvis", "thighL", "thighR"].every((b) => W[b].every((v, k) => Math.abs(v - W.torso[k]) < 1e-6)) ? inv(W.torso) : [1, 0, 0, 1, 0, 0];
     const id = `v2-outline-${++clipCount}`;
     const off = `<path transform="${M(mul(S, W.torso))} ${v2.outlineM}" clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${v2.outlineStrips}"/>`;
-    const arms = ["upperL", "upperR", "foreL", "foreR"].filter((o) => v2[o])
-      .map((o) => v2[o].replace(/transform="matrix\(/g, `transform="${M(mul(S, W[o]))} matrix(`)).join("");
-    return `<defs><clipPath id="${id}">${off}${arms}</clipPath></defs>` +
-      markup.replace(/<path([^>]*data-outline="1"[^>]*?)\/?>/g, `<g clip-path="url(#${id})"><path$1/></g>`);
+    // (and only an arm hanging down: held out, it covered just the line's top, a tick by the armpit, 동작01·02·05)
+    const down = (sd) => {
+      const deg = (m) => Math.atan2(m[1], m[0]) * 180 / Math.PI, t = ((deg(W["upper" + sd]) - deg(W.torso) + 540) % 360) - 180;
+      return Math.min(1, Math.max(0, ((sd === "L" ? -t : t) - SIDE_LINE_OUT) / (SIDE_LINE_DOWN - SIDE_LINE_OUT)));
+    };
+    const arm = (sd) => ["upper" + sd, "fore" + sd].filter((o) => v2[o])
+      .map((o) => v2[o].replace(/transform="matrix\(/g, `transform="${M(mul(S, W[o]))} matrix(`)).join("") +
+      elbowFillet(W, v2["elbow" + sd]).fill.map((d) => `<path transform="${M(S)}" d="${d}"/>`).join("");  // (and the elbow's cut: a hairline across the line)
+    const a = { L: down("L"), R: down("R") }, part = ["L", "R"].filter((sd) => a[sd] > 0 && a[sd] < 1);
+    const lines = (clip, more = "") => (all, attrs) => `<g clip-path="url(#${clip})"${more}><path${attrs}/></g>`;
+    const LINE = /<path([^>]*data-outline="1"[^>]*?)\/?>/g;
+    // (coming in as the arm comes down: that arm's share of the line over again, faint, off the rest's clip)
+    return `<defs><clipPath id="${id}">${off}${["L", "R"].filter((sd) => a[sd] === 1).map(arm).join("")}</clipPath>` +
+      part.map((sd) => `<clipPath id="${id}${sd}s"><path transform="${M(mul(S, W.torso))} ${v2.outlineM}" d="${v2.outlineStrips}"/></clipPath>` +
+        `<clipPath id="${id}${sd}" clip-path="url(#${id}${sd}s)">${arm(sd)}</clipPath>`).join("") + `</defs>` +
+      markup.replace(LINE, (all, attrs) => lines(id)(all, attrs) + part.map((sd) => lines(id + sd, ` opacity="${f3(a[sd])}"`)(all, attrs)).join(""));
   };
   // an arm drawn before the torso (뒷짐: behind the body): the torso's edge as a line over its sleeve, as a forearm come
   // in front has its outline. A plain top's arms behind it showed one shape with the body (top001). Drawn right after
@@ -1215,6 +1234,8 @@ function armAxis(id, toward) {
   return { d, half, hand: [d[0] * t - d[1] * mid, d[1] * t + d[0] * mid] };
 }
 const SLEEVE_OVER = 0.3;  // px a sleeve reaches past the skin arm's edge each side (no skin hairline along it)
+const SIDE_LINE_OUT = 44, SIDE_LINE_DOWN = 56;  // degrees an upper arm is turned down from straight out (베이직 0): a torso's drawn side line over it none / whole (동작01 42, 팔짱 58)
+const ELBOW_SEAM = 0.1;  // px each way of the elbow's cut painted under both halves (elbowFillet)
 const ELBOW_INSIDE = 0.05;  // px the elbow's inner round keeps inside the sleeve's edges (elbowFillet)
 const ELBOW_ROUND = 2, ELBOW_ROUND_DEG = 3;  // px along each sleeve edge a bent elbow's outside is rounded at least, bent this many degrees or more (elbowFillet)
 const ELBOW_CROOK = 2;  // px along each sleeve edge a bent elbow's crook is rounded from where they cross (elbowFillet)
