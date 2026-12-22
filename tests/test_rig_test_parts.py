@@ -398,7 +398,7 @@ def test_a_tops_fit_is_checked_saved_and_taken_back(server, tmp_path, monkeypatc
 
 
 def test_an_off_shoulder_band_lies_with_the_torso_while_the_arms_hang():
-    """top017's band and the line under it run on from sleeve to sleeve in 뒷짐, as drawn: both arms' parts laid alike,
+    """top017's band and the line under it run on from sleeve to sleeve in 뒷짐, 대기 and 팔짱, as drawn: both arms' parts laid alike,
     with the torso. An arm raised (베이직) carries its own."""
     out = subprocess.run(["node", "pose_rig_lab/outline_poses.js", str(ROOT / "catalog/rig_test/index.html"), "top/top017"],
                          cwd=ROOT / "tools", capture_output=True, text=True, timeout=120)
@@ -411,5 +411,6 @@ def test_an_off_shoulder_band_lies_with_the_torso_while_the_arms_hang():
         band = nums(re.search(r'<path transform="matrix\(([^)]*)\)"[^>]*data-band', part)[1])
         return bone @ np.vstack([band, [0, 0, 1]]) @ [100, 160, 1]
 
-    assert np.abs(laid("뒷짐", "L") - laid("뒷짐", "R")).max() < 0.01
+    for pose in ("뒷짐", "대기", "팔짱"):
+        assert np.abs(laid(pose, "L") - laid(pose, "R")).max() < 0.01, pose
     assert np.abs(laid("베이직", "L") - laid("베이직", "R")).max() > 5
