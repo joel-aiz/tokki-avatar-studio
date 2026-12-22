@@ -2391,7 +2391,10 @@ if ($("outfitV2")) {
     })
     .catch(() => { $("fitSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
 }
-// poses made with the rig (no designer file): arms crossed. The upper arms stay by the body and the forearms lie
+// poses made with the rig (no designer file): the rest every motion starts in (기본 대기's first frame)
+POSES["대기"] = withAngles(down, {}, { gaps: {} });
+POSE_NAMES.push("대기");
+// arms crossed. The upper arms stay by the body and the forearms lie
 // level below the chest so the hands pass the middle (folded more than ~140° the hands only rise to the chest);
 // the screen-right arm a little higher, over the other. The under arm's hand shows: the forearm copies are drawn
 // over the upper arms, so it cannot tuck under the other arm.

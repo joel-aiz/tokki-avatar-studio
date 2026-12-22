@@ -444,7 +444,7 @@
 | 몸 앞 팔 | 손·머리·모자·수염·안경·스페셜 등 249개: 쉬는 자세에서 앞 팔 사본을 켤 때 | `tools/arm_front_check.py` |
 | 모션 | 대표 조합(`catalog/check_combos.json`, 8개) × 모든 모션 | `pipeline/checks.py` |
 | 액팅 | 샘플 대본 13개 × 인상 1~4 조합 | `pipeline/checks.py` |
-| 외곽선 (파츠 v2) | v2로 바꾼 옷 8벌(`tools/pose_rig_lab/build.py`의 `V2_ITEMS`) × 리깅 테스트 포즈 9개: 꺾임·턱·틈·조각·각진 곡선 | `tools/pose_rig_lab/outline_check.py` (`docs/parts-v2.md`) |
+| 외곽선 (파츠 v2) | v2로 바꾼 옷 8벌(`tools/pose_rig_lab/build.py`의 `V2_ITEMS`) × 리깅 테스트 포즈 10개: 꺾임·턱·틈·조각·각진 곡선 | `tools/pose_rig_lab/outline_check.py` (`docs/parts-v2.md`) |
 
 - 빠른 점검: 전에 고친 아이템(파츠 11개, 몸 앞 팔 17개), 빠른 대표 조합 3개, 대본 3개 × 인상 1, v2 상의·하의 한 벌씩(약 1분). 전체는 약 5분(외곽선은 따로 약 1분).
 - 지난번과 같은 애니메이션은 다시 그리지 않는다(`pipeline/checks.py`의 `cached`, 지금 카탈로그 버전 폴더의 `catalogs/<버전>/check_cache`). 모션 하나를 고친 뒤의

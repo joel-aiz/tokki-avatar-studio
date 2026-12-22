@@ -25,6 +25,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const narrow = (v) => page.$eval('input[data-rule="upperR"][data-end="1"]', (i, v) => { i.value = String(v); i.dispatchEvent(new Event('input')); }, v);
     await open();
     const out = { first: await pane() };
+    // the pose 대기 against the motion 기본 대기's first frame: the most any joint, the root or an offset is off
+    out.idle = await page.evaluate(() => {
+      const a = POSES['대기'], b = trackState(MOTIONS.st_idle, 0), off = (x, y) => Math.abs((x || 0) - (y || 0));
+      return { names: POSE_NAMES, order: a.order.join() === b.order.join(), off: Math.max(off(a.root.angle, b.root.angle),
+        ...[0, 1].map((i) => off(a.root.move[i], b.root.move[i])), ...BONES.map((n) => off(a.angles[n], b.angles[n])),
+        ...[...new Set([...Object.keys(a.offsets), ...Object.keys(b.offsets)])].flatMap((n) => [0, 1].map((i) => off((a.offsets[n] || [])[i], (b.offsets[n] || [])[i])))) };
+    });
     await narrow(0); await new Promise((r) => setTimeout(r, 300));
     out.narrowed = await pane();
     await page.click('#rulesBack'); out.back = await pane();

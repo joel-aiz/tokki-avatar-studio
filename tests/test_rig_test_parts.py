@@ -200,6 +200,9 @@ def test_the_page_previews_the_rules_and_draws_within_the_saved(server, tmp_path
     out = got["out"]
     assert out["first"]["rows"] == 10 and out["first"]["inside"] and out["first"]["saved"] == "저장된 값 없음", out
     assert out["first"]["sliderMax"] == "180" and not out["first"]["save"], out  # (none saved: the joints free)
+    # 대기, before 팔짱: the body as the motion 기본 대기 starts
+    names = out["idle"]["names"]
+    assert names[names.index("팔짱") - 1] == "대기" and out["idle"]["order"] and out["idle"]["off"] < 1e-6, out["idle"]
     assert out["narrowed"]["cut"] > 0 and out["narrowed"]["upperR"].endswith("~ 0°") and out["narrowed"]["sliderMax"] == "0", out
     assert out["narrowed"]["back"] and out["narrowed"]["save"], out
     assert out["back"]["inside"] and out["back"]["sliderMax"] == "180" and not out["back"]["back"], out
