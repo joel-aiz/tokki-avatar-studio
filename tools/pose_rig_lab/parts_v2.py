@@ -656,6 +656,8 @@ OVER_ACROSS = 1.0  # canvas px: a short sleeve over a long one reaches at its cu
 TIP_THIN = 2.0    # canvas px: a torso piece this narrow (area / height) ...
 TIP_LONG = 3.0    # ... and this many times as long as it is wide, touching a sleeve, is a sleeve's stripe's tip
 TIP_NEAR = 0.5    # canvas px: touching a sleeve, this near its edge
+FLARE_TALL = 10.0  # canvas px: that part this tall and at the torso's very side is its side widening up to the shoulder: kept
+SHOULDER_LIFT, LIFT_FULL, LIFT_FROM = 1.5, 145.0, 156.0  # lab px: a widened shoulder up onto the rig's arm (its top ~2px over the drawing's), whole above LIFT_FULL, nothing under LIFT_FROM (the armpit)
 SLIVER = 4.0      # canvas px: the torso's part past the side's line this narrow (area / height), no sleeve on it, stays
 BAND_TURN = 25.0   # degrees: a sleeve's stripe whose lines lie within this of square across the arm is carried on along them
 STRIPE_FULL = 0.9   # of a stripe's span by the strip its own paint: carried on straight between its edges
@@ -759,6 +761,13 @@ def drawn_paths(rig, owned):
             yield shape, {k: el.get(k) for k in ("fill", "fill-opacity", "opacity", "data-color") if el.get(k)}, region, cut
 
 
+def shoulder_up(d):
+    """A torso piece (lab path, absolute M L C Q Z) with its shoulders SHOULDER_LIFT up, less toward the armpits."""
+    num = r"(-?\d*\.?\d+(?:e-?\d+)?)"
+    return re.sub(num + r"[ ,]+" + num, lambda m: "%s %.3f" % (m[1], float(m[2]) - SHOULDER_LIFT * min(
+        1.0, max(0.0, (LIFT_FROM - float(m[2])) / (LIFT_FROM - LIFT_FULL)))), d)
+
+
 def convert(cat, head_box, slot, item):
     _, rig, _, owned = catalog_rig.item_rig(cat, slot, item, head_box)
     arms = rig.geometry["arms"]
@@ -783,7 +792,7 @@ def convert(cat, head_box, slot, item):
         x_, t_ = row_x(shape, y_, sd), row_x(torso, y_, sd)
         return x_ is not None and t_ is not None and abs(x_ - t_) < 0.5
 
-    fills = {}
+    fills, flared = {}, False
     # (the small pieces on the torso a cut leaning in stops short of: shoulder_cuts)
     big = max([abs(sh.area) for sh, _, region, _ in drawn if region not in (ARM_L, ARM_R)] or [0.0])
     keep = None
@@ -1224,6 +1233,11 @@ def convert(cat, head_box, slot, item):
                     # hem's bend in a step under the armpit (동작02). A sleeve drawn on the torso (top026's) goes.
                     # Over a sleeve, a face's edge on the body past the line (a raglan's cream front, top004, top007):
                     # on the arm, a white line under the sleeve)
+                    # The torso's own side widening up to the shoulder (a vest's, top014, top029): the torso's, as drawn
+                    sb, tb = sh.bounds, shape.bounds
+                    if sb[3] - sb[1] > FLARE_TALL and (sb[0] - tb[0] < 0.1 if sd == "L" else tb[2] - sb[2] < 0.1):
+                        flared = True
+                        continue
                     shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
                     continue
                 if not splitting._empty(sh):
@@ -1452,6 +1466,8 @@ def convert(cat, head_box, slot, item):
     seams = {sd: s_ for sd in "LR"
              if (s_ := lay_raglan(pieces, sd, drawn, rig.geometry["torso_x"], float(rig.geometry["armpit_y"])))}
     pieces = [{**p, "d": lab_d(p["d"])} for p in pieces if not splitting._empty(p["d"])]
+    if flared:
+        pieces = [{**p, "d": shoulder_up(p["d"])} if p["bone"] == "torso" else p for p in pieces]
     # the hem's side corners at rest (its widest row in the torso's lowest HEM_READ): where a bottom under it meets it
     body = pathops.Path()
     for p in pieces:

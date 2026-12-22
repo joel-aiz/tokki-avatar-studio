@@ -247,6 +247,17 @@ def test_a_sleeveless_tops_edge_past_its_side_is_not_put_on_the_arm(made):
     assert {p["bone"] for p in made("top/top026")["pieces"]} >= {"upperL", "upperR"}
 
 
+@pytest.mark.parametrize("item", ["top/top014", "top/top029"])
+def test_a_side_widening_up_to_the_shoulder_stays_and_reaches_the_arms_top(made, item):
+    """The torso wider at the shoulder than at the armpit, as drawn (dropped as slivers, the side ran straight), and
+    raised onto the rig's arm (142.6 as drawn: it looked slipped down off the shoulder)."""
+    body = pv.splitting._to_pathops(max((p["d"] for p in made(item)["pieces"] if p["bone"] == "torso" and p.get("fill") == "#77D75F"),
+                                        key=len), None, (0, 0))
+    wide = lambda y: np.ptp(pv.row_xs(body, y))
+    assert wide(145.0) > wide(158.0) + 1.5, (wide(145.0), wide(158.0))
+    assert 140.8 < body.bounds[1] < 141.4, body.bounds
+
+
 @pytest.mark.parametrize("item", TOPS)
 def test_a_see_through_line_past_the_torso_goes_with_the_arm_it_lies_on(made, item):
     """A see-through paint of the torso's lies over the torso's own cloth: a part of it past that cloth over an arm's

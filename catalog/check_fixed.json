@@ -222,6 +222,7 @@
    "cause": "팔꿈치 너머 무늬를 반쪽마다 곧게 이어 그려 서로 어긋났고, 바탕·피부와 무늬의 가장자리가 같은 선에 있었고, 어깨 피부가 팔보다 넓었음",
    "fix": "두 반쪽을 팔꿈치의 선 하나에서 만나게 함(page.html capsTurned·foldOf), 무늬를 0.03px 넓힘(PAINT_OVER), 피부를 안쪽·팔 폭까지만 그림(SKIN_IN·armBand·SKIN_HOLES), 어깨에서 잘린 줄을 가장자리까지 이음(parts_v2.py stripe_shoulders)",
    "guard": "tests/test_parts_v2_convert.py·test_rig_test_parts.py, 상의 34벌 전후 픽셀 비교, docs/parts-v2.md 35번"
-  }
+  },
+  {"date": "2026-12-22", "cases": [], "what": "파츠 v2 top014·029의 어깨가 원본처럼 넓어지지 않고 일자이고, 옷이 어깨 아래로 내려가 보임", "cause": "어깨로 넓어지는 옆선을 가는 조각으로 보고 버렸고, 이 몸의 팔 윗선이 원본보다 약 2px 높음", "fix": "옆선 자체가 넓어지는 조각은 몸판에 남기고(FLARE_TALL) 어깨를 1.5px 올림(parts_v2.py shoulder_up), 옆선 시작점에서 곧은 선을 끊음(page.html v2HemPieces)", "guard": "tests/test_parts_v2_convert.py, 상의 34벌 전후 픽셀 비교, docs/parts-v2.md 16번"}
  ]
 }

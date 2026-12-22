@@ -1497,6 +1497,16 @@ function v2HemPieces(markup, top) {
     }
     seams.push(seam); profiles.push(profile);
   });
+  // (a straight edge across a seam's top cut there: its lower end alone pushed, it leaned out over the seam's top, where
+  // nothing is cut: a corner of the shirt under top014's vest by the armpit)
+  for (const q of pieces) q.rings.forEach((r, j) => {
+    for (let k = r.length - 1; k >= 0; k--) {
+      const p = r[k], n = r[(k + 1) % r.length], y = seams[p[0] < cx ? 0 : 1][0][1];
+      if ((p[1] - y) * (n[1] - y) >= 0 || Math.abs(n[1] - p[1]) < 1 || q.curves[j].some((c) => k >= c.at - 1 && k < c.at + c.n - 1)) continue;
+      r.splice(k + 1, 0, [p[0] + (n[0] - p[0]) * (y - p[1]) / (n[1] - p[1]), y]);
+      for (const c of q.curves[j]) if (c.at > k) c.at++;
+    }
+  });
   // pushed past the drawn outline (HEM_EXT px down at the hem, SEAM_EXT px out below each seam's top), so the bent shirt
   // always reaches past the straight seams and the hem's curve that cut it to its shape
   const pushed = pieces.map((q) => q.rings.map((r) => r.map(([x, y]) => {
