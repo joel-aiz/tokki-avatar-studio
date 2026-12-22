@@ -573,7 +573,7 @@ function rigSvg(st) {
   let s = "";
   // a parts v2 outfit in place of the sample's shirt: all its pieces on a bone where the first shirt part of that
   // bone is drawn (once per pass: the body, the front copy)
-  const v2 = outfitV2(), done = new Set(), legs = bottomV2();
+  const v2 = capsTurned(outfitV2(), W), done = new Set(), legs = bottomV2();
   // a parts v2 bottom in place of the sample's trousers, over the body's skin legs (parts_v2_legs.py): each leg bone's
   // pieces where its trousers part is drawn, the pelvis's after the last of them (over both thighs: their tops are
   // carried up under it, so a thigh turning shows no corner at the hip)
@@ -775,14 +775,37 @@ function rigSvg(st) {
       const anchored = v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "";  // (under the sleeve: v2Placed, SLEEVE_OFF_ARM)
       return skin + `<g data-v2="${b}">${b === "torso" ? (behind ? `<g id="v2-body">${outlined(v2Torso(st, W, v2.torso))}</g>` : outlined(v2Torso(st, W, v2.torso))) : line + anchored + fill + half + behindLine(b)}</g>`;
     }
+    // the skin forearm under a sleeve down past the elbow a little in from its edges (on them it showed as a hairline, top013)
+    if (b && /^fore/.test(b) && id === SKIN_FORE[b[4]] && v2 && v2["skinTo:" + b[4]] && !(FM && FM[id])) {
+      const cid = `v2-arm-${b}-${++clipCount}`, k = SKIN_UPPER[b[4]], to = v2["skinTo:" + b[4]];
+      return at(b, `<defs><clipPath id="${cid}"><path d="${armBand(b[4], k.half - SKIN_IN, -60, to)}${armBand(b[4], 60, to - 0.01, 120)}"/></clipPath></defs><g clip-path="url(#${cid})">${MARKUP[id]}</g>`);
+    }
     return b ? at(b, (FM && FM[id]) || MARKUP[id]) : MARKUP[id]; };
   // each arm bone's patterns' caps past the elbow's cut kept on the sleeve: its base pieces and the elbow's round, in
   // the bone's own space (v2Placed)
   if (v2) for (const b of ["upperL", "upperR", "foreL", "foreR"]) {
     const sd = b[b.length - 1], into = inv(W[b]), round = elbowFillet(W, v2["elbow" + sd]).fill;
-    const base = ["upper" + sd, "fore" + sd].map((o) => (v2["base:" + o] || "").replace(/transform="matrix\(/g,
-      `transform="matrix(${mul(into, W[o]).map(f6).join(" ")}) matrix(`)).join("");
-    s += `<defs><clipPath id="v2-cap-${b}">${base}${round.map((d) => `<path transform="matrix(${into.map(f6).join(" ")})" d="${d}"/>`).join("")}</clipPath></defs>`;
+    const base = (v2["base:" + b] || ""), el = v2["elbow" + sd];
+    if (!base || !el) continue;
+    if (v2["whole:" + sd]) {
+      const both = ["upper" + sd, "fore" + sd].map((o) => (v2["base:" + o] || "").replace(/transform="matrix\(/g, `transform="matrix(${mul(into, W[o]).map(f6).join(" ")}) matrix(`)).join("");
+      s += `<defs><clipPath id="v2-cap-${b}">${both}${round.map((d) => `<path transform="matrix(${into.map(f6).join(" ")})" d="${d}"/>`).join("")}</clipPath></defs>`;
+      continue;
+    }
+    // the line the halves meet in, through the elbow: halfway between their own cuts; bent past CAP_BEND[0] degrees it
+    // goes over to the half's own cut (at CAP_BEND[1]): a forearm folded over the upper arm lies on it whole
+    const line = (o, a, z) => el.lines.map((l) => [apply(W[o], l[a]), apply(W[o], l[z])]), U = line("upper" + sd, "u0", "u1"), F = line("fore" + sd, "f0", "f1");
+    const unit = (v) => { const n = Math.hypot(...v) || 1; return [v[0] / n, v[1] / n]; };
+    const away = (ls) => unit([0, 1].map((k) => ls[0][1][k] - ls[0][0][k] + ls[1][1][k] - ls[1][0][k]));
+    const mine = away(b.startsWith("upper") ? U : F), other = away(b.startsWith("upper") ? F : U), e = [0, 1].map((k) => (U[0][0][k] + U[1][0][k]) / 2);
+    const bend = Math.acos(Math.max(-1, Math.min(1, -(mine[0] * other[0] + mine[1] * other[1])))) * 180 / Math.PI;
+    const w = Math.max(0, Math.min(1, (CAP_BEND[1] - bend) / (CAP_BEND[1] - CAP_BEND[0]))), half = unit([other[0] - mine[0], other[1] - mine[1]]);
+    const n = unit([0, 1].map((k) => half[k] * w - mine[k] * (1 - w))), t = [-n[1], n[0]];
+    // (a hair past its base: edge on edge, the base showed as a faint line round the elbow)
+    const c = apply(into, e), wider = base.replace(/transform="matrix\(/g, `transform="matrix(${mul(tr(...c), mul([1.03, 0, 0, 1.03, 0, 0], tr(-c[0], -c[1]))).map(f6).join(" ")}) matrix(`);
+    const q = (u, v) => apply(into, [e[0] + t[0] * u + n[0] * v, e[1] + t[1] * u + n[1] * v]).map(f6).join(" ");
+    s += `<defs><clipPath id="v2-cut-${b}"><path d="M${q(-60, 0)}L${q(60, 0)}L${q(60, 60)}L${q(-60, 60)}Z"/></clipPath></defs>`;
+    s += `<defs><clipPath id="v2-cap-${b}" clip-path="url(#v2-cut-${b})">${wider}${round.map((d) => `<path transform="matrix(${into.map(f6).join(" ")})" d="${d}"/>`).join("")}</clipPath></defs>`;
   }
   const sf = st.studio && STUDIO_FACE && STUDIO_FACE.motions[st.studio.name];
   const faceLayer = (layer) => sf && sf.layers[layer] ?
@@ -1279,6 +1302,7 @@ const SKIN_UPPER = Object.fromEntries(["L", "R"].map((sd) => {
     fill: (MARKUP[SKIN_FORE[sd]].match(/fill="(#[0-9A-Fa-f]{3,8})"/) || [])[1] || "#F39F8D" }];
 }));
 const SKIN_BARE = 0.05;  // a sleeve ending this near the elbow (of the shoulder joint to it) covers the skin upper arm: none drawn
+const SKIN_IN = 0.4, SKIN_CUFF = 4;  // px the skin forearm is in from a sleeve's edges, down to this short of its cuff
 const SKIN_UNDER = 1;  // px the skin upper arm goes on up under the sleeve's hem
 // each arm's middle line in a pose, as rigSvg draws it: the shoulder joint, the elbow, the hand's middle (the outline
 // check's 끊김 reads the drawing along it: no backdrop through it, no line across its bare skin)
@@ -1485,8 +1509,14 @@ const BEHIND_BOX = 24, BEHIND_FADE = 4;  // px round the bone's joints its filte
 // Lab x 95–105, y 128–158 on the torso at rest: the shoulders' and the sides' slivers lie outside it, the torso
 // turned too)
 const SKIN_NECK = `<g transform="matrix(${inv(worlds(down, true).torso).map(f6).join(" ")})"><rect x="95" y="128" width="10" height="30" fill="#fff"/></g>`;
+const SKIN_HOLES = SKIN_NECK.replace(/<rect[^>]*>/, `<rect x="80" y="138" width="40" height="21" fill="#fff"/>`);
 function bodySkin(st, W, v2, at, n) {
-  const skin = ["upperL", "upperR", "torso"].filter((b) => BODY_SKIN[b]).map((b) => at(b, BODY_SKIN[b])).join("");
+  // (the shoulders' no wider than the arm they go on into: wider, their ends stood out in steps on a bare arm, top019)
+  const skin = ["upperL", "upperR", "torso"].filter((b) => BODY_SKIN[b]).map((b) => at(b, b === "torso" ? BODY_SKIN[b] :
+    `<g clip-path="url(#v2-skin-${b}-${n})">${BODY_SKIN[b]}</g>`)).join("");
+  const bands = ["L", "R"].map((sd) => `<clipPath id="v2-skin-upper${sd}-${n}"><path d="${armBand(sd, SKIN_UPPER[sd].half, -60, 60)}"/></clipPath>`).join("");
+  // (a top with no sleeves: the armholes' skin kept whole down to where the cloth meets the side: cut off thin, it ended in a square tab)
+  const holes = v2.upperL || v2.upperR ? "" : at("torso", SKIN_HOLES);
   // (the cloth as the mask's black: its see-through paints left out, its own paints taken off)
   const bare = (m) => m.replace(/<path\b[^>]*\s(?:fill-opacity|opacity)="0?\.\d*"[^>]*\/>/g, "")
     .replace(/\s(?:fill|fill-opacity|opacity|data-color|data-outline)="[^"]*"/g, "");
@@ -1496,10 +1526,10 @@ function bodySkin(st, W, v2, at, n) {
     ["upperL", "upperR"].filter((b) => v2[b]).map((b) => at(b, v2[b]) + (v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "")).join("");
   v2Torso.bend = bend;
   const box = 'x="0" y="60" width="200" height="200"';  // (the body's skin lies in it in every pose: the filter drawn no larger)
-  return `<defs><filter id="v2-skin-open-${n}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" ${box}>` +
+  return `<defs>${bands}<filter id="v2-skin-open-${n}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" ${box}>` +
     `<feMorphology operator="erode" radius="${SKIN_THIN}"/><feMorphology operator="dilate" radius="${SKIN_THIN + SKIN_UNDER_CLOTH}"/></filter>` +
     `<mask id="v2-skin-${n}" maskUnits="userSpaceOnUse" ${box}><g filter="url(#v2-skin-open-${n})">` +
-    `<g fill="#fff">${bare(skin)}</g><g fill="#000">${bare(cloth)}</g></g>${at("torso", SKIN_NECK)}</mask></defs>` +
+    `<g fill="#fff">${bare(skin)}</g><g fill="#000">${bare(cloth)}</g></g>${at("torso", SKIN_NECK)}${holes}</mask></defs>` +
     `<g data-skin="body" mask="url(#v2-skin-${n})">${skin}</g>`;
 }
 function v2Torso(st, W, markup) {
@@ -1755,6 +1785,10 @@ function v2HemClip(W, L, sd, hem) {
 }
 // each top's placing per bone (the studio's drawing -> the world at rest), kept for the conversion check (convert_poses.js)
 const V2_PLACE_OF = {};
+const ALONG_ARM = 2.4;  // of the arm's half width: a paint longer than this along the arm runs along it (v2Placed)
+const TORSO_HALF = 10;  // px: about half a top's torso (PAINT_OVER across it)
+const PAINT_OVER = 0.03;  // px each side: a sleeve's paint drawn this much wider than its base
+const CAP_BEND = [90, 120];  // degrees the elbow is bent: a patterned sleeve's halves meet halfway up to the first (rigSvg)
 const SEAM_ARM = 50;  // degrees: a raglan's seam stays this far off the arm's line at least (seamed)
 const SLEEVE_OFF_ARM = 2;  // degrees: a sleeve drawn further off the arm's line has its shoulder drawn on the joints' line too
 function v2Placed(item, warp = null) {
@@ -1805,6 +1839,7 @@ function v2Placed(item, warp = null) {
     // the sleeve's two edges through the elbow, each half's in its bone (elbowFillet rounds a bent elbow's outside on
     // them): the upper arm's from the cut up, the forearm's from the cut down
     // the elbow's round in the paint the sleeve shows by the elbow (a colour drawn over all of it), else its base's
+    out["whole:" + side] = !!sl.paint;
     if (sl.paint) out["paint:" + side] = ["fill", "data-color"].filter((q) => sl.paint[q]).map((q) => ` ${q}="${sl.paint[q]}"`).join("");
     if (sl.edgeLo && sl.edgeHi) {
       const mu = mul(inv(W["upper" + side]), place["upper" + side]), mf = mul(inv(W["fore" + side]), place["fore" + side]);
@@ -1817,9 +1852,34 @@ function v2Placed(item, warp = null) {
   // each sleeve's base paint: the shoulder's pieces in it are laid again on the joints' line (anchor, below)
   const baseFill = {};
   for (const p of item.pieces) if (p.base) baseFill[p.bone] = p.fill;
+  // a sleeve's paint running along the arm (a colour over all of it, top021; a check's lines, top032): its halves are not
+  // met in one line at the elbow (capsTurned), the lines broke off there in scraps
+  for (const p of item.pieces) if (/^(upper|fore)/.test(p.bone) && !p.base && !p.part && !p.capPast && !p["fill-opacity"] && !p.opacity) {
+    const sd = p.bone[p.bone.length - 1], k = SKIN_UPPER[sd], m = mul(inv(W[p.bone]), place[p.bone]);
+    for (const ring of p.d.split("M").slice(1)) {
+      const v = (ring.match(/-?\d+(?:\.\d+)?/g) || []).map(Number), t = [];
+      for (let i = 0; i + 1 < v.length; i += 2) { const q = apply(m, [v[i], v[i + 1]]); t.push(q[0] * k.d[0] + q[1] * k.d[1]); }
+      if (Math.max(...t) - Math.min(...t) > ALONG_ARM * k.half) out["whole:" + sd] = true;
+    }
+  }
+  // the stripes right across the cloth of the torso (its first piece): two or more of one colour (top020)
+  const plain = item.pieces.filter((p) => p.bone === "torso" && !p["fill-opacity"] && !p.opacity && !p.outline);
+  const wide = (p) => { const x = (p.d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number).filter((_, i) => i % 2 === 0); return Math.max(...x) - Math.min(...x); };
+  const across = plain.slice(1).filter((p) => wide(p) > 0.8 * wide(plain[0]));
+  const stripes = new Set(across.filter((p) => across.filter((q) => q.fill === p.fill).length > 1));
   for (const p0 of item.pieces) {
     const p = p0.bone === "torso" && warp ? { ...p0, d: torsoD(p0.d) } : p0;
-    const m = mul(inv(W[p.bone]), place[(p.capPast ? "cap" : "") + p.bone]);
+    let m = mul(inv(W[p.bone]), place[(p.capPast ? "cap" : "") + p.bone]);
+    // (a sleeve's own paints a hair wider than its base: edge on edge, the base's colour showed as a hairline, top008, top020)
+    if (/^(upper|fore)/.test(p.bone) && !p.base && !p.seam && !p.frontLine && !p["fill-opacity"] && !p.opacity && !out["whole:" + p.bone[p.bone.length - 1]]) {
+      const k = SKIN_UPPER[p.bone[p.bone.length - 1]], a = Math.atan2(k.d[1], k.d[0]);
+      m = mul(tr(...k.elbow), mul(rotAt(a * 180 / Math.PI, [0, 0]), mul([1, 0, 0, 1 + PAINT_OVER / k.half, 0, 0], mul(rotAt(-a * 180 / Math.PI, [0, 0]), mul(tr(-k.elbow[0], -k.elbow[1]), m)))));
+    }
+    // (and the torso's stripes over its cloth: top020)
+    if (stripes.has(p0)) {
+      const cx = RIG.pivots.torso[0], w = 1 + PAINT_OVER / TORSO_HALF;
+      m = mul([w, 0, 0, 1, cx * (1 - w), 0], m);
+    }
     const paint = ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("");
     const key = p.frontLine ? "line:" + p.bone : p.bone;  // a forearm's outline: drawn only when it comes in front
     const path = `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}${p.seam ? ` data-seam="1"` : ""}/>`;
@@ -1857,6 +1917,17 @@ function v2Placed(item, warp = null) {
       }
     }
     out["skinFrom:" + side] = hem === null ? k.shoulder : hem <= SKIN_BARE * k.shoulder ? null : Math.min(k.shoulder, hem + SKIN_UNDER);
+  }
+  // how far from the elbow the forearm's sleeve ends (px along it): the skin forearm is drawn in from its edges down to
+  // SKIN_CUFF short of it (rigSvg); none on a sleeve ending over the elbow
+  for (const side of ["L", "R"]) {
+    const k = SKIN_UPPER[side], base = item.pieces.find((p) => p.base && p.bone === "fore" + side);
+    if (!base || out["skinFrom:" + side] !== null) continue;
+    const m = mul(inv(W["fore" + side]), place["fore" + side]), v = base.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+    const ends = [];
+    for (let i = 0; i + 1 < v.length; i += 2) { const q = apply(m, [v[i], v[i + 1]]); ends.push((q[0] - k.elbow[0]) * k.d[0] + (q[1] - k.elbow[1]) * k.d[1]); }
+    const to = Math.max(...ends) - SKIN_CUFF;
+    if (to > 4) out["skinTo:" + side] = to;
   }
   V2_PLACE_OF[item.id] = place;
   return out;
@@ -2105,6 +2176,26 @@ function hipFit(hem, rows, crotch) {
 }
 // the outfit chosen ({bone: markup}) with the chosen color on its data-color paths, or null for the sample's shirt
 let v2Cache = null;
+// a patterned sleeve's halves met across the elbow in one line (the converter's caps mark them: capPast): each shows the
+// other's paint, turned with it, from that line on (clip v2-cap-<bone>, rigSvg). The caps laid straight on broke in ragged
+// pieces round a bent elbow (top020's stripes)
+function capsTurned(v2, W) {
+  if (!v2) return v2;
+  const out = { ...v2 }, CAP = /<g clip-path="url\(#v2-cap-\w+\)">.*?<\/g>/g, bones = ["upperL", "upperR", "foreL", "foreR"];
+  const own = Object.fromEntries(bones.map((b) => [b, (v2[b] || "").replace(CAP, "")]));
+  for (const b of bones) {
+    const o = (b.startsWith("upper") ? "fore" : "upper") + b[b.length - 1];
+    if (own[b] === (v2[b] || "") || !own[o] || v2["whole:" + b[b.length - 1]]) continue;  // (a paint along the arm: its caps as they are, top013, 021, 032)
+    const m = mul(inv(W[b]), W[o]).map(f6).join(" ");
+    out[b] = own[b] + `<g clip-path="url(#v2-cap-${b})">${own[o].replace(/<path[^>]*data-seam="1"[^>]*\/>/g, "").replace(/transform="matrix\(/g, `transform="matrix(${m}) matrix(`)}</g>`;
+  }
+  return out;
+}
+// the skin arm's band in a bone's space (half: its half width; from, to: px along it from the elbow, + to the hand)
+function armBand(sd, half, from, to) {
+  const k = SKIN_UPPER[sd], n = [-k.d[1] * half, k.d[0] * half], q = (t, s) => [k.elbow[0] + k.d[0] * t + n[0] * s, k.elbow[1] + k.d[1] * t + n[1] * s].map(f6).join(" ");
+  return `M${q(from, -1)}L${q(to, -1)}L${q(to, 1)}L${q(from, 1)}Z`;
+}
 function outfitV2() {
   const id = $("outfitV2") && $("outfitV2").value, color = $("outfitColor") && $("outfitColor").value;
   if (!id || !V2_PLACED[id]) return null;

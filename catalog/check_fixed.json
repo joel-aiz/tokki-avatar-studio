@@ -214,6 +214,14 @@
    "cause": "소매 색을 분홍 바탕 위에 덮어 그리면서 이음선 위 어깨까지 올라갔고, 바탕의 분홍이 소매 가장자리로 비침",
    "fix": "소매 바탕을 소매 색으로 바꾸고 어깨 색을 그 위에 얹음(parts_v2.py raglan_seam·lay_raglan), 이음선은 겨드랑이에서 원본 각도로 그림(page.html seamed·SEAM_ARM)",
    "guard": "tests/test_parts_v2_convert.py·test_rig_test_parts.py, 상의 34벌 전후 비교(top013만 바뀜), docs/parts-v2.md 34번"
+  },
+  {
+   "date": "2026-12-22",
+   "cases": [],
+   "what": "파츠 v2 줄무늬 소매(top005·020)가 굽힌 팔꿈치에서 지저분하게 갈라지고, 무늬·피부가 가장자리에 실선으로 비치고(top008·013·020), 민소매의 팔에 피부 턱이 보임(top019·028)",
+   "cause": "팔꿈치 너머 무늬를 반쪽마다 곧게 이어 그려 서로 어긋났고, 바탕·피부와 무늬의 가장자리가 같은 선에 있었고, 어깨 피부가 팔보다 넓었음",
+   "fix": "두 반쪽을 팔꿈치의 선 하나에서 만나게 함(page.html capsTurned·CAP_BEND), 무늬를 0.03px 넓힘(PAINT_OVER), 피부를 안쪽·팔 폭까지만 그림(SKIN_IN·armBand·SKIN_HOLES), 어깨에서 잘린 줄을 가장자리까지 이음(parts_v2.py stripe_shoulders)",
+   "guard": "tests/test_parts_v2_convert.py·test_rig_test_parts.py, 상의 34벌 전후 픽셀 비교, docs/parts-v2.md 35번"
   }
  ]
 }

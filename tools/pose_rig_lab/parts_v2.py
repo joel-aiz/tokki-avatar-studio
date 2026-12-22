@@ -169,6 +169,7 @@ OUTLINE_STRIP = 3.0  # canvas px each way of an outline's edge: the part of it t
 RAGLAN_LONG = 8.0     # canvas px down and in at least: a sleeve's seam on the slant, from the shoulder's outside to the armpit
 RAGLAN_NEAR = 1.0     # canvas px: straight there (its middle this near the line between its ends)
 RAGLAN_CUFF = 1.0     # canvas px: what the sleeve's colour leaves of its base (the cuff), no thinner than this
+STRIPE_GAP = 5.0      # canvas px: a stripe at the shoulder this near the sleeve's edge goes on to it (stripe_shoulders)
 LEG_SLANT = 0.3       # a side leg is this near upright (x for each y; without_side_leg)
 LEG_PAST = 0.2        # canvas px past a side leg's width cut with it (without_side_leg)
 LINE_HALF = 0.7      # canvas px: half the outfits' lines' width (1.36-1.4)
@@ -266,6 +267,29 @@ def lay_raglan(pieces, sd, drawn, torso_x, armpit_y):
         out, pit = seam
         return {"out": lab(out), "pit": lab(pit)}
     return None
+
+
+def stripe_shoulders(pieces):
+    """A stripe across the sleeve cut with the shoulder (part shoulder), its piece there carried on across its own rows to
+    the sleeve's edges, up to STRIPE_GAP: the shoulder's cut left it short by the armpit, and the arm raised showed the base
+    there, a scrap of the stripe above (top020's blue, 동작03)."""
+    for sd in "LR":
+        base = next((p for p in pieces if p.get("base") and p["bone"] == "upper" + sd), None)
+        if base is None:
+            continue
+        for p in pieces:
+            if (p["bone"] != base["bone"] or p.get("part") != "shoulder" or p.get("_line") or p["fill"] == base["fill"]
+                    or float(p.get("fill-opacity", 1)) * float(p.get("opacity", 1)) < 1):
+                continue
+            below = [q for q in pieces if q["bone"] == p["bone"] and not q.get("part") and not q.get("capPast") and not q.get("base")
+                     and q.get("fill") == p["fill"] and q.get("data-color") == p.get("data-color")]
+            x0, y0, x1, y1 = p["d"].bounds
+            y1 = min([y1] + [q["d"].bounds[1] for q in below if y0 < q["d"].bounds[1] < y1])
+            rows = splitting._polygon([(x0 - STRIPE_GAP, y0), (x1 + STRIPE_GAP, y0), (x1 + STRIPE_GAP, y1 + 0.1), (x0 - STRIPE_GAP, y1 + 0.1)])
+            band = op(base["d"], rows, pathops.PathOp.INTERSECTION)
+            mid = op(p["d"], rows, pathops.PathOp.INTERSECTION)
+            if below and not splitting._empty(band) and abs(mid.area) > 0.75 * abs(band.area):  # (all across it: a stripe)
+                p["d"] = op(p["d"], band, pathops.PathOp.UNION)
 
 
 def side_outlines(geo, torso, lines):
@@ -1424,6 +1448,7 @@ def convert(cat, head_box, slot, item):
     for p in pieces:
         if p.pop("_line", None) == "stroke":
             p["d"] = op(p["d"], paint_of.get(p["bone"], pathops.Path()), pathops.PathOp.INTERSECTION)
+    stripe_shoulders(pieces)
     seams = {sd: s_ for sd in "LR"
              if (s_ := lay_raglan(pieces, sd, drawn, rig.geometry["torso_x"], float(rig.geometry["armpit_y"])))}
     pieces = [{**p, "d": lab_d(p["d"])} for p in pieces if not splitting._empty(p["d"])]

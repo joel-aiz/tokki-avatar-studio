@@ -346,3 +346,16 @@ def test_a_raglans_shoulder_lies_over_the_sleeve_down_to_its_drawn_seam(made):
         slant = math.degrees(math.atan2((pit[0] - out[0]) * way, pit[1] - out[1]))
         assert 33 < slant < 39, (sd, slant)  # (from upright)
     assert "seams" not in made("top/top001")
+
+
+def test_a_stripe_cut_with_the_shoulder_reaches_the_sleeves_edges(made):
+    """top020's white stripe across the shoulder's cut: its piece there covers the sleeve's base from side to side over
+    its own rows, down to the stripe's next piece. Short of the edge by the armpit, a raised arm showed a scrap of blue."""
+    t = made("top/top020")
+    for bone in ("upperL", "upperR"):
+        ps = [p for p in t["pieces"] if p["bone"] == bone]
+        base, stripe = next(p for p in ps if p.get("base")), next(p for p in ps if p.get("part") == "shoulder" and p["fill"] == "white")
+        y0, y1 = union([stripe]).bounds[1], min(union([p]).bounds[1] for p in ps if p["fill"] == "white" and not p.get("part"))
+        rows = pv.splitting._polygon([(0, y0), (200, y0), (200, y1), (0, y1)])
+        bare = pv.op(pv.op(union([base]), rows, pathops.PathOp.INTERSECTION), union([stripe]), pathops.PathOp.DIFFERENCE)
+        assert abs(bare.area) < 0.05, (bone, bare.area)

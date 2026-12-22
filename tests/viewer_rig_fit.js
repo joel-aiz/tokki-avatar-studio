@@ -71,6 +71,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         return Math.round(Math.atan2((a[0] - b[0]) * (sd === 'L' ? 1 : -1), a[1] - b[1]) * 180 / Math.PI);
       });
     }
+    // a striped sleeve's halves met in one line at a bent elbow (top005, top020), a paint along the arm left as it was
+    // (top032's check); a bare arm's shoulder skin no wider than the arm (top019); the skin forearm in from the sleeve (top013)
+    const ids = (top, pose, start) => { set('outfitV2', top);
+      return (rigSvg(clone(POSES[pose])).match(new RegExp(`<clipPath id="${start}`, 'g')) || []).length; };
+    r.stripes = ['top/top005', 'top/top020', 'top/top032'].map((id) => ids(id, '동작01', 'v2-cut-'));
+    r.bare = ids('top/top019', '동작01', 'v2-skin-upper'); r.cuffs = ['top/top013', 'top/top019'].map((id) => ids(id, '베이직', 'v2-arm-fore'));
     r.groups = [...document.querySelectorAll('section[data-pane="outfit"] .fit-of, section[data-pane="outfit"] label.fit')].map((e) => e.firstChild.textContent.trim());
     set('outfitV2', ''); r.noTop = { note: document.getElementById('fitNote').textContent, off: document.getElementById('topLength').disabled };
     return r;
