@@ -206,6 +206,14 @@
    "cause": "겨드랑이 세로선이 소매 단 선과 한 경로라 소매와 함께 돌고, 옆선은 팔에 덮인 부분을 보이는 규칙이라 벌린 팔 밑에 위 끝이 남고, 소매가 몸 팔보다 넓으면 팔꿈치 이음이 둥근 바탕 밖으로 나와 배경이 비침",
    "fix": "소매 안쪽 세로선을 뗌(parts_v2.py without_side_leg), 옆선은 위팔을 56° 이상 내렸을 때만 보임(page.html SIDE_LINE_OUT·SIDE_LINE_DOWN), 팔꿈치 이음 밑에 옷 색을 깖(ELBOW_SEAM)",
    "guard": "tests/test_parts_v2_convert.py·test_rig_test_parts.py, 상의 34벌 전후 픽셀 비교, docs/parts-v2.md 33번"
+  },
+  {
+   "date": "2026-12-22",
+   "cases": [],
+   "what": "파츠 v2 top013의 분홍 어깨와 크림 소매 이음선에 턱이 생기고, 소매 가장자리와 팔꿈치에 분홍 실선이 보임",
+   "cause": "소매 색을 분홍 바탕 위에 덮어 그리면서 이음선 위 어깨까지 올라갔고, 바탕의 분홍이 소매 가장자리로 비침",
+   "fix": "소매 바탕을 소매 색으로 바꾸고 어깨 색을 그 위에 얹음(parts_v2.py raglan_seam·lay_raglan), 이음선은 겨드랑이에서 원본 각도로 그림(page.html seamed·SEAM_ARM)",
+   "guard": "tests/test_parts_v2_convert.py·test_rig_test_parts.py, 상의 34벌 전후 비교(top013만 바뀜), docs/parts-v2.md 34번"
   }
  ]
 }

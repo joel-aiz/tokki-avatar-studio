@@ -166,6 +166,9 @@ OUTLINE_INSET = -0.3  # canvas px: the paint cut this far inside the outline's o
 #                     The line is 15% black: cut inside it, its outer half lay on the background and the edge showed no line
 CORNER_STEP = 0.1   # canvas px: rows read down the outline's round corner
 OUTLINE_STRIP = 3.0  # canvas px each way of an outline's edge: the part of it the page shows only over the arms
+RAGLAN_LONG = 8.0     # canvas px down and in at least: a sleeve's seam on the slant, from the shoulder's outside to the armpit
+RAGLAN_NEAR = 1.0     # canvas px: straight there (its middle this near the line between its ends)
+RAGLAN_CUFF = 1.0     # canvas px: what the sleeve's colour leaves of its base (the cuff), no thinner than this
 LEG_SLANT = 0.3       # a side leg is this near upright (x for each y; without_side_leg)
 LEG_PAST = 0.2        # canvas px past a side leg's width cut with it (without_side_leg)
 LINE_HALF = 0.7      # canvas px: half the outfits' lines' width (1.36-1.4)
@@ -205,6 +208,64 @@ def without_side_leg(line, torso_x):
     row = [q[1] for _, qs in op(rest, splitting._polygon([(at - 0.3, y0 - 1), (at + 0.3, y0 - 1), (at + 0.3, y1 + 1), (at - 0.3, y1 + 1)]),
                                 pathops.PathOp.INTERSECTION) for q in qs]
     return op(rest, circle((at, (min(row) + max(row)) / 2), (max(row) - min(row)) / 2), pathops.PathOp.UNION)
+
+
+def raglan_seam(cover, torso_x, armpit_y):
+    """(outer end, armpit's end) of a sleeve's colour's slanted straight top edge, from its highest point in and down to
+    its innermost over the armpit's row (top013's cream under the pink shoulder), or None."""
+    pts = [np.array(q, float) for _, qs in cover for q in qs]
+    out, pit = min(pts, key=lambda q: q[1]), min((q for q in pts if q[1] <= armpit_y), key=lambda q: abs(q[0] - torso_x), default=None)
+    if pit is None:
+        return None
+    way = pit - out
+    if way[1] < RAGLAN_LONG or abs(way[0]) < RAGLAN_LONG or way[0] * (torso_x - out[0]) < 0:
+        return None
+    n = np.array([-way[1], way[0]]) / np.linalg.norm(way)
+    on = [not splitting._empty(op(cover, circle((out + pit) / 2 + n * k, 0.3), pathops.PathOp.INTERSECTION))
+          for k in (-RAGLAN_NEAR, RAGLAN_NEAR)]
+    return (out, pit) if on[0] != on[1] else None  # (the colour on one side of it only: it is its edge)
+
+
+def lay_raglan(pieces, sd, drawn, torso_x, armpit_y):
+    """A sleeve in a colour of its own over its base, met with the shoulder's in a slanted seam: the sleeve's base in that
+    colour, and the shoulder's colour over it (flag seam: the page shows it from the seam in, rigSvg). Drawn the other
+    way round, as the studio's, the colour stopped short of the seam (a step in it) and the base showed as a hairline
+    all along the sleeve's edges and across the elbow. Returns the seam's ends in the lab's space, or None."""
+    up, fore = "upper" + sd, "fore" + sd
+    solid = lambda p: not p.get("_line") and float(p.get("fill-opacity", 1)) * float(p.get("opacity", 1)) >= 1  # noqa: E731
+    base = {p["bone"]: p for p in pieces if p.get("base") and p["bone"] in (up, fore)}
+    if len(base) < 2:
+        return None
+    look = lambda p: {k: p.get(k) for k in ("fill", "data-color")}  # noqa: E731
+    for q in [p for p in pieces if p["bone"] == up and solid(p) and not p.get("base") and not p.get("part") and not p.get("capPast")]:
+        if q["fill"] == base[up]["fill"]:
+            continue
+        cover = pathops.Path()
+        for s_, paint_, _, _ in drawn:
+            if look(paint_) == look(q):
+                cover = op(cover, s_, pathops.PathOp.UNION)
+        seam = raglan_seam(cover, torso_x, armpit_y)
+        # (its caps past the elbow's cut stay: they cover the elbow bent far, skin showed there, 동작03)
+        own = [p for p in pieces if p["bone"] in (up, fore) and solid(p) and look(p) == look(q) and not p.get("capPast")]
+        low = next((p for p in own if p["bone"] == fore), None)
+        if seam is None or low is None:
+            continue
+        top = [p for p in pieces if p["bone"] == up and p.get("part") == "shoulder" and solid(p)]
+        whole = base[up]["d"]
+        for p in top:
+            whole = op(whole, p["d"], pathops.PathOp.UNION)
+        cuff = [c for c in contours_of(op(base[fore]["d"], low["d"], pathops.PathOp.DIFFERENCE))
+                if abs(c.area) > RAGLAN_CUFF * max(c.bounds[2] - c.bounds[0], c.bounds[3] - c.bounds[1])]
+        old = {k: v for k, v in base[up].items() if k not in ("base", "d")}
+        for bone, over in ((up, [{**old, "d": whole, "seam": True}]), (fore, [{**old, "bone": fore, "d": c} for c in cuff])):
+            at = next(i for i, p in enumerate(pieces) if p is base[bone])
+            pieces[at + 1:at + 1] = over
+            base[bone].update(look(q))
+        base[up]["d"] = whole
+        pieces[:] = [p for p in pieces if not any(p is o for o in own + top)]
+        out, pit = seam
+        return {"out": lab(out), "pit": lab(pit)}
+    return None
 
 
 def side_outlines(geo, torso, lines):
@@ -1363,6 +1424,8 @@ def convert(cat, head_box, slot, item):
     for p in pieces:
         if p.pop("_line", None) == "stroke":
             p["d"] = op(p["d"], paint_of.get(p["bone"], pathops.Path()), pathops.PathOp.INTERSECTION)
+    seams = {sd: s_ for sd in "LR"
+             if (s_ := lay_raglan(pieces, sd, drawn, rig.geometry["torso_x"], float(rig.geometry["armpit_y"])))}
     pieces = [{**p, "d": lab_d(p["d"])} for p in pieces if not splitting._empty(p["d"])]
     # the hem's side corners at rest (its widest row in the torso's lowest HEM_READ): where a bottom under it meets it
     body = pathops.Path()
@@ -1386,6 +1449,7 @@ def convert(cat, head_box, slot, item):
             # sleeve along the rig's arm and widens it to cover the skin arm
             "sleeves": {side: {k: (round(float(v), 3) if not isinstance(v, (list, dict)) else v) for k, v in sl.items()}
                         for side, sl in sleeves.items()},
+            **({"seams": seams} if seams else {}),
             "pieces": pieces}
 
 

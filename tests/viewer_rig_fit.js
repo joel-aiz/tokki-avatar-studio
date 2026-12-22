@@ -60,6 +60,17 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     r.side = { out: clip('동작01'), down: clip('뒷짐') };
     // the elbow's cut painted under both halves, the arm straight too (top034's hairline)
     set('outfitV2', 'top/top034'); { const W = worlds(clone(POSES['베이직']), true); r.seam = ['L', 'R'].map((sd) => elbowFillet(W, outfitV2()['elbow' + sd]).fill.length); }
+    // a raglan's seam (top013): its slant from upright on the screen, in the poses with the arms down, level and raised
+    set('outfitV2', 'top/top013'); r.raglan = {};
+    for (const pose of ['뒷짐', '동작01', '베이직', '동작03']) {
+      const st = clone(POSES[pose]), W = worlds(st, true);
+      const d = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + rigSvg(st) + '</svg>', 'text/html');
+      r.raglan[pose] = ['L', 'R'].map((sd) => {
+        const v = d.querySelector(`clipPath[id^="v2-seam-upper${sd}"] path`).getAttribute('d').match(/-?[\d.]+/g).map(Number);
+        const m = mul(inv(W.torso), W['upper' + sd]), a = apply(m, [v[0], v[1]]), b = apply(m, [v[2], v[3]]);
+        return Math.round(Math.atan2((a[0] - b[0]) * (sd === 'L' ? 1 : -1), a[1] - b[1]) * 180 / Math.PI);
+      });
+    }
     r.groups = [...document.querySelectorAll('section[data-pane="outfit"] .fit-of, section[data-pane="outfit"] label.fit')].map((e) => e.firstChild.textContent.trim());
     set('outfitV2', ''); r.noTop = { note: document.getElementById('fitNote').textContent, off: document.getElementById('topLength').disabled };
     return r;

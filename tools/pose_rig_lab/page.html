@@ -605,6 +605,31 @@ function rigSvg(st) {
         `<clipPath id="${id}${sd}" clip-path="url(#${id}${sd}s)">${arm(sd)}</clipPath>`).join("") + `</defs>` +
       markup.replace(LINE, (all, attrs) => lines(id)(all, attrs) + part.map((sd) => lines(id + sd, ` opacity="${f3(a[sd])}"`)(all, attrs)).join(""));
   };
+  // a raglan's shoulder (top013's pink over its cream sleeve): its paint from the seam in. The seam runs from the armpit
+  // out to the shoulder on the slant it is drawn on, held to the torso: its outer end carried by the arm, the seam stood
+  // up as the arm went out. An arm going up takes the armpit up with it: from where the sleeve's lower edge leaves the
+  // torso's side. Only an arm raised past SEAM_ARM of it turns it on (it would run along the sleeve)
+  const seamed = (b) => {
+    const s = b.startsWith("upper") && v2["seam:" + b[5]];
+    if (!s) return v2[b];
+    const m = mul(inv(W[b]), W.torso), p = apply(m, s.pit), q = apply(m, s.out), up = apply(m, [s.pit[0], s.pit[1] - 1]), e = RIG.pivots["fore" + b[5]], o = RIG.pivots[b];
+    const arm = Math.atan2(e[1] - o[1], e[0] - o[0]), way = b[5] === "L" ? 1 : -1;  // (from the arm up to the seam)
+    let off = (Math.atan2(q[1] - p[1], q[0] - p[0]) - arm) * way * 180 / Math.PI;
+    off = ((off + 90) % 360 + 360) % 360 - 90;
+    const t = arm + way * Math.max(off, SEAM_ARM) * Math.PI / 180, d = [Math.cos(t) * 200, Math.sin(t) * 200];
+    const k = (e[0] - p[0]) * -d[1] + (e[1] - p[1]) * d[0] > 0 ? -1 : 1, n = [-d[1] * k, d[0] * k], id = `v2-seam-${b}-${++clipCount}`;
+    const u = [up[0] - p[0], up[1] - p[1]], el = v2["elbow" + b[5]];
+    if (el && (u[0] * (e[1] - o[1]) - u[1] * (e[0] - o[0])) * way < 0) {  // (the arm out from the body)
+      const rise = Math.min(...el.lines.map(({ u0, u1 }) => {
+        const g = [u1[0] - u0[0], u1[1] - u0[1]], c = u[0] * g[1] - u[1] * g[0];
+        return Math.abs(c) < 1e-6 ? 0 : ((u0[0] - p[0]) * g[1] - (u0[1] - p[1]) * g[0]) / c;
+      }));
+      if (rise > 0) { p[0] += u[0] * rise; p[1] += u[1] * rise; }
+    }
+    const pts = [[p[0] - d[0], p[1] - d[1]], [p[0] + d[0], p[1] + d[1]], [p[0] + d[0] + n[0], p[1] + d[1] + n[1]], [p[0] - d[0] + n[0], p[1] - d[1] + n[1]]];
+    return `<defs><clipPath id="${id}"><path d="M${pts.map((z) => z.map(f6).join(" ")).join("L")}Z"/></clipPath></defs>` +
+      v2[b].replace(/<path[^>]*data-seam="1"[^>]*\/>/g, (path) => `<g clip-path="url(#${id})">${path}</g>`);
+  };
   // an arm drawn before the torso (뒷짐: behind the body): the torso's edge as a line over its sleeve, as a forearm come
   // in front has its outline. A plain top's arms behind it showed one shape with the body (top001). Drawn right after
   // the arm (the trousers and the other arm over it: at the torso's turn it lay over the trousers too), from the
@@ -742,7 +767,7 @@ function rigSvg(st) {
       // marked for the outline check (tools/pose_rig_lab/outline_check.py: the outfit's pieces, apart from the body)
       const sd = b[b.length - 1], round = b === "torso" ? { fill: [], trim: [] } : elbowFillet(W, v2["elbow" + sd]);  // with both halves: the skin of the arm drawn between them
       const fill = round.fill.map((d) => `<path d="${d}"${v2["paint:" + sd] || ""}/>`).join("");
-      let half = b === "torso" ? "" : at(b, v2[b]);
+      let half = b === "torso" ? "" : at(b, seamed(b));
       if (round.trim.length) {
         const id = `v2-trim-${b}-${++clipCount}`;
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
@@ -1730,6 +1755,7 @@ function v2HemClip(W, L, sd, hem) {
 }
 // each top's placing per bone (the studio's drawing -> the world at rest), kept for the conversion check (convert_poses.js)
 const V2_PLACE_OF = {};
+const SEAM_ARM = 50;  // degrees: a raglan's seam stays this far off the arm's line at least (seamed)
 const SLEEVE_OFF_ARM = 2;  // degrees: a sleeve drawn further off the arm's line has its shoulder drawn on the joints' line too
 function v2Placed(item, warp = null) {
   const W = worlds(down, true), out = {};
@@ -1786,6 +1812,8 @@ function v2Placed(item, warp = null) {
         ({ u0: apply(mu, e0), u1: apply(mu, eUp), f0: apply(mf, e0), f1: apply(mf, eDown) })) };
     }
   }
+  // a raglan's seam (convert: seams), its armpit's and outer ends in the torso's space (rigSvg)
+  for (const [side, s] of Object.entries(item.seams || {})) out["seam:" + side] = s;
   // each sleeve's base paint: the shoulder's pieces in it are laid again on the joints' line (anchor, below)
   const baseFill = {};
   for (const p of item.pieces) if (p.base) baseFill[p.bone] = p.fill;
@@ -1794,7 +1822,7 @@ function v2Placed(item, warp = null) {
     const m = mul(inv(W[p.bone]), place[(p.capPast ? "cap" : "") + p.bone]);
     const paint = ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("");
     const key = p.frontLine ? "line:" + p.bone : p.bone;  // a forearm's outline: drawn only when it comes in front
-    const path = `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}/>`;
+    const path = `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}${p.seam ? ` data-seam="1"` : ""}/>`;
     // a pattern's cap past the elbow's cut kept on the sleeve (its base and the elbow's round, v2-cap-<bone>): laid as
     // the other half is, it stood out past the base round a bent elbow (top005's stripes)
     out[key] = (out[key] || "") + (p.capPast ? `<g clip-path="url(#v2-cap-${p.bone})">${path}</g>` : path);

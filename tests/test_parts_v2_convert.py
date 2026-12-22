@@ -8,6 +8,7 @@ the pieces they make (no page): each a rule the fix keeps, checked on the outfit
 - a sleeve's colour over its base covers it across the forearm (top013: the base's fill showed past it, a pink tab);
 - the torso is the shirt's whole body, its region below the waist too (top015: its side read off the shirt under it).
 """
+import math
 import sys
 from pathlib import Path
 
@@ -330,3 +331,18 @@ def test_a_line_drawn_along_a_sleeves_inner_edge_is_not_left_in_the_sleeve(made)
     assert b[3] - b[1] < 8 and b[2] > 329, b  # (the leg 25 tall gone, the cuff's line whole)
     crease = pv.splitting._polygon([(300, 400), (302, 400), (322, 412), (320, 412)])
     assert pv.without_side_leg(crease, 272.0) is crease
+
+
+def test_a_raglans_shoulder_lies_over_the_sleeve_down_to_its_drawn_seam(made):
+    """top013's pink shoulder meets its cream sleeve in a slanted seam: the sleeve's base is the cream (the pink under it
+    showed as a hairline along its edges), the pink over it (seam), and the seam's ends are the drawing's, from the
+    shoulder's outside in and down to the armpit. A sleeve with no such seam is left alone (top001)."""
+    t = made("top/top013")
+    for sd, way in (("L", 1), ("R", -1)):
+        base = {p["bone"]: p["fill"] for p in t["pieces"] if p.get("base") and p["bone"].endswith(sd)}
+        assert base == {"upper" + sd: "#F9F2ED", "fore" + sd: "#F9F2ED"}, base
+        assert [p["fill"] for p in t["pieces"] if p.get("seam") and p["bone"] == "upper" + sd] == ["#FF6FD7"]
+        out, pit = t["seams"][sd]["out"], t["seams"][sd]["pit"]
+        slant = math.degrees(math.atan2((pit[0] - out[0]) * way, pit[1] - out[1]))
+        assert 33 < slant < 39, (sd, slant)  # (from upright)
+    assert "seams" not in made("top/top001")

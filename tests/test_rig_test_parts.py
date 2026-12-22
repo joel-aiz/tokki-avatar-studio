@@ -307,6 +307,11 @@ def test_the_worn_top_fits_the_bottom():
     # a drawn side line shows over the arms only as they hang down; a straight elbow's cut is painted under
     assert c["side"]["out"] == 1 and c["side"]["down"] > 4, c
     assert min(c["seam"]) >= 3, c
+    # a raglan's seam keeps its drawn slant (~36 from upright) whatever the arm does, turned on only by an arm raised high
+    for name, slants in c["raglan"].items():
+        for slant in slants[:1] if name == "동작03" else slants:
+            assert 33 <= slant <= 39, (name, c["raglan"])
+    assert 0 < c["raglan"]["동작03"][1] < 33, c["raglan"]
     assert c["groups"] == ["상의", "색", "길이", "밑단 폭", "하의", "엉덩이 폭"], c
     assert c["noTop"] == {"note": "", "off": True}, c
     pose = got["pose"]
