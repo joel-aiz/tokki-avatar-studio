@@ -50,6 +50,10 @@ CROTCH_GAP = (0.6, 0.3)
 BRIEF = ((0.0, 0.738), (5.171, 0.738), (9.362, -1.443), (9.362, -3.229))
 HIP_BLEND = 6.0  # lab under the crotch over which a bottom's leg goes over from the pelvis's warp to its own (blended)
 BRIEF_REACH = 1.0  # lab: how far the pelvis's base is carried down to reach the round (it ends 0.4 over its middle)
+# a bottom the designer drew anew as the lab's own trousers: its calf from this far under the knee down is the lab's (as
+# converted, its slanted hem stood off every shoe)
+LAB_HEM = {"bottom/bottom006": 6.0}
+LAB_HEM_EASE = 8.0  # lab: over this the lab's calf eases from the bottom's own width there to its own
 I, U, D = pathops.PathOp.INTERSECTION, pathops.PathOp.UNION, pathops.PathOp.DIFFERENCE
 
 
@@ -79,7 +83,7 @@ def lab_legs():
         leg = min(parts, key=lambda pid: bs[pid][3])
         shoe = max(parts, key=lambda pid: bs[pid][3])
         out[sd] = {"hip": np.array(rig["pivots"]["thigh" + sd], float), "knee": np.array(rig["pivots"]["calf" + sd], float),
-                   "sole": np.array([(bs[leg][0] + bs[leg][2]) / 2, bs[shoe][3]]), "shoe": bs[shoe][1],
+                   "sole": np.array([(bs[leg][0] + bs[leg][2]) / 2, bs[shoe][3]]), "shoe": bs[shoe][1], "calf": shape(leg),
                    "mouth": row(shape(shoe), bs[shoe][1] + 0.1)}
     return out
 
@@ -630,6 +634,19 @@ def convert(cat, head_box, slot, item, lab, mode=None):
                 pieces.insert(at, f)
         pieces = [p for p in pieces if not empty(p["d"])]
 
+    lab_hem = LAB_HEM.get(f"{slot}/{item}")
+    if lab_hem:
+        for sd in base:
+            y1, calf = lab[sd]["knee"][1] + lab_hem, lab[sd]["calf"]
+            own = [p for p in pieces if p["bone"] == "calf" + sd]
+            (a0, a1), (b0, b1) = row(own[0]["d"], y1), row(calf, y1)
+
+            def ease(q):
+                k = max(0.0, 1 - max(0.0, q[1] - y1) / LAB_HEM_EASE) ** 2
+                return q[0] + k * (a0 - b0 + (a1 - a0 - b1 + b0) * (q[0] - b0) / (b1 - b0)), q[1]
+            own[0]["d"] = pv.op(pv.op(own[0]["d"], above(y1), I), warp_path(pv.op(calf, below(y1 - 0.05), I), ease), U)
+            pieces = [p for p in pieces if p not in own[1:]]
+
     knees = {}
     for sd, (s, paint) in base.items():
         mp = maps[sd]
@@ -661,7 +678,12 @@ def convert(cat, head_box, slot, item, lab, mode=None):
     for sd in "LR":
         own = [p["d"] for p in pieces if p["bone"] in ("thigh" + sd, "calf" + sd) and not p.get("seam")]
         if own:
-            hem[sd] = round(max(q.bounds[3] for q in own) - SKIN_UNDER, 3)
+            low = max(q.bounds[3] for q in own)
+            if lab_hem:  # (its hem arches over the shoe: the arch's top, the shoe drawn from there)
+                calf = next(p["d"] for p in pieces if p["bone"] == "calf" + sd)
+                x = sum(row(calf, lab[sd]["knee"][1] + lab_hem)) / 2
+                low = pv.op(calf, splitting._polygon([(x - 0.1, -pv.FAR), (x + 0.1, -pv.FAR), (x + 0.1, pv.FAR), (x - 0.1, pv.FAR)]), I).bounds[3] - 0.3  # (a hair under the trousers)
+            hem[sd] = round(low - SKIN_UNDER, 3)
         for bone in ("thigh" + sd, "calf" + sd):
             body = pathops.Path()
             for p in pieces:
@@ -682,7 +704,7 @@ def convert(cat, head_box, slot, item, lab, mode=None):
             if r_:
                 rows_.append([round(float(y), 3), round(float(r_[0]), 3), round(float(r_[1]), 3)])
     return {"id": (f"{slot}/{item}" if slot != "base" else "base/legs") + (f"#{mode}" if mode else ""),
-            "kind": "legs" if legs_only else "bottom", **({"skirt": True} if skirt else {}), "hem": hem, "crotch": round(float(yc), 3), "pelvisRows": rows_,
+            "kind": "legs" if legs_only else "bottom", **({"skirt": True} if skirt else {}), **({"noSkin": True} if lab_hem else {}), "hem": hem, "crotch": round(float(yc), 3), "pelvisRows": rows_,
             # the pelvis's round bottom (BRIEF) as [x, y] from left to right: the page's thighs go with the pelvis
             # there, so the stripes run on across it (pelvisMove)
             **({} if legs_only or skirt else {"brief": brief_line(cl, yc)}),

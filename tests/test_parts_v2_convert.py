@@ -202,6 +202,17 @@ def test_a_check_line_down_the_middle_is_kept_in_halves_laid_by_each_leg(made):
     assert {"L", "R"} <= halves, halves
 
 
+def test_bottom006_ends_in_the_hem_the_designer_drew(made):
+    """bottom006's calf from a little under the knee is the lab's own trousers' (the designer's drawing of it), and the
+    shoe shows from its hem's arch: as converted, its slanted hem stood off every shoe."""
+    b, lab = made("bottom/bottom006"), pl.lab_legs()
+    for sd in "LR":
+        calf = next(pv.splitting._to_pathops(p["d"], None, (0, 0)) for p in b["pieces"] if p["bone"] == "calf" + sd and p.get("base"))
+        for y in (223.0, 226.0, 229.0):
+            assert pl.row(calf, y) == pytest.approx(pl.row(lab[sd]["calf"], y), abs=0.05), (sd, y)
+        assert 226.5 < b["hem"][sd] + pl.SKIN_UNDER < 227.4 and b["noSkin"], b["hem"]
+
+
 BOTTOMS = [f"bottom/bottom{i:03d}" for i in range(1, 35) if i != 12]
 TOPS = [f"top/top{i:03d}" for i in range(1, 35)]
 

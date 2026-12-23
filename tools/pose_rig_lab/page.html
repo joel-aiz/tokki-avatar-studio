@@ -857,7 +857,12 @@ function rigSvg(st) {
   const shoe = SHOES_V2 && SHOES_V2[$("outfitShoes") && $("outfitShoes").value];
   const bootOver = (sd) => !!(shoe && shoe.boot && legs && (legs.bottom.hem[sd] ?? -1000) + HEM_LOW <= shoe.boot);
   const bootUnder = (sd, hem) => { const cid = `v2-boot-${sd}-${++clipCount}`;  // (under trousers: only what is below their hem)
-    return at("calf" + sd, `<defs><clipPath id="${cid}"><path d="M-1000 ${f3(hem)}H1000V1000H-1000Z"/></clipPath></defs><g clip-path="url(#${cid})">${shoe[sd]}</g>`); };
+    const [x0, x1] = hemSpan(legs ? legs.bottom["calf" + sd] : MARKUP[SAMPLE_CALF[sd]], hem - HEM_CORNER), [s0, s1] = SHOE_SPAN[sd];
+    // (a shoe wider than the hem goes round from the hem's end out to its side: cut flat, its corners stood out beside the hem)
+    const end = (x, out) => { const w = out - x, h = Math.min(4.5, Math.abs(w) * 1.5);
+      return [[x, hem], [x + w * 0.55, hem], [out, hem + h * 0.45], [out, hem + h]].map((q) => q.map(f3).join(" ")); };
+    const r = end(Math.min(x1, s1), s1), l = end(Math.max(x0, s0), s0);
+    return at("calf" + sd, `<defs><clipPath id="${cid}"><path d="M${l[0]}L${r[0]}C${r[1]} ${r[2]} ${r[3]}L1000 ${r[3].split(" ")[1]}V1000H-1000V${l[3].split(" ")[1]}L${l[3]}C${l[2]} ${l[1]} ${l[0]}Z"/></clipPath></defs><g clip-path="url(#${cid})">${shoe[sd]}</g>`); };
   const part = (id) => { const b = BONE_OF[id];
     if (legs && SAMPLE_PANTS.includes(id)) {
       let out = "";
@@ -865,13 +870,13 @@ function rigSvg(st) {
       // trousers' thigh, showed its knee's round as a ring round the trousers' knee
       // (a lifted knee's skin calf with its own calf, drawn over the thigh: its round top shows over the shorts'
       // leg, as a knee brought up in front of it)
-      const sd = b[b.length - 1], hem = legs.bottom.hem[sd] ?? -1000, lifted = liftOf(legs.skin, sd) > KNEE_LIFT;
+      const sd = b[b.length - 1], hem = legs.bottom.hem[sd] ?? -1000, bare = legs.bottom.noSkin ? 1000 : hem, lifted = liftOf(legs.skin, sd) > KNEE_LIFT;
       if (b !== "pelvis" && !done.has("skin" + sd)) {
         done.add("skin" + sd);
-        out += legLayer(legs.skin, "thigh" + sd, false, hem);
-        if (!lifted) { done.add("skinCalf" + sd); out += legLayer(legs.skin, "calf" + sd, false, hem); }
+        out += legLayer(legs.skin, "thigh" + sd, false, bare);  // (noSkin: a hem down over the shoe, no skin in its arch)
+        if (!lifted) { done.add("skinCalf" + sd); out += legLayer(legs.skin, "calf" + sd, false, bare); }
       }
-      if (b === "calf" + sd && !done.has("skinCalf" + sd)) { done.add("skinCalf" + sd); out += legLayer(legs.skin, b, false, hem); }
+      if (b === "calf" + sd && !done.has("skinCalf" + sd)) { done.add("skinCalf" + sd); out += legLayer(legs.skin, b, false, bare); }
       // (a boot between the skin leg and the trousers: drawn at the shoe's own turn, the bare ankle lay over it, bottom019 동작02)
       const boot = shoe && shoe.boot && b === "calf" + sd;
       if (boot && !bootOver(sd)) out += bootUnder(sd, hem + HEM_LOW);
@@ -2581,6 +2586,19 @@ const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "bas
 const SHOES_V2 = /*SHOES_V2*/null;
 const SHOE_SIDE = { Intersect_5: "L", "Rectangle 43457_2": "L", Intersect_4: "R", "Rectangle 43457": "R" };  // the sample's shoes and soles
 const TROUSERS_HEM = 227, HEM_LOW = 4.9;  // px: the sample's trousers' hem on a boot; a v2 bottom's hem as drawn ends 5 under its `hem`: up to there, a hair under the trousers
+const HEM_CORNER = 0.8, SHOE_SPAN = { L: [77.4, 98.1], R: [101.8, 122.5] };  // px: the hem's ends read this far over it (its corners are round); a shoe across, its widest
+const SAMPLE_CALF = { L: "Union_7", R: "Union_6" };
+// a trousers' calf across at a height, in its bone's space
+const hemSpans = new Map();
+function hemSpan(markup, y) {
+  const key = y + markup;
+  if (!hemSpans.has(key)) {
+    const xs = cutRings(markup || "", -1e9, 0.5, true).flatMap(({ rings }) => rings.flatMap((r) => r.flatMap((a, i) => { const b = r[(i + 1) % r.length];
+      return (a[1] - y) * (b[1] - y) <= 0 && a[1] !== b[1] ? [a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])] : []; })));
+    hemSpans.set(key, xs.length ? [Math.min(...xs), Math.max(...xs)] : [-1e3, 1e3]);
+  }
+  return hemSpans.get(key);
+}
 const SAMPLE_PANTS = ["Union_4", "Union_3", "Union_5", "Union_7", "Union_6"];
 const lowestY = (d) => { let lo = -Infinity; const v = d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [];
   for (let i = 1; i < v.length; i += 2) lo = Math.max(lo, +v[i]); return lo; };
@@ -2620,7 +2638,7 @@ function legPlaced(item) {
     out.skirtRaw = item.pieces.map((p) => `<path d="${p.d}"` + ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("") + "/>").join("");
     out.skirtHem = Math.max(...item.pieces.map((p) => lowestY(p.d))); out.skirtTop = item.crotch - 4; out.crotch = item.crotch;
   }
-  out.hem = item.hem || {};
+  out.hem = item.hem || {}; out.noSkin = !!item.noSkin;
   for (const [sd, k] of Object.entries(item.knees || {})) {
     out["kneeY" + sd] = k.lines[0].u0[1];
     out["kneeSpan" + sd] = [k.lines[0].u0[0], k.lines[1].u0[0], k.lines[0].u0[1]];  // the leg across the knee, at rest
