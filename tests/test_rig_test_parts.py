@@ -356,6 +356,7 @@ def test_the_worn_top_fits_the_bottom():
     x0, x1, left, right = c["tuckedIn"]  # (top029 in bottom017: its body stood 2 out beside the belt)
     assert abs(left - x0) < 0.01 and abs(right - x1) < 0.01, c["tuckedIn"]
     assert c["shoes"] == {"n": 25, "over": True, "gone": True, "under": 2, "back": True}, c["shoes"]
+    assert c["belt"]["n"] > 2000 and not c["belt"]["bad"], c["belt"]
     (a, b), (_, hip) = c["behind"]
     assert b < hip and b - a < 60, c["behind"]
     # a long skirt's side goes out over a leg kicked past it, left as drawn while the legs are inside

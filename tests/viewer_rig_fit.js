@@ -109,6 +109,23 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     { const worn = val('outfitV2Bottom');  // (over the sample's trousers: a skirt's waist narrows a tucked top)
       set('outfitV2Bottom', ''); set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
       set('outfitV2Bottom', worn); }
+    // tucked in, the skirt's waist is as wide as the top at every height of the belt: where the top's side is (the clip's,
+    // its edge less) the skirt is drawn, in every pose
+    { const kept = val('outfitV2Bottom'), bad = [], bare = []; let n = 0;
+      for (const skirt of PARTS_V2.map((q) => q.id).filter((q) => isSkirt(q) && !q.includes('#'))) for (const { id } of PARTS_V2.filter((q) => q.id.startsWith('top/'))) {
+        set('outfitV2Bottom', skirt); set('outfitV2', id);
+        if (!tuckedInto()) continue;
+        for (const pose of ['대기', '동작01', '동작02', '동작03', '동작06']) {
+          state = clone(POSES[pose]); draw();
+          const clip = document.querySelector('#rig clipPath[id^="v2-tuck"] path');
+          if (!clip) { bare.push(`${skirt.slice(-3)} ${id.slice(-3)}`); break; }  // (a top that ends over the skirt's waist)
+          const g = clip.closest('defs').nextElementSibling, svg = clip.ownerSVGElement;
+          const p = clip.getAttribute('d').match(/-?[\d.]+/g).map(Number), pts = p.filter((_, i) => i % 2 === 0).map((x, i) => [x, p[2 * i + 1]]), half = pts.length / 2;
+          const has = ([x, y]) => [...g.querySelectorAll('path')].some((q) => { const m = q.getCTM().inverse().multiply(svg.getCTM()), o = new DOMPoint(x, y).matrixTransform(m); return q.isPointInFill(o); });
+          for (let i = 4; i <= Math.min(8, half - 4); i++) for (const [q, to] of [[pts[i], 1], [pts[pts.length - 1 - i], -1]]) { n++; if (!has([q[0] + to * (TUCK_EDGE + 0.05), q[1]])) bad.push([skirt.slice(-3), id.slice(-3), pose, i, to].join(' ')); }
+        }
+      }
+      r.belt = { n, bad: bad.length, first: bad.slice(0, 12), bare }; set('outfitV2Bottom', kept); set('outfitV2', 'top/top001'); }
     // tucked into a skirt narrower than it, the body comes in to its waist; and a knee lifted high takes its shorts' leg in behind the calf
     { const kept = val('outfitV2Bottom'); set('outfitV2', 'top/top029'); set('outfitV2Bottom', 'bottom/bottom017');
       const rows = skirtRows(tuckedInto()).rows, w = rows.find((q) => q[0] >= rows[0][0] + 1), top = PARTS_V2.find((q) => q.id === 'top/top029'), y0 = Math.max(top.joints.L.shoulder[1], top.joints.R.shoulder[1]);

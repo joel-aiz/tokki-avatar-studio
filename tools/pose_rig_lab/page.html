@@ -844,14 +844,15 @@ function rigSvg(st) {
     if (!into) return "";
     const { hem, profiles } = v2HemPieces(v2.torso, RIG.pivots.torso[1] - HEM_BAND), go = v2Torso.move || ((q) => apply(W.torso, q)), id = `v2-tuck-${++clipCount}`;
     const side = (y, i) => sideAt(profiles[i], y);
-    const L = [], R = [];
+    const L = [], R = [], sides = [[], []];
     for (let y = skirtRows(into).sides.L[0][0] - 2; y <= hem + 3; y++) {
       const at = [Math.min(y, hem), Math.min(y, hem - TUCK_ROUND)];
-      L.push(go([Math.min(...at.map((v) => side(v, 0))) - TUCK_EDGE, y])); R.unshift(go([Math.max(...at.map((v) => side(v, 1))) + TUCK_EDGE, y]));
+      const x0 = Math.min(...at.map((v) => side(v, 0))), x1 = Math.max(...at.map((v) => side(v, 1)));
+      L.push(go([x0 - TUCK_EDGE, y])); R.unshift(go([x1 + TUCK_EDGE, y])); sides[0].push(go([x0, y])); sides[1].push(go([x1, y]));
     }
     if (!L.length) return "";
     return `<defs><clipPath id="${id}"><path d="M${[...L, ...R].map((q) => q.map(f3).join(" ")).join("L")}Z"/></clipPath></defs><g clip-path="url(#${id})">` +
-      `${legLayer({ ...legs.bottom, pelvis: skirtOver(W, legs.bottom, legs.skin) }, "pelvis", false)}</g>`;
+      `${legLayer({ ...legs.bottom, pelvis: skirtOver(W, { ...legs.bottom, over: sides }, legs.skin) }, "pelvis", false)}</g>`;
   };
   const shoe = SHOES_V2 && SHOES_V2[$("outfitShoes") && $("outfitShoes").value];
   const bootOver = (sd) => !!(shoe && shoe.boot && legs && (legs.bottom.hem[sd] ?? -1000) + HEM_LOW <= shoe.boot);
@@ -2284,6 +2285,7 @@ const SKIRT_OVER = 0.4, SKIRT_EASE = 1.5, SKIRT_SMOOTH = 4;  // px: past the leg
 // out over the skirt, the two fitted as over trousers. Drawn in the pose's own order, only 베이직 looked tucked
 const skirtOut = () => fitOf($("outfitV2").value).skirt === "out";
 const SKIRT_EASED = 16, SKIRT_FIT = 200, TUCK_EDGE = 0.6, TUCK_ROUND = 6;  // px: narrowed under a hem, eased out this far down; its sides read down to here; the tucked top's edge covered; its hem's round corners
+const WAIST_OUT = 0.15;  // px: a skirt's waist drawn out to a tucked top's side covers its soft pixels too
 const skirtRowsOf = new Map();
 // a skirt's sides, as a bottom's sideOut and its pelvisRows
 function skirtRows(L) {
@@ -2318,12 +2320,21 @@ function skirtOver(W, L, skin) { return skirtShape(W, L, skin).markup; }
 // markup, and where a point of it goes
 function skirtShape(W, L, skin) {
   const mid = RIG.pivots.torso[0], fit = L.fit, yc = fit && Math.max(L.crotch, fit.y + SKIRT_EASED);
-  const narrow = (q) => { const k = fit && q[1] < yc ? fit[q[0] < mid ? "L" : "R"] : 1; if (k >= 1) return q;
+  // over a tucked top (L.over: its sides as posed) a waist narrower than the top goes out to its sides, belt and all:
+  // the two move by weights of their own, a strip of the top stood out beside the belt (bottom017, 005)
+  const back = L.over && inv(mul(W.pelvis, L["rest:pelvis"])), sides = L.over && skirtRows(L).sides;
+  const over = back && L.over.map((l) => l.map((q) => apply(back, q)).map(([x, y]) => [Math.abs(x - mid), y]));
+  const widen = (q) => { if (!over) return q;
+    const s = q[0] < mid ? 0 : 1, rows = sides[s ? "R" : "L"].map(([y, x]) => [x, y]), o = over[s];
+    if (q[1] > o[o.length - 1][1]) return q;  // (a row is the widest half a px each way: read half a px up, the skirt widens down)
+    const own = sideAt(rows, Math.max(q[1] - 0.5, rows[0][1] + WAIST_IN)), more = sideAt(o, q[1]) + WAIST_OUT - own;
+    return more > 0 ? [q[0] + (s ? 1 : -1) * more * Math.min(1, (q[0] - mid) / own) ** 2, q[1]] : q; };
+  const narrow = (q0) => { const q = widen(q0), k = fit && q[1] < yc ? fit[q[0] < mid ? "L" : "R"] : 1; if (k >= 1) return q;
     const t = Math.max(0, (q[1] - fit.y) / (yc - fit.y));
     return [mid + (q[0] - mid) * (1 + (k - 1) * (1 - t * t * (3 - 2 * t))), q[1]]; };
   const drawn = (at) => `<g transform="matrix(${L["rest:pelvis"].map(f6).join(" ")})">` + cutRings(L.skirtRaw, -1e9, PELVIS_STEP).map(({ attrs, rings }) =>
     `<path${attrs} d="${rings.map((r) => "M" + r.map((q) => at(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") + "</g>";
-  const whole = () => ({ markup: fit ? drawn(narrow) : L.pelvis, at: narrow });
+  const whole = () => ({ markup: fit || over ? drawn(narrow) : L.pelvis, at: narrow });
   if (!skin["raw:thighL"]) return whole();
   const cx = RIG.pivots.torso[0], y0 = L.skirtTop, n = Math.floor(L.skirtHem - 2 - y0) + 1, into = inv(mul(W.pelvis, L["rest:pelvis"]));
   // each side's reach from the middle at every px of height down to over the hem's round corners
