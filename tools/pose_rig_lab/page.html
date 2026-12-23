@@ -796,7 +796,7 @@ function rigSvg(st) {
       if (b.startsWith("thigh")) half += `<defs><clipPath id="${id}">${v2HemClip(W, L, sd, hem)}</clipPath></defs><g clip-path="url(#${id})">${v2BareLeg(W, L, sd)}</g>`;
     } else if (L[b] && hem !== undefined) {
       const id = `v2-hem-${b}-${++clipCount}`;
-      half += at(b, `<defs><clipPath id="${id}"><path transform="matrix(${L["rest:" + b].map(f6).join(" ")})" d="M-1000 ${f3(hem)}H1000V1000H-1000Z"/></clipPath></defs><g clip-path="url(#${id})">${L[b]}</g>`);
+      half += at(b, `<defs><clipPath id="${id}"><path transform="matrix(${L["rest:" + b].map(f6).join(" ")})" d="M-1000 ${f3(hem + (liftOf(L, sd) > KNEE_LIFT ? 0 : SKIN_LESS - Math.max(0, SKIN_KNEE - (hem - L["kneeY" + sd])) * (L.bare ? pelvisMove(W, L).corner[sd] : 0)))}H1000V1000H-1000Z"/></clipPath></defs><g clip-path="url(#${id})">${L[b]}</g>`);
     } else if (L["raw:" + b]) {
       const cap = half, pat = L["pat:thigh" + sd];
       half += v2Thigh(W, L, b, sd);
@@ -1708,6 +1708,8 @@ function v2Torso(st, W, markup) {
 // (동작02)); a convex fill of that hollow (its edge met the thigh's side in a corner, 19-26°, where the thigh turned in; now hipFill, turned out only)
 const BRIEF_MID = 6;  // px each way of the middle where a thigh is not held to the pelvis's round bottom (the slot's)
 const BRIEF_BAND = 10;  // px under the pelvis's round bottom over which a thigh's point goes over from the pelvis's move to its own
+const KNEE_BOTH = [25, 45], KNEE_FOLD = [100, 130];  // degrees: the knee goes over from bent round to turned at a corner (pelvisMove)
+const KNEE_TURN = 20, KNEE_NEAR = 1;  // px each way of the knee: turned at a corner over, and its corner's own
 const PELVIS_BAND = 16, THIGH_BAND = 12, PELVIS_MID = 10, PELVIS_STEP = 0.1, KNEE_CAP = 0.7, KNEE_BAND = 14;  // px; the outline cut this fine (its round corners: no facets)
 // stripes down both sides of the hips (bottom033) with the legs apart: the cloth opened in the middle bare, so each
 // side's run on into it (the other side's laid by this side's rows), meeting along the middle as at a seam
@@ -1879,7 +1881,45 @@ function pelvisMove(W, L) {
     const t = apply(R, K);
     bent[s] = { K, turn: Math.atan2(R[1], R[0]), slide: [t[0] - K[0], t[1] - K[1]] };
   }
+  // both knees bent out to the sides (동작04, sitting cross-legged), or one folded: the thigh and the calf keep their
+  // length and turn at the knee, round outside and a corner inside, as the sample's (bent round an arc, a knee folded
+  // on itself was drawn in to the middle and both looked short)
+  const out = (s) => { const m = mul(inv(P), T[s]); return Math.atan2(m[1], m[0]) * 180 / Math.PI * (s === "L" ? 1 : -1); };
+  const bend = (s) => bent[s] ? Math.abs(bent[s].turn) * 180 / Math.PI : 0;
+  const both = ease((Math.min(out("L"), out("R"), bend("L"), bend("R")) - KNEE_BOTH[0]) / (KNEE_BOTH[1] - KNEE_BOTH[0]));
+  const corner = Object.fromEntries(["L", "R"].map((s) => [s, Math.max(both, ease((bend(s) - KNEE_FOLD[0]) / (KNEE_FOLD[1] - KNEE_FOLD[0])))]));
+  // a point by the knee turned at it: v px under the knee, u px across
+  const turned = (j, u, v, d, cut, deep) => {
+    const th = j.turn, h = KNEE_BAND / 2, inside = u * th < 0, w = Math.abs(u);
+    const s = inside ? -Math.min(deep, w * Math.tan(Math.min(Math.abs(th), 3) / 2)) : 0;
+    const at = (a, x, y) => [j.K[0] + x * Math.cos(a) - y * Math.sin(a), j.K[1] + x * Math.sin(a) + y * Math.cos(a)];
+    const t = ease((v + d) / (2 * d)), go = (p) => [p[0] + j.slide[0] * t, p[1] + j.slide[1] * t];
+    if (!inside && Math.abs(v) < h) return go(at(th * (v + h) / (2 * h), u, 0));
+    if (!inside) return go(v < 0 ? at(0, u, -d + (v + d) / (d - h) * d) : at(th, u, d - (d - v) / (d - h) * d));
+    // (a point within KNEE_NEAR of the corner goes on across it as at rest: all drawn to it, the thigh's reach over the
+    // calf was gone, a hairline between them)
+    const a = at(0, u, s), b = at(th, u, -s), n = Math.min(KNEE_NEAR, Math.max(-KNEE_NEAR, v - cut)), m = (n / KNEE_NEAR + 1) / 2;
+    const c = [a[0] + (b[0] - a[0]) * m - n * Math.sin(th / 2), a[1] + (b[1] - a[1]) * m + n * Math.cos(th / 2)];
+    const o = v < cut ? -1 : 1, f = (Math.abs(v - cut) - KNEE_NEAR) / (d - o * cut - KNEE_NEAR);
+    if (f <= 0) return go(c);
+    const e = at(o < 0 ? 0 : th, u, o * d);
+    return go([c[0] + (e[0] - c[0]) * f, c[1] + (e[1] - c[1]) * f]);
+  };
   const legOf = (s, q, calf) => {
+    const k = corner[s], a = arcOf(s, q, calf), j = bent[s];
+    // (under a hem over the knee, the cloth's and the skin's alike less far up: over KNEE_TURN they came apart along it)
+    // (and trousers ending on the shin (bottom019, 030): their cuff whole on the calf, it bent)
+    const hem = j && L.sideOut ? L.sideOut[s].at(-1)[0] - j.K[1] : 99;
+    const d = hem < 0 ? KNEE_BAND : hem > KNEE_BAND / 2 + 3 ? Math.min(KNEE_TURN, Math.max(KNEE_BAND, hem - 5)) : KNEE_TURN;
+    if (!k || !j || Math.abs(q[1] - j.K[1]) >= d) return a;
+    const u = q[0] - j.K[0], v = q[1] - j.K[1];
+    // (shorts' slices straight, as round the arc: the hem went round the knee with them, bottom015)
+    const at = (x) => turned(j, x, v, d, L["kneeY" + s] === undefined ? 0 : knee[s] - j.K[1], hem < 0 ? KNEE_BAND : KNEE_TURN);
+    const [m, n] = L["kneeY" + s] === undefined || (!L.bare && hem < KNEE_BAND) ? [-SHORTS_HALF, SHORTS_HALF].map(at) : [], f = (u / SHORTS_HALF + 1) / 2;
+    const b = apply(T[s], m ? [m[0] + (n[0] - m[0]) * f, m[1] + (n[1] - m[1]) * f] : at(u));
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  };
+  const arcOf = (s, q, calf) => {
     const k = knee[s], j = bent[s];
     if (k === undefined) return apply((calf ? C : T)[s], q);
     if (!j) return calf ? apply(C[s], [q[0], Math.max(q[1], k)]) : apply(T[s], [q[0], Math.min(q[1], k)]);
@@ -1922,23 +1962,49 @@ function pelvisMove(W, L) {
     return [a[0] * (1 - w) + b[0] * w, a[1] * (1 - w) + b[1] * w];
   };
   return L.skinOut ? hipFill(L, move, (s) => { const m = mul(inv(P), T[s]);
-    return liftOf(W, L, s) > KNEE_LIFT ? 0 : Math.atan2(m[1], m[0]) * 180 / Math.PI * (s === "L" ? 1 : -1); }) : move;
+    return liftOf(W, L, s) > KNEE_LIFT ? 0 : Math.atan2(m[1], m[0]) * 180 / Math.PI * (s === "L" ? 1 : -1); }, corner) : Object.assign(move, { corner });
 }
-// a bottom's outer side with its thigh turned out (HIP_TURN degrees from rest: none, whole): the hollow it bends into
-// under the waist filled HIP_FILL of the way to a straight line, and a hem over the knee drawn in to HEM_OFF px off the
-// leg (it stood off the leg as a corner). One line from the waist to the knee, the cloth's and under a hem the skin's,
+// a bottom's sides with its thigh turned out: the outer line one smooth curve from the waist to the knee, the hollow
+// under the waist filled and its points averaged SIDE_ROUND px each way, the inside line INNER_ROUND (SIDE_TURN degrees
+// from rest: none, whole; the standing leg of 동작02 too), and a hem over the knee drawn in to HEM_OFF px off the leg
+// (HIP_TURN; it stood off the leg as a corner). One line from the waist to the knee, the cloth's and under a hem the skin's,
 // both moved alike (the cloth's alone filled, the bare thigh stood out over it). Each point goes with its row's
 // outside, less toward the leg's inside
 const SHORTS_KEEP = 0.35, SHORTS_HALF = 9;  // px: about half a leg across the knee
-const HIP_TURN = [15, 45], HIP_FILL = 0.7, HEM_OFF = 0.4, HIP_SMOOTH = 5;
-function hipFill(L, move, turnOf) {
+const HIP_TURN = [15, 45], SIDE_TURN = [3, 12], SIDE_ROUND = 9, INNER_ROUND = 12, SIDE_STEP = 0.45, HEM_OFF = 0.4, HIP_SMOOTH = 5;
+function hipFill(L, move, turnOf, corner) {
   const cx = RIG.pivots.torso[0], ease = (v) => { const c = Math.min(1, Math.max(0, v)); return c * c * (3 - 2 * c); };
   // (rows averaged HIP_SMOOTH px each way: a row by itself stepped where the pelvis and the thigh meet)
   const even = (v) => v.map((_, i) => { let sum = 0; for (let j = -HIP_SMOOTH; j <= HIP_SMOOTH; j++) sum += v[Math.min(v.length - 1, Math.max(0, i + j))]; return sum / (2 * HIP_SMOOTH + 1); });
+  // a line's points averaged r px each way, twice; its ends turned over and carried on, so they stay where they are
+  const round = (P, r) => { let out = P; const n = P.length - 1;
+    for (let k = 0; k < 2; k++) { const v = out, at = (i, c) => i < 0 ? 2 * v[0][c] - v[Math.min(n, -i)][c] : i > n ? 2 * v[n][c] - v[Math.max(0, 2 * n - i)][c] : v[i][c];
+      out = v.map((_, i) => [0, 1].map((c) => { let sum = 0; for (let j = -r; j <= r; j++) sum += at(i + j, c); return sum / (2 * r + 1); })); }
+    return out; };
+  // the way from a line (C) to its hull on the outside, its points up to last, rounded
+  const smooth = (C, d, last, kept) => {
+    const hull = [], full = C.map((c) => c.slice());
+    C.slice(0, last + 1).forEach((c, i) => {
+      while (hull.length > 1) {
+        const a = C[hull[hull.length - 2]], b = C[hull[hull.length - 1]];
+        if (((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * d > 0) break;
+        hull.pop();
+      }
+      hull.push(i);
+    });
+    for (let h = 1; h < hull.length; h++) {
+      const a = C[hull[h - 1]], b = C[hull[h]], n = [b[0] - a[0], b[1] - a[1]], l = n[0] ** 2 + n[1] ** 2 || 1;
+      for (let i = hull[h - 1] + 1; i < hull[h]; i++) {
+        const t = ((C[i][0] - a[0]) * n[0] + (C[i][1] - a[1]) * n[1]) / l;
+        full[i] = [a[0] + n[0] * t, a[1] + n[1] * t];
+      }
+    }
+    return round(full, SIDE_ROUND).map((c, i) => [0, 1].map((n) => full[i][n] + (c[n] - full[i][n]) * kept[i] - C[i][n]));
+  };
   const sides = {};
   for (const [s, d] of [["L", -1], ["R", 1]]) {
-    const k = ease((turnOf(s) - HIP_TURN[0]) / (HIP_TURN[1] - HIP_TURN[0])), cloth = new Map(L.sideOut[s]), skin = new Map(L.skinOut[s]);
-    if (!k || !cloth.size || !skin.size) continue;
+    const by = ([a, b]) => ease((turnOf(s) - a) / (b - a)), k = by(HIP_TURN), any = by(SIDE_TURN), cloth = new Map(L.sideOut[s]), skin = new Map(L.skinOut[s]);
+    if (!any || !cloth.size || !skin.size) continue;
     const y0 = L.sideOut[s][0][0], hem = L.sideOut[s][L.sideOut[s].length - 1][0], knee = Math.round(L.sideKnee[s]), end = knee + 2 * KNEE_BAND;
     const ys = Array.from({ length: end + 2 * HIP_SMOOTH + 2 - y0 }, (_, i) => y0 + i);
     const row = (m, y, first) => { for (let i = y; i >= y0; i--) if (m.has(i)) return m.get(i); return first; };
@@ -1947,44 +2013,52 @@ function hipFill(L, move, turnOf) {
     // (what the cloth is drawn in by, kept from its widest on to the hem's rounded corner)
     let most = 0;
     const inward = even(ys.map((y, i) => hem < knee ? k * (most = Math.max(most, (clothX[i] - skinX[i] - HEM_OFF) * ease((y - L.crotch + PELVIS_BAND) / PELVIS_BAND))) : 0));
-    const line = even(ys.map((_, i) => Math.max(clothX[i] - inward[i], bareX[i])));
-    const C = ys.filter((y) => y <= end).map((y, i) => move([cx + d * line[i], y], s, y > knee));
-    // the line's hull on its outside, then each point's way to it
-    const hull = [];
-    C.forEach((c, i) => {
-      while (hull.length > 1) {
-        const a = C[hull[hull.length - 2]], b = C[hull[hull.length - 1]];
-        if (((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * d > 0) break;
-        hull.pop();
-      }
-      hull.push(i);
+    // the cloth's own line, its hem's corner where it is; and with shorts' hem drawn in on a leg turned out (k) one line
+    // on down the skin
+    const foot = Math.max(hem, L.skinOut[s][L.skinOut[s].length - 1][0]), one = hem < knee ? k : 0;
+    const nh = hem - y0, nf = Math.min(end, foot) - y0, hk = knee - y0;
+    // (the cloth's alone, without the steps in it: a pocket (bottom008, 020), a cuff, a hem's rounded corner go along
+    // as drawn; smoothed with the side, the pocket was pressed in and stood off it at both ends)
+    const step = ys.slice(1, nh + 1).map((_, i) => clothX[i + 1] - clothX[i]), usual = [...step].sort((a, b) => a - b)[step.length >> 1];
+    let x = clothX[0]; const side = [x, ...step.map((v, i) => x += i > nh - 3 || Math.abs(v - usual) > SIDE_STEP ? usual : v)].map((v, i) => v - inward[i]);
+    // (a knee turned at its corner is not rounded: it went round again)
+    const kept = ys.map((y) => 1 - corner[s] * ease((y - knee + KNEE_BAND + 6) / KNEE_BAND));
+    const bareE = even(skinX), C = ys.map((y, i) => move([cx + d * (i <= nh ? Math.max(side[i], bareX[i]) : bareE[i]), y], s, y > knee));
+    const D = side.map((x, i) => move([cx + d * x, ys[i]], s, ys[i] > knee));
+    const own = smooth(D, d, Math.min(nh, hk), kept), on = one ? smooth(C.slice(0, nf + 1), d, Math.min(nf, hk), kept) : [];
+    // (the skin comes over onto that line by the hem: moved by as much as the wider cloth, it stepped just under it)
+    const go = ys.map((y, i) => {
+      const w = L.bare && on[i] ? (i > nh ? 1 : ease((i - nh + 8) / 6)) : 0, b = w ? move([cx + d * bareE[i], y], s, y > knee) : C[i];
+      return [0, 1].map((c) => (own[i]?.[c] ?? 0) * any * (1 - one) + ((on[i]?.[c] ?? 0) + (C[i][c] - b[c]) * w) * one);
     });
-    const go = ys.map(() => [0, 0]);
-    for (let h = 1; h < hull.length; h++) {
-      const a = C[hull[h - 1]], b = C[hull[h]], n = [b[0] - a[0], b[1] - a[1]], l = n[0] ** 2 + n[1] ** 2 || 1;
-      for (let i = hull[h - 1] + 1; i < hull[h]; i++) {
-        const t = ((C[i][0] - a[0]) * n[0] + (C[i][1] - a[1]) * n[1]) / l, f = HIP_FILL * k * (1 - ease((ys[i] - knee) / (end - knee)));
-        go[i] = [(a[0] + n[0] * t - C[i][0]) * f, (a[1] + n[1] * t - C[i][1]) * f];
-      }
-    }
-    sides[s] = { d, y0, n: ys.length, x: L.bare ? skinX : clothX, inward: L.bare ? ys.map(() => 0) : inward, go: [0, 1].map((c) => even(go.map((g) => g[c]))) };
+    // (the hem's corner goes in with the row over it: less, as the skin's rows under it, it stood out)
+    if (!L.bare && one) for (let i = nh + 1; i < go.length; i++) go[i] = go[nh];
+    // the cloth's inside, from the crotch down to its hem
+    const inside = new Map(L.sideIn[s]), i0 = Math.ceil(L.crotch) - y0, inn = ys.map((y) => inside.get(y));
+    for (let i = i0 + 9; i <= nh; i++) if (inn[i] !== undefined && Math.abs(inn[i] - inn[i - 1]) > SIDE_STEP) inn[i] = inn[i - 1];
+    for (let i = ys.length - 2; i >= 0; i--) inn[i] ??= inn[i + 1]; for (let i = 1; i < ys.length; i++) inn[i] ??= inn[i - 1];
+    const I = ys.slice(i0, nh + 1).map((y, i) => move([cx + d * inn[i0 + i], y], s, y > knee)), goIn = ys.map(() => [0, 0]);
+    round(I, INNER_ROUND).forEach((c, i) => { goIn[i0 + i] = [0, 1].map((n) => (c[n] - I[i][n]) * any * kept[i0 + i]); });
+    const each = (v) => [0, 1].map((c) => v.map((g) => g[c]));
+    sides[s] = { d, y0, n: ys.length, x: L.bare ? skinX : clothX, inward: L.bare ? ys.map(() => 0) : inward, go: each(go), inn, goIn: each(goIn) };
   }
-  if (!sides.L && !sides.R) return move;
+  if (!sides.L && !sides.R) return Object.assign(move, { corner });
   const filled = (q, sd, calf) => {
     const g = sides[sd || (q[0] < cx ? "L" : "R")], f = g && q[1] - g.y0;
     if (!g || f <= 0 || f >= g.n - 1) return move(q, sd, calf);
     const i = Math.floor(f), at = (v) => v[i] + (v[i + 1] - v[i]) * (f - i);
     const u = Math.min(1.2, Math.max(0, g.d * (q[0] - cx) / at(g.x))) ** 2;
     const p = move([q[0] - g.d * at(g.inward) * u, q[1]], sd, calf);
-    return [0, 1].map((c) => p[c] + at(g.go[c]) * u);
+    const ii = at(g.inn), w = sd ? Math.min(1, Math.max(0, 1 - (g.d * (q[0] - cx) - ii) / ((at(g.x) - ii) || 1))) ** 2 : 0;
+    return [0, 1].map((c) => p[c] + at(g.go[c]) * u + at(g.goIn[c]) * w);
   };
-  return Object.assign(filled, { all: true });  // (all: the pelvis cut fine up to the waist)
+  return Object.assign(filled, { all: true, corner });  // (all: the pelvis cut fine up to the waist)
 }
 // each side's reach from the middle at every px of height, [y, px]: the widest of the pieces' points there
-function sideRows(raws) {
+function sideRows(raws, inner) {
   const cx = RIG.pivots.torso[0], out = { L: new Map(), R: new Map() };
   for (const [x, y] of cutRings(raws.join(""), -1e9, PELVIS_STEP).flatMap(({ rings }) => rings.flat())) {
-    const m = out[x < cx ? "L" : "R"], r = Math.round(y); m.set(r, Math.max(m.get(r) || 0, Math.abs(x - cx)));
+    const m = out[x < cx ? "L" : "R"], r = Math.round(y); const a = Math.abs(x - cx); m.set(r, inner ? Math.min(m.get(r) ?? 1e9, a) : Math.max(m.get(r) || 0, a));
   }
   return Object.fromEntries(Object.entries(out).map(([s, m]) => [s, [...m].sort((a, b) => a[0] - b[0])]));
 }
@@ -2015,6 +2089,8 @@ function v2Thigh(W, L, key, sd) {
 // the skin's leg below a bottom's hem (legLayer's bare): its thigh and calf moved by weights as a bottom's are
 // (v2Thigh), each paint's pieces one path; and where the hem cuts it, moved as its points are: below the rest's height
 // hem, HEM_CLIP_PAD past its knee's width each side, on down past the foot
+const SKIN_KNEE = 8;  // px: and up to this much over the knee with the knee turned at a corner, the hem lifted off the shin (bottom015 동작04)
+const SKIN_LESS = 2;  // px: a shin under trousers' hem starts this much lower, its corner stood out past the smoothed side (bottom030 동작02)
 const HEM_CLIP_PAD = 8, HEM_CLIP_DOWN = 80;
 function v2LegMove(W, L, sd) {
   const move = pelvisMove(W, L), knee = L["kneeY" + sd];
@@ -2489,10 +2565,11 @@ function bottomV2() {
   if (bottom.pelvisRaw && !bottom.sideOut) {
     const raw = (L, b) => L["rawbase:" + b] || L["raw:" + b] || "";
     bottom.sideOut = sideRows([bottom.pelvisBaseRaw || bottom.pelvisRaw, ...["thighL", "calfL", "thighR", "calfR"].map((b) => raw(bottom, b))]);
+    bottom.sideIn = sideRows(["thighL", "calfL", "thighR", "calfR"].map((b) => raw(bottom, b)), true);
     bottom.sideKnee = { L: skin.kneeYL, R: skin.kneeYR };
     bottom.skinOut = sideRows(["thighL", "calfL", "thighR", "calfR"].map((b) => raw(skin, b)));
   }
-  return { bottom: fit ? { ...bottom, fit } : bottom, skin: bottom.sideOut ? { ...skin, bare: true, sideOut: bottom.sideOut, skinOut: bottom.skinOut, sideKnee: bottom.sideKnee } : skin };
+  return { bottom: fit ? { ...bottom, fit } : bottom, skin: bottom.sideOut ? { ...skin, bare: true, sideOut: bottom.sideOut, skinOut: bottom.skinOut, sideIn: bottom.sideIn, sideKnee: bottom.sideKnee } : skin };
 }
 // where the top's hem's side corner (at rest) is over the bottom's pelvis and the pelvis there is wider than the hem:
 // each side's share of its width to keep at that height ({y, L, R}, ≤ 1), or null
@@ -2632,6 +2709,11 @@ POSE_NAMES.push("팔짱");
 const ARMS_BEHIND = byBones(down.order, ["foreL", "upperL", "foreR", "upperR", "thighL", "calfL", "pelvis", "thighR", "calfR", "torso", "head"]);
 POSES["뒷짐"] = withAngles(down, { upperL: -72, foreL: -67, upperR: 72, foreR: 67 }, { order: ARMS_BEHIND, gaps: {} });
 POSE_NAMES.push("뒷짐");
+// sitting cross-legged: the knees out and folded, the soles together in the middle, the hands on the knees; down as far
+// as the shoes stand where they do at rest
+POSES["양반다리"] = withAngles(down, { thighL: 65, calfL: -135, thighR: -65, calfR: 135, upperL: -48, foreL: -14, upperR: 48, foreR: 14 }, { gaps: {} });
+POSES["양반다리"].root.move = [0, 24];
+POSE_NAMES.push("양반다리");
 
 // ---- sampled motions: a curve per channel, so parts move apart in time (the head a few frames after the body).
 // Channels: a bone's angle ("upperL"), the root ("rx", "ry", "ra"), a bone's offset ("thighR.ox", "thighR.oy").

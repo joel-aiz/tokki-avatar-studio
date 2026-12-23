@@ -444,9 +444,9 @@
 | 몸 앞 팔 | 손·머리·모자·수염·안경·스페셜 등 249개: 쉬는 자세에서 앞 팔 사본을 켤 때 | `tools/arm_front_check.py` |
 | 모션 | 대표 조합(`catalog/check_combos.json`, 8개) × 모든 모션 | `pipeline/checks.py` |
 | 액팅 | 샘플 대본 13개 × 인상 1~4 조합 | `pipeline/checks.py` |
-| 외곽선 (파츠 v2) | v2로 바꾼 옷 8벌(`tools/pose_rig_lab/build.py`의 `V2_ITEMS`) × 리깅 테스트 포즈 10개: 꺾임·턱·틈·조각·각진 곡선 | `tools/pose_rig_lab/outline_check.py` (`docs/parts-v2.md`) |
+| 외곽선 (파츠 v2) | v2로 바꾼 옷 8벌(`tools/pose_rig_lab/build.py`의 `V2_ITEMS`) × 리깅 테스트 포즈 11개: 꺾임·턱·틈·조각·각진 곡선 | `tools/pose_rig_lab/outline_check.py` (`docs/parts-v2.md`) |
 
-| 확인된 그림 (파츠 v2) | v2로 바꾼 옷 전체 × 리깅 테스트 포즈 10개: 보고 「기준으로 저장」한 그림(`check_base/`, git 제외, 이 맥에만)과 달라진 곳(폭 0.25 단위 이상) | `tools/check_all.py` (`run_same`) |
+| 확인된 그림 (파츠 v2) | v2로 바꾼 옷 전체 × 리깅 테스트 포즈 11개: 보고 「기준으로 저장」한 그림(`check_base/`, git 제외, 이 맥에만)과 달라진 곳(폭 0.25 단위 이상) | `tools/check_all.py` (`run_same`) |
 
 - 확인된 그림: 지적받아 고친 것이 다시 달라지면 결함 종류와 상관없이 나온다. 옷 하나가 카드 하나(포즈는 「같은 문제」)이고 그림은 왼쪽이 기준, 오른쪽이 지금이다.
   일부러 고친 옷도 나오니 보고 맞으면 카드의 「기준으로 저장」을 누른다. 여러 벌이면 묶음 「확인된 그림」을 고른 뒤 「모두 기준으로 저장」을 누른다. 숨기기는 없다. 새 옷은 「기준 없음」으로 나오고

@@ -256,3 +256,22 @@ def test_a_lifted_knees_pocket_line_is_not_on_the_bare_leg():
     """page.html v2Thigh: laid apart from its base, bottom008's pocket line lay over the skin (동작01)."""
     over, = drawn("bottom/bottom008", "동작01", (90, 160, 40, 60), tuple(round(c * 0.85) for c in (0xF3, 0x9F, 0x8D)))
     assert over.sum() < 100  # (the skin's soft edges: 21; the line: 1303)
+
+
+def left_edge(item, pose):
+    """The leftmost x of the outfit alone at a row y of the pose."""
+    alone = oc.render(oc.poses_of(oc.DEFAULT_PAGE, item)[pose]["alone"], (40, 160, 120, 90), 10) > 128
+    return lambda y: np.flatnonzero(alone[round((y - 160) * 10)])[0] / 10 + 40
+
+
+def test_trousers_outer_line_has_no_hollow_under_the_waist():
+    """page.html hipFill: bottom002's side from the waist to the knee, the standing leg of 동작02 too, does not go in."""
+    x = left_edge("bottom/bottom002", "동작02")
+    hollow = max(x(y) - np.interp(y, [184, 206], [x(184), x(206)]) for y in range(185, 206))
+    assert hollow < 0.25  # px (0.07; filled 70% and not smoothed 0.48)
+
+
+def test_both_knees_bent_out_turn_at_a_corner():
+    """page.html pelvisMove's corner: in 동작04 the shin goes straight down from the knee, as the sample's."""
+    x = left_edge("bottom/bottom002", "동작04")
+    assert x(208) - x(224) < 2.5  # px (1.5; bent round an arc 5.5)
