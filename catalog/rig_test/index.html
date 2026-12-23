@@ -797,7 +797,7 @@ function rigSvg(st) {
     // the knee's round once, under the half drawn first: drawn again with the calf, it lay plain over the thigh's
     // stripes, a disc on the knee (bottom024)
     const once = (mark ? "kneeB" : "kneeS") + sd;
-    const fill = done.has(once) ? "" : round.fill.map((d) => `<path d="${d}"${knee ? knee.paint : ""}/>`).join("");
+    let fill = done.has(once) ? "" : round.fill.map((d) => `<path d="${d}"${knee ? knee.paint : ""}/>`).join("");
     done.add(once);
     let half = b.startsWith("calf") ? kneeCap(L, sd) : "";
     if (bare) {
@@ -821,6 +821,14 @@ function rigSvg(st) {
         L["near:" + q].replace(/transform="matrix\(/g, `transform="matrix(${W[q].map(f6).join(" ")}) matrix(`)).join("");
       const seam = L["raw:seam:" + b] ? v2Thigh(W, L, "seam:" + b, sd) : at(b, L["seam:" + b]);
       half += `<defs><clipPath id="${id}">${near}</clipPath></defs><g clip-path="url(#${id})">${seam}</g>`;
+    }
+    // a knee lifted high: its thigh in behind the calf, the shorts' leg hung out beside it (동작01). (Shortened along
+    // the thigh instead, its wide hem came out as a thorn beside the knee.)
+    const span = legs.skin["kneeSpan" + sd], lift = b.startsWith("thigh") && span ? liftOf(legs.skin, sd) : 0;  // (short shorts have no knee of their own)
+    if (half && lift > THIGH_IN[0]) {
+      const t = Math.min(1, (lift - THIGH_IN[0]) / (THIGH_IN[1] - THIGH_IN[0])), k = 1 - 0.8 * t * t * (3 - 2 * t);
+      const T = mul(W[b], L["rest:" + b]), x = (span[0] + span[1]) / 2;
+      half = `<g transform="matrix(${mul(T, mul([k, 0, 0, 1, x * (1 - k), 0], inv(T))).map(f6).join(" ")})">${fill}${half}</g>`; fill = "";
     }
     if (round.trim.length) {
       const id = `v2-trim-${b}-${++clipCount}`;
@@ -1914,6 +1922,7 @@ function stripeMove(W, L) {
 // 19.6. (At 0.05 a knee bent out to the side (동작02 0.3, 동작04 0.35) was taken for lifted, its halves drawn as cut
 // and its stripes broke across it)
 const KNEE_LIFT = 2;
+const THIGH_IN = [12, 18];  // px of that slide: the thigh goes in behind the calf over it (a march's 11.7 shows it still)
 // how far a calf has slid up its thigh (동작01's lifted knee: the thigh foreshortened), along the thigh, px: its
 // pivot's move (not turned with it) seen from the thigh as at rest
 function liftOfAt(W, L, sd) {
@@ -2647,6 +2656,9 @@ const TOP_FITS = {
  },
  "top/top018": {
   "skirt": "out"
+ },
+ "top/top034": {
+  "skirt": "out"
  }
 }
 ;
@@ -2654,6 +2666,7 @@ const TUCK_OVER = 1.0;  // lab: the tucked hem this far below the waist's top
 const FIT_RIGID = 2.0;  // lab: a torso piece no wider and no taller than this (a button) keeps its shape in the fit, moved only
 let topFits = { ...(TOP_FITS || {}) }, topFitSaving = false;
 const fitOf = (id) => ({ length: "", width: "", skirt: "", ...((id && topFits[id]) || {}) });
+const WAIST_IN = 1;  // px: a skirt's waist read this far under its top (its round corners)
 const TOP_LENGTH = 183.43;  // lab: the tops' median hem (top001's)
 // where a top may start to shorten: under what comes down from its neck in its middle (top009's V), or the armpit
 function neckEnd(top, y0) {
@@ -2735,7 +2748,8 @@ function topWarp() {
   const top = tid && (PARTS_V2 || []).find((it) => it.id === tid), bot = bid && (PARTS_V2 || []).find((it) => it.id === bid + hipSfx(bid));
   const pelvis = bid ? bot && { rows: bot.pelvisRows, crotch: bot.crotch } : samplePelvis();
   // (a skirt's only under a top hanging out over it: tucked in, only the length that needs no waist)
-  const rows = isSkirt(bid) ? (topFit.skirt === "out" ? skirtRows(LEGS_PLACED[bid + hipSfx(bid)] || LEGS_PLACED[bid]).rows : []) : (pelvis && pelvis.rows) || [];
+  const skirt = isSkirt(bid) ? skirtRows(LEGS_PLACED[bid + hipSfx(bid)] || LEGS_PLACED[bid]).rows : null;
+  const rows = skirt ? (topFit.skirt === "out" ? skirt : []) : (pelvis && pelvis.rows) || [];
   if (!top || !top.joints) return null;
   const cx = RIG.pivots.torso[0], waist = rows.length ? rows[0][0] : null;
   const y0 = Math.max(top.joints.L.shoulder[1], top.joints.R.shoulder[1]);  // the armpit: above it, the top as drawn
@@ -2765,6 +2779,12 @@ function topWarp() {
       // (자동: halfway, and the bottom in to it, hipFit; no top narrowed)
       if (side && auto) for (const s of ["L", "R"]) side[s] = Math.max(1, (1 + side[s]) / 2);
     }
+  }
+  // tucked into a skirt narrower at its waist than the top (top029's body stood 2 out beside bottom017's belt): the body in to it
+  const w = skirt && !rows.length && skirt.find((r) => r[0] >= skirt[0][0] + WAIST_IN);
+  if (w && hem && hem[0] > w[0]) {
+    side = { L: Math.min(1, (cx - w[1]) / sideReach(top, y0, -1)(w[0])), R: Math.min(1, (w[2] - cx) / sideReach(top, y0, 1)(w[0])), y: w[0] };
+    if (side.L === 1 && side.R === 1) side = null;
   }
   if (k === 1 && !side) return null;
   const flare = auto ? HEM_FROM : y0;  // (자동: from over the armpit, a straight side stays straight)

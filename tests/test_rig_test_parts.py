@@ -314,6 +314,10 @@ def test_the_worn_top_fits_the_bottom():
         assert r["t"] == "normal" and r["w"] == "" and abs(r["bottom"] - 183.4) < 0.3 and r["hip"] is worn.endswith("|"), (worn, r)
         assert (r["v"] == 165) is worn.startswith("top/top009"), (worn, r)
     assert c["short"] is None, c
+    x0, x1, left, right = c["tuckedIn"]  # (top029 in bottom017: its body stood 2 out beside the belt)
+    assert abs(left - x0) < 0.01 and abs(right - x1) < 0.01, c["tuckedIn"]
+    (a, b), (_, hip) = c["behind"]
+    assert b < hip and b - a < 60, c["behind"]
     # a long skirt's side goes out over a leg kicked past it, left as drawn while the legs are inside
     assert c["cover"]["rest"] and not c["cover"]["same"] and 4 < c["cover"]["more"] < 8, c["cover"]
     # 동작01's lifted leg goes under a skirt, the shoe over the leg, a long skirt's lifted less; over trousers as posed

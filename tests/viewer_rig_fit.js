@@ -98,7 +98,17 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         return [m === L.bottom.pelvis, Math.max(...cutRings(L.bottom.skirtRaw, -1e9, 1e9).flatMap((p) => p.rings.flat()).map((q) => q[0])), Math.max(...xs)]; };
       const [same, drawn, wide] = over('동작03'); r.cover = { rest: over('베이직')[0], same, more: +(wide - drawn).toFixed(1) }; }
     // a top no longer than that is left as drawn
-    set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
+    { const worn = val('outfitV2Bottom');  // (over the sample's trousers: a skirt's waist narrows a tucked top)
+      set('outfitV2Bottom', ''); set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
+      set('outfitV2Bottom', worn); }
+    // tucked into a skirt narrower than it, the body comes in to its waist; and a knee lifted high takes its shorts' leg in behind the calf
+    { const kept = val('outfitV2Bottom'); set('outfitV2', 'top/top029'); set('outfitV2Bottom', 'bottom/bottom017');
+      const rows = skirtRows(tuckedInto()).rows, w = rows.find((q) => q[0] >= rows[0][0] + 1), top = PARTS_V2.find((q) => q.id === 'top/top029'), y0 = Math.max(top.joints.L.shoulder[1], top.joints.R.shoulder[1]);
+      r.tuckedIn = [w[1], w[2], ...[-1, 1].map((s) => topWarp().at([RIG.pivots.torso[0] + s * sideReach(top, y0, s)(w[0]), w[0]])[0])];
+      set('outfitV2Bottom', 'bottom/bottom001'); state = clone(POSES['동작01']); draw();
+      const box = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.left, b.right]; };
+      r.behind = [box('#rig [data-v2="thighR"]'), box('#rig [data-v2="pelvis"]')];
+      set('outfitV2Bottom', kept); set('outfitV2', 'top/top001'); }
     // a drawn side line (top016's) over an arm hanging down only: the shapes its clip is made of, the arms out and down
     set('outfitV2', 'top/top016');
     const clip = (pose) => { const d = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + rigSvg(clone(POSES[pose])) + '</svg>', 'text/html');
