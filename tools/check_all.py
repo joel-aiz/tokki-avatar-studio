@@ -296,11 +296,11 @@ def base_selection(slot, item):
 class Run:
     """A run being made: its folder, its issues, and its pictures written as files."""
 
-    def __init__(self, groups, quick):
+    def __init__(self, groups, quick, items=None):  # items: only these v2 outfits
         self.id = time.strftime("%Y%m%d-%H%M%S")
         self.dir = RUNS / self.id
         (self.dir / "images").mkdir(parents=True, exist_ok=True)
-        self.summary = {"id": self.id, "started": time.time(), "quick": quick, "groups": {}, "issues": [], "failed": []}
+        self.summary = {"id": self.id, "started": time.time(), "quick": quick, **({"items": items} if items else {}), "groups": {}, "issues": [], "failed": []}
         self.groups = groups
 
     def add(self, issue, image=None):
@@ -320,8 +320,8 @@ class Run:
             if path.parent.name == self.id:
                 continue
             old = json.loads(path.read_text())
-            if not old.get("finished"):
-                continue  # (a run still going, or stopped)
+            if not old.get("finished") or old.get("items"):
+                continue  # (a run still going, or stopped; or of a few outfits only: --items)
             for g in old.get("groups", {}):
                 last.setdefault(g, {m["id"] for i in old["issues"] if i["group"] == g for m in members(i)})
         self.summary["issues"] = fold(self.summary["issues"])
@@ -552,7 +552,7 @@ def _outline_job(item):
 
 
 def run_outline(run, quick, workers, progress):
-    todo = QUICK_OUTLINE if quick else v2_outfits()
+    todo = run.summary.get("items") or (QUICK_OUTLINE if quick else v2_outfits())
     done = 0
     progress(0, len(todo), f"외곽선: v2 옷 {len(todo)}벌 × 리깅 테스트 포즈")
     with ProcessPoolExecutor(min(workers, len(todo))) as pool:
@@ -621,7 +621,7 @@ def _same_job(item, base):
 
 def run_same(run, workers, progress):
     """확인된 그림: every v2 outfit (the quick check's too: a change to one is found on it alone)."""
-    todo = v2_outfits()
+    todo = run.summary.get("items") or v2_outfits()
     progress(0, len(todo), f"확인된 그림: v2 옷 {len(todo)}벌 × 리깅 테스트 포즈")
     (run.dir / "now").mkdir(exist_ok=True)
     with ProcessPoolExecutor(min(workers, len(todo))) as pool:
@@ -688,6 +688,7 @@ def main():
     ap.add_argument("--groups", nargs="+", choices=list(GROUPS), default=list(GROUPS))
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--workers", type=int, default=max(1, min(6, (os.cpu_count() or 2) - 2)))
+    ap.add_argument("--items", nargs="+", help="only these v2 outfits (outline, same), e.g. bottom/bottom001")
     ap.add_argument("--progress-json", action="store_true")
     ap.add_argument("--checklist", action="store_true", help="only write docs/check-checklist.md")
     args = ap.parse_args()
@@ -696,7 +697,7 @@ def main():
         print(CHECKLIST)
         return 0
     isolate_stores()  # (before catalog_rig is imported)
-    run = Run(args.groups, args.quick)
+    run = Run(args.groups, args.quick, args.items)
     run.save()  # (listed as going from the start)
     order = [g for g in GROUPS if g in args.groups]
 

@@ -144,6 +144,7 @@
   .fit-of .saved { color: #888; font-size: 12px; font-weight: 400; margin-left: 6px; }
   label.c.fit { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; }
   label.c.fit select { width: 100%; margin: 0; }
+  label.c.fit select.adjusted { border-color: #C98A00; font-weight: 600; }  /* (not the default) */
   table.gaps { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
   table.gaps td, table.gaps th { padding: 2px 6px; text-align: right; border-bottom: 1px solid #eee; }
   table.gaps th:first-child, table.gaps td:first-child { text-align: left; }
@@ -266,7 +267,7 @@
       <section data-pane="rules" hidden><h3>관절 허용 범위</h3><div id="rulesPane"></div></section>
       <section data-pane="outfit" hidden><h3>의상 조정</h3>
         <p class="note" id="wornNow" style="margin:0 0 8px"></p>
-        <h4 class="fit-of">상의 <span class="saved" id="fitSaved"></span></h4>
+        <h4 class="fit-of">상의 <button type="button" id="topDefault" title="이 상의의 길이 · 밑단 폭 · 치마와 입을 때를 모두 기본값으로 돌리고 저장합니다">기본값으로</button> <span class="saved" id="fitSaved"></span></h4>
         <label class="c fit">색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
           <option value="#E0483E">빨강</option><option value="#3E9E5A">초록</option><option value="#F2C230">노랑</option>
           <option value="#2E2E2E">검정</option></select></label>
@@ -277,7 +278,7 @@
         <label class="c fit" title="치마를 입었을 때만 걸립니다. 넣어 입기: 치마 허리선이 상의 위로 보입니다. 밖으로: 상의 밑단이 치마 위로 나옵니다(재킷처럼)">치마와 입을 때 <select id="topSkirt"><option value="">넣어 입기</option>
           <option value="out">밖으로</option></select></label>
         <p class="note" id="fitNote" style="margin:4px 0 0"></p>
-        <h4 class="fit-of">하의 <span class="saved" id="hipSaved"></span></h4>
+        <h4 class="fit-of">하의 <button type="button" id="hipDefault" title="이 하의의 엉덩이 폭을 기본값(2 넓어지는 양 절반)으로 돌리고 저장합니다">기본값으로</button> <span class="saved" id="hipSaved"></span></h4>
         <label class="c fit">엉덩이 폭 <select id="hipMode"><option value="now">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
           <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select></label>
         <div id="skirtRules" hidden></div></section>
@@ -470,7 +471,7 @@ function drawSkirtRules() {
       if (!res.ok) throw new Error(got.error || res.status);
       itemRulesSaved = cleanItemRules(got.saved);
       if (itemRulesSaved[id]) itemRules[id] = structuredClone(itemRulesSaved[id]); else delete itemRules[id];
-      drawSkirtRules(); $("skirtSaved").textContent = "저장됨";
+      drawSkirtRules(); $("skirtSaved").textContent = "저장됨"; markAdjusted();
     } catch (e) { $("skirtSaved").textContent = "저장 못 함: " + e.message; $("skirtSave").disabled = false; }
   };
 }
@@ -2526,7 +2527,7 @@ function v2Placed(item, warp = null) {
 }
 // 조각 고치기 (parts_edit.js): a piece of a converted outfit replaced by the designer's (points moved, or an SVG put in
 // its place), kept in tools/pose_rig_lab/part_overrides.json (built in; the studio's /api/rig-test/parts reads and
-// writes it): {item: {index: {from: hash of the piece as converted, paths: [{d, fill, data-color}]}}}. A replaced
+// writes it): {item (a bottom with its width's #mode): {index: {from: hash of the piece as converted, paths: [{d, fill, data-color}]}}}. A replaced
 // piece keeps its own flags (bone, cap, seam, …); paths: [] takes it out. A piece converted anew since (its hash not
 // `from`) still takes the designer's, said 「변환이 바뀜」.
 const PART_OVERRIDES = /*PART_OVERRIDES*/null;
@@ -2534,10 +2535,8 @@ let partOverrides = JSON.parse(JSON.stringify(PART_OVERRIDES || {}));
 const PIECES_AS_CONVERTED = Object.fromEntries((PARTS_V2 || []).map((it) => [it.id, JSON.parse(JSON.stringify(it.pieces || []))]));
 const pieceHash = (d) => { let h = 0x811c9dc5; for (let i = 0; i < d.length; i++) { h ^= d.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, "0"); };
-const withReplaced = new Set();  // the items with pieces replaced, being edited (not saved yet) too: hipOf
 function piecesOf(id) {
   const over = partOverrides[id] || {};
-  withReplaced[Object.keys(over).length ? "add" : "delete"](id);
   return (PIECES_AS_CONVERTED[id] || []).flatMap((p, i) => {
     const o = over[i];
     if (!o) return [{ ...p, at: i }];
@@ -2609,7 +2608,6 @@ function replacePieces(id) {
   if (!it) return;
   it.pieces = piecesOf(id);
   if (it.kind) LEGS_PLACED[id] = legPlaced(it); else V2_PLACED[id] = v2Placed(it);
-  if (it.kind) $("hipMode").value = hipOf($("outfitV2Bottom").value);  // (replaced pieces are in the 지금 width only)
   v2Cache = null;
 }
 // 엉덩이 폭: each bottom's own choice, as the designer picked it (tools/pose_rig_lab/hip_widths.json, built in; the studio's
@@ -2618,8 +2616,8 @@ function replacePieces(id) {
 // the worn top's hem meets them (hipFit)
 const HIP_WIDTHS = /*HIP_WIDTHS*/null;
 let hipModes = { ...(HIP_WIDTHS || {}) }, hipSaving = false;
-// none picked: half (the user's, 2026-12-22); a bottom whose pieces the designer replaced as now, the only width they are in
-const hipOf = (id) => hipModes[id] || (withReplaced.has(id) ? "now" : "half");
+// none picked: half (the user's, 2026-12-22). Pieces the designer replaced are each width's own (part_overrides.json: the id with its #mode)
+const hipOf = (id) => hipModes[id] || "half";
 const hipSfx = (id) => { const m = hipOf(id); return m === "half" || m === "orig" ? "#" + m : ""; };
 // 입은 옷's top fitted to the bottom, each top's own choice (tools/pose_rig_lab/top_fits.json, built in; the studio's
 // /api/rig-test/top-fits reads and writes it, as the hips): 밑단 폭 — the hem's sides, where they meet the bottom, as
@@ -2863,41 +2861,46 @@ if ($("outfitV2")) {
   $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id.replace("bottom/", "")}</option>`).join("");
   $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipOf($("outfitV2Bottom").value); });
   $("outfitV2Bottom").addEventListener("input", drawSkirtRules);
-  $("hipMode").addEventListener("input", () => {
-    const id = $("outfitV2Bottom").value, mode = $("hipMode").value;
-    if (!id) return;
-    hipModes[id] = mode;
+  const saveHip = (id, mode) => {
+    if (mode) hipModes[id] = mode; else delete hipModes[id];
     if (!hipSaving) return;
     $("hipSaved").textContent = "저장 중…";
     fetch("/api/rig-test/hips", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: id, mode }) })
       .then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.error || r.status); return d; }))
-      .then(() => { $("hipSaved").textContent = "저장됨"; })
+      .then(() => { $("hipSaved").textContent = "저장됨"; markAdjusted(); })
       .catch((e) => { $("hipSaved").textContent = "저장 못 함: " + e.message; });
-  });
+  };
+  $("hipMode").addEventListener("input", () => { if ($("outfitV2Bottom").value) saveHip($("outfitV2Bottom").value, $("hipMode").value); });
+  $("hipDefault").onclick = () => { const id = $("outfitV2Bottom").value; saveHip(id, ""); $("hipMode").value = hipOf(id); wornText(); if (!playing) draw(); };
   fetch("/api/rig-test/hips").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       hipModes = got.saved || {}; hipSaving = !!got.canSave;
       if (!hipSaving) $("hipSaved").textContent = "보기만(앱에서는 저장하지 않음)";
       $("hipMode").value = hipOf($("outfitV2Bottom").value);
+      wornText();
       if (!playing) draw();
     })
     .catch(() => { $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
   for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom", "hipMode"]) $(id).addEventListener("input", () => { wornText(); if (!playing) draw(); });
   for (const id of ["outfitV2", "outfitV2Bottom"]) $(id).addEventListener("input", () => { $("avatarNote").hidden = true; });  // (it told of 편집's outfit)
   // the top's own fit, saved for it as it is picked (shown for the top worn: wornText)
-  for (const [el, k] of [["topLength", "length"], ["topHemWidth", "width"], ["topSkirt", "skirt"]]) $(el).addEventListener("input", () => {
-    const id = $("outfitV2").value;
-    if (!id) return;
-    const one = Object.fromEntries(Object.entries({ ...fitOf(id), [k]: $(el).value }).filter(([, v]) => v));
+  const saveFit = (id, fit) => {
+    const one = Object.fromEntries(Object.entries(fit).filter(([, v]) => v));
     if (Object.keys(one).length) topFits[id] = one; else delete topFits[id];
     wornText(); if (!playing) draw();
     if (!topFitSaving) return;
     $("fitSaved").textContent = "저장 중…";
     fetch("/api/rig-test/top-fits", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: id, fit: one }) })
       .then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.error || r.status); return d; }))
-      .then(() => { $("fitSaved").textContent = "이 상의에 저장됨"; })
+      .then(() => { $("fitSaved").textContent = "이 상의에 저장됨"; markAdjusted(); })
       .catch((e) => { $("fitSaved").textContent = "저장 못 함: " + e.message; });
+  };
+  for (const [el, k] of [["topLength", "length"], ["topHemWidth", "width"], ["topSkirt", "skirt"]]) $(el).addEventListener("input", () => {
+    const id = $("outfitV2").value;
+    if (id) saveFit(id, { ...fitOf(id), [k]: $(el).value });
   });
+  $("topDefault").onclick = () => saveFit($("outfitV2").value, {});
+  markAdjusted();
   fetch("/api/rig-test/top-fits").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       topFits = got.saved || {}; topFitSaving = !!got.canSave;
@@ -3603,6 +3606,18 @@ function wearAvatar() {
   v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
 }
+// the outfits with a 의상 조정 or pieces of their own (the studio's GET /api/rig-test/adjusted), said in the pickers
+function markAdjusted() {
+  if (location.protocol === "file:") return;
+  fetch("/api/rig-test/adjusted").then((r) => r.ok ? r.json() : Promise.reject()).then((got) => {
+    for (const s of ["outfitV2", "outfitV2Bottom", "peItem"]) for (const o of $(s)?.options || []) {
+      if (!o.value) continue;
+      const a = got[o.value], marks = a ? [a.fit.length ? "조정" : "", a.pieces ? "조각 수정" : ""].filter(Boolean) : [];
+      o.textContent = [o.value.replace(/^(top|bottom)\//, ""), ...marks].join(" · ");
+      o.title = a ? a.fit.join(" · ") : "";
+    }
+  }).catch(() => {});
+}
 // 입은 옷: what is worn (the studio's 편집, or picked at the top), and
 // what the top's fit did
 function wornText() {
@@ -3614,6 +3629,9 @@ function wornText() {
   const w = topWarp(), f = fitOf(t), on = f.width === "bottom" || f.length;
   $("topLength").value = f.length; $("topHemWidth").value = f.width; $("topSkirt").value = f.skirt; $("topSkirt").disabled = $("topLength").disabled = $("topHemWidth").disabled = !t;
   $("hipMode").disabled = !b;
+  // (what is not the default stands out, and can be put back)
+  for (const [el, on] of [["topLength", f.length], ["topHemWidth", f.width], ["topSkirt", f.skirt], ["hipMode", b && hipOf(b) !== "half"]]) $(el).classList.toggle("adjusted", !!on);
+  $("topDefault").disabled = !t || !(f.length || f.width || f.skirt); $("hipDefault").disabled = !b || hipOf(b) === "half";
   $("fitNote").textContent = !on ? "" : !w ? "바뀌는 곳이 없습니다(이미 그 길이이거나 밑단이 하의와 만나지 않음)." :
     [w.k !== 1 ? `길이 ${w.k < 1 ? "줄임" : "늘림"} ×${w.k.toFixed(2)}` : "", w.side ? `밑단 폭 왼쪽 ×${w.side.L.toFixed(2)} · 오른쪽 ×${w.side.R.toFixed(2)}` : ""].filter(Boolean).join(" · ");
 }

@@ -64,6 +64,9 @@ API (JSON)
                               조각 card's replaced pieces (tools/pose_rig_lab/part_overrides.json)
   PUT  /api/rig-test/parts    {"item", "index", "override": {"from", "paths": [{"d", "fill"?, ...}]} | null} -> written
                               to that file (git; not in the app: 404 there, as the hips), all of them back
+                              (or {"item", "pieces": {index: override}}: all of the item's at once)
+  GET  /api/rig-test/part-history?item=<item> [{"at", "pieces"}]: its replaced pieces before each of its last saves
+  GET  /api/rig-test/adjusted {item: {"fit": [words], "pieces": n}}: the outfits with a 의상 조정 or replaced pieces
   POST /api/rig-test/parts/check {"facts", "images": {"piece", "poses"}} -> 202 a job (the AI's queue, one at a time:
                               409 meanwhile; run_part_check): the 조각 card's piece checked by Claude, its result
                               {"report": {verdict, summary, issues: [{severity, title, detail, fix}]}, "dropped", "usage"}
@@ -92,7 +95,7 @@ API (JSON)
   POST /api/checks            {"kind": "motions", "selection": {...}, "motions"?: [...]} or
                               {"kind": "acting", "selection": {...}, "script": {...}} -> a job (as /api/jobs) whose
                               "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
-  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting", "outline", "same"], "quick": bool} -> a job running
+  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting", "outline", "same"], "quick": bool, "items"?: [v2 outfit]} -> a job running
                               tools/check_all.py (the 점검 tab); its "result": {"run": id, ...}
   GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups", "kept"}], newest first: the runs
                               (build/check_runs) and the ones kept (check_kept)
@@ -404,7 +407,7 @@ import zipfile
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
@@ -4670,12 +4673,14 @@ def build_rig_test():
 
 
 PART_OVERRIDES = ROOT / "tools" / "pose_rig_lab" / "part_overrides.json"  # (the app only reads it, as HIP_WIDTHS)
-PART_ITEM = re.compile(r"(?:top|bottom|setup|base)/[A-Za-z0-9_]{1,40}")
+PART_ITEM = re.compile(r"(?:top|bottom|setup|base)/[A-Za-z0-9_]{1,40}(?:#(?:half|orig))?")  # (#: a bottom's pieces in that hip width)
 PART_D = re.compile(r"[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\- \n]{1,400000}")
 PART_COLOR = re.compile(r"#[0-9A-Fa-f]{3,8}")
 PART_SLOT = re.compile(r"[a-z]{1,20}")
 PART_HASH = re.compile(r"[0-9a-f]{8}")
 PART_BODY = 4_000_000  # (a piece replaced by an SVG of many faces: more than MAX_BODY)
+PART_HISTORY = app_paths.data_path("build", "part_history.json")  # each item's pieces before each of its last saves (this Mac's; git has the rest)
+PART_HISTORY_KEEP = 20
 part_overrides_lock = threading.Lock()
 
 
@@ -4729,29 +4734,80 @@ def clean_part_override(o):
     return {"from": o["from"], "paths": out}
 
 
+def part_history(item=None):
+    """GET /api/rig-test/part-history?item=<item>: [{"at", "pieces"}], newest first: its replaced pieces before each save."""
+    try:
+        past = json.loads(PART_HISTORY.read_text())
+    except (OSError, ValueError):
+        past = {}
+    past = past if isinstance(past, dict) else {}
+    return past if item is None else past.get(item, [])
+
+
+def write_json(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+    tmp.replace(path)
+
+
 def save_part_override(body):
     """PUT /api/rig-test/parts {"item", "index", "override"}: a piece of a converted v2 outfit replaced (override null
-    takes it back to as converted) -> all of them."""
-    item, index = (body.get("item"), body.get("index")) if isinstance(body, dict) else (None, None)
+    takes it back to as converted), or {"item", "pieces": {index: override}}: all its replaced pieces at once ({}: the
+    outfit as converted) -> all of them. What they were before is kept (part_history)."""
+    item = body.get("item") if isinstance(body, dict) else None
     if not isinstance(item, str) or not PART_ITEM.fullmatch(item):
         raise ValueError('item: "top/<아이템>" 같은 v2 옷')
-    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 500:
-        raise ValueError("index: 조각 번호(0~499)")
-    override = body.get("override")
-    override = None if override is None else clean_part_override(override)
+
+    def index_of(i):
+        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < 500:
+            raise ValueError("index: 조각 번호(0~499)")
+        return str(i)
+    if "pieces" in body:
+        if not isinstance(body["pieces"], dict):
+            raise ValueError("pieces: {조각 번호: override}")
+        change = {index_of(int(i)): clean_part_override(o) for i, o in body["pieces"].items()}
+    else:
+        index, override = index_of(body.get("index")), body.get("override")
+        override = None if override is None else clean_part_override(override)
     with part_overrides_lock:
         saved = part_overrides()
-        if override is None:
-            saved.get(item, {}).pop(str(index), None)
-            if not saved.get(item):
-                saved.pop(item, None)
-        else:
-            saved.setdefault(item, {})[str(index)] = override
-        tmp = PART_OVERRIDES.with_suffix(".tmp")
-        tmp.write_text(json.dumps({k: dict(sorted(v.items(), key=lambda kv: int(kv[0]))) for k, v in sorted(saved.items())},
-                                  ensure_ascii=False, indent=1) + "\n")
-        tmp.replace(PART_OVERRIDES)
+        before = saved.get(item, {})
+        after = change if "pieces" in body else {k: o for k, o in {**before, index: override}.items() if o}
+        if after == before:
+            return saved
+        past = part_history()
+        past[item] = [{"at": int(time.time()), "pieces": before}, *past.get(item, [])][:PART_HISTORY_KEEP]
+        PART_HISTORY.parent.mkdir(parents=True, exist_ok=True)
+        write_json(PART_HISTORY, past)
+        saved[item] = dict(sorted(after.items(), key=lambda kv: int(kv[0])))
+        if not after:
+            del saved[item]
+        write_json(PART_OVERRIDES, dict(sorted(saved.items())))
     return saved
+
+
+ADJUST_TEXT = {"length": {"normal": "길이: 보통 상의 길이로 줄임", "tuck": "길이: 하의 허리까지"},
+               "width": {"drawn": "밑단 폭: 그린 그대로", "bottom": "밑단 폭: 하의 폭에 맞춤"}, "skirt": {"out": "치마와 입을 때: 밖으로"}}
+HIP_TEXT = {"now": "지금", "match": "상의 밑단과 맞춤", "orig": "원본 폭"}  # (half: the default, no adjustment)
+
+
+def adjusted():
+    """GET /api/rig-test/adjusted: {item: {"fit": [what 의상 조정 set for it, in words], "pieces": how many replaced}}, the
+    outfits as they are by default left out (편집's list and the 리깅 테스트's pickers say so)."""
+    out = {}
+
+    def at(item):
+        return out.setdefault(item, {"fit": [], "pieces": 0})
+    for item, fit in top_fits().items():
+        at(item)["fit"] += [ADJUST_TEXT[k][v] for k, v in fit.items()]
+    for item, mode in hip_widths().items():
+        if mode in HIP_TEXT:
+            at(item)["fit"].append("엉덩이 폭: " + HIP_TEXT[mode])
+    for item in item_rules_v2():
+        at(item)["fit"].append("다리 허용 범위")
+    for item, pieces in part_overrides().items():
+        at(item.split("#")[0])["pieces"] += len(pieces)
+    return out
 
 
 def pipeline_mtime():
@@ -4967,6 +5023,8 @@ def run_check_all(job, progress):
     cmd = [sys.executable, str(ROOT / "tools" / "check_all.py"), "--progress-json", "--groups", *request["groups"]]
     if request.get("quick"):
         cmd.append("--quick")
+    if request.get("items"):
+        cmd += ["--items", *request["items"]]
     proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     result = None
     for line in proc.stdout:
@@ -5039,6 +5097,8 @@ def check_runs():
             data = json.loads(paths[run_id].read_text())
         except (OSError, ValueError):
             continue
+        if data.get("items"):
+            continue  # (one outfit's, by its 조각 수정's save: shown there)
         if isinstance(data.get("issues"), list):  # (counted as the run is shown: the same problems once)
             data["issues"] = check_all.mark(check_all.fold(data["issues"]), run_id)
             check_all.tally(data)
@@ -5577,6 +5637,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"saved": top_fits(), "canSave": not APP_MODE})
         if path == "/api/rig-test/parts":
             return self.send_json({"saved": part_overrides(), "canSave": not APP_MODE})
+        if path == "/api/rig-test/part-history":
+            return self.send_json(part_history((parse_qs(urlsplit(self.path).query).get("item") or [""])[0]))
+        if path == "/api/rig-test/adjusted":
+            return self.send_json(adjusted())
         if path == "/api/rig-test/rules":
             return self.send_json({"saved": joint_rules_v2(), "canSave": not APP_MODE})
         if path == "/api/rig-test/item-rules":
@@ -5811,11 +5875,16 @@ class Handler(SimpleHTTPRequestHandler):
                 groups = body.get("groups") or list(check_all.GROUPS)
                 if not isinstance(groups, list) or not groups or not all(g in check_all.GROUPS for g in groups):
                     raise ValueError(f"groups: some of {', '.join(check_all.GROUPS)}")
+                items = body.get("items") or []
+                if not isinstance(items, list) or (items and (set(groups) - {"outline", "same"} or not set(items) <= set(check_all.v2_outfits()))):
+                    raise ValueError('items: v2 옷의 목록, groups는 "outline", "same"만')
             except (ValueError, TypeError, AttributeError) as e:
                 return self.send_refusal(e)
             quick = bool(body.get("quick"))
             label = ("빠른 " if quick else "") + "전체 점검: " + ", ".join(check_all.GROUPS[g] for g in groups)
-            job = new_job([], None, False, label, "checkall", {"groups": groups, "quick": quick})
+            if items:
+                label = f"옷 점검: {', '.join(items)}"[:80]
+            job = new_job([], None, False, label, "checkall", {"groups": groups, "quick": quick, "items": items})
             return self.send_json(summary(job), HTTPStatus.ACCEPTED)
         if self.path == "/api/engine-package":
             if not ENGINE_BUILD:

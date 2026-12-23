@@ -373,7 +373,16 @@
     v2Items = new Set(Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : []);
     if (typeof renderEdit === "function") renderEdit();
   }).catch(() => {});
+  // the ones with a 의상 조정 or replaced pieces (/api/rig-test/adjusted), read again as the list is shown: 파츠 v2 saves them
+  let adjusted = {};
+  function readAdjusted(leaf) {
+    fetch("api/rig-test/adjusted").then((r) => (r.ok ? r.json() : {})).then((got) => {
+      if (JSON.stringify(got) === JSON.stringify(adjusted)) return;
+      adjusted = got; renderGrid(leaf);
+    }).catch(() => {});
+  }
   function renderGrid(leaf) {
+    if (V2_SLOTS.includes(leaf.slotKey)) readAdjusted(leaf);
     const slot = slots[leaf.slotKey];
     $("groups").replaceChildren(...(slot.itemGroups.length ? [
       button("전체", groupFilter === null, () => { groupFilter = null; renderGrid(leaf); }),
@@ -415,7 +424,10 @@
       }
       const moves = itemMotionText(slot.key, item.id);  // parts that move on their own (accessories.py, hair_motion.py)
       const motionBadge = moves ? `<span class="badge motion" title="${esc(moves)}">모션</span>` : "";
-      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(badgeClass)}" title="${badgeClass === "v2" ? "파츠 v2로 변환한 옷: 리깅 테스트에서 v2로 입습니다" : badgeClass === "v1" ? "파츠 v1 옷: 리깅 테스트에서는 샘플 의상으로 봅니다" : ""}">${esc(badge)}</span>${motionBadge}`,
+      const own = V2_SLOTS.includes(slot.key) && adjusted[`${slot.key}/${item.id}`];
+      const ownBadge = !own ? "" : (own.fit.length ? `<span class="badge own" title="${esc("의상 조정 · " + own.fit.join(" · "))}">조정</span>` : "") +
+        (own.pieces ? `<span class="badge own" title="조각 ${own.pieces}개를 고친 옷 (파츠 v2 → 조각 수정)">조각 수정</span>` : "");
+      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(badgeClass)}" title="${badgeClass === "v2" ? "파츠 v2로 변환한 옷: 리깅 테스트에서 v2로 입습니다" : badgeClass === "v1" ? "파츠 v1 옷: 리깅 테스트에서는 샘플 의상으로 봅니다" : ""}">${esc(badge)}</span>${ownBadge}${motionBadge}`,
                   isDisabled(locks, slot.key, item.id));
     };
     const gridOf = (cells) => {

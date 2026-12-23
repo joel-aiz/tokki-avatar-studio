@@ -105,7 +105,10 @@
 
   // ---- state
   let report = null, checking = false;  // the report card of the piece picked (Claude 검사), and a check going
-  let item = EDIT_ITEMS[0], picked = null, apart = 3, edits = {}, drag = null, selPt = null, saving = false, canSave = false;
+  // a bottom's pieces (and the skin legs') are each hip width's own: the ones edited are of the width worn
+  const keyOf = (id) => { const k = id + (id.startsWith("bottom/") ? hipSfx(id) : id === "base/legs" ? hipSfx($("outfitV2Bottom").value) : ""); return PIECES_AS_CONVERTED[k] ? k : id; };
+  const plain = (id) => id.replace(/#.*/, "");
+  let item = keyOf(EDIT_ITEMS[0]), picked = null, apart = 3, edits = {}, drag = null, selPt = null, saving = false, canSave = false;
   const undo = [];
   const converted = (id) => PIECES_AS_CONVERTED[id] || [];
   // the piece as now on the page: the overrides saved or being edited, else as converted
@@ -152,14 +155,18 @@
         <div id="peTools"></div>
         <div id="peWarn" class="warn" style="font-weight:400;font-size:12px"></div>
         <div id="peReport" style="margin-top:8px"></div>
+        <div id="peWhole"></div>
+        <div id="peFlow" style="margin-top:8px"></div>
       </div></div>`;
   $("paneParts").appendChild(card);
   // (the pane hidden, the pieces have no box to fit: fitted again once it shows)
   document.querySelector('#labNav button[data-pane="parts"]')?.addEventListener("click", () => requestAnimationFrame(fitAll));
-  $("peItem").innerHTML = EDIT_ITEMS.map((id) => `<option value="${id}">${id}</option>`).join("");
+  $("peItem").innerHTML = [["상의", "top/"], ["하의", "bottom/"], ["몸", "base/"]].map(([label, at]) => `<optgroup label="${label}">` +
+    EDIT_ITEMS.filter((id) => id.startsWith(at)).map((id) => `<option value="${id}">${id.replace(/^(top|bottom)\//, "")}</option>`).join("") + "</optgroup>").join("");
 
   // the item shown on the left with the one edited (a top in 상의, a bottom in 하의)
   function wear(id) {
+    id = plain(id);
     const it = PARTS_V2.find((x) => x.id === id);
     if (!it || id.startsWith("base/")) return;
     const sel = it.kind ? $("outfitV2Bottom") : $("outfitV2");
@@ -386,7 +393,7 @@
         <button id="peRevert" ${current(item, picked) ? "" : "disabled"} title="이 조각을 자동 변환한 그대로 돌립니다(저장해야 파일에서도 빠집니다)">작업 되돌리기</button>
         <button id="peDiscard" ${changed() ? "" : "disabled"} title="이 옷에서 저장하지 않은 고침을 모두 버립니다">작업 초기화</button></div>
       <div class="pe-group">
-        <button id="peSave" class="primary" ${changed() && canSave ? "" : "disabled"} style="font-weight:600" title="${canSave ? "이 옷의 고친 조각을 tools/pose_rig_lab/part_overrides.json에 저장합니다" : "스튜디오 서버에서 열어야 저장합니다(앱은 보기만)"}">수정사항 적용하기</button></div>`;
+        <button id="peSave" class="primary" ${changed() && canSave && !flow?.going ? "" : "disabled"} style="font-weight:600" title="${canSave ? "이 옷의 고친 조각을 저장하고, 페이지에 반영한 뒤 이 옷만 점검합니다" : "스튜디오 서버에서 열어야 저장합니다(앱은 보기만)"}">수정사항 적용하기</button></div>`;
     $("peFill").oninput = (e) => { const c = e.target.value.toUpperCase();
       change((l) => l); edits[item][picked].paths = edits[item][picked].paths.map((q) => ({ ...q, fill: c }));
       applyLive(item); drawAll(); drawEdit(); };
@@ -415,7 +422,7 @@
       edits[item] = { ...(edits[item] || {}), [picked]: null };
       applyLive(item); drawAll(); drawEdit(); drawTools();
     };
-    $("peSave").onclick = save;
+    $("peSave").onclick = () => save();
     $("peCheck").onclick = () => check();
     $("peDiscard").onclick = () => { delete edits[item]; applyLive(item); drawAll(); drawEdit(); drawTools(); $("peWarn").textContent = ""; };
   }
@@ -427,24 +434,100 @@
       `<g id="ref" opacity="0.25">${ref}</g>\n<g id="piece">${mine}</g>\n</svg>\n`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
-    a.download = `${item.replace("/", "_")}_${converted(item)[picked].bone}_${picked}.svg`;
+    a.download = `${item.replace(/[/#]/g, "_")}_${converted(item)[picked].bone}_${picked}.svg`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  async function save() {
-    if (saving || !changed()) return;
+  const api = async (path, method, body) => {
+    const r = await fetch(path, method ? { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    return d;
+  };
+  // all of an item's replaced pieces written at once ({}: every one as converted again); what they were is kept in its history
+  async function put(id, pieces) {
+    partOverrides = await api("/api/rig-test/parts", "PUT", { item: id, pieces });
+    delete edits[id]; for (let k = undo.length; k--;) if (undo[k].item === id) undo.splice(k, 1);  // (⌘Z: what is not saved)
+    replacePieces(id); if (!playing) draw();
+    markAdjusted(); drawHistory();
+  }
+  async function save(pieces) {
+    if (saving || flow?.going) return;
+    const id = item, before = partOverrides[id] || {};
+    pieces ||= Object.fromEntries(Object.entries({ ...before, ...(edits[id] || {}) }).filter(([, o]) => o));
     saving = true; $("peSaved").textContent = "저장 중…";
+    let done = false;
+    try { await put(id, pieces); $("peSaved").textContent = "저장됨"; done = true; }
+    catch (err) { $("peSaved").textContent = "저장 못 함: " + err.message; }
+    saving = false; drawAll(); drawEdit(); drawTools();
+    if (done) await reflect(id, before);
+  }
+  // 저장 → 페이지에 반영 → 이 옷만 점검 (외곽선, 확인된 그림) → 확정 (its pictures kept as right) or 되돌리기 (saved as before)
+  let flow = null;
+  async function reflect(id, before) {
+    const target = plain(id), say = (text) => { flow = { id, before, going: true, text }; drawFlow(); drawTools(); };
     try {
-      for (const [i, o] of Object.entries(edits[item])) {
-        const r = await fetch("/api/rig-test/parts", { method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ item, index: +i, override: o }) });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error || r.status);
-        partOverrides = d;
+      say("페이지에 반영하는 중…");
+      await api("/api/rig-test/build", "POST", {});
+      if (!before) { flow = null; $("peSaved").textContent = "되돌려 저장하고 페이지에 반영함"; }
+      else if (target.startsWith("base/")) flow = { id, before, text: "페이지에 반영했습니다. 몸은 옷마다 점검하지 않습니다: 「점검」 탭에서 확인하세요." };
+      else {
+        say(`${target} 점검을 기다리는 중…`);
+        let job = await api("/api/check-runs", "POST", { groups: ["outline", "same"], items: [target] });
+        while (job.state !== "done" && job.state !== "failed") {
+          await new Promise((ok) => setTimeout(ok, 800));
+          job = await api(`/api/jobs/${job.id}`);
+          if (job.message) say(job.message);
+        }
+        if (job.state === "failed") throw new Error(job.failures?.[0]?.error || job.message || "점검 실패");
+        const run = await api(`/api/check-runs/${job.result.run}`);
+        if (run.failed.length) throw new Error(run.failed[0].error);
+        // (the same problem in several poses comes folded in one: each pose's own shown)
+        const each = (g) => run.issues.filter((i) => i.group === g && !i.ignored).flatMap((i) => [i, ...(i.also || [])]);
+        flow = { id, before, run: run.id, same: each("same"),
+                 bad: each("outline").filter((i) => i.new) };
       }
-      delete edits[item]; replacePieces(item); if (!playing) draw();
-      $("peSaved").textContent = "저장됨 (페이지를 다시 만들면 점검에도 들어갑니다: tools/pose_rig_lab/build.py --page-only)";
-    } catch (err) { $("peSaved").textContent = "저장 못 함: " + err.message; }
-    saving = false; drawAll(); drawTools();
+    } catch (err) { flow = { id, before, text: "저장은 했지만 반영이나 점검을 끝내지 못했습니다: " + err.message }; }
+    drawFlow(); drawTools(); drawHistory();
+  }
+  function drawFlow() {
+    const box = $("peFlow");
+    if (!flow) { box.innerHTML = ""; return; }
+    const shot = (i) => `<figure style="margin:0"><img src="/check-runs/${encodeURIComponent(flow.run)}/${esc(i.image)}" alt="" style="max-width:100%;border-radius:6px"><figcaption class="note" style="margin:2px 0 0">${
+      esc(i.pose)}: ${esc(i.message)}</figcaption></figure>`;
+    box.innerHTML = `<div style="border:1px solid #e3e3e0;border-radius:8px;padding:8px 10px"><b>${esc(plain(flow.id))} 저장 후 점검</b>
+      ${flow.text ? `<div class="note">${esc(flow.text)}</div>` : `<div>새로 생긴 외곽선 문제 ${flow.bad.length}개 · 기준 그림과 달라진 자세 ${flow.same.length}개</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:8px 0">${[...flow.bad, ...flow.same].map(shot).join("")}</div>`}
+      ${flow.going ? "" : `<button id="peKeep" class="primary" ${flow.same?.length ? "" : "hidden"} title="지금 그림을 이 옷의 점검 기준으로 저장합니다">확정 (기준 그림으로 저장)</button>
+        <button id="peBack" title="이번에 저장하기 전의 조각으로 되돌려 저장합니다">이번 저장 되돌리기</button>`}</div>`;
+    if (flow.going) return;
+    $("peKeep").onclick = async () => {
+      $("peKeep").disabled = $("peBack").disabled = true;
+      try { await api("/api/check-base", "PUT", { run: flow.run }); flow = null; $("peSaved").textContent = "확정함: 점검 기준으로 저장됨"; }
+      catch (err) { flow = { ...flow, text: "기준으로 저장하지 못했습니다: " + err.message }; }
+      drawFlow();
+    };
+    $("peBack").onclick = async () => {
+      const { id, before } = flow;
+      $("peKeep").disabled = $("peBack").disabled = true;
+      try { await put(id, before); } catch (err) { flow = { ...flow, text: "되돌리지 못했습니다: " + err.message }; drawFlow(); return; }
+      drawAll(); drawEdit(); await reflect(id, null);
+    };
+  }
+  // the item's saves (GET /api/rig-test/part-history: what its pieces were before each), one put back; or all as converted
+  async function drawHistory() {
+    const id = item, box = $("peWhole");
+    if (!canSave) { box.innerHTML = ""; return; }
+    let past = [];
+    try { past = await api(`/api/rig-test/part-history?item=${encodeURIComponent(id)}`); } catch { /* (the list only) */ }
+    if (id !== item) return;
+    const when = (t) => new Date(t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const saved = Object.keys(partOverrides[id] || {}).length;
+    box.innerHTML = `<div class="pe-group"><span>옷 전체</span>
+      <button id="peAllBack" ${saved ? "" : "disabled"} title="저장한 조각 수정을 모두 빼고 자동 변환한 그대로 저장합니다(저장 이력에서 다시 불러올 수 있습니다)">전체 되돌리기${saved ? ` (${saved}개)` : ""}</button>
+      <select id="pePast" aria-label="저장 이력" ${past.length ? "" : "disabled"}><option value="">저장 이력 ${past.length}개</option>${
+        past.map((h, k) => `<option value="${k}">${when(h.at)} 저장하기 전: 고친 조각 ${Object.keys(h.pieces).length}개</option>`).join("")}</select></div>`;
+    $("peAllBack").onclick = () => save({});
+    $("pePast").onchange = (e) => { if (e.target.value !== "") save(past[+e.target.value].pieces); };
   }
 
   // ---- Claude 검사 (POST /api/rig-test/parts/check, pipeline/part_check.py): the piece measured and drawn (before and
@@ -562,19 +645,25 @@
     drawAll(); drawEdit(); drawTools(); drawReport();
   }
 
-  $("peItem").oninput = () => { item = $("peItem").value; picked = null; report = null; drawReport(); wear(item); drawAll(); drawEdit(); drawAbout(); drawTools(); };
+  const show = (id) => { item = keyOf(id); picked = null; report = null; drawReport(); drawAll(); drawEdit(); drawAbout(); drawTools(); drawHistory(); };
+  $("peItem").oninput = () => { wear($("peItem").value); show($("peItem").value); };
+  // (another outfit or width worn: the card's follows, of the same slot)
+  for (const el of ["outfitV2", "outfitV2Bottom", "hipMode", "hipDefault"]) $(el).addEventListener(el === "hipDefault" ? "click" : "input", () => {
+    const id = $("peItem").value, worn = id.startsWith("base/") ? id : $(id.startsWith("top/") ? "outfitV2" : "outfitV2Bottom").value;
+    if (worn && (worn !== id || keyOf(worn) !== item)) { $("peItem").value = worn; show(worn); }
+  });
   $("peApart").oninput = (e) => { apart = +e.target.value; drawAll(); };
   window.addEventListener("beforeunload", (e) => { if (Object.keys(edits).length) { e.preventDefault(); e.returnValue = ""; } });
   // the saved ones as the studio has them now (the page was built from the file as it was then)
   fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       canSave = !!got.canSave; partOverrides = got.saved || {};
-      for (const id of EDIT_ITEMS) replacePieces(id);
+      for (const it of PARTS_V2) replacePieces(it.id);
       if (!canSave) $("peSaved").textContent = "보기만(앱에서는 저장하지 않음)";
-      if (!playing) draw(); drawAll(); drawTools();
+      if (!playing) draw(); drawAll(); drawTools(); drawHistory();
     })
     .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
   drawAll();
-  window.partsEdit = { svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { $("peItem").value = id; $("peItem").oninput(); },
+  window.partsEdit = { svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { $("peItem").value = id; $("peItem").oninput(); }, item: () => item, flow: () => flow,
                        edits: () => edits, overrides: () => partOverrides };
 })();

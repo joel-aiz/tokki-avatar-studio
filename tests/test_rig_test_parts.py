@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ GOOD = {"item": "top/top001", "index": 2, "override": {"from": "0123abcd", "path
 
 def test_a_replaced_piece_is_checked_saved_and_taken_back(tmp_path, monkeypatch):
     monkeypatch.setattr(studio_server, "PART_OVERRIDES", tmp_path / "part_overrides.json")
+    monkeypatch.setattr(studio_server, "PART_HISTORY", tmp_path / "part_history.json")
     assert studio_server.part_overrides() == {}
     saved = studio_server.save_part_override(GOOD)
     assert saved == {"top/top001": {"2": GOOD["override"]}}
@@ -38,8 +40,42 @@ def test_a_replaced_piece_is_checked_saved_and_taken_back(tmp_path, monkeypatch)
     assert studio_server.part_overrides() == {}
 
 
+def test_an_outfits_pieces_are_saved_whole_with_what_they_were_before(server, tmp_path, monkeypatch):  # noqa: F811
+    """{"item", "pieces"}: all at once, a bottom's in its hip width (#half); each save's history; the outfits adjusted said."""
+    for name in ("PART_OVERRIDES", "PART_HISTORY", "TOP_FITS", "HIP_WIDTHS", "ITEM_RULES_V2"):
+        monkeypatch.setattr(studio_server, name, tmp_path / f"{name}.json")
+    o, item = GOOD["override"], "bottom/bottom001#half"
+    save = lambda pieces: studio_server.save_part_override({"item": item, "pieces": pieces})  # noqa: E731
+    assert save({"3": o, "1": o}) == {item: {"1": o, "3": o}} and save({"1": o, "3": o}) == {item: {"1": o, "3": o}}
+    studio_server.save_top_fit({"item": "top/top016", "fit": {"skirt": "out"}})
+    studio_server.save_hip_width({"item": "bottom/bottom002", "mode": "half"})  # (the default: no adjustment)
+    assert _raw(server, "GET", "/api/rig-test/adjusted") == (200, {"top/top016": {"fit": ["치마와 입을 때: 밖으로"], "pieces": 0},
+                                                                  "bottom/bottom001": {"fit": [], "pieces": 2}})
+    assert save({}) == {} and studio_server.part_overrides() == {}
+    code, past = _raw(server, "GET", "/api/rig-test/part-history?item=bottom%2Fbottom001%23half")
+    assert code == 200 and [h["pieces"] for h in past] == [{"1": o, "3": o}, {}], past  # (saved the same: no entry)
+    assert save(past[0]["pieces"]) == {item: {"1": o, "3": o}}
+    for bad in ({"item": item, "pieces": {"x": o}}, {"item": item, "pieces": {"1": None}}, {"item": "bottom/bottom001#wide", "pieces": {}}):
+        with pytest.raises(ValueError):
+            studio_server.save_part_override(bad)
+
+
+def test_one_outfit_is_checked_alone(server, tmp_path, monkeypatch):  # noqa: F811
+    asked = []
+    monkeypatch.setattr(studio_server, "run_check_all", lambda job, progress: asked.append(job["check"]) or {"run": "none"})
+    server.post("/api/check-runs", {"groups": ["outline", "same"], "items": ["bottom/bottom001"]}, expect=202)
+    for bad in ({"groups": ["motions"], "items": ["bottom/bottom001"]}, {"groups": ["same"], "items": ["--quick"]}):
+        server.post("/api/check-runs", bad, expect=400)
+    for _ in range(50):
+        if asked:
+            break
+        time.sleep(0.1)
+    assert asked == [{"groups": ["outline", "same"], "quick": False, "items": ["bottom/bottom001"]}]
+
+
 def test_the_page_saves_over_http_and_another_site_cannot(server, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(studio_server, "PART_OVERRIDES", tmp_path / "part_overrides.json")
+    monkeypatch.setattr(studio_server, "PART_HISTORY", tmp_path / "part_history.json")
     body = json.dumps(GOOD).encode()
     assert _raw(server, "PUT", "/api/rig-test/parts", body, {"Content-Type": "application/json",
                                                              "Origin": "http://evil.example"})[0] == 403
@@ -56,6 +92,9 @@ def test_the_page_is_built_with_the_card_and_the_saved_pieces():
 
 def test_the_card_edits_a_piece_puts_an_svg_in_its_place_and_saves_it(server, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(studio_server, "PART_OVERRIDES", tmp_path / "part_overrides.json")
+    monkeypatch.setattr(studio_server, "PART_HISTORY", tmp_path / "part_history.json")
+    monkeypatch.setattr(studio_server, "build_rig_test", lambda: {"stale": []})  # (never the repo's page)
+    monkeypatch.setattr(studio_server, "run_check_all", lambda job, progress: {"run": "none"})
     svg = tmp_path / "piece.svg"  # (as Figma exports a 200 × 280 frame at ×4: a group moved, a rect and a line)
     svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120" viewBox="0 0 800 1120">'
                    '<g transform="translate(40 0)"><rect x="300" y="600" width="80" height="40" fill="#9a9fa4"/></g>'
@@ -332,9 +371,9 @@ def test_the_worn_top_fits_the_bottom():
     k = c["skirt"]
     assert k["tucked"] == [[True, True]] * 2 and k["off"] < 1e-6 and k["tie"][0] < k["tie"][1] < k["tieOut"], k
     assert k["out"] == [[False, True]] * 2 and k["side"] > 1.02, k
-    # a bottom's hips none picked: half, the top's hem fitted to that width; one with replaced pieces as now
+    # a bottom's hips none picked: half, the top's hem fitted to that width; one with replaced pieces too
     h = c["hips"]
-    assert h["none"] == ["half", "#half", True] and h["now"] == ["", True] and h["replaced"] == "now" and h["back"] == "half" and h["half"] < h["wide"], h
+    assert h["none"] == ["half", "#half", True] and h["now"] == ["", True] and h["replaced"] == "half" and h["back"] == "half" and h["half"] < h["wide"], h
     # a drawn side line shows over the arms only as they hang down; a straight elbow's cut is painted under
     assert c["side"]["out"] == 1 and c["side"]["down"] > 4, c
     assert min(c["seam"]) >= 3, c

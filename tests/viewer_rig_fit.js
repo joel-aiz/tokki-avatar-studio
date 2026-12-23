@@ -75,7 +75,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       wear('top012', 'out');
       r.skirt.out = ['베이직', '대기'].map(drawn); r.skirt.tieOut = tieLow(); r.skirt.side = topWarp().side.L;
       set('topSkirt', ''); }
-    // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces are in 지금 only
+    // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces leave the width as it is
     { const id = 'bottom/bottom001', kept = hipModes, over = partOverrides; hipModes = {};
       const legs = () => LEGS_PLACED[id + hipSfx(id)] === bottomV2().bottom;
       set('outfitV2', 'top/top005'); set('topLength', ''); set('topHemWidth', 'bottom'); set('outfitV2Bottom', id);
