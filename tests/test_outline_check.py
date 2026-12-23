@@ -274,7 +274,7 @@ def test_trousers_outer_line_has_no_hollow_under_the_waist():
 def test_both_knees_bent_out_turn_at_a_corner():
     """page.html pelvisMove's corner: in 동작04 the shin goes straight down from the knee, as the sample's."""
     x = left_edge("bottom/bottom002", "동작04")
-    assert x(208) - x(224) < 2.5  # px (1.5; bent round an arc 5.5)
+    assert 2 < x(208) - x(224) < 4  # px (2.8; bent round an arc 6.5, turned whole 1.5: too sharp)
 
 
 @pytest.mark.parametrize("item", ["bottom/bottom002", "bottom/bottom024", "bottom/bottom033"])

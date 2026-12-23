@@ -1709,6 +1709,7 @@ function v2Torso(st, W, markup) {
 const BRIEF_MID = 6;  // px each way of the middle where a thigh is not held to the pelvis's round bottom (the slot's)
 const BRIEF_BAND = 10;  // px under the pelvis's round bottom over which a thigh's point goes over from the pelvis's move to its own
 const KNEE_BOTH = [25, 45], KNEE_FOLD = [100, 130];  // degrees: the knee goes over from bent round to turned at a corner (pelvisMove)
+const KNEE_SOFT = 0.75;  // both knees out: this much of the way to the corner (whole, 동작04's knees looked sharp)
 const KNEE_TURN = 20, KNEE_NEAR = 1, FOLD_IN = 6, FOLD_HEM = 5;  // px each way of the knee: turned at a corner over, and its corner's own; across it, a fold's inside; a hem further under it folds
 const PELVIS_BAND = 16, THIGH_BAND = 12, PELVIS_MID = 10, PELVIS_STEP = 0.1, KNEE_CAP = 0.7, KNEE_BAND = 14;  // px; the outline cut this fine (its round corners: no facets)
 // stripes down both sides of the hips (bottom033) with the legs apart: the cloth opened in the middle bare, so each
@@ -1890,7 +1891,7 @@ function pelvisMove(W, L, pressed) {
   const bend = (s) => bent[s] ? Math.abs(bent[s].turn) * 180 / Math.PI : 0;
   const both = ease((Math.min(out("L"), out("R"), bend("L"), bend("R")) - KNEE_BOTH[0]) / (KNEE_BOTH[1] - KNEE_BOTH[0]));
   const folded = Object.fromEntries(["L", "R"].map((s) => [s, ease((bend(s) - KNEE_FOLD[0]) / (KNEE_FOLD[1] - KNEE_FOLD[0]))]));
-  const corner = Object.fromEntries(["L", "R"].map((s) => [s, Math.max(both, folded[s])]));
+  const corner = Object.fromEntries(["L", "R"].map((s) => [s, Math.max(both * KNEE_SOFT, folded[s])]));
   // a point by the knee turned at it: v px under the knee, u px across
   const turned = (j, u, v, d, cut, deep) => {
     const th = j.turn, h = KNEE_BAND / 2, inside = u * th < 0, w = Math.abs(u);
