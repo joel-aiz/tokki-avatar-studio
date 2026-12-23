@@ -1,15 +1,18 @@
 """The outline check (tools/pose_rig_lab/outline_check.py) on drawn shapes it must read right: a smooth circle and
 a clean rectangle are clean, a polygon standing for a circle is a faceted curve, a small kink in a straight side and
 a hairline gap between two pieces are found."""
+import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "pose_rig_lab"))
 import outline_check as oc  # noqa: E402
 
 BOX = (0, 0, 40, 40)
+CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
 def check(inner):
@@ -178,3 +181,19 @@ def test_the_torso_edge_filter_drawn_here_is_the_filter_resvg_draws():
     ring = here[..., 0] < 250  # (the line: 15% black on white, 217)
     ring[8 * 8:32 * 8, 12 * 8:28 * 8] = False
     assert ring.any() and ring[:8 * 6, :].sum() == 0  # round the torso only: none farther than its 0.5 off
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+@pytest.mark.parametrize("item,down", [("top/top010", 2), ("top/top005", 0)])
+def test_the_drawings_armpit_line_shows_with_the_arms_down_only(item, down):
+    """page.html creased: over both sleeves hanging, none with the arms out; on a long sleeve under the body the torso's
+    edge line in its place (behindLine, from the line's top); and no gap of the outfit's to the check."""
+    poses = oc.poses_of(oc.DEFAULT_PAGE, item)
+    lines = {p: f["drawn"].count('data-v2="crease"') for p, f in poses.items()}
+    assert (lines["대기"], lines["베이직"], lines["뒷짐"]) == (down, 0, down)
+    if not down:
+        assert "v2-behind-half-" in poses["대기"]["drawn"] and "v2-behind-half-" in poses["뒷짐"]["drawn"]
+    for pose in ("대기", "뒷짐"):
+        box = oc.bbox(poses[pose]["alone"])
+        got = oc.check(oc.render(poses[pose]["visible"], box, oc.SCALE), oc.render(poses[pose]["alone"], box, oc.SCALE), box, oc.SCALE)
+        assert "틈" not in kinds(got), got["found"]

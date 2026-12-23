@@ -169,6 +169,7 @@ OUTLINE_INSET = -0.3  # canvas px: the paint cut this far inside the outline's o
 #                     The line is 15% black: cut inside it, its outer half lay on the background and the edge showed no line
 CORNER_STEP = 0.1   # canvas px: rows read down the outline's round corner
 OUTLINE_STRIP = 3.0  # canvas px each way of an outline's edge: the part of it the page shows only over the arms
+CREASE_FROM, CREASE_TO = 20.0, 40.0  # canvas px from the torso's middle: where armpit_creases looks
 RAGLAN_LONG = 8.0     # canvas px down and in at least: a sleeve's seam on the slant, from the shoulder's outside to the armpit
 RAGLAN_NEAR = 1.0     # canvas px: straight there (its middle this near the line between its ends)
 RAGLAN_CUFF = 1.0     # canvas px: what the sleeve's colour leaves of its base (the cuff), no thinner than this
@@ -947,6 +948,34 @@ def body_lines(shape, sd, torso_x, armpit_y):
             "rest": op(shape, past(-sign * LINE_HALF), pathops.PathOp.DIFFERENCE)}
 
 
+def armpit_creases(drawn, torso_x, armpit_y):
+    """{side: [(x, y) top, (x, y) bottom]}: the drawing's short see-through line where the sleeve meets the body, from
+    over the armpit to no lower than SIDE_LINE_DOWN under it (its middle); the long side lines are outlines."""
+    see = pathops.Path()
+    for s, p, _, _ in drawn:
+        if float(p.get("fill-opacity", 1)) * float(p.get("opacity", 1)) < 1:
+            see = op(see, s, pathops.PathOp.UNION)
+    out = {}
+    for sd, sg in (("L", -1), ("R", 1)):
+        rows = []
+        for y in np.arange(armpit_y - SIDE_LINE_DOWN, armpit_y + SIDE_LINE_DOWN + SIDE_LINE_LONG, 0.5):
+            band = op(see, splitting._polygon([(-FAR, y - 0.05), (FAR * 2, y - 0.05), (FAR * 2, y + 0.05), (-FAR, y + 0.05)]), pathops.PathOp.INTERSECTION)
+            xs = [(c.bounds[0] + c.bounds[2]) / 2 for c in band.contours if abs(c.bounds[2] - c.bounds[0] - 2 * LINE_HALF) < LEG_WIDE]
+            xs = [x for x in xs if CREASE_FROM < (x - torso_x) * sg < CREASE_TO]
+            if xs:
+                rows.append((float(y), max(xs, key=lambda x: x * sg)))
+        if len(rows) < 2 * SIDE_LINE_LONG or rows[0][0] > armpit_y or rows[-1][0] > armpit_y + SIDE_LINE_DOWN:
+            continue
+        ys, xs = np.array(rows).T
+        k = np.polyfit(ys, xs, 1)
+        good = np.abs(np.polyval(k, ys) - xs) < LINE_HALF
+        if good.mean() < 0.9:
+            continue
+        k, ys = np.polyfit(ys[good], xs[good], 1), ys[good]
+        out[sd] = [(float(np.polyval(k, y)), float(y)) for y in (ys[0], ys[-1])]
+    return out
+
+
 def convert(cat, head_box, slot, item):
     _, rig, _, owned = catalog_rig.item_rig(cat, slot, item, head_box)
     arms = rig.geometry["arms"]
@@ -1714,6 +1743,12 @@ def convert(cat, head_box, slot, item):
         if p["bone"] == "torso" and p.get("_line") == "line" and any(
                 not splitting._empty(op(p["d"], st, pathops.PathOp.INTERSECTION)) for st in strips):
             p["outline"] = True
+    creases = {} if strips or body_edge else armpit_creases(drawn, rig.geometry["torso_x"], float(rig.geometry["armpit_y"]))
+    for sd, ((xa, ya), (xb, yb)) in creases.items():  # (what the cuts left of it out: drawn by the page, whole)
+        near_ = splitting._polygon([(xa - 2, ya - 2), (xa + 2, ya - 2), (xb + 2, yb + 2), (xb - 2, yb + 2)])
+        for p in pieces:
+            if p["bone"] == "torso" and see(p):
+                p["d"] = op(p["d"], near_, pathops.PathOp.DIFFERENCE)
     # a crease drawn as a stroke (top005's under the arms) stays on the paint of its bone: where it ran past the torso
     # (under the sleeve at rest) it showed as a dark streak floating beside the body with the arms raised
     paint_of = {}
@@ -1758,6 +1793,7 @@ def convert(cat, head_box, slot, item):
             "sleeves": {side: {k: (round(float(v), 3) if not isinstance(v, (list, dict)) else v) for k, v in sl.items()}
                         for side, sl in sleeves.items()},
             **({"seams": seams} if seams else {}),
+            **({"creases": {sd: [lab(q) for q in c] for sd, c in creases.items()}} if creases else {}),
             **({"flare": flare} if flared else {}),
             **({"sleeveHem": hems} if hems else {}),
             "pieces": pieces}

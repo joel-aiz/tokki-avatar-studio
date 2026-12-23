@@ -443,6 +443,25 @@ def test_a_side_line_down_to_the_hem_is_not_left_on_the_bodys_edge(made):
     assert max(shape(p["d"]).bounds[3] for p in made("top/top016")["pieces"] if p.get("outline")) > 182
 
 
+@pytest.mark.parametrize("item", ["top005", "top010", "top011", "top015", "top022", "top024", "top025", "top027", "top030"])
+def test_the_drawings_short_line_by_the_armpit_is_read_on_both_sides(made, item):
+    """Where it is drawn, by the armpit, and nothing of it left among the torso's pieces (the page draws it, by the arm)."""
+    got = made(f"top/{item}")
+    assert sorted(got["creases"]) == ["L", "R"]
+    for sd, ((xa, ya), (xb, yb)) in got["creases"].items():
+        assert 88 < min(xa, xb) and max(xa, xb) < 112 and (xa < 100) == (sd == "L")
+        assert 3 < yb - ya < 14 and 153 < ya < 162
+        box = splitting._polygon([(min(xa, xb) - 0.3, ya), (max(xa, xb) + 0.3, ya), (max(xa, xb) + 0.3, yb), (min(xa, xb) - 0.3, yb)])
+        for p in got["pieces"]:
+            if p["bone"] == "torso" and p.get("fill-opacity"):
+                assert splitting._empty(pv.op(shape(p["d"]), box, pathops.PathOp.INTERSECTION))
+
+
+@pytest.mark.parametrize("item", ["top001", "top006", "top008", "top012", "top016", "top018", "top020", "top032", "top034"])
+def test_a_top_with_no_such_line_or_a_long_side_line_gets_none(made, item):
+    assert "creases" not in made(f"top/{item}")
+
+
 def test_a_body_drawn_over_its_sleeves_keeps_its_own_outline(made):
     """top018's body is outlined by the slant from the shoulder and the side's line it runs down to, its sleeves behind:
     the cloth reaches that line's outer edge from the armpit to the hem (cut along the sleeve as the studio's, it stood

@@ -603,6 +603,27 @@ function rigSvg(st) {
   // a side outline of the torso (top016's: the line where the sleeve lies under the body) shown only over the arms,
   // as the forearm's outline: with the arms raised (베이직) it stood alone down the body's side. Its clip is in the
   // space the torso is drawn in: the torso's own at rest (v2Torso draws it as it is), else the world (points moved)
+  // how far an arm hangs down (0 held out .. 1): a side line over it shows by it
+  const hangs = (sd) => {
+    const deg = (m) => Math.atan2(m[1], m[0]) * 180 / Math.PI, t = ((deg(W["upper" + sd]) - deg(W.torso) + 540) % 360) - 180;
+    return Math.min(1, Math.max(0, ((sd === "L" ? -t : t) - SIDE_LINE_OUT) / (SIDE_LINE_DOWN - SIDE_LINE_OUT)));
+  };
+  // the drawing's short line where the sleeve meets the body (convert: creases): over the arm hanging down, gone as it
+  // is held out
+  const creased = () => ["L", "R"].filter((sd) => v2["crease:" + sd] && !done.has("crease" + sd) && done.has("torso") && done.has("upper" + sd)).map((sd) => {
+    done.add("crease" + sd);
+    const a = hangs(sd);
+    const [p, q] = v2["crease:" + sd].map(v2Torso.move || ((c) => apply(W.torso, c)));
+    if (!a) return "";
+    // (down as far as the sleeve lies beside it: past its hem, or where the arm leaves the body, it stood on the skin or the background)
+    const into = inv(W["upper" + sd]), out = sd === "L" ? -0.4 : 0.4, n = 60, on = [];
+    for (let i = 0; i <= n; i++) { const x = p[0] + (q[0] - p[0]) * i / n, y = p[1] + (q[1] - p[1]) * i / n; on.push(inCloth(v2["upper" + sd] || "", apply(into, [x + out, y])) || inCloth(v2["fore" + sd] || "", apply(inv(W["fore" + sd]), [x + out, y]))); }
+    const first = on.indexOf(true), last = on.lastIndexOf(true);
+    if (first < 0) return "";
+    const end = Math.max(0, last / n - (last < n ? 0.25 / Math.hypot(q[0] - p[0], q[1] - p[1]) : 0));
+    if (last < n) { q[0] = p[0] + (q[0] - p[0]) * end; q[1] = p[1] + (q[1] - p[1]) * end; }
+    return `<g data-v2="crease"><path fill="none" stroke="#000" stroke-width="0.5" stroke-linecap="round" stroke-opacity="${f3(0.15 * a)}" d="M${p.map(f3).join(" ")}L${q.map(f3).join(" ")}"/></g>`;
+  }).join("");
   const outlined = (markup) => {
     if (!v2.outlineStrips) return markup;
     const M = (A) => `matrix(${A.map(f6).join(" ")})`;
@@ -610,14 +631,10 @@ function rigSvg(st) {
     const id = `v2-outline-${++clipCount}`;
     const off = `<path transform="${M(mul(S, W.torso))} ${v2.outlineM}" clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${v2.outlineStrips}"/>`;
     // (and only an arm hanging down: held out, it covered just the line's top, a tick by the armpit, 동작01·02·05)
-    const down = (sd) => {
-      const deg = (m) => Math.atan2(m[1], m[0]) * 180 / Math.PI, t = ((deg(W["upper" + sd]) - deg(W.torso) + 540) % 360) - 180;
-      return Math.min(1, Math.max(0, ((sd === "L" ? -t : t) - SIDE_LINE_OUT) / (SIDE_LINE_DOWN - SIDE_LINE_OUT)));
-    };
     const arm = (sd) => ["upper" + sd, "fore" + sd].filter((o) => v2[o])
       .map((o) => v2[o].replace(/transform="matrix\(/g, `transform="${M(mul(S, W[o]))} matrix(`)).join("") +
       elbowFillet(W, v2["elbow" + sd]).fill.map((d) => `<path transform="${M(S)}" d="${d}"/>`).join("");  // (and the elbow's cut: a hairline across the line)
-    const a = { L: down("L"), R: down("R") }, part = ["L", "R"].filter((sd) => a[sd] > 0 && a[sd] < 1);
+    const a = { L: hangs("L"), R: hangs("R") }, part = ["L", "R"].filter((sd) => a[sd] > 0 && a[sd] < 1);
     const lines = (clip, more = "") => (all, attrs) => `<g clip-path="url(#${clip})"${more}><path${attrs}/></g>`;
     const LINE = /<path([^>]*data-outline="1"[^>]*?)\/?>/g;
     // (coming in as the arm comes down: that arm's share of the line over again, faint, off the rest's clip)
@@ -700,22 +717,27 @@ function rigSvg(st) {
     const box = `x="${f3(x0)}" y="${f3(y0)}" width="${f3(Math.abs(ends[0][0] - ends[1][0]) + 2 * BEHIND_BOX)}" height="${f3(Math.abs(ends[0][1] - ends[1][1]) + 2 * BEHIND_BOX)}"`;
     let half = "";
     if (b.startsWith("upper")) {
-      const m = [(s0[0] + e[0]) / 2, (s0[1] + e[1]) / 2], d = [e[0] - s0[0], e[1] - s0[1]];
+      // (from the drawing's own line's top on a long sleeve hanging down, in its place: two lines met a step apart, top005)
+      const own = v2["crease:" + sd] && v2["fore" + sd] && hangs(sd) === 1 && apply(W.torso, v2["crease:" + sd][0]);
+      if (own) done.add("crease" + sd);
+      const m = own || [(s0[0] + e[0]) / 2, (s0[1] + e[1]) / 2], d = [e[0] - s0[0], e[1] - s0[1]];
       const k = 400 / Math.hypot(d[0], d[1]), u = [d[0] * k, d[1] * k], v = [-u[1], u[0]];
       const q = [[m[0] + v[0], m[1] + v[1]], [m[0] + v[0] + u[0], m[1] + v[1] + u[1]], [m[0] - v[0] + u[0], m[1] - v[1] + u[1]], [m[0] - v[0], m[1] - v[1]]];
-      const g = [m[0] + d[0] / Math.hypot(d[0], d[1]) * BEHIND_FADE, m[1] + d[1] / Math.hypot(d[0], d[1]) * BEHIND_FADE];
+      const over = (own ? 0.5 : BEHIND_FADE) / Math.hypot(d[0], d[1]), g = [m[0] + d[0] * over, m[1] + d[1] * over];
       half = `<linearGradient id="v2-behind-fade-${n}" gradientUnits="userSpaceOnUse" x1="${f3(m[0])}" y1="${f3(m[1])}" ` +
         `x2="${f3(g[0])}" y2="${f3(g[1])}"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/>` +
         `</linearGradient><mask id="v2-behind-half-${n}" maskUnits="userSpaceOnUse" x="-50" y="-50" width="300" height="380">` +
         `<path fill="url(#v2-behind-fade-${n})" d="M${q.map((p) => p.map(f3).join(" ")).join("L")}Z"/></mask>`;
     }
-    const under = v2[b].replace(/transform="matrix\(/g, `transform="matrix(${W[b].map(f6).join(" ")}) matrix(`);
+    // (and the elbow's round, with the half drawn over the other: left out, the line broke off beside it, top012)
+    const under = v2[b].replace(/transform="matrix\(/g, `transform="matrix(${W[b].map(f6).join(" ")}) matrix(`) +
+      (done.has((b.startsWith("fore") ? "upper" : "fore") + sd) ? elbowFillet(W, v2["elbow" + sd]).fill.map((d) => `<path d="${d}"/>`).join("") : "");
     const line = `<g clip-path="url(#v2-behind-${n})"><use href="#v2-body" filter="url(#v2-edge-${n})"/></g>`;
     return `<defs><clipPath id="v2-behind-${n}">${under}</clipPath>${half}` +
       `<filter id="v2-edge-${n}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" ${box}>` +
       `<feMorphology in="SourceAlpha" operator="dilate" radius="${BEHIND_LINE_WIDTH}" result="grown"/>` +
       `<feComposite in="grown" in2="SourceAlpha" operator="out" result="ring"/>` +
-      `<feFlood flood-color="#000" flood-opacity="${BEHIND_LINE_ALPHA}"/><feComposite in2="ring" operator="in"/></filter></defs>` +
+      `<feFlood flood-color="#000" flood-opacity="${v2.behindAlpha}"/><feComposite in2="ring" operator="in"/></filter></defs>` +
       (half ? `<g mask="url(#v2-behind-half-${n})">${line}</g>` : line);
   };
   // a very short sleeve's hem down the arm as it is raised: turning about the shoulder joint inside the body, the sleeve
@@ -880,6 +902,7 @@ function rigSvg(st) {
       s += bodySkin(st, W, v2, at, ++clipCount);
     }
     s += part(id);
+    if (v2) s += creased();  // (over the later of the body and that arm)
     if (id === "front_hair") s += faceLayer("over");
   }
   // a front copy: those bones' parts again on top, faded in (a hand coming in front of the body)
@@ -1602,6 +1625,20 @@ function bodySkin(st, W, v2, at, n) {
     `<g fill="#fff">${bare(skin)}</g><g fill="#000">${bare(cloth)}</g></g>${at("torso", SKIN_NECK)}${holes}</mask></defs>` +
     `<g data-skin="body" mask="url(#v2-skin-${n})">${skin}</g>`;
 }
+// whether a point (the bone's space) is on a sleeve's paths (matrix + d, as v2Placed writes them); curves by their points
+function inCloth(markup, pt) {
+  for (const [, tf, d] of markup.matchAll(/<path transform="matrix\(([^)]*)\)" d="([^"]*)"/g)) {
+    const [x, y] = apply(inv(tf.trim().split(/[ ,]+/).map(Number)), pt);
+    let odd = false;
+    for (const ring of d.split("M").slice(1)) {
+      const v = (ring.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+      for (let i = 0, j = v.length - 2; i + 1 < v.length; j = i, i += 2)
+        if ((v[i + 1] > y) !== (v[j + 1] > y) && x < (v[j] - v[i]) * (y - v[i + 1]) / (v[j + 1] - v[i + 1]) + v[i]) odd = !odd;
+    }
+    if (odd) return true;
+  }
+  return false;
+}
 function v2Torso(st, W, markup) {
   const [cx, wy] = RIG.pivots.torso, top = wy - HEM_BAND;
   // the torso, the pelvis and the thighs moving as one (the rest, arms only): the pieces as drawn, curves and all
@@ -1987,7 +2024,17 @@ function v2Placed(item, warp = null) {
   // (a sleeve in a colour of its own stands apart from the body's side: no line of the page's round it, rigSvg behindLine)
   const left = (p) => Math.min(...(p.d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number).filter((_, i) => i % 2 === 0));
   const side = plain.length && plain.reduce((a, b) => (left(b) < left(a) ? b : a)).fill;
-  out.apart = item.pieces.some((p) => p.base && p.fill !== side);
+  // (a cloth of another colour over all of the body's: that colour is its side's, top004)
+  const areaOf = (p) => Math.abs(p.d.split("M").slice(1).reduce((t, r) => { const n = (r.match(/-?\d+(?:\.\d+)?/g) || []).map(Number); let s = 0;
+    for (let i = 0; i + 1 < n.length; i += 2) { const j = (i + 2) % n.length; s += n[i] * n[j + 1] - n[j] * n[i + 1]; } return t + s / 2; }, 0));
+  const over = plain.slice(1).filter((p) => areaOf(p) > 0.7 * areaOf(plain[0]) && wide(p) > 0.98 * wide(plain[0])).pop();
+  out.apart = item.pieces.some((p) => p.base && p.fill !== (over ? over.fill : side));
+  // (15% black on a dark cloth is not seen, top012: more of it there)
+  const fore = item.pieces.filter((p) => p.bone === "foreL" && !p["fill-opacity"] && !p.opacity && !p.capPast), base0 = fore.find((p) => p.base);
+  const cloth = base0 && (fore.filter((p) => !p.base && areaOf(p) > 0.6 * areaOf(base0)).pop() || base0);
+  const rgb = cloth && /^#[0-9a-f]{6}$/i.test(cloth.fill) ? [1, 3, 5].map((i) => parseInt(cloth.fill.slice(i, i + 2), 16)) : [255];
+  out.behindAlpha = Math.max(...rgb) < 100 ? 0.3 : BEHIND_LINE_ALPHA;
+  for (const [sd, c] of Object.entries(item.creases || {})) out["crease:" + sd] = c.map((q) => apply(mul(inv(W.torso), place.torso), q));
   const across = plain.slice(1).filter((p) => wide(p) > 0.8 * wide(plain[0]));
   const stripes = new Set(across.filter((p) => across.filter((q) => q.fill === p.fill).length > 1));
   for (const p0 of item.pieces) {
