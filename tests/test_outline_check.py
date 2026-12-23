@@ -275,3 +275,12 @@ def test_both_knees_bent_out_turn_at_a_corner():
     """page.html pelvisMove's corner: in 동작04 the shin goes straight down from the knee, as the sample's."""
     x = left_edge("bottom/bottom002", "동작04")
     assert x(208) - x(224) < 2.5  # px (1.5; bent round an arc 5.5)
+
+
+@pytest.mark.parametrize("item", ["bottom/bottom002", "bottom/bottom024", "bottom/bottom033"])
+def test_a_folded_knee_leaves_no_thorns_between_the_thigh_and_the_calf(item):
+    """page.html pelvisMove's over: sitting cross-legged the thigh and the calf meet in one clean corner, no slits, no holes."""
+    import cv2
+    bare = (oc.render(oc.poses_of(oc.DEFAULT_PAGE, item)["양반다리"]["alone"], (70, 205, 60, 18), 10) <= 128).astype(np.uint8)
+    thin = bare - cv2.morphologyEx(bare, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    assert thin[50:].sum() / 100 < 1  # px2 thinner than 0.9px (0.5; pressed to one point 2.6)
