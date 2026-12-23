@@ -66,6 +66,17 @@ def colour_at(item, bone, x, y, shapes):
     return c if hit else None
 
 
+@pytest.mark.parametrize("mode", [None, "half", "orig"])
+def test_the_bare_leg_goes_into_the_shoe(mode):
+    """The skin legs end within the lab's shoes' tops: the right one stood 0.45 out past its shoe, a corner of skin."""
+    cat, lab = Catalog(), pl.lab_legs()
+    legs = pl.convert(cat, pv.catalog_rig.reference_head_box(cat), "base", "-", lab, mode)
+    for sd in "LR":
+        x0, x1 = pl.row(union([p for p in legs["pieces"] if p["bone"] == "calf" + sd and not p.get("seam") and not p.get("near")]), lab[sd]["shoe"])
+        a, b = lab[sd]["mouth"]
+        assert a <= x0 and x1 <= b, (sd, x0, x1, a, b)
+
+
 @pytest.mark.parametrize("item", ["bottom/bottom018", "bottom/bottom033", "bottom/bottom025", "bottom/bottom013"])
 def test_the_pelvis_round_shows_what_the_thighs_show_under_it(made, item):
     b = made(item)

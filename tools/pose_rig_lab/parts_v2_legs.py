@@ -64,10 +64,13 @@ def lab_legs():
     rig = solve(str(HERE / "poses" / "베이직.svg"), [])
     els = {e["id"]: e["markup"] for e in rig["elements"]}
 
-    def bounds(pid):
+    def shape(pid):
         import re
         d = re.search(r' d="([^"]*)"', els[pid]).group(1)
-        return splitting._to_pathops(d, None, (0, 0)).bounds
+        return splitting._to_pathops(d, None, (0, 0))
+
+    def bounds(pid):
+        return shape(pid).bounds
 
     out = {"cx": rig["pivots"]["torso"][0]}
     for sd in "LR":
@@ -76,7 +79,8 @@ def lab_legs():
         leg = min(parts, key=lambda pid: bs[pid][3])
         shoe = max(parts, key=lambda pid: bs[pid][3])
         out[sd] = {"hip": np.array(rig["pivots"]["thigh" + sd], float), "knee": np.array(rig["pivots"]["calf" + sd], float),
-                   "sole": np.array([(bs[leg][0] + bs[leg][2]) / 2, bs[shoe][3]]), "shoe": bs[shoe][1]}
+                   "sole": np.array([(bs[leg][0] + bs[leg][2]) / 2, bs[shoe][3]]), "shoe": bs[shoe][1],
+                   "mouth": row(shape(shoe), bs[shoe][1] + 0.1)}
     return out
 
 
@@ -474,6 +478,12 @@ def convert(cat, head_box, slot, item, lab, mode=None):
             cf = warp_path(pv.op(s, below(mp["ks"][1] - KNEE_OVER), I), lw(sd))
         if legs_only:  # into the lab's shoe only
             cf = pv.op(cf, above(lab[sd]["shoe"] + SHOE_IN), I)
+            # and in the middle of its mouth, leant to it more and more from the knee (by a short leg's hem as it was): the right leg stood 0.45 out past the
+            # shoe's top (the left 0.17), a corner of skin beside it
+            at, ky, sy = row(cf, lab[sd]["shoe"]), lab[sd]["knee"][1], lab[sd]["shoe"]
+            if at:
+                lean = (sum(lab[sd]["mouth"]) - sum(at)) / 2
+                cf = warp_path(cf, lambda q: (q[0] + lean * max(0.0, (q[1] - ky) / (sy - ky)) ** 2, q[1]))
         for bone, part in (("thigh" + sd, th), ("calf" + sd, cf)):
             if not empty(part):
                 pieces.append({"bone": bone, "d": part, **paint, **(extra or {})})
