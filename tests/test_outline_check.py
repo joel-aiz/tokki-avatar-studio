@@ -284,3 +284,27 @@ def test_a_folded_knee_leaves_no_thorns_between_the_thigh_and_the_calf(item):
     bare = (oc.render(oc.poses_of(oc.DEFAULT_PAGE, item)["양반다리"]["alone"], (70, 205, 60, 18), 10) <= 128).astype(np.uint8)
     thin = bare - cv2.morphologyEx(bare, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
     assert thin[50:].sum() / 100 < 1  # px2 thinner than 0.9px (0.5; pressed to one point 2.6)
+
+
+@pytest.mark.parametrize("item", ["bottom/bottom013", "bottom/bottom016"])
+def test_a_folded_bare_leg_has_no_slit_by_the_shorts_hem(item):
+    """page.html pelvisMove's met: the skin of the thigh and of the calf meet in one corner (양반다리)."""
+    import cv2
+    bare = drawn(item, "양반다리", (78, 209, 44, 12), (0x61, 0x61, 0x61))[0].astype(np.uint8)
+    thin = bare - cv2.morphologyEx(bare, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    assert bare.any() and thin.sum() / 100 < 1.7  # px2 thinner than 0.9px (1.1 and 1.3; with the slit 2.1 and 2.5)
+
+
+def test_a_folded_knees_stripes_run_on_round_it():
+    """page.html pelvisMove's met: bottom033's white lines were broken off by the inside of the knee (양반다리)."""
+    import cv2
+    white, = drawn("bottom/bottom033", "양반다리", (74, 210, 14, 12), (255, 255, 255))
+    area = cv2.connectedComponentsWithStats(white.astype(np.uint8))[2][1:, cv2.CC_STAT_AREA] / 100
+    assert len(area[area > 0.05]) == 8  # (9 with one broken off)
+
+
+def test_a_hem_by_a_folded_knee_runs_on_from_the_thighs_inside():
+    """page.html hipFill: bottom008's inside went up and down between the thigh and its hem's corner (양반다리)."""
+    cloth = oc.render(oc.poses_of(oc.DEFAULT_PAGE, "bottom/bottom008")["양반다리"]["alone"], (86, 205, 8, 14), 10) > 128
+    low = np.array([np.flatnonzero(c)[-1] for c in cloth.T]) / 10
+    assert (low - np.minimum.accumulate(low)).max() < 0.4  # px it comes down again, on its way up to the middle (0.8)

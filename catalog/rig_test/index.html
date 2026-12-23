@@ -1709,6 +1709,7 @@ function v2Torso(st, W, markup) {
 const BRIEF_MID = 6;  // px each way of the middle where a thigh is not held to the pelvis's round bottom (the slot's)
 const BRIEF_BAND = 10;  // px under the pelvis's round bottom over which a thigh's point goes over from the pelvis's move to its own
 const KNEE_BOTH = [25, 45], KNEE_FOLD = [100, 130];  // degrees: the knee goes over from bent round to turned at a corner (pelvisMove)
+const KNEE_SLANT = 0.0135, SKIN_SLANT = 0.0167;  // of its way across, a px down: how much nearer the leg's middle a leg's inside is drawn, trousers' and the skin's
 const KNEE_SOFT = 0.75;  // both knees out: this much of the way to the corner (whole, 동작04's knees looked sharp)
 const KNEE_TURN = 20, KNEE_NEAR = 1, FOLD_IN = 6, FOLD_HEM = 5;  // px each way of the knee: turned at a corner over, and its corner's own; across it, a fold's inside; a hem further under it folds
 const PELVIS_BAND = 16, THIGH_BAND = 12, PELVIS_MID = 10, PELVIS_STEP = 0.1, KNEE_CAP = 0.7, KNEE_BAND = 14;  // px; the outline cut this fine (its round corners: no facets)
@@ -1913,28 +1914,47 @@ function pelvisMove(W, L, pressed) {
   // corner is where their two lines cross (with a pattern the calf from the corner on: past it, it lay on the thigh's).
   // Pressed together to one point as at a lesser bend, the leg's slanted inside overshot it, thorns between the two (양반다리)
   // shortcut: a calf drawn before its thigh shows the thigh's pattern past the corner; clamp the thigh when a pose does so
-  const over = (j, u, v, calf) => {
+  const slant = L.bare ? SKIN_SLANT : KNEE_SLANT, clear = /opacity="0?\./.test((L["pat:thighL"] || "") + (L["pat:thighR"] || ""));
+  const cross = (j, u, v) => {
+    const th = Math.min(Math.abs(j.turn), 3), c = Math.cos(th), n = Math.sin(th), w = Math.abs(u) / (1 - slant * v), k = slant * w;
+    const q = w * (1 - c + k * n) / (n * (1 + k * k)); return { w, k, q, p: n * w - q * (k * n + c) };
+  };
+  const over = (j, u, v, calf, cut) => {
     // (the thigh's outside round to the calf's end, under it: only halfway, a hole between them by the knee's middle)
     const h = KNEE_BAND / 2, a = u * j.turn > 0 && v > -h ? j.turn * Math.min(1, v / h + 1) : 0;
     if (!calf && a) return [j.K[0] + u * Math.cos(a) + j.slide[0], j.K[1] + u * Math.sin(a) + j.slide[1]];
     if (!calf) return [j.K[0] + u, j.K[1] + v];
-    const c = Math.cos(j.turn), n = Math.sin(j.turn), y = L.stripeRows && u * j.turn < 0 ? Math.max(v, Math.abs(u) * Math.tan(Math.min(Math.abs(j.turn), 3) / 2)) : v;
-    return [j.K[0] + u * c - y * n + j.slide[0], j.K[1] + u * n + y * c + j.slide[1]];
+    // (0.15px later than its pattern: its soft edge lay across the stripes; not a see-through one's, cut by its own base)
+    const at = L.stripeRows && u * j.turn < 0 ? cross(j, u, v - cut) : { q: -1e9 }, y = Math.max(v, at.q + (clear ? 0 : 0.15)), x = y > v ? Math.sign(u) * (at.w - at.k * y) : u;
+    const c = Math.cos(j.turn), n = Math.sin(j.turn);
+    return [j.K[0] + x * c - y * n + j.slide[0], j.K[1] + x * n + y * c + j.slide[1]];
+  };
+  // where one half cannot lie over the other (a pattern's lines, the skin of shorts) each line of the leg's inside runs
+  // on straight, slanted as drawn (KNEE_SLANT), to where its thigh's and its calf's cross (cross: how far up the thigh and
+  // down the calf). (Taken as upright they missed each other: bottom033's white lines broken off, a slit in the skin by
+  // bottom013's hem.) v: from where the halves are cut
+  const met = (j, u, v, calf, d, cut) => {
+    const o = Math.sign(u), { w, k, p, q } = cross(j, u, v), most = Math.max(d, p + 1, q + 1);
+    if (Math.abs(v) >= most) return null;
+    const t = ease((v + most) / (2 * most)), go = (x, y) => [j.K[0] + x + j.slide[0] * t, j.K[1] + y + j.slide[1] * t];
+    if (!calf) { const y = p - v * (most - cut - p) / most; return go(o * (w + k * y), -y); }
+    const y = q + Math.max(0, v) * (most + cut - q) / most, x = o * (w - k * y), c = Math.cos(j.turn), n = Math.sin(j.turn);
+    return go(x * c - y * n, x * n + y * c);
   };
   const legOf = (s, q, calf) => {
     const k = corner[s], a = arcOf(s, q, calf), j = bent[s];
     // (under a hem over the knee, the cloth's and the skin's alike less far up: over KNEE_TURN they came apart along it)
     // (and trousers ending on the shin (bottom019, 030): their cuff whole on the calf, it bent)
     const hem = j && L.sideOut ? L.sideOut[s].at(-1)[0] - j.K[1] : 99;
-    const d0 = hem < 0 ? KNEE_BAND : hem > KNEE_BAND / 2 + 3 ? Math.min(KNEE_TURN, Math.max(KNEE_BAND, hem - 5)) : KNEE_TURN;
+    const d = hem < 0 ? KNEE_BAND : hem > KNEE_BAND / 2 + 3 ? Math.min(KNEE_TURN, Math.max(KNEE_BAND, hem - 5)) : KNEE_TURN;
     if (!k || !j) return a;
     const u = q[0] - j.K[0], v = q[1] - j.K[1], cut = L["kneeY" + s] === undefined ? 0 : knee[s] - j.K[1];
     // (not with a hem over the knee or just under it (bottom008): it and the skin under it go together)
     // (and on its outside less and less over FOLD_IN px: straight up to the middle only, a cuff stepped there, bottom019)
-    // (a pattern's corner further off than that: it went there and back, a jag in bottom024's stripes)
-    const d = pressed && hem >= FOLD_HEM && u * j.turn < 0 ? d0 + folded[s] * Math.max(0, Math.min(KNEE_TURN, Math.abs(u) * Math.tan(Math.min(Math.abs(j.turn), 3) / 2)) + 1 - d0) : d0;
-    const f2 = pressed || hem < FOLD_HEM ? 0 : folded[s] * (u * j.turn < 0 ? 1 : 1 - ease(Math.abs(u) / FOLD_IN)), deep = f2 && apply(T[s], over(j, u, v, calf ?? v > cut));
-    const mix = (p) => f2 ? [p[0] + (deep[0] - p[0]) * f2, p[1] + (deep[1] - p[1]) * f2] : p;
+    const inside = u * j.turn < 0, lines = inside && (hem < 0 ? L.bare : hem >= FOLD_HEM && pressed);
+    const f2 = lines ? folded[s] : pressed || hem < FOLD_HEM ? 0 : folded[s] * (inside ? 1 : 1 - ease(Math.abs(u) / FOLD_IN));
+    const deep = f2 && (lines ? met(j, u, v - cut, calf ?? v > cut, d, cut) : over(j, u, v, calf ?? v > cut, cut)), b2 = deep ? apply(T[s], deep) : a;
+    const mix = (p) => f2 ? [p[0] + (b2[0] - p[0]) * f2, p[1] + (b2[1] - p[1]) * f2] : p;
     if (Math.abs(v) >= d) return mix(a);
     // (shorts' slices straight, as round the arc: the hem went round the knee with them, bottom015)
     const at = (x) => turned(j, x, v, d, cut, hem < 0 ? KNEE_BAND : KNEE_TURN);
@@ -2062,6 +2082,11 @@ function hipFill(L, move, turnOf, corner, folded) {
     for (let i = ys.length - 2; i >= 0; i--) inn[i] ??= inn[i + 1]; for (let i = 1; i < ys.length; i++) inn[i] ??= inn[i - 1];
     const I = ys.slice(i0, nh + 1).map((y, i) => move([cx + d * inn[i0 + i], y], s, y > knee)), goIn = ys.map(() => [0, 0]);
     round(I, INNER_ROUND).forEach((c, i) => { goIn[i0 + i] = [0, 1].map((n) => (c[n] - I[i][n]) * any * kept[i0 + i]); });
+    // (a hem just under a folded knee, bottom008: straight on from the thigh to its corner, it went up and down between)
+    const from = Math.max(0, Math.ceil(knee - KNEE_TURN) - y0 - i0), last = I.length - 1;
+    if (!L.bare && folded[s] && hem >= knee && hem < knee + FOLD_HEM) for (let i = from; i < last; i++) {
+      const t = (i - from) / (last - from); goIn[i0 + i] = [0, 1].map((n) => goIn[i0 + i][n] + (I[from][n] + (I[last][n] - I[from][n]) * t - I[i][n]) * folded[s]);
+    }
     const each = (v) => [0, 1].map((c) => v.map((g) => g[c]));
     sides[s] = { d, y0, n: ys.length, x: L.bare ? skinX : clothX, inward: L.bare ? ys.map(() => 0) : inward, go: each(go), inn, goIn: each(goIn) };
   }
