@@ -184,13 +184,14 @@ def test_the_torso_edge_filter_drawn_here_is_the_filter_resvg_draws():
 
 
 @pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
-@pytest.mark.parametrize("item,down", [("top/top010", 2), ("top/top005", 0)])
+@pytest.mark.parametrize("item,down", [("top/top015", 2), ("top/top010", 0), ("top/top005", 0)])
 def test_the_drawings_armpit_line_shows_with_the_arms_down_only(item, down):
-    """page.html creased: over both sleeves hanging, none with the arms out; on a long sleeve under the body the torso's
+    """page.html creased: over both sleeves hanging, none with the arms out; on a sleeve of the body's colour under it the torso's
     edge line in its place (behindLine, from the line's top); and no gap of the outfit's to the check."""
     poses = oc.poses_of(oc.DEFAULT_PAGE, item)
     lines = {p: f["drawn"].count('data-v2="crease"') for p, f in poses.items()}
     assert (lines["대기"], lines["베이직"], lines["뒷짐"]) == (down, 0, down)
+    assert lines["팔짱"] == 2  # (an arm in front: the line itself)
     if not down:
         assert "v2-behind-half-" in poses["대기"]["drawn"] and "v2-behind-half-" in poses["뒷짐"]["drawn"]
     for pose in ("대기", "뒷짐"):
