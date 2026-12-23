@@ -329,6 +329,7 @@ def test_the_worn_top_fits_the_bottom():
             assert 33 <= slant <= 39, (name, c["raglan"])
     assert 0 < c["raglan"]["동작03"][1] < 33, c["raglan"]
     assert c["outlined"] == [[2, False], [0, True]], c["outlined"]
+    assert c["apart"] == [False, False, False, True], c["apart"]
     assert c["folds"][0] >= 1 and c["folds"][1] == 0, c
     assert c["stripes"] == [4, 4, 0] and c["bare"] == 2 and c["cuffs"] == [2, 0], c
     assert c["groups"] == ["상의", "색", "길이", "밑단 폭", "하의", "엉덩이 폭"], c

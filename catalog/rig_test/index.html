@@ -669,12 +669,13 @@ function rigSvg(st) {
   // inner side (its see-through paints' share of it ~2%: not seen). Its pieces stroked instead lost the line in a bent
   // pose (동작06: the pieces reach past the outline, cut by the hem's clip). Not up the upper arm's first half
   // (ARM_FRONT_LINE_FROM: by the shoulders it stood as braces), coming in over BEHIND_FADE (cut square it showed its
-  // end), nor on a top whose own side line shows over the arms (top016's, outlined; top018's: two lines). In the other poses the
+  // end), nor on a top whose own side line shows over the arms (top016's, outlined; top018's: two lines) or whose sleeves have a
+  // colour of their own (apart: top013's, 014's, 015's, none drawn there). In the other poses the
   // torso is drawn first and nothing changes (but 동작06's hand on the hip, its forearm behind the body). The outline
   // check draws the filter with OpenCV (outline_check.flat_edge: resvg's took minutes a pose)
   let behind = false;
   const behindLine = (b) => {
-    if (done.has("torso") || inFront || !v2.torso || v2.outlineStrips || (v2["seam:L"] || {}).line) return "";
+    if (done.has("torso") || inFront || !v2.torso || v2.outlineStrips || (v2["seam:L"] || {}).line || v2.apart) return "";
     const sd = b[b.length - 1];
     // an arm come in front (its forearm's front copy on: 팔짱) has that copy's outline; on its upper arm the line
     // showed as a grey tick past the copy's edge by the elbow
@@ -1972,6 +1973,10 @@ function v2Placed(item, warp = null) {
   // the stripes right across the cloth of the torso (its first piece): two or more of one colour (top020)
   const plain = item.pieces.filter((p) => p.bone === "torso" && !p["fill-opacity"] && !p.opacity && !p.outline);
   const wide = (p) => { const x = (p.d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number).filter((_, i) => i % 2 === 0); return Math.max(...x) - Math.min(...x); };
+  // (a sleeve in a colour of its own stands apart from the body's side: no line of the page's round it, rigSvg behindLine)
+  const left = (p) => Math.min(...(p.d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number).filter((_, i) => i % 2 === 0));
+  const side = plain.length && plain.reduce((a, b) => (left(b) < left(a) ? b : a)).fill;
+  out.apart = item.pieces.some((p) => p.base && p.fill !== side);
   const across = plain.slice(1).filter((p) => wide(p) > 0.8 * wide(plain[0]));
   const stripes = new Set(across.filter((p) => across.filter((q) => q.fill === p.fill).length > 1));
   for (const p0 of item.pieces) {

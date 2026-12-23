@@ -97,6 +97,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // a body outlined over its sleeves (top018): the slant's line on each arm, no line of the page's own beside the drawn one
     r.outlined = ['top/top018', 'top/top001'].map((id) => { set('outfitV2', id);
       const s = rigSvg(clone(POSES['뒷짐'])); return [(s.match(/<g clip-path="url\(#v2-seam-upper/g) || []).length, s.includes('v2-behind-')]; });
+    // no line of the page's own beside sleeves in another colour than the body's side (top011's shirt inside is another, its sleeves not)
+    r.apart = ['top/top013', 'top/top014', 'top/top015', 'top/top011'].map((id) => { set('outfitV2', id); return rigSvg(clone(POSES['뒷짐'])).includes('v2-behind-'); });
     // a striped sleeve's halves met in one line at a bent elbow (top005, top020), a paint along the arm left as it was
     // (top032's check); a bare arm's shoulder skin no wider than the arm (top019); the skin forearm in from the sleeve (top013)
     const ids = (top, pose, start) => { set('outfitV2', top);
