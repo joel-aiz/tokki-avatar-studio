@@ -633,7 +633,7 @@ function rigSvg(st) {
   const seamed = (b) => {
     const s = b.startsWith("upper") && v2["seam:" + b[5]];
     if (!s) return v2[b];
-    const m = mul(inv(W[b]), W.torso), p = apply(m, s.pit), q = apply(m, s.out), up = apply(m, [s.pit[0], s.pit[1] - 1]), e = RIG.pivots["fore" + b[5]], o = RIG.pivots[b];
+    const m = mul(inv(W[b]), W.torso), p = apply(m, s.pit), q = apply(m, s.out), low = s.low || [s.pit[0], s.pit[1] + 1], up = apply(m, [2 * s.pit[0] - low[0], 2 * s.pit[1] - low[1]]), e = RIG.pivots["fore" + b[5]], o = RIG.pivots[b];
     const arm = Math.atan2(e[1] - o[1], e[0] - o[0]), way = b[5] === "L" ? 1 : -1;  // (from the arm up to the seam)
     let off = (Math.atan2(q[1] - p[1], q[0] - p[0]) - arm) * way * 180 / Math.PI;
     off = ((off + 90) % 360 + 360) % 360 - 90;
@@ -650,18 +650,28 @@ function rigSvg(st) {
     // the body's outline drawn as a line (top018): the slant's on the sleeve, from the side's line's outer edge on, as
     // long as drawn, round at its end
     if (s.line) {
+      v2Torso(st, W, v2.torso);  // (the legs apart bend the body: the side's line there moves with it)
+      if (v2Torso.move) [p[0], p[1]] = apply(inv(W[b]), v2Torso.move(apply(mul(inv(W.torso), W[b]), p)));
       const { half: h, ...paint } = s.line, l = Math.hypot(q[0] - p[0], q[1] - p[1]), c = [d[0] / 200, d[1] / 200], v = [-c[1], c[0]];
       const cross = (x, y) => x[0] * y[1] - x[1] * y[0], ul = Math.hypot(...u), a = [u[0] / ul, u[1] / ul], side = cross(a, c);
       const on = (k, z) => [0, 1].map((i) => f6(p[i] + v[i] * k * h + c[i] * z)).join(" ");
       const from = (k) => on(k, (h * Math.sign(side) - k * h * cross(a, v)) / side);
       const attrs = Object.entries(paint).map(([k, z]) => ` ${k}="${z}"`).join("");
-      return `<defs><clipPath id="${id}">${v2[b]}</clipPath></defs>${v2[b]}<g clip-path="url(#${id})">` +
+      // (and where the side's line, drawn on up past it, ends: along the slant's edge toward the neck, one corner)
+      const to = W[b], z = (k, l_) => apply(to, on(k, l_).split(" ").map(Number)), i = u[0] * v[0] + u[1] * v[1] > 0 ? 1 : -1;
+      const end = [z(i, -200), z(i, 200), z(-i * 800, 200), z(-i * 800, -200)].map((q) => q.map(f6).join(" ")).join("L");
+      return `<defs><clipPath id="v2-edge-${b[5]}"><path d="M${end}Z"/></clipPath><clipPath id="${id}">${v2[b]}</clipPath></defs>${v2[b]}<g clip-path="url(#${id})">` +
         `<path d="M${from(-1)}L${on(-1, l)}C${on(-1, l + h * 4 / 3)} ${on(1, l + h * 4 / 3)} ${on(1, l)}L${from(1)}Z"${attrs}/></g>`;
     }
     const pts = [[p[0] - d[0], p[1] - d[1]], [p[0] + d[0], p[1] + d[1]], [p[0] + d[0] + n[0], p[1] + d[1] + n[1]], [p[0] - d[0] + n[0], p[1] - d[1] + n[1]]];
     return `<defs><clipPath id="${id}"><path d="M${pts.map((z) => z.map(f6).join(" ")).join("L")}Z"/></clipPath></defs>` +
       v2[b].replace(/<path[^>]*data-seam="1"[^>]*\/>/g, (path) => `<g clip-path="url(#${id})">${path}</g>`);
   };
+  // the torso with its side's line (top018) up to the slant alone (seamed)
+  const edged = (markup) => markup.replace(/<path[^>]*data-edge="([LR])"[^>]*\/>/g, (path, sd) => {
+    const to = `<g transform="matrix(${W.torso.map(f6).join(" ")})">`, clip = (inner) => `<g clip-path="url(#v2-edge-${sd})">${inner}</g>`;
+    return path.includes(" transform=") ? `</g>${clip(to + path + "</g>")}${to}` : clip(path);  // (v2Torso: bent, its points are the page's)
+  });
   // an arm drawn before the torso (뒷짐: behind the body): the torso's edge as a line over its sleeve, as a forearm come
   // in front has its outline. A plain top's arms behind it showed one shape with the body (top001). Drawn right after
   // the arm (the trousers and the other arm over it: at the torso's turn it lay over the trousers too), from the
@@ -830,7 +840,7 @@ function rigSvg(st) {
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
       }
       const anchored = v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "";  // (under the sleeve: v2Placed, SLEEVE_OFF_ARM)
-      return skin + `<g data-v2="${b}">${b === "torso" ? (behind ? `<g id="v2-body">${outlined(v2Torso(st, W, v2.torso) + flareOn())}</g>` : outlined(v2Torso(st, W, v2.torso) + flareOn())) : line + anchored + fill + half + behindLine(b)}</g>`;
+      return skin + `<g data-v2="${b}">${b === "torso" ? (behind ? `<g id="v2-body">${outlined(edged(v2Torso(st, W, v2.torso)) + flareOn())}</g>` : outlined(edged(v2Torso(st, W, v2.torso)) + flareOn())) : line + anchored + fill + half + behindLine(b)}</g>`;
     }
     // the skin forearm under a sleeve down past the elbow a little in from its edges (on them it showed as a hairline, top013)
     if (b && /^fore/.test(b) && id === SKIN_FORE[b[4]] && v2 && v2["skinTo:" + b[4]] && !(FM && FM[id])) {
@@ -1457,7 +1467,7 @@ function v2HemPieces(markup, top) {
   const ends = line.length ? [side(-1), side(1)] : [[cx - 1, hem], [cx + 1, hem]];
   // the outline's outermost x on a side at a height (s: -1 left, 1 right), from its segments
   const edge = (y, s) => { let x = null;
-    for (const q of pieces) for (const r of q.rings) r.forEach((p0, k) => { const p1 = r[(k + 1) % r.length];
+    for (const q of pieces) if (!q.attrs.includes("data-edge")) for (const r of q.rings) r.forEach((p0, k) => { const p1 = r[(k + 1) % r.length];
       if ((p0[1] - y) * (p1[1] - y) > 0 || p0[1] === p1[1]) return;
       const xi = p0[0] + (p1[0] - p0[0]) * (y - p0[1]) / (p1[1] - p0[1]);
       if (x === null || (xi - x) * s > 0) x = xi; });
@@ -1596,7 +1606,7 @@ function v2Torso(st, W, markup) {
   const [cx, wy] = RIG.pivots.torso, top = wy - HEM_BAND;
   // the torso, the pelvis and the thighs moving as one (the rest, arms only): the pieces as drawn, curves and all
   if (["pelvis", "thighL", "thighR"].every((b) => W[b].every((v, k) => Math.abs(v - W.torso[k]) < 1e-6))) {
-    v2Torso.bend = null;
+    v2Torso.bend = v2Torso.move = null;
     return `<g transform="matrix(${W.torso.map(f6).join(" ")})">${markup}</g>`;
   }
   const { pieces, half, hem, ends, seams, profiles } = v2HemPieces(markup, top);
@@ -1613,6 +1623,7 @@ function v2Torso(st, W, markup) {
     const h0 = apply(W.torso, [x, hem]), h1 = apply(W.pelvis, [x, hem]);
     return [a[0] + u * (h1[0] - h0[0]), a[1] + u * (h1[1] - h0[1])];
   };
+  v2Torso.move = move;
   // the shirt's shape below the armpits, as drawn: each side seam from its top (with the torso) to the hem's corner,
   // and the hem one curve through its two corners and its middle, where the map puts them. Outside it the shirt is cut
   // away; above the seams' tops, nothing is
@@ -1994,7 +2005,7 @@ function v2Placed(item, warp = null) {
     }
     const paint = ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("");
     const key = p.frontLine ? "line:" + p.bone : p.bone;  // a forearm's outline: drawn only when it comes in front
-    const path = `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}${p.seam ? ` data-seam="1"` : ""}${p.band ? ` data-band="1"` : ""}/>`;
+    const path = `<path transform="matrix(${m.map(f6).join(" ")})" d="${p.d}"${paint}${p["data-color"] ? ` data-color="${p["data-color"]}"` : ""}${p.outline ? ` data-outline="1"` : ""}${p.seam ? ` data-seam="1"` : ""}${p.band ? ` data-band="1"` : ""}${p.edge ? ` data-edge="${p.edge}"` : ""}/>`;
     if (p.band) out["band:" + p.bone] = [m, inv(W.torso)];  // (the drawing -> the arm's bone, the torso's)
     // a pattern's cap past the elbow's cut kept on the sleeve (its base and the elbow's round, v2-cap-<bone>): laid as
     // the other half is, it stood out past the base round a bent elbow (top005's stripes)

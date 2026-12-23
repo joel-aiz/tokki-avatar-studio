@@ -981,16 +981,15 @@ def convert(cat, head_box, slot, item):
             (a_, b_), way, h = e_["line"], 1 if sd == "L" else -1, LINE_HALF
             at = lambda y, k: (a_ * y + b_ + way * k, y)  # noqa: E731,B023
             y0_, y1_, turn = e_["y0"], e_["y1"], hem - 2 * h  # (round the hem's corner, as drawn)
-            fill = splitting._polygon([at(y0_ - h, -h), at(turn, -h), at(turn, h), (at(turn, h)[0], hem), (at(turn, LEG_FILL)[0], hem), at(y0_ - h, LEG_FILL)])
+            up = float(e_["out"][1])  # (the line, and cloth under it, on up past the slant: the page ends it where they meet)
+            fill = splitting._polygon([at(up, -h), at(turn, -h), at(turn, h), (at(turn, h)[0], hem), (at(turn, LEG_FILL)[0], hem), at(up, LEG_FILL)])
             fill = op(fill, circle(at(turn, h), 2 * h), pathops.PathOp.UNION)
             torso = op(torso, fill, pathops.PathOp.UNION)
             drawn[face] = (op(drawn[face][0], fill, pathops.PathOp.UNION), *drawn[face][1:])
-            ln = splitting._polygon([at(y0_, -h), at(y1_, -h), at(y1_, h), at(y0_, h)])
-            for y in (y0_, y1_):
-                ln = op(ln, circle(at(y, 0), h), pathops.PathOp.UNION)
-            drawn.append((ln, paint_, TORSO, "line"))
+            ln = op(splitting._polygon([at(up, -h), at(y1_, -h), at(y1_, h), at(up, h)]), circle(at(y1_, 0), h), pathops.PathOp.UNION)
+            drawn.append((ln, {**paint_, "edge": sd}, TORSO, "line"))
             outlines[sd] = (a_, b_ - way * (h + OUTLINE_INSET), y0_, turn, [])
-            body_edge[sd] = {"out": lab(e_["out"]), "pit": lab(e_["pit"]), "line": {"half": round(h * LAB[0], 3), **paint_}}
+            body_edge[sd] = {"out": lab(e_["out"]), "pit": lab(e_["pit"]), "low": lab(at(y1_, 0)), "line": {"half": round(h * LAB[0], 3), **paint_}}
         break
 
     def row_x(shape, y_, sd):

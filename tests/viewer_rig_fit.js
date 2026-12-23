@@ -97,6 +97,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // a body outlined over its sleeves (top018): the slant's line on each arm, no line of the page's own beside the drawn one
     r.outlined = ['top/top018', 'top/top001'].map((id) => { set('outfitV2', id);
       const s = rigSvg(clone(POSES['뒷짐'])); return [(s.match(/<g clip-path="url\(#v2-seam-upper/g) || []).length, s.includes('v2-behind-')]; });
+    // its side's line ends where the slant meets it, both sides, the legs together and apart: kept down from there, not up
+    r.met = ['베이직', '동작02'].flatMap((pose) => { set('outfitV2', 'top/top018');
+      const st = clone(POSES[pose]), W = worlds(st, true), s = rigSvg(st), d = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + s + '</svg>', 'text/html');
+      return ['L', 'R'].map((sd) => { const { low, out } = outfitV2()['seam:' + sd], [a, b, c] = d.querySelector(`clipPath[id^="v2-edge-${sd}"] path`).getAttribute('d').match(/-?[\d.]+/g).map(Number).reduce((l, v, i) => (i % 2 ? l[l.length - 1].push(v) : l.push([v]), l), []);
+        const at = (q) => (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]), kept = (q) => at(apply(W.torso, q)) * at(c) > 0;
+        return [kept(low), kept([low[0], out[1] - 1]), s.includes(`<g clip-path="url(#v2-edge-${sd}`)]; }); });
     // no line of the page's own beside sleeves in another colour than the body's side (top011's shirt inside is another, its sleeves not)
     r.apart = ['top/top013', 'top/top014', 'top/top015', 'top/top011'].map((id) => { set('outfitV2', id); return rigSvg(clone(POSES['뒷짐'])).includes('v2-behind-'); });
     // a striped sleeve's halves met in one line at a bent elbow (top005, top020), a paint along the arm left as it was
