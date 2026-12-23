@@ -2580,7 +2580,7 @@ const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "bas
 // the shoes drawn anew from the front (shoes_v2/, build.py), worn in place of the sample's (「신발」 at the top)
 const SHOES_V2 = /*SHOES_V2*/null;
 const SHOE_SIDE = { Intersect_5: "L", "Rectangle 43457_2": "L", Intersect_4: "R", "Rectangle 43457": "R" };  // the sample's shoes and soles
-const TROUSERS_HEM = 227, HEM_LOW = 4.5;  // px: the sample's trousers' hem on a boot; a v2 bottom's hem as drawn ends this far under its `hem`
+const TROUSERS_HEM = 227, HEM_LOW = 4.9;  // px: the sample's trousers' hem on a boot; a v2 bottom's hem as drawn ends 5 under its `hem`: up to there, a hair under the trousers
 const SAMPLE_PANTS = ["Union_4", "Union_3", "Union_5", "Union_7", "Union_6"];
 const lowestY = (d) => { let lo = -Infinity; const v = d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [];
   for (let i = 1; i < v.length; i += 2) lo = Math.max(lo, +v[i]); return lo; };

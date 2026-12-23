@@ -1,20 +1,20 @@
 <svg width="200" height="280" viewBox="0 0 200 280" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g id="shoes_L" data-boot="226.4">
-<path d="M82.744 226.723L82.786 226.443L95.536 226.443L95.542 235.103C95.533 235.418 95.472 235.719 95.368 236L78.809 236C78.806 235.991 78.804 235.981 78.801 235.972C78.188 233.8 78.647 231.926 81.018 229.012Z" fill="#F39F8D"/>
-<path d="M82.2 233.4V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
-<path d="M85.4 233V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
-<path d="M88.6 233V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
-<path d="M91.8 233.4V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
-<path d="M78.996 232.192C79.382 231.247 80.036 230.219 81.018 229.012L82.226 227.41C84.256 227.14 86.128 227 88 227C91.425 227 92.973 227.282 95.537 227.716L95.54 232.273C91.841 231.613 88.921 231.4 86 231.4C83.868 231.4 81.735 231.684 78.996 232.192Z" fill="#E5086F"/>
-<path d="M78.797 235.13H95.14Q95.64 235.13 95.64 235.63V237.361Q95.64 237.861 95.14 237.861H78.797Q78.297 237.861 78.297 237.361V235.63Q78.297 235.13 78.797 235.13Z" fill="#E5086F"/>
+<g id="shoes_L" data-boot="226.2">
+<path d="M82.9 226.2Q89.2 227.2 95.5 226.2C95.8 228.4 97.3 229.6 97.5 232.6C97.588 233.922 97.502 235.098 97.155 236L78.123 236C77.823 235.285 77.723 234.398 77.8 233.4C78 230.2 82.1 229.8 82.9 226.2Z" fill="#F39F8D"/>
+<path d="M81.9 233.5V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
+<path d="M85.8 233V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
+<path d="M89.7 233V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
+<path d="M93.6 233.5V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
+<path d="M77.961 232.545C78.655 230.42 81.311 229.656 82.479 227.374C84.461 227.131 86.317 227 88.2 227C91.145 227 93.256 227.321 95.986 227.889C96.537 229.204 97.334 230.415 97.494 232.512C94.195 231.904 91.159 231.6 88.2 231.6C85.188 231.6 81.94 231.915 77.961 232.545Z" fill="#E5086F"/>
+<path d="M78.15 235.13H97.10000000000001Q97.80000000000001 235.13 97.80000000000001 235.82999999999998V237.161Q97.80000000000001 237.861 97.10000000000001 237.861H78.15Q77.45 237.861 77.45 237.161V235.82999999999998Q77.45 235.13 78.15 235.13Z" fill="#E5086F"/>
 </g>
-<g id="shoes_R" data-boot="226.4" transform="matrix(-1 0 0 1 199.892 0)">
-<path d="M82.744 226.723L82.786 226.443L95.536 226.443L95.542 235.103C95.533 235.418 95.472 235.719 95.368 236L78.809 236C78.806 235.991 78.804 235.981 78.801 235.972C78.188 233.8 78.647 231.926 81.018 229.012Z" fill="#F39F8D"/>
-<path d="M82.2 233.4V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
-<path d="M85.4 233V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
-<path d="M88.6 233V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
-<path d="M91.8 233.4V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
-<path d="M78.996 232.192C79.382 231.247 80.036 230.219 81.018 229.012L82.226 227.41C84.256 227.14 86.128 227 88 227C91.425 227 92.973 227.282 95.537 227.716L95.54 232.273C91.841 231.613 88.921 231.4 86 231.4C83.868 231.4 81.735 231.684 78.996 232.192Z" fill="#E5086F"/>
-<path d="M78.797 235.13H95.14Q95.64 235.13 95.64 235.63V237.361Q95.64 237.861 95.14 237.861H78.797Q78.297 237.861 78.297 237.361V235.63Q78.297 235.13 78.797 235.13Z" fill="#E5086F"/>
+<g id="shoes_R" data-boot="226.2" transform="matrix(-1 0 0 1 199.892 0)">
+<path d="M82.9 226.2Q89.2 227.2 95.5 226.2C95.8 228.4 97.3 229.6 97.5 232.6C97.588 233.922 97.502 235.098 97.155 236L78.123 236C77.823 235.285 77.723 234.398 77.8 233.4C78 230.2 82.1 229.8 82.9 226.2Z" fill="#F39F8D"/>
+<path d="M81.9 233.5V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
+<path d="M85.8 233V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
+<path d="M89.7 233V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
+<path d="M93.6 233.5V235" stroke="#000000" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-opacity="0.18"/>
+<path d="M77.961 232.545C78.655 230.42 81.311 229.656 82.479 227.374C84.461 227.131 86.317 227 88.2 227C91.145 227 93.256 227.321 95.986 227.889C96.537 229.204 97.334 230.415 97.494 232.512C94.195 231.904 91.159 231.6 88.2 231.6C85.188 231.6 81.94 231.915 77.961 232.545Z" fill="#E5086F"/>
+<path d="M78.15 235.13H97.10000000000001Q97.80000000000001 235.13 97.80000000000001 235.82999999999998V237.161Q97.80000000000001 237.861 97.10000000000001 237.861H78.15Q77.45 237.861 77.45 237.161V235.82999999999998Q77.45 235.13 78.15 235.13Z" fill="#E5086F"/>
 </g>
 </svg>
