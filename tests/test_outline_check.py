@@ -198,3 +198,16 @@ def test_the_drawings_armpit_line_shows_with_the_arms_down_only(item, down):
         box = oc.bbox(poses[pose]["alone"])
         got = oc.check(oc.render(poses[pose]["visible"], box, oc.SCALE), oc.render(poses[pose]["alone"], box, oc.SCALE), box, oc.SCALE)
         assert "틈" not in kinds(got), got["found"]
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+@pytest.mark.parametrize("item", ["bottom/bottom001", "bottom/bottom022"])
+def test_shorts_hem_stays_on_the_leg_lifted_out(item):
+    """page.html hipFill and pelvisMove: the hem's outer corner lies on the bent leg, not off it turned up (동작02)."""
+    pose, box = oc.poses_of(oc.DEFAULT_PAGE, item)["동작02"], (90, 172, 50, 38)
+    cloth = oc.render(pose["alone"], box, 10)
+    skin = (np.abs(oc.render_color(pose["drawn"], box, 10).astype(int)[..., ::-1] - (0xF3, 0x9F, 0x8D)).max(axis=2) < 12)
+    ys, xs = np.nonzero(cloth > 128)
+    corner = xs.argmax()  # the cloth's outermost point: its hem's corner
+    sy, sx = np.nonzero(skin)
+    assert np.hypot(sx - xs[corner], sy - ys[corner]).min() < 10  # within 1px of the skin (it stood 4px off)
