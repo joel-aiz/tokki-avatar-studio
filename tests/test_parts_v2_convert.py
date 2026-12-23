@@ -292,18 +292,15 @@ def test_a_see_through_line_past_the_torso_is_not_left_on_it(made, item):
 
 def test_sleeves_partly_under_the_body_are_measured_alike_and_carry_no_broken_line(made):
     """top018's sleeves, their inner edges hidden by the body, were measured narrower than the arm and off its way, the
-    left worse: widened unlike, the hands off their middles. No bit of the body's side line on them either, the shoulder's
-    slant alone, and no hollow between the shoulder's round and the sleeve."""
+    left worse: widened unlike, the hands off their middles. No bit of the body's lines on them either (the shoulder's
+    slant is the body's: a seam), and no hollow between the shoulder's round and the sleeve."""
     t = made("top/top018")
     L, R = t["sleeves"]["L"], t["sleeves"]["R"]
     assert min(L["narrowest"], R["narrowest"]) >= pv.lab_skin_half() and abs(L["narrowest"] - R["narrowest"]) < 0.1
     assert abs(L["foreDir"] + R["foreDir"] - 180) < 0.5
-    lines = [p for p in t["pieces"] if p["bone"] != "torso" and p.get("fill") == "black"]
-    assert sorted((p["bone"], p.get("part")) for p in lines) == [("upperL", "shoulder"), ("upperR", "shoulder")]
+    assert not [p for p in t["pieces"] if p["bone"] != "torso" and p.get("fill") == "black"]
     for sd, way in (("L", 1), ("R", -1)):
-        slant = shape(next(p["d"] for p in lines if p["bone"][-1] == sd)).bounds
-        assert 4 < slant[2] - slant[0] < 8, slant
-        up = union([p for p in t["pieces"] if p["bone"] == "upper" + sd and p.get("fill") != "black"])
+        up = union([p for p in t["pieces"] if p["bone"] == "upper" + sd])
         ys = np.arange(up.bounds[1] + 1, up.bounds[1] + 9, 0.5)
         xs = np.array([(min if sd == "L" else max)(q[0] for _, qs in pv.op(up, splitting._polygon(
             [(0, y - 0.02), (200, y - 0.02), (200, y + 0.02), (0, y + 0.02)]), pathops.PathOp.INTERSECTION) for q in qs) for y in ys]) * way
@@ -444,3 +441,25 @@ def test_a_side_line_down_to_the_hem_is_not_left_on_the_bodys_edge(made):
     for side in (np.array([r.min() for r in rows]), -np.array([r.max() for r in rows])):
         assert 1 < side[-1] - side[0] < 1.4 and np.diff(side).min() > -0.03, side  # (in to the rib, never back out)
     assert max(shape(p["d"]).bounds[3] for p in made("top/top016")["pieces"] if p.get("outline")) > 182
+
+
+def test_a_body_drawn_over_its_sleeves_keeps_its_own_outline(made):
+    """top018's body is outlined by the slant from the shoulder and the side's line it runs down to, its sleeves behind:
+    the cloth reaches that line's outer edge from the armpit to the hem (cut along the sleeve as the studio's, it stood
+    in by up to 1.7), the line whole on it, and the slant a seam with its line for the page, met with the side's."""
+    t = made("top/top018")
+    see = lambda p: float(p.get("fill-opacity", 1)) < 1  # noqa: E731
+    cloth = union([p for p in t["pieces"] if p["bone"] == "torso" and not see(p)])
+    sides = [p for p in t["pieces"] if p["bone"] == "torso" and see(p) and (b := shape(p["d"]).bounds)[3] - b[1] > 25 and b[2] - b[0] < 3]
+    assert len(sides) == 2
+    assert abs(pv.op(union(sides), cloth, pathops.PathOp.DIFFERENCE).area) < 0.05  # (none of it over the backdrop)
+    for y in (160, 168, 176, 181):
+        xs, ln = pv.row_xs(cloth, y), pv.row_xs(union(sides), y)
+        assert abs(xs.min() - ln.min()) < 0.03 and abs(xs.max() - ln.max()) < 0.03, (y, xs, ln)
+    for sd, way in (("L", 1), ("R", -1)):
+        out, pit, line = (t["seams"][sd][k] for k in ("out", "pit", "line"))
+        slant = math.degrees(math.atan2((pit[0] - out[0]) * way, pit[1] - out[1]))
+        assert 34 < slant < 39 and line["fill-opacity"] == "0.15", (sd, slant)  # (from upright)
+        ln = pv.row_xs(union(sides), pit[1])
+        assert min(abs(ln - pit[0])) < 0.3, (sd, pit, ln)
+    assert "line" not in made("top/top013")["seams"]["L"]

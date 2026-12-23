@@ -647,6 +647,17 @@ function rigSvg(st) {
       }));
       if (rise > 0) { p[0] += u[0] * rise; p[1] += u[1] * rise; }
     }
+    // the body's outline drawn as a line (top018): the slant's on the sleeve, from the side's line's outer edge on, as
+    // long as drawn, round at its end
+    if (s.line) {
+      const { half: h, ...paint } = s.line, l = Math.hypot(q[0] - p[0], q[1] - p[1]), c = [d[0] / 200, d[1] / 200], v = [-c[1], c[0]];
+      const cross = (x, y) => x[0] * y[1] - x[1] * y[0], ul = Math.hypot(...u), a = [u[0] / ul, u[1] / ul], side = cross(a, c);
+      const on = (k, z) => [0, 1].map((i) => f6(p[i] + v[i] * k * h + c[i] * z)).join(" ");
+      const from = (k) => on(k, (h * Math.sign(side) - k * h * cross(a, v)) / side);
+      const attrs = Object.entries(paint).map(([k, z]) => ` ${k}="${z}"`).join("");
+      return `<defs><clipPath id="${id}">${v2[b]}</clipPath></defs>${v2[b]}<g clip-path="url(#${id})">` +
+        `<path d="M${from(-1)}L${on(-1, l)}C${on(-1, l + h * 4 / 3)} ${on(1, l + h * 4 / 3)} ${on(1, l)}L${from(1)}Z"${attrs}/></g>`;
+    }
     const pts = [[p[0] - d[0], p[1] - d[1]], [p[0] + d[0], p[1] + d[1]], [p[0] + d[0] + n[0], p[1] + d[1] + n[1]], [p[0] - d[0] + n[0], p[1] - d[1] + n[1]]];
     return `<defs><clipPath id="${id}"><path d="M${pts.map((z) => z.map(f6).join(" ")).join("L")}Z"/></clipPath></defs>` +
       v2[b].replace(/<path[^>]*data-seam="1"[^>]*\/>/g, (path) => `<g clip-path="url(#${id})">${path}</g>`);
@@ -658,12 +669,12 @@ function rigSvg(st) {
   // inner side (its see-through paints' share of it ~2%: not seen). Its pieces stroked instead lost the line in a bent
   // pose (동작06: the pieces reach past the outline, cut by the hem's clip). Not up the upper arm's first half
   // (ARM_FRONT_LINE_FROM: by the shoulders it stood as braces), coming in over BEHIND_FADE (cut square it showed its
-  // end), nor on a top whose own side line shows over the arms (top016's, outlined: two lines). In the other poses the
+  // end), nor on a top whose own side line shows over the arms (top016's, outlined; top018's: two lines). In the other poses the
   // torso is drawn first and nothing changes (but 동작06's hand on the hip, its forearm behind the body). The outline
   // check draws the filter with OpenCV (outline_check.flat_edge: resvg's took minutes a pose)
   let behind = false;
   const behindLine = (b) => {
-    if (done.has("torso") || inFront || !v2.torso || v2.outlineStrips) return "";
+    if (done.has("torso") || inFront || !v2.torso || v2.outlineStrips || (v2["seam:L"] || {}).line) return "";
     const sd = b[b.length - 1];
     // an arm come in front (its forearm's front copy on: 팔짱) has that copy's outline; on its upper arm the line
     // showed as a grey tick past the copy's edge by the elbow

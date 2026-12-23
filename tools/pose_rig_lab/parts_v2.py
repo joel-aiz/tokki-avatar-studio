@@ -158,6 +158,9 @@ SIDE_UP_ROWS = 20   # rows of the face's side below a band fitted, carried up ac
 PAST_SIDE_STEP = 0.25  # canvas px: the torso's face's side read this often down from the armpit (paint past it cut)
 SIDE_LINE_REACH = 0.6  # canvas px: a stripe ending this near such a line is carried on out to the side under it
 SIDE_LINE_NEAR = 1.5   # ... its outer edge this near the torso's side: the sleeve's inner edge drawn on the body
+LEG_STEP = 0.1        # canvas px: rows read down a side's line drawn in one path with others (body_lines) ...
+LEG_WIDE = 0.4        # ... as wide as a line, this near
+LEG_FILL = 12.0       # canvas px in from it: the cloth filled out to it (the studio cut the torso along the sleeve)
 OUTLINE_NEAR = 1.5  # canvas px: a drawn line whose outer edge is this near the torso's side, row by row, outlines it
 OUTLINE_MIN = 20.0  # canvas px: ... for this long at least (below the armpit)
 OUTLINE_TOL = 0.6   # canvas px: the outline's straight part: rows within this of the line fitted to it
@@ -180,33 +183,6 @@ def row_xs(shape, y):
     band = op(shape, splitting._polygon([(-FAR, y - 0.05), (FAR * 2, y - 0.05), (FAR * 2, y + 0.05), (-FAR, y + 0.05)]),
               pathops.PathOp.INTERSECTION)
     return np.array([q[0] for _, qs in band for q in qs], float)
-
-
-def slant_alone(line, sd):
-    """A shoulder's slanted seam drawn in one path with the side's line it runs down to (top018): the slant alone, one
-    line round at both ends. The side's leg turned with the arm, a hook at the seam's end."""
-    way = 1 if sd == "L" else -1
-    y1 = line.bounds[3]
-    leg = row_xs(line, y1 - 1.0)
-    if not len(leg):
-        return line
-    w = (leg.max() - leg.min()) / 2
-    out = line.bounds[0] if sd == "L" else line.bounds[2]
-    to_x = (leg.min() if sd == "L" else leg.max()) - way * w
-    ends = []
-    for x in (out + way * w, to_x):
-        band = op(line, splitting._polygon([(x - 0.1, -FAR), (x + 0.1, -FAR), (x + 0.1, FAR * 2), (x - 0.1, FAR * 2)]), pathops.PathOp.INTERSECTION)
-        ys = [q[1] for _, qs in band for q in qs]
-        if not ys:
-            return line
-        ends.append(np.array([x, (min(ys) + max(ys)) / 2]))
-    a, b = ends
-    d = (b - a) / max(np.hypot(*(b - a)), 1e-6)
-    a, n = np.array([a[0], line.bounds[1] + w]), np.array([-d[1], d[0]]) * w
-    line = splitting._polygon([tuple(a - n), tuple(b - n), tuple(b + n), tuple(a + n)])
-    for c in (a, b):
-        line = op(line, circle(c, w), pathops.PathOp.UNION)
-    return line
 
 
 def band_top(outline, joints):
@@ -933,6 +909,44 @@ def short_sleeve(piece, sd, shoulder, elbow):
              "paint": {k: piece[k] for k in ("fill", "data-color") if k in piece}})
 
 
+def body_lines(shape, sd, torso_x, armpit_y):
+    """The body's own outline over the sleeve drawn in one path with its other lines (top018: the shoulder's slant and
+    the side's line it runs down to, with the zip, the pockets and the hem's seam): the side's middle line
+    x = a·y + b with the rows it runs between, the slant's outer end and where it meets the side (the middles of the
+    lines), and the path without them; or None."""
+    sign, I = (-1 if sd == "L" else 1), pathops.PathOp.INTERSECTION
+    rows = []
+    for y in np.arange(armpit_y, shape.bounds[3], LEG_STEP):
+        band = op(shape, splitting._polygon([(-FAR, y - 0.05), (FAR * 2, y - 0.05), (FAR * 2, y + 0.05), (-FAR, y + 0.05)]), I)
+        x0, _, x1, _ = max((c.bounds for c in band.contours), key=lambda b: sign * (b[0] + b[2]), default=(torso_x, 0, torso_x, 0))
+        if abs(x1 - x0 - 2 * LINE_HALF) < LEG_WIDE and ((x0 + x1) / 2 - torso_x) * sign > SIDE_LINE_LONG:
+            rows.append((y, (x0 + x1) / 2))
+    if len(rows) * LEG_STEP < OUTLINE_MIN:
+        return None
+    ys, mids = np.array(rows).T
+    a, b = np.polyfit(ys, mids, 1)
+    if np.abs(mids - (a * ys + b)).max() > OUTLINE_TOL:
+        return None
+    y0 = armpit_y
+    while shape.contains((a * (y0 - LEG_STEP) + b, y0 - LEG_STEP)):
+        y0 -= LEG_STEP
+
+    def past(k):  # all outside the side's line, from k across its middle
+        return splitting._polygon([(a * -FAR + b + k, -FAR), (a * FAR * 3 + b + k, FAR * 3), (torso_x + sign * FAR * 2, FAR * 3), (torso_x + sign * FAR * 2, -FAR)])
+    slant = max(contours_of(op(shape, past(sign * (LINE_HALF + 0.1)), I)), key=lambda c: abs(c.area), default=None)
+    if slant is None:
+        return None
+    x0, top, x1, low = slant.bounds
+    if low - top < RAGLAN_LONG or x1 - x0 < RAGLAN_LONG:
+        return None
+    out = np.array([x0 + LINE_HALF if sign < 0 else x1 - LINE_HALF, top + LINE_HALF])
+    foot = np.mean([q for _, qs in slant for q in qs if abs(q[0] - (x1 if sign < 0 else x0)) < 0.2], axis=0)
+    way = foot - out
+    pit = out + way * (a * out[1] + b - out[0]) / (way[0] - a * way[1])  # (on to the side's middle)
+    return {"line": (float(a), float(b)), "y0": float(y0) + LINE_HALF, "y1": float(ys[-1]), "out": out, "pit": pit,
+            "rest": op(shape, past(-sign * LINE_HALF), pathops.PathOp.DIFFERENCE)}
+
+
 def convert(cat, head_box, slot, item):
     _, rig, _, owned = catalog_rig.item_rig(cat, slot, item, head_box)
     arms = rig.geometry["arms"]
@@ -946,6 +960,38 @@ def convert(cat, head_box, slot, item):
         if c == "line":
             lines = op(lines, s_, pathops.PathOp.UNION)
     outlines = side_outlines(rig.geometry, torso, lines)
+    # the body drawn over its sleeves, outlined in one path with its other lines (body_lines, top018): the cloth the
+    # studio cut along the sleeve filled out to the line's outer edge, the line a piece of its own on it in every pose,
+    # and the slant a seam held to the torso (the page's seamed, as top013's)
+    body_edge = {}
+    for i, (s_, paint_, region, c) in enumerate(drawn):
+        if region != TORSO or c in ("line", "stroke") or float(paint_.get("fill-opacity", 1)) * float(paint_.get("opacity", 1)) >= 1:
+            continue
+        found = {}
+        for sd in "LR":
+            if (e_ := body_lines(s_, sd, rig.geometry["torso_x"], float(rig.geometry["armpit_y"]))) is not None:
+                found[sd], s_ = e_, e_["rest"]
+        if len(found) < 2:
+            continue
+        drawn[i] = (s_, paint_, region, c)
+        face = max((k for k, (_, p, r, _) in enumerate(drawn) if r == TORSO and float(p.get("fill-opacity", 1)) >= 1),
+                   key=lambda k: abs(drawn[k][0].area))
+        hem = drawn[face][0].bounds[3]
+        for sd, e_ in found.items():
+            (a_, b_), way, h = e_["line"], 1 if sd == "L" else -1, LINE_HALF
+            at = lambda y, k: (a_ * y + b_ + way * k, y)  # noqa: E731,B023
+            y0_, y1_, turn = e_["y0"], e_["y1"], hem - 2 * h  # (round the hem's corner, as drawn)
+            fill = splitting._polygon([at(y0_ - h, -h), at(turn, -h), at(turn, h), (at(turn, h)[0], hem), (at(turn, LEG_FILL)[0], hem), at(y0_ - h, LEG_FILL)])
+            fill = op(fill, circle(at(turn, h), 2 * h), pathops.PathOp.UNION)
+            torso = op(torso, fill, pathops.PathOp.UNION)
+            drawn[face] = (op(drawn[face][0], fill, pathops.PathOp.UNION), *drawn[face][1:])
+            ln = splitting._polygon([at(y0_, -h), at(y1_, -h), at(y1_, h), at(y0_, h)])
+            for y in (y0_, y1_):
+                ln = op(ln, circle(at(y, 0), h), pathops.PathOp.UNION)
+            drawn.append((ln, paint_, TORSO, "line"))
+            outlines[sd] = (a_, b_ - way * (h + OUTLINE_INSET), y0_, turn, [])
+            body_edge[sd] = {"out": lab(e_["out"]), "pit": lab(e_["pit"]), "line": {"half": round(h * LAB[0], 3), **paint_}}
+        break
 
     def row_x(shape, y_, sd):
         band = op(shape, splitting._polygon([(-FAR, y_ - 0.5), (FAR * 2, y_ - 0.5), (FAR * 2, y_ + 0.5), (-FAR, y_ + 0.5)]),
@@ -1481,7 +1527,8 @@ def convert(cat, head_box, slot, item):
         parts = [p for p in pieces if p["bone"] == "upper" + sd and p.get("part") == "shoulder"]
         base_ = next(p["d"] for p in pieces if p["bone"] == "upper" + sd and p.get("base"))
         for p in parts:
-            p["d"] = slant_alone(p["d"], sd) if see(p) else shoulder_filled(p["d"], base_, sd, float(sleeve[sd]["s"][1]) + SHOULDER_FILL)
+            if not see(p):
+                p["d"] = shoulder_filled(p["d"], base_, sd, float(sleeve[sd]["s"][1]) + SHOULDER_FILL)
     for p in pieces:  # nothing of the upper arm past the sleeve's inner edge (above)
         sd = p["bone"][-1]
         if p["bone"].startswith("upper") and not p.get("_line") and sleeve.get(sd, {}).get("past") is not None:
@@ -1625,6 +1672,8 @@ def convert(cat, head_box, slot, item):
     strips = []
     body = max((p for p in pieces if p["bone"] == "torso" and not p.get("_line")), key=lambda p: abs(p["d"].area), default=None)
     for side, (a, b, y0, y1, _) in outlines.items():
+        if side in body_edge:  # (the body's own outline: in every pose)
+            continue
         inward = 1 if side == "L" else -1
         ys = np.array([y0 - OUTLINE_STRIP, y1])
         xs = a * ys + b
@@ -1677,7 +1726,7 @@ def convert(cat, head_box, slot, item):
             p["d"] = op(p["d"], paint_of.get(p["bone"], pathops.Path()), pathops.PathOp.INTERSECTION)
     stripe_shoulders(pieces)
     seams = {sd: s_ for sd in "LR"
-             if (s_ := lay_raglan(pieces, sd, drawn, rig.geometry["torso_x"], float(rig.geometry["armpit_y"])))}
+             if (s_ := body_edge.get(sd) or lay_raglan(pieces, sd, drawn, rig.geometry["torso_x"], float(rig.geometry["armpit_y"])))}
     pieces = [{**p, "d": lab_d(p["d"])} for p in pieces if not splitting._empty(p["d"])]
     if flared:
         pieces = [{**p, "d": shoulder_up(p["d"])} if p["bone"] == "torso" else p for p in pieces]

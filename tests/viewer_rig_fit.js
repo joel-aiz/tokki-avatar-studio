@@ -94,6 +94,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         return Math.round(Math.atan2((a[0] - b[0]) * (sd === 'L' ? 1 : -1), a[1] - b[1]) * 180 / Math.PI);
       });
     }
+    // a body outlined over its sleeves (top018): the slant's line on each arm, no line of the page's own beside the drawn one
+    r.outlined = ['top/top018', 'top/top001'].map((id) => { set('outfitV2', id);
+      const s = rigSvg(clone(POSES['뒷짐'])); return [(s.match(/<g clip-path="url\(#v2-seam-upper/g) || []).length, s.includes('v2-behind-')]; });
     // a striped sleeve's halves met in one line at a bent elbow (top005, top020), a paint along the arm left as it was
     // (top032's check); a bare arm's shoulder skin no wider than the arm (top019); the skin forearm in from the sleeve (top013)
     const ids = (top, pose, start) => { set('outfitV2', top);
