@@ -68,8 +68,22 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await new Promise((r) => setTimeout(r, 300));
     const after = await page.evaluate(() => ({ mark: document.querySelector('#peList button[data-i="0"]').textContent,
       overrides: window.partsEdit.overrides() }));
+    // 상의 and 하의 have a list each: picking in one, or its button, says which is edited; the other keeps its own
+    const slots = await page.evaluate(() => {
+      const $ = (id) => document.getElementById(id), out = [];
+      const now = () => out.push([window.partsEdit.item().split('#')[0], document.querySelector('#partsCard [data-slot][aria-pressed="true"]').textContent, $('peTop').value, $('peBottom').value, $('outfitV2').value, $('outfitV2Bottom').value]);
+      const put = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('input')); now(); };
+      put('peBottom', 'bottom/bottom001');
+      document.querySelector('[data-slot="peTop"]').click(); now();
+      put('outfitV2Bottom', 'bottom/bottom002');
+      put('outfitV2', 'top/top005');
+      put('peBottom', 'base/legs');
+      put('outfitV2Bottom', 'bottom/bottom001');
+      return { out, mixed: [[...$('peTop').options].filter((o) => /^bottom|legs/.test(o.value)).length, [...$('peBottom').options].filter((o) => /^top|body/.test(o.value)).length],
+               all: $('peTop').options.length + $('peBottom').options.length === PARTS_V2.filter((p) => !p.id.includes('#')).length };
+    });
     process.stdout.write(JSON.stringify({ listed, shown, apart: apart.length, changedByDrag: dragged !== before, marked, saveOn,
-      undone: undone === before, warn, replaced, report, card, reverted, back, saved, after, replacedShown: (await rig()) !== before, errors }));
+      undone: undone === before, warn, replaced, report, card, reverted, back, saved, after, slots, replacedShown: (await rig()) !== before, errors }));
   } finally {
     await browser.close();
   }

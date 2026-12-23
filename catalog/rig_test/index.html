@@ -3672,7 +3672,7 @@ function wearAvatar() {
 function markAdjusted() {
   if (location.protocol === "file:") return;
   fetch("/api/rig-test/adjusted").then((r) => r.ok ? r.json() : Promise.reject()).then((got) => {
-    for (const s of ["outfitV2", "outfitV2Bottom", "peItem"]) for (const o of $(s)?.options || []) {
+    for (const s of ["outfitV2", "outfitV2Bottom", "peTop", "peBottom"]) for (const o of $(s)?.options || []) {
       if (!o.value) continue;
       const a = got[o.value], marks = a ? [a.fit.length ? "조정" : "", a.pieces ? "조각 수정" : ""].filter(Boolean) : [];
       o.textContent = [o.value.replace(/^(top|bottom)\//, ""), ...marks].join(" · ");
@@ -3842,6 +3842,8 @@ if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.o
   // each is under its bone; the piece picked (right) zoomed with its points, its tools in groups under it
   card.innerHTML = `<style>
       #partsCard .pe-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+      #partsCard .pe-slot { display: inline-flex; gap: 6px; align-items: center; }
+      #partsCard .pe-slot button { margin: 0; }
       #partsCard .pe-body { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(320px, 1fr); gap: 16px; margin-top: 10px; align-items: start; }
       #partsCard #peAll { display: block; width: 100%; height: auto; max-height: calc(100vh - 300px); background: #fafaf8; border-radius: 8px; cursor: pointer; }
       #partsCard #peEdit { display: block; width: 100%; aspect-ratio: 1; max-height: calc(100vh - 360px); background: #fff; border: 1px solid #e3e3e0; border-radius: 8px; touch-action: none; }
@@ -3858,7 +3860,8 @@ if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.o
       #partsCard .pe-about b { color: #333; }
       #partsCard .pe-about .pe-moves { color: #777; }
     </style>
-    <div class="pe-head"><b>조각 수정</b> <select id="peItem" title="고칠 옷"></select>
+    <div class="pe-head"><b>조각 수정</b> <span class="pe-slot"><button type="button" data-slot="peTop" aria-pressed="true" title="상의의 조각을 고칩니다">상의</button><select id="peTop" aria-label="고칠 상의"></select></span>
+      <span class="pe-slot"><button type="button" data-slot="peBottom" aria-pressed="false" title="하의의 조각을 고칩니다">하의</button><select id="peBottom" aria-label="고칠 하의"></select></span>
       <label class="c" style="display:inline" title="조각을 뼈마다 떨어뜨려 보는 거리">조각 사이 간격 <input id="peApart" type="range" min="0" max="8" step="0.5" value="3" style="width:90px"></label>
       <span id="peSaved" style="color:#888;font-size:12px"></span></div>
     <div class="pe-body">
@@ -3878,8 +3881,8 @@ if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.o
   $("paneParts").appendChild(card);
   // (the pane hidden, the pieces have no box to fit: fitted again once it shows)
   document.querySelector('#labNav button[data-pane="parts"]')?.addEventListener("click", () => requestAnimationFrame(fitAll));
-  $("peItem").innerHTML = [["상의", "top/"], ["하의", "bottom/"], ["몸", "base/"]].map(([label, at]) => `<optgroup label="${label}">` +
-    EDIT_ITEMS.filter((id) => id.startsWith(at)).map((id) => `<option value="${id}">${id.replace(/^(top|bottom)\//, "")}</option>`).join("") + "</optgroup>").join("");
+  for (const [s, label, at, body] of [["peTop", "상의", "top/", "base/body"], ["peBottom", "하의", "bottom/", "base/legs"]]) $(s).innerHTML = [[label, at], ["몸", body]].map(([group, from]) => `<optgroup label="${group}">` +
+    EDIT_ITEMS.filter((id) => id.startsWith(from)).map((id) => `<option value="${id}">${id.replace(/^(top|bottom)\//, "")}</option>`).join("") + "</optgroup>").join("");
 
   // the item shown on the left with the one edited (a top in 상의, a bottom in 하의)
   function wear(id) {
@@ -4363,11 +4366,23 @@ if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.o
   }
 
   const show = (id) => { item = keyOf(id); picked = null; report = null; drawReport(); drawAll(); drawEdit(); drawAbout(); drawTools(); drawHistory(); };
-  $("peItem").oninput = () => { wear($("peItem").value); show($("peItem").value); };
-  // (another outfit or width worn: the card's follows, of the same slot)
+  // 상의 and 하의: a picker each; the one whose button is pressed is edited (picking in a list presses its button)
+  let slot = "peTop";
+  const choose = (s) => {
+    slot = s;
+    document.querySelectorAll("#partsCard [data-slot]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.slot === s));
+    wear($(s).value); show($(s).value);
+  };
+  for (const s of ["peTop", "peBottom"]) $(s).oninput = () => choose(s);
+  document.querySelectorAll("#partsCard [data-slot]").forEach((b) => b.onclick = () => { if (b.dataset.slot !== slot) choose(b.dataset.slot); });
+  // (another outfit or width worn: each picker follows its own, the card the one edited; a body piece edited stays)
   for (const el of ["outfitV2", "outfitV2Bottom", "hipMode", "hipDefault"]) $(el).addEventListener(el === "hipDefault" ? "click" : "input", () => {
-    const id = $("peItem").value, worn = id.startsWith("base/") ? id : $(id.startsWith("top/") ? "outfitV2" : "outfitV2Bottom").value;
-    if (worn && (worn !== id || keyOf(worn) !== item)) { $("peItem").value = worn; show(worn); }
+    for (const [s, outfit] of [["peTop", "outfitV2"], ["peBottom", "outfitV2Bottom"]]) {
+      const id = $(s).value, worn = s === slot && id.startsWith("base/") ? id : $(outfit).value;
+      if (!worn) continue;
+      $(s).value = worn;
+      if (s === slot && (worn !== id || keyOf(worn) !== item)) show(worn);
+    }
   });
   $("peApart").oninput = (e) => { apart = +e.target.value; drawAll(); };
   window.addEventListener("beforeunload", (e) => { if (Object.keys(edits).length) { e.preventDefault(); e.returnValue = ""; } });
@@ -4381,7 +4396,7 @@ if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.o
     })
     .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
   drawAll();
-  window.partsEdit = { svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { $("peItem").value = id; $("peItem").oninput(); }, item: () => item, flow: () => flow,
+  window.partsEdit = { svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { const s = /^(bottom\/|base\/legs)/.test(id) ? "peBottom" : "peTop"; $(s).value = id; choose(s); }, item: () => item, flow: () => flow,
                        edits: () => edits, overrides: () => partOverrides };
 })();
 

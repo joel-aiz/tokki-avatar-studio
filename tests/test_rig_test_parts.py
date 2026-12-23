@@ -127,6 +127,11 @@ def test_the_card_edits_a_piece_puts_an_svg_in_its_place_and_saves_it(server, tm
     assert saved["top/top001"]["0"]["paths"] == got["replaced"]
     assert got["after"]["mark"].endswith("✎") and got["after"]["overrides"]["top/top001"]["0"]["paths"] == got["replaced"]
     assert got["replacedShown"], got
+    # (edited, the button pressed, 상의's list, 하의's list, worn top, worn bottom)
+    t1, t5, b1, b2, legs = "top/top001", "top/top005", "bottom/bottom001", "bottom/bottom002", "base/legs"
+    assert got["slots"] == {"mixed": [0, 0], "all": True, "out": [
+        [b1, "하의", t1, b1, t1, b1], [t1, "상의", t1, b1, t1, b1], [t1, "상의", t1, b2, t1, b2],
+        [t5, "상의", t5, b2, t5, b2], [legs, "하의", t5, legs, t5, b2], [legs, "하의", t5, legs, t5, b1]]}, got["slots"]
 
 
 def test_claudes_report_is_cleaned_to_what_the_card_shows():

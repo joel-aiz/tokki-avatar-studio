@@ -3643,7 +3643,7 @@ function wearAvatar() {
 function markAdjusted() {
   if (location.protocol === "file:") return;
   fetch("/api/rig-test/adjusted").then((r) => r.ok ? r.json() : Promise.reject()).then((got) => {
-    for (const s of ["outfitV2", "outfitV2Bottom", "peItem"]) for (const o of $(s)?.options || []) {
+    for (const s of ["outfitV2", "outfitV2Bottom", "peTop", "peBottom"]) for (const o of $(s)?.options || []) {
       if (!o.value) continue;
       const a = got[o.value], marks = a ? [a.fit.length ? "조정" : "", a.pieces ? "조각 수정" : ""].filter(Boolean) : [];
       o.textContent = [o.value.replace(/^(top|bottom)\//, ""), ...marks].join(" · ");
