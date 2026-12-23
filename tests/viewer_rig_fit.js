@@ -27,7 +27,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     set('outfitV2', 'top/top005'); set('outfitV2Bottom', 'bottom/bottom002');
     const r = { worn: document.getElementById('wornNow').textContent };
     for (const [w, t] of [[false, false], [true, false], [false, true], [true, true]]) {
-      set('topHemWidth', w ? 'bottom' : ''); set('topLength', t ? 'tuck' : '');
+      set('topHemWidth', w ? 'bottom' : 'drawn'); set('topLength', t ? 'tuck' : '');
       const bb = document.querySelector('#rig [data-v2="torso"]').getBBox();
       r[(w ? 'W' : '-') + (t ? 'T' : '-')] = { note: document.getElementById('fitNote').textContent, w: +bb.width.toFixed(1), h: +bb.height.toFixed(1),
         bottom: +(bb.y + bb.height).toFixed(1) };
@@ -52,6 +52,29 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const bb = document.querySelector('#rig [data-v2="torso"]').getBBox(), w = topWarp();
       r.saved[id + '|' + b] = { t: val('topLength'), w: val('topHemWidth'), bottom: +(bb.y + bb.height).toFixed(1), v: w.at([100, 165])[1], hip: document.getElementById('hipMode').disabled };
     }
+    // 밑단 폭 자동: fitted to v2 trousers as posed (hemFit): [out left, right, up left, right, the whole hem up], and how much wider at rest
+    { r.auto = {};
+      const fitAt = (t, b, pose, moving) => { set('outfitV2', 'top/' + t); set('outfitV2Bottom', b && 'bottom/' + b);
+        const st = ruled(clone(POSES[pose])); if (moving) st.moving = true; v2Torso(st, worlds(st, true), outfitV2().torso);
+        const f = v2Torso.bend && v2Torso.bend.fit; return f && [...f.pull, ...f.rise, f.lift].map((v) => +v.toFixed(2)); };
+      r.auto.sit = fitAt('top026', 'bottom002', '양반다리'); r.auto.moving = fitAt('top026', 'bottom002', '양반다리', true);
+      r.auto.open = fitAt('top013', 'bottom002', '양반다리'); r.auto.openRoom = v2Torso.bend.hem - r.waist - 1; r.auto.raised = fitAt('top026', 'bottom002', '동작02');
+      r.auto.lean = fitAt('top026', 'bottom002', '동작06'); r.auto.none = [fitAt('top026', 'bottom005', '동작02'), fitAt('top026', '', '동작02')];
+      set('outfitV2Bottom', 'bottom/bottom002'); r.auto.wider = [topWarp().side.L, topWarp().side.R].map((v) => +v.toFixed(3)); }
+    // 치마와 입을 때: tucked in, the body goes with the pelvis from the skirt's waist down and the skirt lies over it in every
+    // pose, a tie ends over the waist; 밖으로, the body is drawn after the skirt (베이직 too) and its hem fitted to it
+    { r.skirt = {};
+      const wear = (t, out) => { set('outfitV2', 'top/' + t); set('topSkirt', out); set('outfitV2Bottom', 'bottom/bottom017'); };
+      const pose = (n) => ruled(clone(POSES[n])), tieLow = () => Math.max(...cutRings(outfitV2().torso, 1e9).filter((p) => p.attrs.includes('#62D4FE')).flatMap((p) => p.rings.flat().map((q) => q[1])));
+      const drawn = (n) => { const m = rigSvg(pose(n)); return [m.includes('v2-tuck-'), m.lastIndexOf('data-v2="torso"') > m.lastIndexOf('data-v2="pelvis"')]; };
+      wear('top012', '');
+      r.skirt.tucked = ['대기', '동작05'].map(drawn);
+      const st = pose('동작05'), W = worlds(st, true), y = skirtRows(tuckedInto()).sides.L[0][0]; v2Torso(st, W, outfitV2().torso);
+      r.skirt.off = Math.max(...[90, 110].flatMap((x) => { const a = v2Torso.move([x, y + 1]), b = apply(W.pelvis, [x, y + 1]); return [Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])]; }));
+      r.skirt.tie = [tieLow(), y];
+      wear('top012', 'out');
+      r.skirt.out = ['베이직', '대기'].map(drawn); r.skirt.tieOut = tieLow(); r.skirt.side = topWarp().side.L;
+      set('topSkirt', ''); }
     // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces are in 지금 only
     { const id = 'bottom/bottom001', kept = hipModes, over = partOverrides; hipModes = {};
       const legs = () => LEGS_PLACED[id + hipSfx(id)] === bottomV2().bottom;

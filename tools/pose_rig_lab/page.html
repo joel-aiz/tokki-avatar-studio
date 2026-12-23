@@ -272,8 +272,10 @@
           <option value="#2E2E2E">검정</option></select></label>
         <label class="c fit" title="1: 보통 상의보다 긴 옷(재킷, 긴 티)의 밑단을 보통 상의 길이로 올립니다. 2: 밑단이 하의 허리선에서 끝납니다(넣어 입은 것처럼)">길이 <select id="topLength"><option value="">지금</option>
           <option value="normal">1 보통 상의 길이로 줄임</option><option value="tuck">2 하의 허리까지 (넣어 입기)</option></select></label>
-        <label class="c fit" title="밑단이 하의와 만나는 높이에서, 밑단 양옆을 그 높이의 하의 폭에 맞춥니다(겨드랑이 아래부터 서서히)">밑단 폭 <select id="topHemWidth"><option value="">지금</option>
-          <option value="bottom">1 하의 폭에 맞춤</option></select></label>
+        <label class="c fit" title="밑단이 하의와 만나는 높이에서, 상의와 하의의 폭을 맞춥니다. 자동: 상의와 바지를 반씩 맞추고, 움직이면 밑단 모서리를 바지 옆선에 붙입니다. 1: 그린 그대로. 2: 상의만 하의 폭으로 넓힙니다">밑단 폭 <select id="topHemWidth"><option value="">자동 (바지와 반씩)</option>
+          <option value="drawn">1 그린 그대로</option><option value="bottom">2 하의 폭에 맞춤</option></select></label>
+        <label class="c fit" title="치마를 입었을 때만 걸립니다. 넣어 입기: 치마 허리선이 상의 위로 보입니다. 밖으로: 상의 밑단이 치마 위로 나옵니다(재킷처럼)">치마와 입을 때 <select id="topSkirt"><option value="">넣어 입기</option>
+          <option value="out">밖으로</option></select></label>
         <p class="note" id="fitNote" style="margin:4px 0 0"></p>
         <h4 class="fit-of">하의 <span class="saved" id="hipSaved"></span></h4>
         <label class="c fit">엉덩이 폭 <select id="hipMode"><option value="now">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
@@ -631,7 +633,11 @@ function rigSvg(st) {
     const M = (A) => `matrix(${A.map(f6).join(" ")})`;
     const S = ["pelvis", "thighL", "thighR"].every((b) => W[b].every((v, k) => Math.abs(v - W.torso[k]) < 1e-6)) ? inv(W.torso) : [1, 0, 0, 1, 0, 0];
     const id = `v2-outline-${++clipCount}`;
-    const off = `<path transform="${M(mul(S, W.torso))} ${v2.outlineM}" clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${v2.outlineStrips}"/>`;
+    // (with the hem fitted to the trousers, hemFit, moved as the line is: left where they were, its ends stood out of them, top016 동작05)
+    const fitted = v2Torso.move && v2Torso.bend?.fit, strips = fitted ? cutRings(`<path transform="${v2.outlineM}" d="${v2.outlineStrips}"/>`, -1e9)
+      .flatMap(({ rings }) => rings.map((r) => `M${r.map((q) => v2Torso.move(q).map(f3).join(" ")).join("L")}Z`)).join("") : v2.outlineStrips;
+    const placed = fitted ? "" : ` transform="${M(mul(S, W.torso))} ${v2.outlineM}"`;
+    const off = `<path${placed} clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${strips}"/>`;
     // (and only an arm hanging down: held out, it covered just the line's top, a tick by the armpit, 동작01·02·05)
     const arm = (sd) => ["upper" + sd, "fore" + sd].filter((o) => v2[o])
       .map((o) => v2[o].replace(/transform="matrix\(/g, `transform="${M(mul(S, W[o]))} matrix(`)).join("") +
@@ -641,7 +647,7 @@ function rigSvg(st) {
     const LINE = /<path([^>]*data-outline="1"[^>]*?)\/?>/g;
     // (coming in as the arm comes down: that arm's share of the line over again, faint, off the rest's clip)
     return `<defs><clipPath id="${id}">${off}${["L", "R"].filter((sd) => a[sd] === 1).map(arm).join("")}</clipPath>` +
-      part.map((sd) => `<clipPath id="${id}${sd}s"><path transform="${M(mul(S, W.torso))} ${v2.outlineM}" d="${v2.outlineStrips}"/></clipPath>` +
+      part.map((sd) => `<clipPath id="${id}${sd}s"><path${placed} d="${strips}"/></clipPath>` +
         `<clipPath id="${id}${sd}" clip-path="url(#${id}${sd}s)">${arm(sd)}</clipPath>`).join("") + `</defs>` +
       markup.replace(LINE, (all, attrs) => lines(id)(all, attrs) + part.map((sd) => lines(id + sd, ` opacity="${f3(a[sd])}"`)(all, attrs)).join(""));
   };
@@ -770,6 +776,10 @@ function rigSvg(st) {
       `<g clip-path="url(#${id})"><g transform="matrix(${inv(L["rest:thigh" + sd]).map(f6).join(" ")})">${L["thigh" + sd]}</g></g></g>`;
   };
   // the pelvis after the last leg part, a lifted knee's calf aside (drawn over the shirt, over the pelvis too)
+  if (v2 && legs && legs.bottom.skirt && skirtOut()) {  // (the legs drawn after the body, 베이직: before it, the skirt with them)
+    const t = st.order.findIndex((id) => BONE_OF[id] === "torso"), late = st.order.filter((id, i) => i > t && SAMPLE_PANTS.includes(id));
+    if (late.length) st = { ...st, order: [...st.order.slice(0, t), ...late, ...st.order.slice(t).filter((id) => !late.includes(id))] };
+  }
   const liftedCalf = (b) => b.startsWith("calf") && liftOf(legs.skin, b[b.length - 1]) > KNEE_LIFT;
   const lastPants = legs && [...st.order].reverse().find((id) => SAMPLE_PANTS.includes(id) && !liftedCalf(BONE_OF[id]));
   // a layer of the legs on bone b: the bottom's (mark: for the outline check), or the skin's below the bottom's hem
@@ -818,6 +828,21 @@ function rigSvg(st) {
     }
     return fill + half ? (mark ? `<g data-v2="${b}">${fill + half}</g>` : fill + half) : "";
   };
+  // tucked in: the skirt again where the body, drawn after it, lies over it (what is over them both, the arms, as it is)
+  const tucked = () => {
+    const into = tuckedInto();
+    if (!into) return "";
+    const { hem, profiles } = v2HemPieces(v2.torso, RIG.pivots.torso[1] - HEM_BAND), go = v2Torso.move || ((q) => apply(W.torso, q)), id = `v2-tuck-${++clipCount}`;
+    const side = (y, i) => sideAt(profiles[i], y);
+    const L = [], R = [];
+    for (let y = skirtRows(into).sides.L[0][0] - 2; y <= hem + 3; y++) {
+      const at = [Math.min(y, hem), Math.min(y, hem - TUCK_ROUND)];
+      L.push(go([Math.min(...at.map((v) => side(v, 0))) - TUCK_EDGE, y])); R.unshift(go([Math.max(...at.map((v) => side(v, 1))) + TUCK_EDGE, y]));
+    }
+    if (!L.length) return "";
+    return `<defs><clipPath id="${id}"><path d="M${[...L, ...R].map((q) => q.map(f3).join(" ")).join("L")}Z"/></clipPath></defs><g clip-path="url(#${id})">` +
+      `${legLayer({ ...legs.bottom, pelvis: skirtOver(W, legs.bottom, legs.skin) }, "pelvis", false)}</g>`;
+  };
   const part = (id) => { const b = BONE_OF[id];
     if (legs && SAMPLE_PANTS.includes(id)) {
       let out = "";
@@ -833,6 +858,7 @@ function rigSvg(st) {
       }
       if (b === "calf" + sd && !done.has("skinCalf" + sd)) { done.add("skinCalf" + sd); out += legLayer(legs.skin, b, false, hem); }
       if (b !== "pelvis") out += legLayer(legs.bottom, b, true);
+      if (id === lastPants && legs.bottom.skirt) done.add("skirt");
       if (id === lastPants) out += legs.bottom.pelvisRaw ? `<g data-v2="pelvis">${v2Pelvis(W, legs.bottom)}</g>` : legLayer(legs.bottom.skirt ? { ...legs.bottom, pelvis: skirtOver(W, legs.bottom, legs.skin) } : legs.bottom, "pelvis", true);
       return out;
     }
@@ -909,7 +935,9 @@ function rigSvg(st) {
       done.add("bodySkin");
       s += bodySkin(st, W, v2, at, ++clipCount);
     }
+    const bodyOn = done.has("torso");
     s += part(id);
+    if (!bodyOn && done.has("torso") && done.has("skirt")) s += tucked();
     if (v2) s += creased();  // (over the later of the body and that arm)
     if (id === "front_hair") s += faceLayer("over");
   }
@@ -1648,6 +1676,65 @@ function inCloth(markup, pt) {
   }
   return false;
 }
+// 밑단 폭 자동: the hem fitted to v2 trousers as posed (at rest: topWarp, hipFit). Each corner is drawn along the hem's
+// line to the trousers' side there, HEM_PULL px at most; where a raised thigh is still over it (동작02) that corner goes
+// up to it. Sat down (both thighs out, SIT) the whole hem goes up to the waist instead: drawn out, the shirt stood as a
+// tent; left as it is, it lay over the lap as a board. All of it from HEM_FROM down (over the armpit: from where a
+// side's straight run begins, some tops' sides bent there, top022). In a motion SIT_MOVING px at most: a shirt seen getting shorter
+const HEM_PULL = 1.5, HEM_RISE = 5, HEM_SOFT = 5, HEM_FROM = 143, SIT = [10, 60], SIT_KEEP = 9, SIT_OVER = 1, SIT_MOVING = 3;
+const hemRests = new Map();
+function hemFit(st, W, markup, { Y0, hem, ends }, drawn) {
+  const id = $("outfitV2Bottom").value;
+  if (!id || (isSkirt(id) && !skirtOut()) || fitOf($("outfitV2").value).width) return null;
+  const worn = bottomV2(), skirt = isSkirt(id), L = skirt ? { ...worn.bottom, sideOut: skirtRows(worn.bottom).sides } : worn?.bottom, waist = L?.sideOut?.L[0]?.[0];
+  if (waist === undefined) return null;
+  const cx = RIG.pivots.torso[0], key = `${id}|${hipOf(id)}|${JSON.stringify(L.fit || 0)}|${markup}`, known = hemRests.get(key);
+  // (up as far as its middle still covers the waist: an open jacket's shirt inside ends over its hem, top013)
+  const low = known ? known.low : Math.max(...cutRings(markup, 1e9).flatMap(({ rings }) => rings.flatMap((r) => r.map((a, i) => { const b = r[(i + 1) % r.length];
+    return (a[0] - cx) * (b[0] - cx) <= 0 && a[0] !== b[0] ? a[1] + (b[1] - a[1]) * (cx - a[0]) / (b[0] - a[0]) : -1e9; }))));
+  const room = Math.max(0, Math.min(hem, low) - waist - SIT_OVER), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // each corner's way along the hem's line to the bottom's side, and how far up the side is there
+  const reach = (W, [A, B]) => {
+    const n = Math.hypot(B[0] - A[0], B[1] - A[1]), e = [(B[0] - A[0]) / n, (B[1] - A[1]) / n], go = skirt ? ((M, { at }) => (q) => apply(M, at(q)))(mul(W.pelvis, L["rest:pelvis"]), skirtShape(W, L, worn.skin)) : pelvisMove(W, L), pull = [], rise = [];
+    [["L", -1, A], ["R", 1, B]].forEach(([s, d, c]) => {
+      const line = L.sideOut[s].filter(([y]) => y <= L.crotch + 12).map(([y, x]) => {
+        const p = go([cx + d * x, y], s), v = [p[0] - c[0], p[1] - c[1]];
+        return [v[0] * e[1] - v[1] * e[0], (v[0] * e[0] + v[1] * e[1]) * d];  // (up over the hem's line, out along it)
+      });
+      const i = line.findIndex(([h]) => h <= 0), p = line[i - 1], q = line[i];
+      const t = clamp((i > 0 ? p[1] + (q[1] - p[1]) * p[0] / (p[0] - q[0]) : null) ?? (line[0][0] > 0 ? HEM_PULL : 0), -HEM_PULL, HEM_PULL);
+      pull.push(t * d); // (as high as the side stands out past it, HEM_SOFT up for each px out: exactly up to it, one frame's turn of a thigh threw the corner up 3.4px, dance_combo)
+      rise.push(clamp(Math.max(...line.map(([h, a]) => Math.min(h, (a - t) * HEM_SOFT))), 0, Math.min(HEM_RISE, room)));
+    });
+    return { e, pull, rise };
+  };
+  if (!known) { const R = worlds(down, true); hemRests.set(key, { low, ...reach(R, ends.map((q) => apply(R.torso, q))) }); }
+  const rest = hemRests.get(key), got = reach(W, ends.map(drawn)), ease = (v) => { const t = clamp(v, 0, 1); return t * t * (3 - 2 * t); };
+  const turn = (b) => Math.atan2(W[b][1], W[b][0]) - Math.atan2(W.pelvis[1], W.pelvis[0]), deg = (r) => Math.atan2(Math.sin(r), Math.cos(r)) * 180 / Math.PI;
+  const sat = ease((Math.min(deg(turn("thighL")), -deg(turn("thighR"))) - SIT[0]) / (SIT[1] - SIT[0]));
+  // (from what it is at rest: nothing moves as a motion starts)
+  const less = (k) => got[k].map((v, i) => (v - rest[k][i]) * (1 - sat));
+  return { e: got.e, pull: less("pull"), rise: less("rise"), lift: sat * (st.moving ? Math.min(SIT_MOVING, room) : room), keep: SIT_KEEP, from: Math.min(Y0, HEM_FROM), ends: ends.map((q) => q[0]) };
+}
+// the small drawings on a top's body, whole over a height: each of its pieces' middle of all the pieces it lies with (none: null)
+const smalls = new Map(), SMALL = 18;  // px
+function smallDrawings(markup, low) {
+  if (smalls.has(markup)) return smalls.get(markup);
+  const boxes = cutRings(markup, 1e9).map(({ rings }) => { const p = rings.flat(), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; });
+  const small = (b) => b[2] - b[0] <= SMALL && b[3] - b[1] <= SMALL && b[3] < low, own = boxes.map((b) => small(b) ? b.slice() : null);
+  for (let on = true; on;) { on = false;
+    own.forEach((a, i) => own.forEach((b, j) => { if (!a || !b || i >= j || a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3]) return;
+      const u = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+      if (u.some((v, k) => v !== a[k] || v !== b[k])) { a.splice(0, 4, ...u); b.splice(0, 4, ...u); on = true; } })); }
+  smalls.set(markup, own.map((b) => b && [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]));
+  return smalls.get(markup);
+}
+// a side's x at a height, off its profile (v2HemPieces: from the seam's top down)
+function sideAt(p, y) {
+  const k = Math.max(0, p.findIndex((q) => q[1] >= y)), a = p[Math.max(0, k - 1)], b = p[k];
+  return b[1] > a[1] ? a[0] + (b[0] - a[0]) * Math.min(1, Math.max(0, (y - a[1]) / (b[1] - a[1]))) : b[0];
+}
 function v2Torso(st, W, markup) {
   const [cx, wy] = RIG.pivots.torso, top = wy - HEM_BAND;
   // the torso, the pelvis and the thighs moving as one (the rest, arms only): the pieces as drawn, curves and all
@@ -1660,14 +1747,26 @@ function v2Torso(st, W, markup) {
   // pelvis by a share growing evenly with its height, all the hem's own move at the hem: every line down the shirt
   // stays straight (the side seams, the fronts' edges, a zip, the stripes' ends). The armpits' rounds stay with the
   // torso. Under the hem (cut away) on with the pelvis
-  const [S0, S1] = seams.map(([u]) => u), Y0 = Math.max(S0[1], S1[1]);
-  v2Torso.bend = { Y0, hem, torso: W.torso, pelvis: W.pelvis };  // (the last drawn: the outline check reads it back, 안쪽 꺾임)
-  const move = ([x, y]) => {
+  const [S0, S1] = seams.map(([u]) => u), into = tuckedInto(), Y0 = Math.min(Math.max(S0[1], S1[1]), into ? HEM_FROM : Infinity);
+  // (tucked in, all of it from the skirt's waist down: the hem's move at the hem, a belt stood off the body's sides, 동작05; from HEM_FROM as over trousers, top022's side kinked)
+  const held = into ? Math.max(Y0 + 1, Math.min(hem, skirtRows(into).sides.L[0][0])) : hem;
+  v2Torso.bend = { Y0, hem: held, torso: W.torso, pelvis: W.pelvis };  // (the last drawn: the outline check reads it back, 안쪽 꺾임)
+  const drawn = ([x, y]) => {
     if (y <= Y0 || hem <= top + 1) return apply(W.torso, [x, y]);
-    if (y >= hem) return apply(W.pelvis, [x, y]);
-    const u = (y - Y0) / (hem - Y0), a = apply(W.torso, [x, y]);
-    const h0 = apply(W.torso, [x, hem]), h1 = apply(W.pelvis, [x, hem]);
+    if (y >= held) return apply(W.pelvis, [x, y]);
+    const u = (y - Y0) / (held - Y0), a = apply(W.torso, [x, y]);
+    const h0 = apply(W.torso, [x, held]), h1 = apply(W.pelvis, [x, held]);
     return [a[0] + u * (h1[0] - h0[0]), a[1] + u * (h1[1] - h0[1])];
+  };
+  // and its hem fitted to the bottom as posed (hemFit)
+  const fit = hem > top + 1 && hemFit(st, W, markup, { Y0, hem, ends }, drawn);
+  v2Torso.bend.fit = fit;
+  const move = !fit ? drawn : (q) => { const p = drawn(q), [x, y] = q, from = fit.from;
+    if (y <= from) return p;
+    const u = Math.min(1, (y - from) / (hem - from)), s = x < cx ? 0 : 1, v = Math.max(0, Math.min(1, (x - ends[0][0]) / (ends[1][0] - ends[0][0])));
+    // (sat down, the band by the hem as it is, what is over it pressed together; a side's rise to nothing at the other: the hem one straight line)
+    const lift = fit.lift * Math.min(1, (y - from) / (hem - SIT_KEEP - from)) + u * (fit.rise[0] * (1 - v) + fit.rise[1] * v), out = fit.pull[s] * u * (x - cx) / (ends[s][0] - cx);
+    return [p[0] + fit.e[0] * out + fit.e[1] * lift, p[1] + fit.e[1] * out - fit.e[0] * lift];
   };
   v2Torso.move = move;
   // the shirt's shape below the armpits, as drawn: each side seam from its top (with the torso) to the hem's corner,
@@ -1678,15 +1777,19 @@ function v2Torso(st, W, markup) {
   const ctl = [0, 1].map((k) => 2 * mid[k] - (L[k] + R[k]) / 2), P = (q) => q.map(f3).join(" ");
   // each side's drawn shape moved as the pieces are (the same map: the cut and the edges of the pieces it does not
   // reach meet; swung as one piece from its top, a stripe's end stood 0.9px out past the side, top020)
-  const sideL = profiles[0].slice(1, -1).map((q) => `L${P(move(q))}`).join(""), sideR = profiles[1].slice(1, -1).map((q) => `L${P(move(q))}`).reverse().join("");
-  const cut = `<clipPath id="v2-hemline"><path d="M${P(T([UL[0] - 1000, UL[1]]))}L${P(T(UL))}${sideL}L${P(L)}Q${P(ctl)} ${P(R)}` +
-    `${sideR}L${P(T(UR))}L${P(T([UR[0] + 1000, UR[1]]))}L${P(T([UR[0] + 1000, UR[1] - 1000]))}L${P(T([UL[0] - 1000, UL[1] - 1000]))}Z"/></clipPath>`;
+  // (tucked in, a point where the body bends, the skirt's waist: a straight side has none there, the cut ran inside it)
+  const bends = (p) => { const q = p.slice(1, -1); if (into && held < hem) { const i = q.findIndex((r) => r[1] > held); q.splice(i < 0 ? q.length : i, 0, [sideAt(p, held), held]); } return q; };
+  const sideL = bends(profiles[0]).map((q) => `L${P(move(q))}`).join(""), sideR = bends(profiles[1]).map((q) => `L${P(move(q))}`).reverse().join("");
+  const cut = `<clipPath id="v2-hemline"><path d="M${P(T([UL[0] - 1000, UL[1]]))}L${P(move(UL))}${sideL}L${P(L)}Q${P(ctl)} ${P(R)}` +
+    `${sideR}L${P(move(UR))}L${P(T([UR[0] + 1000, UR[1]]))}L${P(T([UR[0] + 1000, UR[1] - 1000]))}L${P(T([UL[0] - 1000, UL[1] - 1000]))}Z"/></clipPath>`;
   // each ring through its moved points, a curve not pushed as the curve it is, its controls moved (above the seams'
   // tops the move is the torso's alone and the curve is exact; below, near enough over a curve's few px). Its points
   // moved, a curve was 8 straight pieces turned apart where they met: a round neck, a raglan's edge or a zip's ring
   // kinked at their ends (top004, top015, top002: 안쪽 꺾임). Cut every HEM_STEP px only, a small ring was still a polygon
-  const M3 = (q) => move(q).map(f3).join(" ");
-  const ringD = (r, cs) => {
+  // (a small drawing on it, top026's rabbit, only moved by the fit, with its middle: pressed together it was squashed)
+  const kept = fit ? smallDrawings(markup, hem - SIT_KEEP) : [];
+  const ringD = (r, cs, c) => {
+    const by = c && [0, 1].map((k) => move(c)[k] - drawn(c)[k]), M3 = (q) => (by ? drawn(q).map((v, k) => v + by[k]) : move(q)).map(f3).join(" ");
     const whole = new Map(cs.filter((c) => c.kept).map((c) => [c.at, c]));
     let d = "M" + M3(r[0]);
     for (let k = 1; k < r.length;) {
@@ -1696,8 +1799,8 @@ function v2Torso(st, W, markup) {
     }
     return d + "Z";
   };
-  return `<defs>${cut}</defs><g clip-path="url(#v2-hemline)">` + pieces.map(({ attrs, rings, curves }) =>
-    `<path${attrs} d="${rings.map((r, j) => ringD(r, curves[j])).join("")}"/>`).join("") + "</g>";
+  return `<defs>${cut}</defs><g clip-path="url(#v2-hemline)">` + pieces.map(({ attrs, rings, curves }, i) =>
+    `<path${attrs} d="${rings.map((r, j) => ringD(r, curves[j], kept[i])).join("")}"/>`).join("") + "</g>";
 }
 // a bottom's pelvis and thighs bent by weights across the crotch (pelvisMove), as the shirt's hem band (v2Torso): from
 // PELVIS_BAND px over the crotch to THIGH_BAND px under it a point follows its side's thigh more (smoothstep), the
@@ -2154,8 +2257,51 @@ function v2BareLeg(W, L, sd) {
 // a skirt (one piece on the pelvis) whose side a leg turned out passes: that side goes out along the leg's own line, down
 // to the hem, eased in where the two lines meet (SKIRT_EASE); the legs inside it, as drawn. -> its markup on the pelvis
 const SKIRT_OVER = 0.4, SKIRT_EASE = 1.5, SKIRT_SMOOTH = 4;  // px: past the leg, how near the leg starts it, rows averaged each way
-function skirtOver(W, L, skin) {
-  if (!skin["raw:thighL"]) return L.pelvis;
+// 치마와 입을 때 (top_fits.json): none picked, a top is worn tucked in in every pose; "out" (jackets, a ribbed hem) it hangs
+// out over the skirt, the two fitted as over trousers. Drawn in the pose's own order, only 베이직 looked tucked
+const skirtOut = () => fitOf($("outfitV2").value).skirt === "out";
+const SKIRT_EASED = 16, SKIRT_FIT = 200, TUCK_EDGE = 0.6, TUCK_ROUND = 6;  // px: narrowed under a hem, eased out this far down; its sides read down to here; the tucked top's edge covered; its hem's round corners
+const skirtRowsOf = new Map();
+// a skirt's sides, as a bottom's sideOut and its pelvisRows
+function skirtRows(L) {
+  if (!skirtRowsOf.has(L.skirtRaw)) { const sides = sideRows([L.skirtRaw]), cx = RIG.pivots.torso[0], R = new Map(sides.R);
+    skirtRowsOf.set(L.skirtRaw, { sides, rows: sides.L.filter(([y]) => R.has(y) && y <= SKIRT_FIT).map(([y, x]) => [y, cx - x, cx + R.get(y)]) }); }
+  return skirtRowsOf.get(L.skirtRaw);
+}
+// the skirt a v2 top is tucked into, as placed, or null
+function tuckedInto() {
+  const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
+  return $("outfitV2").value && isSkirt(id) && !skirtOut() ? LEGS_PLACED[id + hipSfx(id)] || LEGS_PLACED[id] : null;
+}
+// a tie down a tucked top's middle ends over the skirt (top012: its end went into the waist): its length taken out
+// between its knot and its point
+const TIE = { wide: 8, high: 20, over: 2, knot: 5, point: 4 };  // px
+function tiesUp(item, skirt) {
+  const cx = RIG.pivots.torso[0], hem = Math.max(...item.pieces.filter((p) => p.bone === "torso").map((p) => lowestY(p.d)));
+  const tops = cutRings(skirt.skirtRaw, -1e9, PELVIS_STEP).flatMap(({ rings }) => rings.flatMap((r) => r.flatMap((a, i) => { const b = r[(i + 1) % r.length];
+    return [-2, 0, 2].flatMap((d) => { const x = cx + d; return (a[0] - x) * (b[0] - x) <= 0 && a[0] !== b[0] ? [a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])] : []; }); })));
+  const end = Math.min(...tops) - TIE.over;
+  return { ...item, pieces: item.pieces.map((p) => {
+    if (p.bone !== "torso") return p;
+    const v = (p.d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number), xs = v.filter((_, i) => i % 2 === 0), ys = v.filter((_, i) => i % 2);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), a = y0 + TIE.knot, b = y1 - TIE.point, less = y1 - end;
+    // (not a zip or a placket: those run to the hem)
+    if (x0 > cx || x1 < cx || x1 - x0 > TIE.wide || y1 - y0 < TIE.high || y1 > hem - 1 || less <= 0 || b - less <= a) return p;
+    return { ...p, d: warpFitD(p.d, ([x, y]) => [x, y <= a ? y : y >= b ? y - less : a + (y - a) * (b - less - a) / (b - a)]) };
+  }) };
+}
+function skirtOver(W, L, skin) { return skirtShape(W, L, skin).markup; }
+// the skirt as posed, narrowed in to the hem of a top hanging out over it (L.fit, as pelvisMove narrows trousers): its
+// markup, and where a point of it goes
+function skirtShape(W, L, skin) {
+  const mid = RIG.pivots.torso[0], fit = L.fit, yc = fit && Math.max(L.crotch, fit.y + SKIRT_EASED);
+  const narrow = (q) => { const k = fit && q[1] < yc ? fit[q[0] < mid ? "L" : "R"] : 1; if (k >= 1) return q;
+    const t = Math.max(0, (q[1] - fit.y) / (yc - fit.y));
+    return [mid + (q[0] - mid) * (1 + (k - 1) * (1 - t * t * (3 - 2 * t))), q[1]]; };
+  const drawn = (at) => `<g transform="matrix(${L["rest:pelvis"].map(f6).join(" ")})">` + cutRings(L.skirtRaw, -1e9, PELVIS_STEP).map(({ attrs, rings }) =>
+    `<path${attrs} d="${rings.map((r) => "M" + r.map((q) => at(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") + "</g>";
+  const whole = () => ({ markup: fit ? drawn(narrow) : L.pelvis, at: narrow });
+  if (!skin["raw:thighL"]) return whole();
   const cx = RIG.pivots.torso[0], y0 = L.skirtTop, n = Math.floor(L.skirtHem - 2 - y0) + 1, into = inv(mul(W.pelvis, L["rest:pelvis"]));
   // each side's reach from the middle at every px of height down to over the hem's round corners
   const reach = (points, s) => { const out = Array(n).fill(0);
@@ -2173,15 +2319,15 @@ function skirtOver(W, L, skin) {
     const even = Array.from({ length: n + 3 }, (_, i) => { let v = 0; for (let k = -SKIRT_SMOOTH; k <= SKIRT_SMOOTH; k++) v += row(i + k); return v / (2 * SKIRT_SMOOTH + 1); });
     grow[sd] = { own, even };
   }
-  if (!grow.L && !grow.R) return L.pelvis;
-  const at = (q) => {
+  if (!grow.L && !grow.R) return whole();
+  const at = (q0) => {
+    const q = narrow(q0);
     const s = q[0] < cx ? -1 : 1, g = grow[s < 0 ? "L" : "R"], y = q[1] - y0;
     if (!g || y <= 0) return q;
     const i = Math.min(Math.floor(y), n + 1), v = g.even[i] + (g.even[i + 1] - g.even[i]) * Math.min(1, y - i);
     return [q[0] + s * v * Math.min(1, s * (q[0] - cx) / (g.own[Math.min(i, n - 1)] || 1e9)), q[1]];
   };
-  return `<g transform="matrix(${L["rest:pelvis"].map(f6).join(" ")})">` + cutRings(L.skirtRaw, -1e9, PELVIS_STEP).map(({ attrs, rings }) =>
-    `<path${attrs} d="${rings.map((r) => "M" + r.map((q) => at(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") + "</g>";
+  return { markup: drawn(at), at };
 }
 function v2HemClip(W, L, sd, hem) {
   const f = v2LegMove(W, L, sd), span = L["kneeSpan" + sd], y1 = f3(L["kneeY" + sd] + HEM_CLIP_DOWN);
@@ -2434,7 +2580,7 @@ function legPlaced(item) {
   }
   if (item.skirt) {
     out.skirtRaw = item.pieces.map((p) => `<path d="${p.d}"` + ["fill", "fill-opacity", "opacity"].filter((k) => p[k]).map((k) => ` ${k}="${p[k]}"`).join("") + "/>").join("");
-    out.skirtHem = Math.max(...item.pieces.map((p) => lowestY(p.d))); out.skirtTop = item.crotch - 4;
+    out.skirtHem = Math.max(...item.pieces.map((p) => lowestY(p.d))); out.skirtTop = item.crotch - 4; out.crotch = item.crotch;
   }
   out.hem = item.hem || {};
   for (const [sd, k] of Object.entries(item.knees || {})) {
@@ -2468,11 +2614,11 @@ const hipOf = (id) => hipModes[id] || (withReplaced.has(id) ? "now" : "half");
 const hipSfx = (id) => { const m = hipOf(id); return m === "half" || m === "orig" ? "#" + m : ""; };
 // 입은 옷's top fitted to the bottom, each top's own choice (tools/pose_rig_lab/top_fits.json, built in; the studio's
 // /api/rig-test/top-fits reads and writes it, as the hips): 밑단 폭 — the hem's sides, where they meet the bottom, as
-// wide as the bottom there (from the armpit down, eased); 넣어 입기 — the top below the armpit shortened or lengthened
+// wide as the bottom there (from the armpit down, eased), or none picked, 자동: over v2 trousers the two met halfway, and as posed (hemFit); 넣어 입기 — the top below the armpit shortened or lengthened
 // so its lowest point lies on the bottom's waist (TUCK_OVER over it: the top is drawn over the bottom, no gap shows);
 // 보통 상의 길이 — a longer top (top009, top015: past the crotch) shortened to most tops' hem (TOP_LENGTH), from under its
 // neckline's V down (neckEnd), a shorter one as drawn: tucked, a jacket was a bolero and skin showed at its waist (동작05).
-// {length: "normal" | "tuck", width: "bottom"}
+// {length: "normal" | "tuck", width: "drawn" | "bottom", skirt: "out"} (skirt: skirtOut)
 // Only the torso's pieces are warped (in the rest's coordinates, as they are drawn); the arms are as they are. Worn
 // over the sample's trousers (모아보기's tops) too, on their pelvis (samplePelvis): a top longer than the crotch
 // (top009) over them stood wider than the legs and they came out from under it (2026-12-21, docs/parts-v2.md)
@@ -2481,7 +2627,7 @@ const TOP_FITS = /*TOP_FITS*/null;
 const TUCK_OVER = 1.0;  // lab: the tucked hem this far below the waist's top
 const FIT_RIGID = 2.0;  // lab: a torso piece no wider and no taller than this (a button) keeps its shape in the fit, moved only
 let topFits = { ...(TOP_FITS || {}) }, topFitSaving = false;
-const fitOf = (id) => ({ length: "", width: "", ...((id && topFits[id]) || {}) });
+const fitOf = (id) => ({ length: "", width: "", skirt: "", ...((id && topFits[id]) || {}) });
 const TOP_LENGTH = 183.43;  // lab: the tops' median hem (top001's)
 // where a top may start to shorten: under what comes down from its neck in its middle (top009's V), or the armpit
 function neckEnd(top, y0) {
@@ -2558,11 +2704,12 @@ function sideReach(top, y0, sign) {
 // the warp for the top and bottom worn ({at: point -> point, hem: the hem's side corner as fitted, key}), or null
 function topWarp() {
   const tid = $("outfitV2") && $("outfitV2").value, bid = $("outfitV2Bottom") && $("outfitV2Bottom").value;
-  const topFit = fitOf(tid);
-  if (!topFit.width && !topFit.length) return null;
+  const topFit = fitOf(tid), auto = !topFit.width && bid;  // (over the sample's trousers as drawn)
+  if (!topFit.width && !topFit.length && !auto) return null;
   const top = tid && (PARTS_V2 || []).find((it) => it.id === tid), bot = bid && (PARTS_V2 || []).find((it) => it.id === bid + hipSfx(bid));
   const pelvis = bid ? bot && { rows: bot.pelvisRows, crotch: bot.crotch } : samplePelvis();
-  const rows = (pelvis && pelvis.rows) || [];  // (none under a skirt: only the length that needs no waist)
+  // (a skirt's only under a top hanging out over it: tucked in, only the length that needs no waist)
+  const rows = isSkirt(bid) ? (topFit.skirt === "out" ? skirtRows(LEGS_PLACED[bid + hipSfx(bid)] || LEGS_PLACED[bid]).rows : []) : (pelvis && pelvis.rows) || [];
   if (!top || !top.joints) return null;
   const cx = RIG.pivots.torso[0], waist = rows.length ? rows[0][0] : null;
   const y0 = Math.max(top.joints.L.shoulder[1], top.joints.R.shoulder[1]);  // the armpit: above it, the top as drawn
@@ -2581,7 +2728,7 @@ function topWarp() {
   };
   const hem0 = top.hemSide;
   let hem = hem0 && [yAt(hem0[0]), hem0[1], hem0[2]], side = null;
-  if (topFit.width && hem && rows.length) {
+  if ((topFit.width === "bottom" || auto) && hem && rows.length) {
     // where the hem meets the bottom: tucked, at its waist at least; else only a hem over the bottom's hips
     const y = tuck ? Math.max(hem[0], waist) : hem[0];
     if (y >= waist && y < (pelvis.crotch ?? Infinity)) {
@@ -2589,17 +2736,20 @@ function topWarp() {
       const t = b[0] > a[0] ? Math.min(1, Math.max(0, (y - a[0]) / (b[0] - a[0]))) : 0;
       const x0 = a[1] + (b[1] - a[1]) * t, x1 = a[2] + (b[2] - a[2]) * t;
       if (cx - hem[1] > 1e-6 && hem[2] - cx > 1e-6) side = { L: (cx - x0) / (cx - hem[1]), R: (x1 - cx) / (hem[2] - cx), y: hem[0] };
+      // (자동: halfway, and the bottom in to it, hipFit; no top narrowed)
+      if (side && auto) for (const s of ["L", "R"]) side[s] = Math.max(1, (1 + side[s]) / 2);
     }
   }
   if (k === 1 && !side) return null;
+  const flare = auto ? HEM_FROM : y0;  // (자동: from over the armpit, a straight side stays straight)
   const at = ([x0, y]) => {
     const y2 = yAt(y), x = xAt(x0, y);
     if (!side || side.y <= y0) return [x, y2];
-    const u = Math.min(1, Math.max(0, (y2 - y0) / (side.y - y0))), e = u * u * (3 - 2 * u);
+    const u = Math.min(1, Math.max(0, (y2 - flare) / (side.y - flare))), e = auto ? u : u * u * (3 - 2 * u);
     return [cx + (x - cx) * (1 + ((x < cx ? side.L : side.R) - 1) * e), y2];
   };
   if (side) hem = [hem[0], ...[hem[1], hem[2]].map((x) => at([x, hem0[0]])[0])];
-  return { at, hem, k, side, key: `${tid}|${bid}|${k.toFixed(4)}|${from}|${side ? side.L.toFixed(4) + "," + side.R.toFixed(4) : ""}` };
+  return { at, hem, k, side, key: `${tid}|${bid}|${topFit.width}|${k.toFixed(4)}|${from}|${side ? side.L.toFixed(4) + "," + side.R.toFixed(4) : ""}` };
 }
 // the bottom chosen and the skin legs under it, or null for the sample's trousers
 function bottomV2() {
@@ -2608,7 +2758,7 @@ function bottomV2() {
   const mode = hipOf(id), sfx = hipSfx(id);
   const bottom = LEGS_PLACED[id + sfx] || LEGS_PLACED[id];
   const top = $("outfitV2").value && (PARTS_V2 || []).find((it) => it.id === $("outfitV2").value);
-  const fit = mode === "match" && top ? hipFit(topWarp()?.hem || top.hemSide, (PARTS_V2.find((it) => it.id === id) || {}).pelvisRows, bottom.crotch) : null;
+  const fit = top && (mode === "match" || !fitOf(top.id).width) ? hipFit(topWarp()?.hem || top.hemSide, isSkirt(id) ? (skirtOut() ? skirtRows(bottom).rows : null) : (PARTS_V2.find((it) => it.id === id + sfx) || {}).pelvisRows, isSkirt(id) ? SKIRT_FIT : bottom.crotch) : null;
   const skin = LEGS_PLACED["base/legs" + sfx] || LEGS_PLACED["base/legs"] || {};
   if (bottom.pelvisRaw && !bottom.sideOut) {
     const raw = (L, b) => L["rawbase:" + b] || L["raw:" + b] || "";
@@ -2682,9 +2832,10 @@ function armBand(sd, half, from, to) {
 function outfitV2() {
   const id = $("outfitV2") && $("outfitV2").value, color = $("outfitColor") && $("outfitColor").value;
   if (!id || !V2_PLACED[id]) return null;
-  const warp = topWarp(), fit = warp ? warp.key : "";
+  const skirt = tuckedInto(), warp = topWarp(), fit = (warp ? warp.key : "") + (skirt ? "|" + $("outfitV2Bottom").value : "");
   if (v2Cache && v2Cache.id === id && v2Cache.color === color && v2Cache.fit === fit) return v2Cache.v;
-  const placed = warp ? v2Placed(PARTS_V2.find((it) => it.id === id), warp) : V2_PLACED[id];
+  const item = PARTS_V2.find((it) => it.id === id), own = skirt ? tiesUp(item, skirt) : item;
+  const placed = warp || own.pieces.some((p, i) => p !== item.pieces[i]) ? v2Placed(own, warp) : V2_PLACED[id];
   const v = Object.fromEntries(Object.entries(placed).map(([b, m]) => [b,
     color && typeof m === "string" ? m.replace(/ fill="[^"]*"([^>]*data-color=)/g, ` fill="${color}"$1`) : m]));
   v2Cache = { id, color, fit, v };
@@ -2717,7 +2868,7 @@ if ($("outfitV2")) {
   for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom", "hipMode"]) $(id).addEventListener("input", () => { wornText(); if (!playing) draw(); });
   for (const id of ["outfitV2", "outfitV2Bottom"]) $(id).addEventListener("input", () => { $("avatarNote").hidden = true; });  // (it told of 편집's outfit)
   // the top's own fit, saved for it as it is picked (shown for the top worn: wornText)
-  for (const [el, k] of [["topLength", "length"], ["topHemWidth", "width"]]) $(el).addEventListener("input", () => {
+  for (const [el, k] of [["topLength", "length"], ["topHemWidth", "width"], ["topSkirt", "skirt"]]) $(el).addEventListener("input", () => {
     const id = $("outfitV2").value;
     if (!id) return;
     const one = Object.fromEntries(Object.entries({ ...fitOf(id), [k]: $(el).value }).filter(([, v]) => v));
@@ -2788,7 +2939,7 @@ function curve(keys, f) {
 }
 const mirror = (keys) => keys.map(([f, v]) => [f, -v]);
 function trackState(m, f) {
-  const s = clone(down);
+  const s = clone(down); s.moving = true;
   for (const [ch, keys] of Object.entries(m.tracks)) {
     const v = curve(keys, f);
     if (ch === "rx") s.root.move[0] = v; else if (ch === "ry") s.root.move[1] = v; else if (ch === "ra") s.root.angle = v;
@@ -3443,8 +3594,8 @@ function wornText() {
   $("wornNow").textContent = `상의 ${t ? t.replace(/^top\//, "") + " (v2)" : "샘플 셔츠"} · 하의 ${b ? b.replace(/^bottom\//, "") + " (v2)" : "샘플 바지"}. ` +
     "옷은 위의 「상의」·「하의」에서 바꿉니다(이 화면에서만). 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다.";
   // (here, not on the pickers' input: the studio's 편집 wears an outfit with no such event)
-  const w = topWarp(), f = fitOf(t), on = f.width || f.length;
-  $("topLength").value = f.length; $("topHemWidth").value = f.width; $("topLength").disabled = $("topHemWidth").disabled = !t;
+  const w = topWarp(), f = fitOf(t), on = f.width === "bottom" || f.length;
+  $("topLength").value = f.length; $("topHemWidth").value = f.width; $("topSkirt").value = f.skirt; $("topSkirt").disabled = $("topLength").disabled = $("topHemWidth").disabled = !t;
   $("hipMode").disabled = !b;
   $("fitNote").textContent = !on ? "" : !w ? "바뀌는 곳이 없습니다(이미 그 길이이거나 밑단이 하의와 만나지 않음)." :
     [w.k !== 1 ? `길이 ${w.k < 1 ? "줄임" : "늘림"} ×${w.k.toFixed(2)}` : "", w.side ? `밑단 폭 왼쪽 ×${w.side.L.toFixed(2)} · 오른쪽 ×${w.side.R.toFixed(2)}` : ""].filter(Boolean).join(" · ");

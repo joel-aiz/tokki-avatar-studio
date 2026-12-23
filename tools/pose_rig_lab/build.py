@@ -31,7 +31,7 @@ PART_OVERRIDES = HERE / "part_overrides.json"  # the pieces the designer replace
 PARTS_EDIT = HERE / "parts_edit.js"            # the 조각 card's script, put into the page
 JOINT_RULES_V2 = HERE / "joint_rules_v2.json"  # the 각도 룰 saved on the page (PUT /api/rig-test/rules); none: joints free
 ITEM_RULES = HERE / "item_rules.json"  # each outfit's own 다리 허용 범위 (a skirt's; PUT /api/rig-test/item-rules); none: the default
-TOP_FITS = HERE / "top_fits.json"  # each top's own 길이 · 밑단 폭 (의상 조정; PUT /api/rig-test/top-fits); none: as drawn
+TOP_FITS = HERE / "top_fits.json"  # each top's own 길이 · 밑단 폭 · 치마와 입을 때 (의상 조정; PUT /api/rig-test/top-fits); none: length as drawn, width by itself, tucked
 # the outfits worn as parts v2: every top and every bottom but bottom012 (too many points: legfix, kept as drawn). A
 # skirt is all on the pelvis, the legs under it within its 다리 허용 범위 (item_rules.json)
 V2_SKIPPED = {"bottom012"}

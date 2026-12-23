@@ -318,6 +318,16 @@ def test_the_worn_top_fits_the_bottom():
     assert c["cover"]["rest"] and not c["cover"]["same"] and 4 < c["cover"]["more"] < 8, c["cover"]
     # 동작01's lifted leg goes under a skirt, the shoe over the leg, a long skirt's lifted less; over trousers as posed
     assert c["lift"] == {"014": [22.4, True, True], "005": [6, True, True], "002": [32.4, False, False]}, c["lift"]
+    # 밑단 폭 자동: over v2 trousers only. Sat down the hem goes up to the waist (3px at most in a motion, an open jacket's no
+    # further than its shirt inside covers); a raised thigh lifts its own side; leaning, the corners go out to the side
+    a = c["auto"]
+    assert a["none"] == [None, None] and all(1.03 < v < 1.15 for v in a["wider"]), a
+    assert a["sit"][4] > 6 and max(map(abs, a["sit"][:4])) < 0.01 and a["moving"][4] == 3 and 0 < a["open"][4] < a["openRoom"] - 1, a
+    assert a["raised"][3] > a["raised"][2] + 1 and a["lean"][0] < -0.3 and max(map(abs, a["raised"][:2] + a["lean"][:2])) <= 3, a
+    # 치마와 입을 때: tucked in by default (the tie's end over the waist, the body and the belt together), or out over it
+    k = c["skirt"]
+    assert k["tucked"] == [[True, True]] * 2 and k["off"] < 1e-6 and k["tie"][0] < k["tie"][1] < k["tieOut"], k
+    assert k["out"] == [[False, True]] * 2 and k["side"] > 1.02, k
     # a bottom's hips none picked: half, the top's hem fitted to that width; one with replaced pieces as now
     h = c["hips"]
     assert h["none"] == ["half", "#half", True] and h["now"] == ["", True] and h["replaced"] == "now" and h["back"] == "half" and h["half"] < h["wide"], h
@@ -334,7 +344,7 @@ def test_the_worn_top_fits_the_bottom():
     assert c["apart"] == [False, False, False, True], c["apart"]
     assert c["folds"][0] >= 1 and c["folds"][1] == 0, c
     assert c["stripes"] == [4, 4, 0] and c["bare"] == 2 and c["cuffs"] == [2, 0], c
-    assert c["groups"] == ["상의", "색", "길이", "밑단 폭", "하의", "엉덩이 폭"], c
+    assert c["groups"] == ["상의", "색", "길이", "밑단 폭", "치마와 입을 때", "하의", "엉덩이 폭"], c
     assert c["noTop"] == {"note": "", "off": True}, c
     pose = got["pose"]
     assert pose["menu"] == ["자세", "모션", "얼굴", "관절 허용 범위", "의상 조정", "조각 수정", "관절 어긋남", "업데이트 필요"], pose  # (no 관절 각도, no 뼈대)
@@ -391,9 +401,12 @@ def test_a_tops_fit_is_checked_saved_and_taken_back(server, tmp_path, monkeypatc
     assert not (tmp_path / "top_fits.json").exists()
     assert _raw(server, "PUT", "/api/rig-test/top-fits", body, json_) == (200, {"saved": {"top/top009": {"length": "normal"}}})
     two = json.dumps({"item": "top/top015", "fit": {"width": "bottom"}}).encode()
+    drawn = json.dumps({"item": "top/top020", "fit": {"width": "drawn", "skirt": "out"}}).encode()
+    assert _raw(server, "PUT", "/api/rig-test/top-fits", drawn, json_)[1]["saved"]["top/top020"] == {"width": "drawn", "skirt": "out"}
+    _raw(server, "PUT", "/api/rig-test/top-fits", json.dumps({"item": "top/top020", "fit": {}}).encode(), json_)
     assert set(_raw(server, "PUT", "/api/rig-test/top-fits", two, json_)[1]["saved"]) == {"top/top009", "top/top015"}
     for bad in ({"item": "bottom/bottom001", "fit": {"length": "tuck"}}, {"item": "top/top009", "fit": {"long": "tuck"}},
-                {"item": "top/top009", "fit": {"length": True}}, {"item": "top/top009", "fit": {"length": ["tuck"]}}, {"item": "top/../x", "fit": {}}, {"nope": 1}):
+                {"item": "top/top009", "fit": {"length": True}}, {"item": "top/top009", "fit": {"length": ["tuck"]}}, {"item": "top/top009", "fit": {"skirt": "in"}}, {"item": "top/../x", "fit": {}}, {"nope": 1}):
         assert _raw(server, "PUT", "/api/rig-test/top-fits", json.dumps(bad).encode(), json_)[0] == 400, bad
     back = json.dumps({"item": "top/top009", "fit": {}}).encode()
     assert _raw(server, "PUT", "/api/rig-test/top-fits", back, json_) == (200, {"saved": {"top/top015": {"width": "bottom"}}})

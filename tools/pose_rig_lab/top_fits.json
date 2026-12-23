@@ -1,8 +1,21 @@
 {
  "top/top009": {
-  "length": "normal"
+  "length": "normal",
+  "skirt": "out"
+ },
+ "top/top011": {
+  "skirt": "out"
+ },
+ "top/top013": {
+  "skirt": "out"
  },
  "top/top015": {
   "length": "normal"
+ },
+ "top/top016": {
+  "skirt": "out"
+ },
+ "top/top018": {
+  "skirt": "out"
  }
 }
