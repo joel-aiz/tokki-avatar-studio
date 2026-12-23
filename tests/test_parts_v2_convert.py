@@ -429,3 +429,18 @@ def test_a_stripe_cut_with_the_shoulder_reaches_the_sleeves_edges(made):
         rows = pv.splitting._polygon([(0, y0), (200, y0), (200, y1), (0, y1)])
         bare = pv.op(pv.op(union([base]), rows, pathops.PathOp.INTERSECTION), union([stripe]), pathops.PathOp.DIFFERENCE)
         assert abs(bare.area) < 0.05, (bone, bare.area)
+
+
+def test_a_side_line_down_to_the_hem_is_not_left_on_the_bodys_edge(made):
+    """top034's side line runs on round the ribbed hem's corner: only the sleeve's edge there, it stood on the body's
+    edge with the arms out. Its line ends over the corner, the body narrows to the rib with no step or spur past the hem.
+    top016's turns in as the waistband's line, and stays."""
+    t = made("top/top034")
+    lines = [shape(p["d"]).bounds for p in t["pieces"] if p.get("outline")]
+    assert len(lines) == 2 and all(183 < b[3] < 184.2 for b in lines), lines
+    body = union([p for p in t["pieces"] if p["bone"] == "torso" and not p.get("outline")])
+    assert body.bounds[3] < 187.7, body.bounds  # (a spur down to 187.95)
+    rows = [pv.row_xs(body, y) for y in np.arange(183.0, 187.5, 0.1)]
+    for side in (np.array([r.min() for r in rows]), -np.array([r.max() for r in rows])):
+        assert 1 < side[-1] - side[0] < 1.4 and np.diff(side).min() > -0.03, side  # (in to the rib, never back out)
+    assert max(shape(p["d"]).bounds[3] for p in made("top/top016")["pieces"] if p.get("outline")) > 182
