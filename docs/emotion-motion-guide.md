@@ -435,7 +435,7 @@
 ### 점검 탭 (전체 점검)
 
 스튜디오 상단의 **점검** 탭은 모든 것을 한 번에 본다(`tools/check_all.py`를 서버 작업으로, `POST /api/check-runs`).
-터미널에서도 같다: `.venv/bin/python tools/check_all.py [--quick] [--groups parts arm motions acting outline]`.
+터미널에서도 같다: `.venv/bin/python tools/check_all.py [--quick] [--groups parts arm motions acting outline same]`.
 묶음은 파츠 시스템마다 따로다(`check_all.PARTS`, 탭에서도 「파츠 v1」·「파츠 v2」 두 줄). v1 아이템은 v2의 포즈로 보지 않는다.
 
 | 묶음 | 무엇을 | 도구 |
@@ -446,6 +446,12 @@
 | 액팅 | 샘플 대본 13개 × 인상 1~4 조합 | `pipeline/checks.py` |
 | 외곽선 (파츠 v2) | v2로 바꾼 옷 8벌(`tools/pose_rig_lab/build.py`의 `V2_ITEMS`) × 리깅 테스트 포즈 10개: 꺾임·턱·틈·조각·각진 곡선 | `tools/pose_rig_lab/outline_check.py` (`docs/parts-v2.md`) |
 
+| 확인된 그림 (파츠 v2) | v2로 바꾼 옷 전체 × 리깅 테스트 포즈 10개: 보고 「기준으로 저장」한 그림(`check_base/`, git 제외, 이 맥에만)과 달라진 곳(폭 0.25 단위 이상) | `tools/check_all.py` (`run_same`) |
+
+- 확인된 그림: 지적받아 고친 것이 다시 달라지면 결함 종류와 상관없이 나온다. 옷 하나가 카드 하나(포즈는 「같은 문제」)이고 그림은 왼쪽이 기준, 오른쪽이 지금이다.
+  일부러 고친 옷도 나오니 보고 맞으면 카드의 「기준으로 저장」을 누른다. 여러 벌이면 묶음 「확인된 그림」을 고른 뒤 「모두 기준으로 저장」을 누른다. 숨기기는 없다. 새 옷은 「기준 없음」으로 나오고
+  저절로 통과하지 않는다. 새 옷의 결함 자체는 찾지 못한다(외곽선 점검과 눈으로 본다). 빠른 점검에서도 모두 본다(약 50초). `cases`에 적지 않은 고친 기록(check_fixed.json)은 이 점검이 지킨다.
+- 해 봤다가 뺀 것: 원본 그림과 겹쳐 비교하기(2026-12-23). 고치기 전 그림에 돌려 top013·014의 회색 선 등 3건만 잡고 top018의 끊긴 옆선·top014·029의 어깨 등은 놓쳤다.
 - 빠른 점검: 전에 고친 아이템(파츠 11개, 몸 앞 팔 17개), 빠른 대표 조합 3개, 대본 3개 × 인상 1, v2 상의·하의 한 벌씩(약 1분). 전체는 약 5분(외곽선은 따로 약 1분).
 - 지난번과 같은 애니메이션은 다시 그리지 않는다(`pipeline/checks.py`의 `cached`, 지금 카탈로그 버전 폴더의 `catalogs/<버전>/check_cache`). 모션 하나를 고친 뒤의
   점검은 그 모션만 다시 본다. 점검 규칙이나 한계값을 고치면 전부 다시 본다. `AVATAR_CHECK_CACHE=off`로 끌 수 있다.

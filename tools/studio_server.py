@@ -92,7 +92,7 @@ API (JSON)
   POST /api/checks            {"kind": "motions", "selection": {...}, "motions"?: [...]} or
                               {"kind": "acting", "selection": {...}, "script": {...}} -> a job (as /api/jobs) whose
                               "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
-  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting", "outline"], "quick": bool} -> a job running
+  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting", "outline", "same"], "quick": bool} -> a job running
                               tools/check_all.py (the 점검 tab); its "result": {"run": id, ...}
   GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups", "kept"}], newest first: the runs
                               (build/check_runs) and the ones kept (check_kept)
@@ -102,6 +102,8 @@ API (JSON)
   DELETE /api/check-kept      every kept run's copy removed -> {"removed": how many}
   PUT  /api/check-ignores     {"id": issue id, "ignored": bool, "note"?, "run"?} -> catalog/check_ignores.json (and
                               docs/check-checklist.md written again)
+  PUT  /api/check-base        {"run": id, "id"?: issue id} -> {"saved": how many outfits}: the pictures the run drew of that
+                              issue's outfit (no id: of every open one) kept as right (check_base/, tools/check_all.py approve)
   POST /api/engine-package    {"platforms": ["ios", "android"], "model": bool, "modelFile"?: bool} -> a job running
                               tools/engine_package.py (the 패키지 tab): the engine built for the apps and collected
                               into build/engine_package ("model": the acting model on iOS, the package that runs it
@@ -368,7 +370,7 @@ Chrome, the model servers or the Rust build). The page does not draw them (catal
                               (액팅 · 채팅 「엔진 불러오기」, tools/model_loader.py; GET /api/models "load" says how it went);
                               400 for no such file, 409 while one loads or for a model the studio was started with
   /api/checks             the 점검 of the 아바타 tab and of the 액팅 tab (POST)
-  /api/check-runs*, /api/check-kept, /api/check-ignores, /check-runs/*   the 점검 tab and its pictures
+  /api/check-runs*, /api/check-kept, /api/check-ignores, /api/check-base, /check-runs/*   the 점검 tab and its pictures
   /api/engine-package     the 릴리즈 tab's 엔진 빌드
   /api/lab/*, /lab/*      모아보기 (POST /api/lab/joints/package, GET /lab/joints/)
 and a POST /api/jobs of a kind of job the page would queue only from them (APP_LEFT_OUT_ACTIONS: "check", "checkall",
@@ -1724,7 +1726,7 @@ ENGINE_BUILD = os.environ.get("AVATAR_ENGINE_BUILD") == "1" and not APP_MODE
 ENGINE_BUILD_OFF = "엔진 빌드가 꺼져 있습니다. ./studio.sh --engine-build로 켜거나 .env.local에 AVATAR_ENGINE_BUILD=1을 둡니다"
 APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<git short hash>`; none from a checkout)
 APP_LEFT_OUT = ("/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig/reflect", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
-                "/api/check-ignores", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
+                "/api/check-ignores", "/api/check-base", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
 APP_LEFT_OUT_ACTIONS = ("check", "checkall", "package")  # the jobs of the 점검 and 패키지 tabs (new_job's action)
 APP_REFUSAL = {"error": "앱에 없는 기능입니다"}
 
@@ -5106,6 +5108,15 @@ def set_ignored(body):
     return {"ignored": sorted(ignores)}
 
 
+def approve_check(body):
+    """PUT /api/check-base {"run", "id"?}: check_all.approve."""
+    if not isinstance(body, dict) or not isinstance(body.get("run"), str) or not SET_ID.fullmatch(body["run"]) or \
+            not isinstance(body.get("id"), (str, type(None))) or body.get("id") == "":
+        raise ValueError('{"run": run id, "id"?: issue id}')
+    with check_ignores_lock:
+        return {"saved": check_all.approve(body["run"], body.get("id"))}
+
+
 def clean_check(body):
     """(check request, label) of a POST /api/checks body; ValueError when it is not one."""
     kind = body.get("kind") if isinstance(body, dict) else None
@@ -5857,12 +5868,12 @@ class Handler(SimpleHTTPRequestHandler):
         if self.app_refused():
             return
         path = self.path.split("?", 1)[0]
-        if path == "/api/check-ignores":
+        if path in ("/api/check-ignores", "/api/check-base"):
             length = int(self.headers.get("Content-Length") or 0)
             try:
                 if length <= 0 or length > MAX_BODY:
                     raise ValueError("body required")
-                return self.send_json(set_ignored(json.loads(self.rfile.read(length))))
+                return self.send_json((set_ignored if path == "/api/check-ignores" else approve_check)(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
         if path == "/api/rig-test/hips":

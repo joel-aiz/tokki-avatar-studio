@@ -1472,14 +1472,16 @@
           <label title="옷이 팔·다리 모션을 따라가는지: 어긋난 픽셀·가는 조각·잘린 선·옷 밖으로 나온 다리 등"><input type="checkbox" class="check-group" value="parts" checked> 의상 영역 <span class="note" style="margin:0">(163개)</span></label>
           <label title="팔을 몸 앞으로 접을 때 켜지는 앞 팔 사본이 쉬는 자세 그림을 바꾸는지"><input type="checkbox" class="check-group" value="arm" checked> 몸 앞 팔 <span class="note" style="margin:0">(아이템 249개)</span></label></div>
         <div class="check-parts" data-parts="v2"><b class="check-label">파츠 v2</b>
-          <label title="v2로 바꾼 옷을 리깅 테스트의 포즈마다 그려 외곽선에서 꺾임·턱·틈·조각·각진 곡선을 찾습니다"><input type="checkbox" class="check-group" value="outline" checked> 외곽선 <span class="note" style="margin:0">(v2 옷 8벌 × 리깅 테스트 포즈)</span></label></div>
+          <label title="v2로 바꾼 옷을 리깅 테스트의 포즈마다 그려 외곽선에서 꺾임·턱·틈·조각·각진 곡선을 찾습니다"><input type="checkbox" class="check-group" value="outline" checked> 외곽선 <span class="note" style="margin:0">(v2 옷 전체 × 리깅 테스트 포즈)</span></label>
+          <label title="v2로 바꾼 옷을 포즈마다 그려, 보고 「기준으로 저장」한 그림과 달라진 곳을 찾습니다. 빠른 점검에서도 모두 봅니다"><input type="checkbox" class="check-group" value="same" checked> 확인된 그림 <span class="note" style="margin:0">(기준과 비교)</span></label></div>
         <span class="spacer"></span>
-        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 짧은 대본 3개 × 인상 1, v2 상의·하의 한 벌씩(약 1분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
+        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 짧은 대본 3개 × 인상 1, v2 상의·하의 한 벌씩, 확인된 그림 전체(약 2분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
         <button type="button" class="primary" id="btn-check-all">점검 실행</button>
       </div>
       <div class="note info" id="check-note">전체는 약 5분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 지난번과 같은 모션은 다시 그리지 않아 다음부터는 더 짧습니다. 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
         모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 아바타 탭에서 생성).
-        외곽선 문제의 그림은 파란 선이 다시 그린 외곽선, 분홍 원이 문제 자리입니다. 같은 옷의 같은 자리가 여러 포즈에 나오면 하나로 묶습니다.</div>
+        외곽선 문제의 그림은 파란 선이 다시 그린 외곽선, 분홍 원이 문제 자리입니다. 같은 옷의 같은 자리가 여러 포즈에 나오면 하나로 묶습니다.
+        확인된 그림은 왼쪽이 저장한 기준, 오른쪽이 지금입니다. 보고 맞으면 <b>기준으로 저장</b>을 누르세요.</div>
       <div class="progress warn" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
         <pre class="check-log" id="check-log"></pre></div>
       <!-- a run's results (기록: the latest, or one picked: the runs and the ones kept), what to show of it (보기)
@@ -1488,7 +1490,7 @@
         <div class="check-line"><span class="check-label">기록</span><select id="check-run" title="불러올 점검 기록"></select>
           <button type="button" id="btn-check-keep" title="이 기록을 이름을 붙여 check_kept 폴더에 따로 보관합니다(build를 지워도 남습니다)">보관</button>
           <button type="button" id="btn-check-unkeep-all" title="보관한 기록을 check_kept 폴더에서 모두 지웁니다(자동으로 남은 기록은 그대로)">전체삭제</button></div>
-        <div class="check-line"><span class="check-label">보기</span><nav class="chips" id="check-filter"></nav></div>
+        <div class="check-line"><span class="check-label">보기</span><nav class="chips" id="check-filter"></nav><button type="button" id="btn-check-base-all" hidden>모두 기준으로 저장</button></div>
         <div class="check-line"><span class="check-label">묶음</span><div class="check-sum" id="check-sum"></div></div>
         <div class="check-line"><span class="check-label">부위</span><div class="check-sum check-pick" id="check-parts"></div></div>
         <div class="check-line" id="check-outfits-line"><span class="check-label">의상</span><div class="check-sum check-pick" id="check-outfits"></div></div>

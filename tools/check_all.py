@@ -1,6 +1,6 @@
 """The studio's 점검 tab: every check at once, kept as a run to look through and compare with the last.
 
-usage: .venv/bin/python tools/check_all.py [--groups motions acting parts arm outline] [--quick] [--workers 4] [--progress-json]
+usage: .venv/bin/python tools/check_all.py [--groups motions acting parts arm outline same] [--quick] [--workers 4] [--progress-json]
   -> build/check_runs/<run id>/summary.json (+ images/): the issues found, each marked new (not in the last run
      that checked its group) or ignored (catalog/check_ignores.json: dismissed in the studio as no problem), and
      against the checklist (mark): the same case hidden in an earlier run, or once fixed (catalog/check_fixed.json)
@@ -19,6 +19,8 @@ groups (in the 점검 tab's rows: 공통, then 파츠 v1's, then 파츠 v2's)
   outline  (v2) the outfits worn as parts v2 x the 리깅 테스트 poses (tools/pose_rig_lab/outline_check.py: kinks,
            steps, gaps, specks and curves drawn as polygons in the outline, as a person tracing it with a pen finds
            them; and at rest a paint of the asset the outfit lost much of, 무늬 빠짐)
+  same     (v2, 확인된 그림) the same outfits and poses against the pictures of them looked at and kept (check_base/, git
+           ignores it; approve): whatever changed since, in any way. One with none kept is listed too, never passed by itself
 Each group is of a parts system (PARTS): v1's are of the items as the pipeline rigs them, v2's of the outfits converted
 for the 리깅 테스트 (a v1 item is not checked in v2's poses); the common ones look at what any parts system draws (a
 frame flickering, the face) and are run on v1's combinations till v2 is in the pipeline.
@@ -49,17 +51,18 @@ import catalog_store  # noqa: E402
 RUNS = Path(os.environ.get("AVATAR_CHECK_RUNS") or catalog_store.work_path("check_runs", ROOT / "build" / "check_runs"))
 KEPT = Path(os.environ.get("AVATAR_CHECK_KEPT")  # the runs picked to keep (the 점검 tab's 보관)
             or catalog_store.work_path("check_kept", ROOT / "check_kept"))
+BASE = Path(os.environ.get("AVATAR_CHECK_BASE") or ROOT / "check_base")  # the v2 outfits' pictures kept as right (approve)
 STORE = Path(os.environ.get("AVATAR_CHECK_STORE") or catalog_store.work_path("check_store", ROOT / "build" / "check_store"))
 COMBOS = ROOT / "catalog" / "check_combos.json"
 IGNORES = Path(os.environ.get("AVATAR_CHECK_IGNORES") or ROOT / "catalog" / "check_ignores.json")
 FIXED = Path(os.environ.get("AVATAR_CHECK_FIXED") or ROOT / "catalog" / "check_fixed.json")  # written as they are fixed
 CHECKLIST = Path(os.environ.get("AVATAR_CHECKLIST") or ROOT / "docs" / "check-checklist.md")  # made from the two
 SAMPLES = ROOT / "catalog" / "acting_samples.json"
-GROUPS = {"motions": "모션", "acting": "액팅", "parts": "의상 영역", "arm": "몸 앞 팔", "outline": "외곽선"}  # (run in this order)
-PARTS = {"motions": "common", "acting": "common", "parts": "v1", "arm": "v1", "outline": "v2"}  # each group's row
+GROUPS = {"motions": "모션", "acting": "액팅", "parts": "의상 영역", "arm": "몸 앞 팔", "outline": "외곽선", "same": "확인된 그림"}  # (run in this order)
+PARTS = {"motions": "common", "acting": "common", "parts": "v1", "arm": "v1", "outline": "v2", "same": "v2"}  # each group's row
 OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet", "끊김": "apart", "맨살 선": "seam", "안쪽 꺾임": "inner", "무늬 빠짐": "lost", "피부 비침": "skin", "맨다리 틈": "legslit"}  # (outline_check's)
 ALL_KINDS = {"pop": "깜빡임", "jump": "급변", "rest": "시작·끝 자세", "arm": "몸 앞 팔", "mouth": "입 떨림",
-             "parts": "의상 영역", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)
+             "parts": "의상 영역", "changed": "기준과 다름", "nobase": "기준 없음", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)
 QUICK_PARTS = ["top/top005", "top/top011", "top/top013", "top/top021", "top/top025", "top/top029", "top/top034",
                "setup/setup011", "setup/setup018", "setup/setup019", "setup/setup033"]
 CHECKED_SAMPLE = "all"  # the full check's acting: 전체 감정 보기, every emotion tag in one script
@@ -73,6 +76,9 @@ OUTLINE_SAME = 2.0  # lab units (the asset's 200 x 280): an outfit's finding thi
 OUTLINE_CELL = 2.0  # lab: where an outline finding is, in cells this big (a fix may move it a little)
 OUTLINE_SHOT = 10.0  # lab each way of a finding: its picture
 QUICK_OUTLINE = ["top/top001", "bottom/bottom001"]
+SAME_SCALE = 8  # px per lab unit the kept pictures are drawn at
+SAME_DIFF = 8  # how far (0-255, any channel) a pixel changed is (a line 15% black on dark cloth: 11)
+SAME_THIN = 2  # px: a change thinner than this (0.25 lab) is an edge's soft pixels, a shift nobody sees
 
 
 def fingerprint(issue):
@@ -105,6 +111,8 @@ def _same(a, b):
         return False
     if a["group"] in ("motions", "acting"):
         return all(a.get(k) == b.get(k) for k in ("motion", "sample", "frame", "message"))
+    if a["group"] == "same":  # one outfit's, in all its poses: looked at and kept together
+        return a["target"] == b["target"]
     if a["group"] == "outline":  # one outfit's, at the same place in other poses
         return a["target"] == b["target"] and math.dist(a["at"], b["at"]) <= OUTLINE_SAME
     wa, wb = a.get("where"), b.get("where")
@@ -171,7 +179,7 @@ def mark(issues, run_id, ignores=None, fixed=None):
     fixed_cases = {case: f for f in fixed for case in f["cases"]}
     for issue in issues:
         entry = ignores.get(issue["id"])
-        issue["ignored"] = bool(entry) and entry.get("run") in (None, run_id)
+        issue["ignored"] = bool(issue.get("approved")) or (bool(entry) and entry.get("run") in (None, run_id))
         cases = [case_of(m) for m in members(issue)]  # (one folded: any of its targets' cases)
         before = None if issue["ignored"] else next((hidden[c] for c in cases if c in hidden), None)
         issue["hiddenBefore"] = {"at": before["at"], "note": before.get("note", "")} if before else None
@@ -495,7 +503,9 @@ def v2_outfits():
     import importlib.util
     spec = importlib.util.spec_from_file_location("rig_test_build", ROOT / "tools" / "pose_rig_lab" / "build.py")
     mod = importlib.util.module_from_spec(spec)
+    path = list(sys.path)
     spec.loader.exec_module(mod)
+    sys.path[:] = path  # (it puts its folder first: its build.py was then read for pipeline/build.py, write_checklist's names)
     return list(mod.V2_ITEMS)
 
 
@@ -563,6 +573,103 @@ def run_outline(run, quick, workers, progress):
     return len(todo)
 
 
+def _picture_name(item, pose):
+    return f"{item.replace('/', '-')}-{pose}.png"
+
+
+def _same_job(item, base):
+    """An outfit's poses against its kept pictures: [{"pose", "kind", "at", "area", "picture" (as it is now), "image"
+    (both, the change circled)}], PNG bytes; the poses the same as kept are left out."""
+    sys.path.insert(0, str(ROOT / "tools" / "pose_rig_lab"))
+    import cv2
+    import numpy as np
+    import outline_check as oc
+    out = []
+    for pose, figs in oc.poses_of(oc.DEFAULT_PAGE, item).items():
+        box = oc.bbox(figs["alone"])
+        if box is None:
+            continue
+        rgb = oc.render_color(figs["drawn"], (0, 0, 200, 280), SAME_SCALE)
+        x, y, w, h = box
+        x0, y0, x1, y1 = (max(0, round(v * SAME_SCALE)) for v in (x, y, x + w, y + h))
+        path = Path(base) / _picture_name(item, pose)
+        kept = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR) if path.exists() else None
+        at, area = [round(x + w / 2, 2), round(y + h / 2, 2)], None
+        # (the figure whole, so an outfit larger than it was is compared where it was not too)
+        if kept is not None and kept.shape == rgb.shape:
+            diff = (np.abs(kept.astype(int) - rgb).max(axis=2) > SAME_DIFF).astype(np.uint8)
+            diff = cv2.erode(diff, np.ones((SAME_THIN, SAME_THIN), np.uint8))
+            if not diff.any():
+                continue
+            n, _, stats, cen = cv2.connectedComponentsWithStats(cv2.dilate(diff, np.ones((9, 9), np.uint8)))
+            k = 1 + int(stats[1:, cv2.CC_STAT_AREA].argmax())  # (the largest change: circled)
+            at, area = [round(float(v) / SAME_SCALE, 2) for v in cen[k]], round(int(diff.sum()) / SAME_SCALE ** 2, 2)
+            r = int(max(stats[k, 2:4]) / 2 + 10)
+            pair = []
+            for im in (kept, rgb):
+                im = im.copy()
+                cv2.circle(im, tuple(int(v) for v in cen[k]), r, (200, 0, 255), 3)
+                pair.append(im[y0:y1, x0:x1])
+            shot = np.hstack([pair[0], np.full((y1 - y0, 12, 3), 255, np.uint8), pair[1]])
+        else:
+            shot = rgb[y0:y1, x0:x1]
+        png = lambda im: cv2.imencode(".png", im)[1].tobytes()  # noqa: E731
+        out.append({"pose": pose, "kind": "changed" if area is not None else "nobase", "at": at, "area": area,
+                    "picture": png(rgb), "image": png(shot)})
+    return out
+
+
+def run_same(run, workers, progress):
+    """확인된 그림: every v2 outfit (the quick check's too: a change to one is found on it alone)."""
+    todo = v2_outfits()
+    progress(0, len(todo), f"확인된 그림: v2 옷 {len(todo)}벌 × 리깅 테스트 포즈")
+    (run.dir / "now").mkdir(exist_ok=True)
+    with ProcessPoolExecutor(min(workers, len(todo))) as pool:
+        jobs = {pool.submit(_same_job, item, str(BASE)): item for item in todo}
+        for done, job in enumerate(as_completed(jobs), 1):
+            item = jobs[job]
+            progress(done, len(todo), f"확인된 그림 {item}")
+            try:
+                found = job.result()
+            except Exception as e:  # noqa: BLE001
+                run.summary["failed"].append({"group": "same", "target": item, "error": str(e)[:300]})
+                continue
+            for f in found:
+                (run.dir / "now" / _picture_name(item, f["pose"])).write_bytes(f["picture"])
+                message = (f"기준 그림과 다름 (바뀐 넓이 {f['area']}, 왼쪽 기준 · 오른쪽 지금)" if f["kind"] == "changed"
+                           else "기준 그림이 없음: 보고 맞으면 기준으로 저장하세요")
+                run.add({"group": "same", "target": item, "kind": f["kind"], "mode": "pose", "pose": f["pose"],
+                         "at": f["at"], "message": message}, base64.b64encode(f["image"]).decode())
+    return len(todo)
+
+
+def approve(run_id, issue_id=None):
+    """기준으로 저장: the pictures a run drew of an outfit (its 확인된 그림 issue; None: all still open) kept as right
+    in BASE, the issue marked so in the run -> how many outfits."""
+    folder = run_dir(run_id)
+    if folder is None:
+        raise ValueError(f"no such run: {run_id}")
+    data = json.loads((folder / "summary.json").read_text())
+    if not data.get("finished"):
+        raise ValueError("점검이 끝난 뒤에 저장할 수 있습니다")
+    ignored = {i["id"] for i in mark([dict(i) for i in data["issues"]], run_id) if i["ignored"]}
+    picked = [i for i in data["issues"] if i["group"] == "same" and (i["id"] == issue_id if issue_id else i["id"] not in ignored)]
+    if not picked:
+        raise ValueError("기준으로 저장할 그림이 없습니다")
+    BASE.mkdir(parents=True, exist_ok=True)
+    for issue in picked:
+        for m in members(issue):
+            name = _picture_name(m["target"], m["pose"])
+            tmp = BASE / f".{name}.tmp"
+            shutil.copyfile(folder / "now" / name, tmp)
+            tmp.replace(BASE / name)
+        issue["approved"] = True
+    tmp = folder / "summary.json.tmp"
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    tmp.replace(folder / "summary.json")
+    return len(picked)
+
+
 _no_user_motions = None  # the empty folder isolate_stores points the designers' motions at (removed when we exit)
 
 
@@ -604,7 +711,8 @@ def main():
                    "arm": lambda: run_arm(run, args.quick, args.workers, progress),
                    "motions": lambda: run_motions(run, args.quick, args.workers, progress),
                    "acting": lambda: run_acting(run, args.quick, args.workers, progress),
-                   "outline": lambda: run_outline(run, args.quick, args.workers, progress)}[group]()
+                   "outline": lambda: run_outline(run, args.quick, args.workers, progress),
+                   "same": lambda: run_same(run, args.workers, progress)}[group]()
         run.summary["groups"][group] = {"checked": checked, "seconds": round(time.time() - started),
                                         "parts": PARTS[group]}
         run.save()  # (the 점검 tab shows each group as it is done)

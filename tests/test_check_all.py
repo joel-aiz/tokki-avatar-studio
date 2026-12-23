@@ -23,6 +23,7 @@ SEL = {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top0
 def runs(tmp_path, monkeypatch):
     monkeypatch.setattr(check_all, "RUNS", tmp_path / "runs")
     monkeypatch.setattr(check_all, "KEPT", tmp_path / "kept")
+    monkeypatch.setattr(check_all, "BASE", tmp_path / "base")
     monkeypatch.setattr(check_all, "IGNORES", tmp_path / "ignores.json")
     monkeypatch.setattr(check_all, "FIXED", tmp_path / "fixed.json")
     monkeypatch.setattr(check_all, "CHECKLIST", tmp_path / "checklist.md")  # (never the repo's docs)
@@ -230,14 +231,73 @@ def outline(item, pose, at, kind="kink"):
             "message": "선이 7° 꺾임"}
 
 
+def kept_picture(item, pose, kind="changed"):
+    return {"group": "same", "target": item, "kind": kind, "mode": "pose", "pose": pose, "at": [100, 160], "message": "기준 그림과 다름"}
+
+
+def now_picture(run_id, item, pose, data=b"now"):
+    folder = check_all.RUNS / run_id / "now"
+    folder.mkdir(exist_ok=True)
+    (folder / check_all._picture_name(item, pose)).write_bytes(data)
+
+
+def test_pictures_are_kept_as_right_only_when_asked_an_outfit_at_a_time_or_all(runs):
+    """An outfit's changed poses are one issue; 기준으로 저장 keeps all of them and closes it in that run, the others
+    left; with no issue named, every open one. Nothing left to keep, or no such run: refused."""
+    made = make_run("20260101-000000", [kept_picture("top/top018", "대기"), kept_picture("top/top018", "뒷짐"),
+                                        kept_picture("top/top013", "대기", "nobase")], groups=("same",))
+    for item, pose in (("top/top018", "대기"), ("top/top018", "뒷짐"), ("top/top013", "대기")):
+        now_picture("20260101-000000", item, pose)
+    assert len(made["issues"]) == 2 and not check_all.BASE.exists()
+    issue = next(i for i in made["issues"] if i["target"] == "top/top018")
+    assert check_all.approve("20260101-000000", issue["id"]) == 1
+    assert sorted(p.name for p in check_all.BASE.iterdir()) == ["top-top018-대기.png", "top-top018-뒷짐.png"]
+    saved = json.loads((check_all.RUNS / "20260101-000000" / "summary.json").read_text())
+    assert [i["target"] for i in check_all.mark(saved["issues"], "20260101-000000", {}, []) if not i["ignored"]] == ["top/top013"]
+    assert check_all.approve("20260101-000000") == 1 and len(list(check_all.BASE.iterdir())) == 3
+    for bad in (("20260101-000000", None), ("20260101-000000", "없음"), ("20260109-000000", None)):
+        with pytest.raises(ValueError):
+            check_all.approve(*bad)
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_an_outfit_changed_from_its_kept_pictures_is_found_and_one_with_none_is_not_passed(runs, monkeypatch):
+    """No kept pictures: listed. Kept: nothing. A thin line drawn on one pose's kept picture: that pose, at the line."""
+    import cv2
+    monkeypatch.setattr(check_all, "v2_outfits", lambda: ["top/top018"])
+
+    def check(run_id):
+        run = check_all.Run(["same"], quick=False)
+        run.id, run.dir = run_id, check_all.RUNS / run_id
+        run.summary["id"] = run_id
+        (run.dir / "images").mkdir(parents=True)
+        assert check_all.run_same(run, 1, lambda *a: None) == 1
+        run.summary["groups"]["same"] = {"checked": 1, "seconds": 0}
+        out = run.finish()
+        assert out["failed"] == []
+        return [m for i in out["issues"] for m in check_all.members(i)]
+    first = check("20260101-000000")
+    assert len(first) >= 10 and {i["kind"] for i in first} == {"nobase"}
+    check_all.approve("20260101-000000")
+    assert check("20260102-000000") == []
+    path = check_all.BASE / "top-top018-대기.png"
+    k, im = check_all.SAME_SCALE, cv2.imdecode(__import__("numpy").fromfile(path, "uint8"), 1)
+    im[165 * k:172 * k, 95 * k:95 * k + 4] = 200
+    path.write_bytes(cv2.imencode(".png", im)[1].tobytes())
+    (found,) = check("20260103-000000")
+    assert (found["pose"], found["kind"]) == ("대기", "changed") and abs(found["at"][0] - 95.2) < 0.5 and abs(found["at"][1] - 168.5) < 0.5
+
+
 def test_each_parts_system_has_its_own_checks():
     """v1's groups are of the items the pipeline rigs; the outline (parts v2) is of the 리깅 테스트's v2 outfits
     alone, in its poses: a v1 item is never checked there."""
     assert set(check_all.PARTS) == set(check_all.GROUPS)
-    assert [g for g, p in check_all.PARTS.items() if p == "v2"] == ["outline"]
+    assert [g for g, p in check_all.PARTS.items() if p == "v2"] == ["outline", "same"]
     assert [g for g, p in check_all.PARTS.items() if p == "common"] == ["motions", "acting"]
     assert list(check_all.GROUPS) == [g for row in ("common", "v1", "v2") for g, p in check_all.PARTS.items() if p == row]
+    path = list(sys.path)
     outfits = check_all.v2_outfits()
+    assert sys.path == path  # (pipeline/build.py is still the `build` the checklist reads its names from)
     assert outfits and all(o.split("/")[0] in ("top", "bottom") for o in outfits)
     assert set(check_all.QUICK_OUTLINE) <= set(outfits)
     assert all(check_all.ALL_KINDS[k] == v for v, k in check_all.OUTLINE_KINDS.items())
@@ -282,8 +342,10 @@ def test_the_check_tab_shows_the_checks_of_each_parts_system_and_the_outlines_po
     with it, and has no 열기 (no combination to open)."""
     from test_viewer import run_server
     make_run("20260101-000000", [outline("bottom/bottom001", "베이직", [80.5, 195.9]),
-                                 outline("bottom/bottom001", "팔짱", [81.2, 196.4])], groups=("outline",))
-    env = {"AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_KEPT": str(check_all.KEPT),
+                                 outline("bottom/bottom001", "팔짱", [81.2, 196.4]),
+                                 kept_picture("top/top018", "대기")], groups=("outline", "same"))
+    now_picture("20260101-000000", "top/top018", "대기")
+    env = {"AVATAR_CHECK_BASE": str(check_all.BASE), "AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_KEPT": str(check_all.KEPT),
            "AVATAR_CHECK_IGNORES": str(check_all.IGNORES),
            "AVATAR_CHECK_FIXED": str(check_all.FIXED), "AVATAR_CHECKLIST": str(check_all.CHECKLIST)}
     for url in run_server(tmp_path / "rigged", env):
@@ -292,7 +354,10 @@ def test_the_check_tab_shows_the_checks_of_each_parts_system_and_the_outlines_po
         shown = json.loads(out)
         break
     assert shown["errors"] == []
-    assert shown["rows"] == {"common": ["motions", "acting"], "v1": ["parts", "arm"], "v2": ["outline"]}
-    assert shown["cards"] == 1 and "외곽선" in shown["summary"]
+    assert shown["rows"] == {"common": ["motions", "acting"], "v1": ["parts", "arm"], "v2": ["outline", "same"]}
+    # 확인된 그림: no 숨기기 on its card, 기준으로 저장 keeps the picture and closes it
+    assert shown["base"] == {"dismiss": False, "all": True, "left": 0}, shown["base"]
+    assert (check_all.BASE / "top-top018-대기.png").read_bytes() == b"now"
+    assert shown["cards"] == 2 and "외곽선" in shown["summary"]
     assert "꺾임" in shown["tags"] and shown["where"] == "리깅 테스트 · 베이직 포즈"
     assert "팔짱 포즈" in shown["also"] and not shown["open"]

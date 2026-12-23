@@ -18,14 +18,23 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       document.querySelectorAll('.check-parts').forEach((r) => {
         rows[r.dataset.parts] = [...r.querySelectorAll('.check-group')].map((b) => b.value);
       });
-      const card = document.querySelector('.check-issue');
+      const card = [...document.querySelectorAll('.check-issue')].find((c) => c.dataset.id.startsWith('outline'));
       const where = card.querySelectorAll('.where');
       return { rows, cards: document.querySelectorAll('.check-issue').length,
                summary: document.querySelector('#check-sum').textContent,
                tags: card.querySelector('.tags').textContent, where: where[0]?.textContent,
                also: where[1]?.textContent || '', open: !!card.querySelector('.open') };
     });
-    process.stdout.write(JSON.stringify({ ...shown, errors }));
+    // 확인된 그림: its card's button keeps the picture; 모두 기준으로 저장 shows with its group picked
+    const base = await page.evaluate(async () => {
+      const mine = () => [...document.querySelectorAll('.check-issue')].filter((c) => c.dataset.id.startsWith('same'));
+      [...document.querySelectorAll('#check-sum button')].find((b) => b.textContent.includes('확인된 그림')).click();
+      const out = { dismiss: !!mine()[0].querySelector('.dismiss'), all: !document.querySelector('#btn-check-base-all').hidden };
+      mine()[0].querySelector('.keep-base').click();
+      for (let k = 0; k < 100 && mine().length; k++) await new Promise((r) => setTimeout(r, 100));
+      return { ...out, left: mine().length };
+    });
+    process.stdout.write(JSON.stringify({ ...shown, base, errors }));
   } finally {
     await browser.close();
   }

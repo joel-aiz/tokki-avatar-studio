@@ -80,9 +80,9 @@
   // (tools/check_all.py as a job, POST api/check-runs): parts, the arm in front, the representative combinations'
   // motions and the sample scripts (parts v1), the v2 outfits' outlines in the 리깅 테스트 poses (parts v2); each run
   // kept, its issues new or not against the last, dismissible
-  const CHECK_GROUPS = { motions: "모션", acting: "액팅", parts: "의상 영역", arm: "몸 앞 팔", outline: "외곽선" };
+  const CHECK_GROUPS = { motions: "모션", acting: "액팅", parts: "의상 영역", arm: "몸 앞 팔", outline: "외곽선", same: "확인된 그림" };
   const CHECK_ORDER = Object.keys(CHECK_GROUPS);  // (공통, 파츠 v1, 파츠 v2: as the rows; an older run's in this order too)
-  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선", apart: "끊김", seam: "맨살 선", inner: "안쪽 꺾임" };
+  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선", apart: "끊김", seam: "맨살 선", inner: "안쪽 꺾임", lost: "무늬 빠짐", skin: "피부 비침", legslit: "맨다리 틈", changed: "기준과 다름", nobase: "기준 없음" };
   let checkRuns = [], checkRun = null, checkFilter = { group: null, show: "open", slots: new Set(), items: new Set() };
   async function renderCheckTab() {
     $("check-offline").hidden = SERVER;
@@ -147,7 +147,7 @@
   };
   // the items an issue is about: parts, the arm and the outline check one item (the target); a motion or an acting, a
   // combination: every item it wears ([slot, item], the base body left out)
-  const issueOne = (it) => ["parts", "arm", "outline"].includes(it.group) && it.target.includes("/");
+  const issueOne = (it) => ["parts", "arm", "outline", "same"].includes(it.group) && it.target.includes("/");
   const issueParts = (it) => (issueOne(it) ? [it.target.split("/")] : selectedItems(it.selection || {}).filter(([s]) => s !== "base"));
   // 부위 · 의상 (multi): an issue shows when one of its items is of a part picked (none picked: any) and is one of the
   // outfits picked (none picked: any). Each chip counts the issues it would show among those shown otherwise
@@ -191,6 +191,12 @@
     $("check-filter").replaceChildren(...shows.map(([k, text]) => button(text, checkFilter.show === k, () => {
       checkFilter.show = k; renderCheckIssues();
     })));
+    // 확인된 그림: every open one's pictures kept as right at once
+    const toKeep = (run?.issues || []).filter((i) => i.group === "same" && !i.ignored);
+    $("btn-check-base-all").hidden = !run?.finished || !toKeep.length || checkFilter.group !== "same";
+    $("btn-check-base-all").onclick = async () => {
+      if (confirm(`v2 옷 ${toKeep.length}벌의 지금 그림을 모두 기준으로 저장합니다. 전에 저장한 기준은 바뀝니다.`)) saveBase(run, null);
+    };
     if (!run) { $("check-sum").innerHTML = ""; $("check-issues").innerHTML = ""; $("check-parts").innerHTML = ""; $("check-outfits").innerHTML = ""; return; }
     const open = run.issues.filter((i) => !i.ignored);
     $("check-sum").replaceChildren(
@@ -237,14 +243,16 @@
         `<span>${esc(ALL_KINDS[it.kind] || it.kind)}</span>${it.also?.length ? `<span>같은 문제 ${it.also.length + 1}곳</span>` : ""}</div>` +
         `<div><b>${esc(name)}</b></div><div>${esc(it.message)}</div><div class="where">${esc(where)}</div>${also}` +
         `<div class="acts">${it.selection ? `<button type="button" class="open">열기</button>` : ""}` +
-        `<button type="button" class="dismiss">${it.ignored ? "다시 보이기" : "문제 아님 (숨기기)"}</button></div></div>` +
+        (it.group !== "same" ? `<button type="button" class="dismiss">${it.ignored ? "다시 보이기" : "문제 아님 (숨기기)"}</button>` :
+          it.approved ? `<span class="note" style="margin:0">기준으로 저장함</span>` : run.finished ? `<button type="button" class="keep-base">기준으로 저장</button>` : "") + `</div></div>` +
         (it.image ? `<a class="shot" href="check-runs/${esc(run.id)}/${esc(it.image)}" target="_blank" title="크게 보기">` +
           `<img src="check-runs/${esc(run.id)}/${esc(it.image)}" alt="" loading="lazy"></a>` : "") + `</div>`;
     }).join("") : `<p class="note">${checkFilter.slots.size || checkFilter.items.size ? "고른 부위·의상에 문제가 없습니다" : checkFilter.show === "ignored" ? "숨긴 문제가 없습니다" : "문제가 없습니다"}</p>`;
     $("check-issues").querySelectorAll(".check-issue").forEach((card) => {
       const it = run.issues.find((i) => i.id === card.dataset.id);
       card.querySelector(".open")?.addEventListener("click", () => openIssue(it));
-      card.querySelector(".dismiss").onclick = async () => {
+      card.querySelector(".keep-base")?.addEventListener("click", () => saveBase(run, it.id));
+      if (card.querySelector(".dismiss")) card.querySelector(".dismiss").onclick = async () => {
         // hidden with why (optional): kept in the checklist, shown when the same case comes back
         const note = it.ignored ? "" : prompt("문제가 아닌 이유 (비워 둬도 됩니다)", it.hiddenBefore?.note || "");
         if (note === null) return;  // (cancelled)
@@ -257,6 +265,14 @@
         } catch (e) { toast("저장하지 못했습니다: " + e.message); }
       };
     });
+  }
+  async function saveBase(run, id) {  // (id null: every open one)
+    try {
+      const { saved } = await fetchJson("api/check-base", { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                            body: JSON.stringify({ run: run.id, ...(id ? { id } : {}) }) });
+      toast(`${saved}벌의 그림을 기준으로 저장했습니다`);
+      await renderCheckTab();
+    } catch (e) { toast("저장하지 못했습니다: " + e.message); }
   }
   async function openIssue(it) {  // the combination into the editor, its motion (or the script acted) stopped there
     setSelection({ ...defaultSelection(), ...it.selection });
