@@ -3,14 +3,14 @@
 <path d="M82.744 226.723L82.786 226.443L95.536 226.443L95.542 235.103C95.533 235.418 95.472 235.719 95.368 236L78.809 236C78.806 235.991 78.804 235.981 78.801 235.972C78.188 233.8 78.647 231.926 81.018 229.012Z" fill="#734991"/>
 <path d="M78.797 234.34H95.14Q95.64 234.34 95.64 234.84V237.361Q95.64 237.861 95.14 237.861H78.797Q78.297 237.861 78.297 237.361V234.84Q78.297 234.34 78.797 234.34Z" fill="#F8F8F8"/>
 <path d="M78.297 234.88H95.64Q95.64 234.88 95.64 234.88V235.34Q95.64 235.34 95.64 235.34H78.297Q78.297 235.34 78.297 235.34V234.88Q78.297 234.88 78.297 234.88Z" fill="#000000"/>
-<path d="M82.5 228.2L85.3 231" stroke="#FFFFFF" stroke-width="0.95" stroke-linecap="round" fill="none"/>
-<path d="M81.2 229.8L86.5 229.3" stroke="#FFFFFF" stroke-width="0.95" stroke-linecap="round" fill="none"/>
+<path d="M86 227.9L90.8 231.3" stroke="#FFFFFF" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<path d="M90.8 227.9L86 231.3" stroke="#FFFFFF" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 </g>
 <g id="shoes_R" transform="matrix(-1 0 0 1 199.892 0)">
 <path d="M82.744 226.723L82.786 226.443L95.536 226.443L95.542 235.103C95.533 235.418 95.472 235.719 95.368 236L78.809 236C78.806 235.991 78.804 235.981 78.801 235.972C78.188 233.8 78.647 231.926 81.018 229.012Z" fill="#734991"/>
 <path d="M78.797 234.34H95.14Q95.64 234.34 95.64 234.84V237.361Q95.64 237.861 95.14 237.861H78.797Q78.297 237.861 78.297 237.361V234.84Q78.297 234.34 78.797 234.34Z" fill="#F8F8F8"/>
 <path d="M78.297 234.88H95.64Q95.64 234.88 95.64 234.88V235.34Q95.64 235.34 95.64 235.34H78.297Q78.297 235.34 78.297 235.34V234.88Q78.297 234.88 78.297 234.88Z" fill="#000000"/>
-<path d="M82.5 228.2L85.3 231" stroke="#FFFFFF" stroke-width="0.95" stroke-linecap="round" fill="none"/>
-<path d="M81.2 229.8L86.5 229.3" stroke="#FFFFFF" stroke-width="0.95" stroke-linecap="round" fill="none"/>
+<path d="M86 227.9L90.8 231.3" stroke="#FFFFFF" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<path d="M90.8 227.9L86 231.3" stroke="#FFFFFF" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 </g>
 </svg>

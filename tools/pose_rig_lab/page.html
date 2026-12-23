@@ -856,6 +856,8 @@ function rigSvg(st) {
   };
   const shoe = SHOES_V2 && SHOES_V2[$("outfitShoes") && $("outfitShoes").value];
   const bootOver = (sd) => !!(shoe && shoe.boot && legs && (legs.bottom.hem[sd] ?? -1000) + HEM_LOW <= shoe.boot);
+  const bootUnder = (sd, hem) => { const cid = `v2-boot-${sd}-${++clipCount}`;  // (under trousers: only what is below their hem)
+    return at("calf" + sd, `<defs><clipPath id="${cid}"><path d="M-1000 ${f3(hem)}H1000V1000H-1000Z"/></clipPath></defs><g clip-path="url(#${cid})">${shoe[sd]}</g>`); };
   const part = (id) => { const b = BONE_OF[id];
     if (legs && SAMPLE_PANTS.includes(id)) {
       let out = "";
@@ -870,20 +872,20 @@ function rigSvg(st) {
         if (!lifted) { done.add("skinCalf" + sd); out += legLayer(legs.skin, "calf" + sd, false, hem); }
       }
       if (b === "calf" + sd && !done.has("skinCalf" + sd)) { done.add("skinCalf" + sd); out += legLayer(legs.skin, b, false, hem); }
+      // (a boot between the skin leg and the trousers: drawn at the shoe's own turn, the bare ankle lay over it, bottom019 동작02)
+      const boot = shoe && shoe.boot && b === "calf" + sd;
+      if (boot && !bootOver(sd)) out += bootUnder(sd, hem + HEM_LOW);
       if (b !== "pelvis") out += legLayer(legs.bottom, b, true);
-      if (b === "calf" + sd && bootOver(sd)) out += at(b, shoe[sd]);
+      if (boot && bootOver(sd)) out += at(b, shoe[sd]);
       if (id === lastPants && legs.bottom.skirt) done.add("skirt");
       if (id === lastPants) out += legs.bottom.pelvisRaw ? `<g data-v2="pelvis">${v2Pelvis(W, legs.bottom)}</g>` : legLayer(legs.bottom.skirt ? { ...legs.bottom, pelvis: skirtOver(W, legs.bottom, legs.skin) } : legs.bottom, "pelvis", true);
       return out;
     }
     if (shoe && SHOE_SIDE[id]) {
-      // (over a bare leg a boot is drawn with its calf, below; under trousers only what is below their hem)
-      const sd = SHOE_SIDE[id], hem = legs ? (legs.bottom.hem[sd] ?? -1000) + HEM_LOW : TROUSERS_HEM;
-      if (done.has("shoe" + sd) || bootOver(sd)) return "";
+      const sd = SHOE_SIDE[id];
+      if (done.has("shoe" + sd) || (shoe.boot && legs)) return "";  // (a boot is drawn with its calf, above)
       done.add("shoe" + sd);
-      if (!shoe.boot) return at(b, shoe[sd]);
-      const cid = `v2-boot-${sd}-${++clipCount}`;
-      return at(b, `<defs><clipPath id="${cid}"><path d="M-1000 ${f3(hem)}H1000V1000H-1000Z"/></clipPath></defs><g clip-path="url(#${cid})">${shoe[sd]}</g>`);
+      return shoe.boot ? bootUnder(sd, TROUSERS_HEM) : at(b, shoe[sd]);
     }
     if (v2 && SAMPLE_SHIRT.includes(id)) {
       // the skin upper arm first, under the sleeve (and for a top without one: sleeveless)
