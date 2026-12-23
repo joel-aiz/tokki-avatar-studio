@@ -165,7 +165,7 @@
     const frame = $("rigtest-frame");
     if (!frame.contentWindow || !frame.getAttribute("src")) return;
     const sel = effectiveSelection(selection), worn = (k) => (sel[k] && sel[k] !== slots[k]?.defaultItemId ? sel[k] : null);
-    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), setup: worn("setup") }, location.origin);
+    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), shoes: worn("shoes"), setup: worn("setup") }, location.origin);
   }
   window.addEventListener("message", (e) => {
     if (e.origin === location.origin && e.source === $("rigtest-frame").contentWindow && e.data?.type === "rig-test:ready") rigTestSend();

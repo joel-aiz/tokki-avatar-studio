@@ -231,6 +231,7 @@
     </div>
     <span class="rig-target-label">상의</span><select id="outfitV2" aria-label="상의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
     <span class="rig-target-label">하의</span><select id="outfitV2Bottom" aria-label="하의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
+    <span class="rig-target-label">신발</span><select id="outfitShoes" aria-label="신발" title="정면으로 다시 그린 신발입니다. 이 화면에서만 갈아신깁니다. 「편집 조합」을 누르면 편집에서 신은 신발로 돌아갑니다"></select>
     <span class="rig-target-label">자세</span>
     <button type="button" class="primary" id="btnRigPlay" title="쉬는 자세에서 지금 자세로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
     <button type="button" id="btnRigReset" title="기본 자세로 되돌립니다">초기화</button>
@@ -852,6 +853,8 @@ function rigSvg(st) {
     return `<defs><clipPath id="${id}"><path d="M${[...L, ...R].map((q) => q.map(f3).join(" ")).join("L")}Z"/></clipPath></defs><g clip-path="url(#${id})">` +
       `${legLayer({ ...legs.bottom, pelvis: skirtOver(W, legs.bottom, legs.skin) }, "pelvis", false)}</g>`;
   };
+  const shoe = SHOES_V2 && SHOES_V2[$("outfitShoes") && $("outfitShoes").value];
+  const bootOver = (sd) => !!(shoe && shoe.boot && legs && (legs.bottom.hem[sd] ?? -1000) + HEM_LOW <= shoe.boot);
   const part = (id) => { const b = BONE_OF[id];
     if (legs && SAMPLE_PANTS.includes(id)) {
       let out = "";
@@ -867,9 +870,19 @@ function rigSvg(st) {
       }
       if (b === "calf" + sd && !done.has("skinCalf" + sd)) { done.add("skinCalf" + sd); out += legLayer(legs.skin, b, false, hem); }
       if (b !== "pelvis") out += legLayer(legs.bottom, b, true);
+      if (b === "calf" + sd && bootOver(sd)) out += at(b, shoe[sd]);
       if (id === lastPants && legs.bottom.skirt) done.add("skirt");
       if (id === lastPants) out += legs.bottom.pelvisRaw ? `<g data-v2="pelvis">${v2Pelvis(W, legs.bottom)}</g>` : legLayer(legs.bottom.skirt ? { ...legs.bottom, pelvis: skirtOver(W, legs.bottom, legs.skin) } : legs.bottom, "pelvis", true);
       return out;
+    }
+    if (shoe && SHOE_SIDE[id]) {
+      // (over a bare leg a boot is drawn with its calf, below; under trousers only what is below their hem)
+      const sd = SHOE_SIDE[id], hem = legs ? (legs.bottom.hem[sd] ?? -1000) + HEM_LOW : TROUSERS_HEM;
+      if (done.has("shoe" + sd) || bootOver(sd)) return "";
+      done.add("shoe" + sd);
+      if (!shoe.boot) return at(b, shoe[sd]);
+      const cid = `v2-boot-${sd}-${++clipCount}`;
+      return at(b, `<defs><clipPath id="${cid}"><path d="M-1000 ${f3(hem)}H1000V1000H-1000Z"/></clipPath></defs><g clip-path="url(#${cid})">${shoe[sd]}</g>`);
     }
     if (v2 && SAMPLE_SHIRT.includes(id)) {
       // the skin upper arm first, under the sleeve (and for a top without one: sleeveless)
@@ -2551,6 +2564,10 @@ const V2_PLACED = Object.fromEntries((PARTS_V2 || []).filter((it) => !it.kind).m
 const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "base/body"); return it ? v2Placed(it) : null; })();
 // a bottom (or the body's skin legs) as parts v2 (parts_v2_legs.py): written in the rest's coordinates, each piece
 // laid on its bone as it is at the rest, and each knee's two edges in the thigh's and the calf's space (elbowFillet)
+// the shoes drawn anew from the front (shoes_v2/, build.py), worn in place of the sample's (「신발」 at the top)
+const SHOES_V2 = /*SHOES_V2*/null;
+const SHOE_SIDE = { Intersect_5: "L", "Rectangle 43457_2": "L", Intersect_4: "R", "Rectangle 43457": "R" };  // the sample's shoes and soles
+const TROUSERS_HEM = 227, HEM_LOW = 4.5;  // px: the sample's trousers' hem on a boot; a v2 bottom's hem as drawn ends this far under its `hem`
 const SAMPLE_PANTS = ["Union_4", "Union_3", "Union_5", "Union_7", "Union_6"];
 const lowestY = (d) => { let lo = -Infinity; const v = d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || [];
   for (let i = 1; i < v.length; i += 2) lo = Math.max(lo, +v[i]); return lo; };
@@ -2858,6 +2875,8 @@ function outfitV2() {
 }
 if ($("outfitV2")) {
   $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => `<option value="${it.id}">${it.id.replace("top/", "")}</option>`).join("");
+  $("outfitShoes").innerHTML = `<option value="">샘플 신발</option>` + Object.keys(SHOES_V2 || {}).map((id) => `<option value="${id}">${id.replace("shoes/", "")}</option>`).join("");
+  $("outfitShoes").addEventListener("input", () => { if (!playing) draw(); });
   $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id.replace("bottom/", "")}</option>`).join("");
   $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipOf($("outfitV2Bottom").value); });
   $("outfitV2Bottom").addEventListener("input", drawSkirtRules);
@@ -3592,8 +3611,9 @@ function wearAvatar() {
   const on = sampleOn, notes = [];
   $("avatarTarget").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.target === "sample") === on)));
   if (!on && !editAvatar) { $("avatarNote").hidden = true; return; }
-  let top = "", bottom = "";
+  let top = "", bottom = "", shoes = "";
   if (!on) {
+    if (editAvatar.shoes && (SHOES_V2 || {})["shoes/" + editAvatar.shoes]) shoes = "shoes/" + editAvatar.shoes;
     if (editAvatar.setup) notes.push(`세트 ${editAvatar.setup}는 아직 v2가 없어 샘플 의상으로 봅니다.`);
     else {
       const t = editAvatar.top && "top/" + editAvatar.top, b = editAvatar.bottom && "bottom/" + editAvatar.bottom;
@@ -3601,7 +3621,7 @@ function wearAvatar() {
       if (b && LEGS_PLACED[b]) bottom = b; else if (b) notes.push(`하의 ${editAvatar.bottom}는 아직 v2가 없어 샘플 바지로 봅니다.`);
     }
   }
-  $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("hipMode").value = hipOf(bottom);
+  $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("hipMode").value = hipOf(bottom);
   $("avatarNote").textContent = notes.join(" "); $("avatarNote").hidden = !notes.length;
   v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
@@ -3646,7 +3666,7 @@ window.addEventListener("message", (e) => {
   const own = e.origin === location.origin || (location.protocol === "file:" && e.origin === "null");
   if (e.source !== parent || !own || e.data?.type !== "rig-test:avatar") return;
   const id = (v) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : null);  // (item ids only: they name keys here)
-  const now = { top: id(e.data.top), bottom: id(e.data.bottom), setup: id(e.data.setup) };
+  const now = { top: id(e.data.top), bottom: id(e.data.bottom), shoes: id(e.data.shoes), setup: id(e.data.setup) };
   if (JSON.stringify(now) === JSON.stringify(editAvatar)) return;  // (편집's outfit is the same: what is picked here stays)
   editAvatar = now;
   wearAvatar();

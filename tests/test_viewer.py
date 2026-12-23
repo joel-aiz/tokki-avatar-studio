@@ -316,7 +316,7 @@ def every_tab_opens(server):
     sizes = rig["sizes"]
     assert sizes["v1"] == sizes["v2"] and sizes["v1Zoom"][1] == sizes["v2Zoom"][1] == 480, sizes
     assert sizes["player"] == {"play": True, "scrub": True, "bar": True}, sizes
-    assert sizes["told"] == ["bottom", "setup", "top"], sizes
+    assert sizes["told"] == ["bottom", "setup", "shoes", "top"], sizes
     assert sizes["round"]["v1"] == sizes["round"]["v2"] == ["16px", "hidden", "1px"], sizes
     assert rig["v2"]["note"] == "" and rig["frame"] == "rig_test/index.html", rig  # (the rig tab makes no motion)
     assert rig["motionV2"]["plus"] is True and "파츠 v2" in rig["motionV2"]["note"] and "v1" in rig["motionV2"]["note"], rig

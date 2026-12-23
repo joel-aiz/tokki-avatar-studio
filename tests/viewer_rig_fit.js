@@ -75,6 +75,14 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       wear('top012', 'out');
       r.skirt.out = ['베이직', '대기'].map(drawn); r.skirt.tieOut = tieLow(); r.skirt.side = topWarp().side.L;
       set('topSkirt', ''); }
+    // 신발: every one drawn on both feet; a boot over a bare leg, under long trousers cut at their hem; none: the sample's
+    { const kept = val('outfitV2Bottom'), own = () => document.getElementById('rig').innerHTML; state = clone(POSES['대기']); r.shoes = { n: Object.keys(SHOES_V2).length };
+      set('outfitV2Bottom', 'bottom/bottom017'); const sample = own();
+      set('outfitShoes', 'shoes/shoes003'); const bare = own(), red = '#D60000';
+      r.shoes.over = !bare.includes('v2-boot') && bare.lastIndexOf(red) > bare.lastIndexOf('v2-hem-');  // (after the skin legs)
+      r.shoes.gone = !bare.includes('#4D2206');
+      set('outfitV2Bottom', 'bottom/bottom002'); r.shoes.under = (own().match(/clipPath id="v2-boot/g) || []).length;
+      set('outfitV2Bottom', 'bottom/bottom017'); set('outfitShoes', ''); r.shoes.back = own() === sample; set('outfitV2Bottom', kept); }
     // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces leave the width as it is
     { const id = 'bottom/bottom001', kept = hipModes, over = partOverrides; hipModes = {};
       const legs = () => LEGS_PLACED[id + hipSfx(id)] === bottomV2().bottom;
