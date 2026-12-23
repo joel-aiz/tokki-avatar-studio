@@ -797,7 +797,13 @@ function rigSvg(st) {
     } else if (L[b] && hem !== undefined) {
       const id = `v2-hem-${b}-${++clipCount}`;
       half += at(b, `<defs><clipPath id="${id}"><path transform="matrix(${L["rest:" + b].map(f6).join(" ")})" d="M-1000 ${f3(hem)}H1000V1000H-1000Z"/></clipPath></defs><g clip-path="url(#${id})">${L[b]}</g>`);
-    } else if (L["raw:" + b]) half += v2Thigh(W, L, b, sd);
+    } else if (L["raw:" + b]) {
+      const cap = half, pat = L["pat:thigh" + sd];
+      half += v2Thigh(W, L, b, sd);
+      // (the cap's stripes again over the calf's top edge: its soft pixels lay across them as a hairline, bottom024)
+      if (cap && pat && !/opacity="0?\./.test(pat)) half += cap.replace(/(<\/clipPath><\/defs>)[\s\S]*/, "$1").replace(/v2-cap-/g, "v2-cap2-") +
+        `<g clip-path="url(#v2-cap2-${cap.match(/id="v2-cap-([^"]*)"/)[1]})">${pat}</g></g>`;
+    }
     else if (L[b]) half += at(b, L[b]);
     if (L["seam:" + b]) {
       const o = sd === "L" ? "R" : "L", id = `v2-seam-${b}-${++clipCount}`;
@@ -1703,6 +1709,20 @@ function v2Torso(st, W, markup) {
 const BRIEF_MID = 6;  // px each way of the middle where a thigh is not held to the pelvis's round bottom (the slot's)
 const BRIEF_BAND = 10;  // px under the pelvis's round bottom over which a thigh's point goes over from the pelvis's move to its own
 const PELVIS_BAND = 16, THIGH_BAND = 12, PELVIS_MID = 10, PELVIS_STEP = 0.1, KNEE_CAP = 0.7, KNEE_BAND = 14;  // px; the outline cut this fine (its round corners: no facets)
+// stripes down both sides of the hips (bottom033) with the legs apart: the cloth opened in the middle bare, so each
+// side's run on into it (the other side's laid by this side's rows), meeting along the middle as at a seam
+function goreOf(L, lay, move) {
+  if (stripesDown(L) < 3) return "";  // (few and far apart, a scrap of one showed there: bottom024)
+  const cx = RIG.pivots.torso[0], yc = L.crotch, long = (s) => (r) => { const [x0, y0, x1, y1] = spanOf(r);
+    return y1 - y0 > 11.5 && (x0 + x1 < 2 * cx) === (s === "L"); };
+  const past = (q, a, b) => lay(q[1] > yc - 0.6 ? [q[0], q[1] + 4] : q, a, b);  // (on past the round bottom)
+  const own = { L: laid(L, L.pelvisPatRaw, past, "R", long("L")), R: laid(L, L.pelvisPatRaw, past, "L", long("R")) };
+  const ys = []; for (let y = yc - 14; y <= yc + 6; y += 0.5) ys.push(y);
+  const mid = ys.map((y) => move([cx, y])), id = `v2-gore-${++stripeClips}`, at = (q) => q.map(f3).join(" ");
+  return ["L", "R"].map((s) => { const far = s === "L" ? -200 : 200;
+    return `<defs><clipPath id="${id}${s}"><path d="M${[...mid, [mid[mid.length - 1][0] + far, mid[mid.length - 1][1]], [mid[0][0] + far, mid[0][1]]].map(at).join("L")}Z"/></clipPath></defs>` +
+      `<g clip-path="url(#${id}${s})">${own[s === "L" ? "R" : "L"]}</g>`; }).join("");
+}
 function v2Pelvis(W, L) {
   const move = pelvisMove(W, L);
   const moved = (raw, top, f) => cutRings(raw, top, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
@@ -1711,10 +1731,20 @@ function v2Pelvis(W, L) {
   const base = moved(L.pelvisBaseRaw, move.all ? -1e9 : L.crotch - PELVIS_BAND, (q) => move(q)), lay = stripeMove(W, L, move);
   // (a half of a line down the middle laid by its own leg (data-side): with the legs apart its points went each by the
   // leg on their side, and it spread across the crotch between them, bottom028)
-  return patterned(base, cutRings(L.pelvisPatRaw, -1e9, PELVIS_STEP).map(({ attrs, rings }) => {
-    const sd = (attrs.match(/ data-side="([LR])"/) || [])[1];
-    return `<path${attrs} d="${rings.map((r) => "M" + r.map((q) => lay(q, sd).map(f3).join(" ")).join("L") + "Z").join("")}"/>`;
-  }).join(""));
+  const pat = laid(L, L.pelvisPatRaw, lay) + goreOf(L, lay, move);
+  // the thighs' patterns on under the pelvis's: laid apart from the bases, they showed the pelvis's bare base between
+  // the two along its round bottom. See-through ones (025, 026) only past the pelvis's own, not twice
+  const clear = /opacity="0?\./.test(L.pelvisPatRaw + (L["pat:thighL"] || "") + (L["pat:thighR"] || "")), id = `v2-past-${++stripeClips}`;
+  const under = ["L", "R"].map((s) => laid(L, L["pat:thigh" + s] || "", lay, s, (r) => !clear || !acrossBand(L, r))).join("");
+  const bands = clear && ["L", "R"].map((s) => laid(L, L["pat:thigh" + s] || "", lay, s, (r) => acrossBand(L, r))).join("");
+  const pastOf = (id, band) => `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${cutRings(L.pelvisBaseRaw, -1e9, PELVIS_STEP).flatMap(({ rings }) =>
+    rings.map((r) => "M" + r.map((q) => lay(q, undefined, band).map(f3).join(" ")).join("L") + "Z")).join("")}"/></clipPath></defs>`;
+  const thighs = clear ? "" : ["L", "R"].map((s) => L["rawbase:thigh" + s] ? moved(L["rawbase:thigh" + s], -1e9, (q) => move(q, s)) : "").join("");
+  if (clear) return base + patterned("", `${pastOf(id)}<g clip-path="url(#${id})">${under}</g>${pastOf(id + "b", true)}<g clip-path="url(#${id}b)">${bands}</g>${pat}`, base);
+  // (over the pelvis's edge by PAST_EDGE px: its soft pixels showed as a hairline across the stripes; no further, a hand
+  // may lie on the thigh)
+  const wide = [[0, 0], [0, 1], [-1, 0], [1, 0]].map(([x, y]) => base.replace(/<path /g, `<path transform="translate(${x * PAST_EDGE} ${y * PAST_EDGE})" `)).join("");
+  return base + patterned("", patterned("", under, wide) + pat, base + thighs);
 }
 // a bottom's pattern laid across it as worn (stripeMove), shown only on its base: each point as far across the leg as
 // at rest, between the leg's outline and its inside as they move. Its stripes stay as wide and as far apart as the leg
@@ -1727,29 +1757,41 @@ function patterned(base, pattern, clip = base) {
   return base + `<defs><clipPath id="${id}">${clip.replace(/ (fill|fill-opacity|opacity)="[^"]*"/g, "")}</clipPath></defs><g clip-path="url(#${id})">${pattern}</g>`;
 }
 // over STRIPE_IN px above the crotch a leg's inside goes over from the pelvis's middle (one cloth across) to the
-// thigh's inside, both as worn: the pattern there eases from lying across the hips to lying across the leg
-const STRIPE_IN = 8;
+// thigh's inside, both as worn: the pattern there eases from lying across the hips to lying across the leg.
+// (STRIPE_IN_DOWN with stripes down it: over 8 they kinked by the crotch, 동작01. Not for all: a buckle stretched, bottom008)
+const STRIPE_IN = 8, STRIPE_IN_DOWN = 12, PAST_EDGE = 0.4;
 function stripeMove(W, L, move) {
-  const cx = RIG.pivots.torso[0], yc = L.crotch;
+  const cx = RIG.pivots.torso[0], yc = L.crotch, over = stripesDown(L) > 1 ? STRIPE_IN_DOWN : STRIPE_IN;
   const ease = (v) => { const c = Math.min(1, Math.max(0, v)); return c * c * (3 - 2 * c); };
   const sides = {};
   for (const s of ["L", "R"]) {
-    const rows = (L.stripeRows || {})[s] || [];
+    const rows = (L.stripeRows || {})[s] || [], first = (rows.find((r) => r[1] !== null) || [0, cx])[1];
+    // (over where the leg's inside is known, it carried straight up: none there, the stripes stepped where it began)
     sides[s] = rows.map(([y, xin, xout]) => {
       const calf = L["kneeY" + s] !== undefined && y > L["kneeY" + s];
-      const t = xin === null ? 0 : ease((y - (yc - STRIPE_IN)) / STRIPE_IN), xi = xin === null ? cx : xin;
+      const t = ease((y - (yc - over)) / over), xi = xin === null ? first : xin;
       const a = move([cx, y]), b = move([xi, y], s, calf);
       return { y, rin: cx + (xi - cx) * t, rout: xout, inn: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
-               out: move([xout, y], s, calf) };
+               out: move([xout, y], s, calf), mid: a };
     });
   }
   const at = (r, x) => {
     const u = (x - r.rin) / ((r.rout - r.rin) || 1e-6);
     return [r.inn[0] + (r.out[0] - r.inn[0]) * u, r.inn[1] + (r.out[1] - r.inn[1]) * u];
   };
-  return (q, sd) => {
+  // a band across the hips (acrossBand) bent as one curve through the middle: laid by each side's rows, it met in a corner
+  const across = (i, q) => {
+    const s = q[0] < cx ? "L" : "R", l = sides.L[Math.min(i, sides.L.length - 1)], r = sides.R[Math.min(i, sides.R.length - 1)], e = sides[s][Math.min(i, sides[s].length - 1)];
+    const u = (q[0] - cx) / Math.abs(e.rout - cx), v = u * u;
+    return [0, 1].map((k) => { const m = (r.out[k] - l.out[k]) / 2; return e.mid[k] + m * u + (e.out[k] - e.mid[k] - m * Math.sign(u)) * v; });
+  };
+  return (q, sd, band) => {
     const s = sd || (q[0] < cx ? "L" : "R"), rows = sides[s];
     if (!rows.length) return move(q, sd);
+    if (band) {
+      const f = Math.max(0, (q[1] - rows[0].y) / (rows[1].y - rows[0].y)), i = Math.floor(f), a = across(i, q), b = across(i + 1, q);
+      return [0, 1].map((k) => a[k] + (b[k] - a[k]) * (f - i) + k * Math.min(0, q[1] - rows[0].y));  // (past the first row: on over it)
+    }
     const y0 = rows[0].y, step = rows.length > 1 ? rows[1].y - rows[0].y : 1;
     const f = Math.min(rows.length - 1, Math.max(0, (q[1] - y0) / step)), i = Math.min(rows.length - 2, Math.floor(f));
     if (i < 0) return at(rows[0], q[0]);
@@ -1770,6 +1812,29 @@ function liftOfAt(W, L, sd) {
   if (!L || !L["rest:" + c]) return 0;
   const now = apply(inv(mul(W[t], L["rest:" + t])), apply(W[c], RIG.pivots[c]));
   return apply(inv(L["rest:" + c]), RIG.pivots[c])[1] - now[1];
+}
+// a pattern's rings laid (stripeMove); one of a band across both sides over the crotch (bottom018, 025, 026) as that band
+const spanOf = (r) => { const x = r.map((q) => q[0]), y = r.map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+function acrossBand(L, r) {
+  const cx = RIG.pivots.torso[0];
+  L.bands ||= cutRings(L.pelvisPatRaw || "", -1e9, 1).flatMap(({ rings }) => rings.map(spanOf))
+    .filter(([x0, y0, x1, y1]) => x0 < cx - 8 && x1 > cx + 8 && x1 - x0 > 3 * (y1 - y0) && y1 < L.crotch);
+  const [x0, y0, x1, y1] = spanOf(r);
+  return x1 - x0 > 1.5 * (y1 - y0) && L.bands.some((b) => y0 > b[1] - 0.5 && y1 < b[3] + 0.5);
+}
+// how many stripes run down each side of the hips, from the waist to the crotch (the fewer of the two)
+function stripesDown(L) {
+  if (L.down !== undefined) return L.down;
+  const all = cutRings(L.pelvisPatRaw || "", -1e9, 1).flatMap(({ rings }) => rings.map(spanOf)).filter((b) => b[3] - b[1] > 9 && b[3] - b[1] > 1.5 * (b[2] - b[0]) && b[1] < L.crotch - 11.5);
+  const left = all.filter((b) => b[0] + b[2] < 2 * RIG.pivots.torso[0]).length;
+  return L.down = Math.min(left, all.length - left);
+}
+function laid(L, raw, lay, sd, keep = () => true) {
+  return cutRings(raw, -1e9, PELVIS_STEP).map(({ attrs, rings }) => {
+    const side = sd || (attrs.match(/ data-side="([LR])"/) || [])[1], own = rings.filter(keep);
+    return own.length ? `<path${attrs} d="${own.map((r) => { const band = acrossBand(L, r);
+      return "M" + r.map((q) => lay(q, side, band).map(f3).join(" ")).join("L") + "Z"; }).join("")}"/>` : "";
+  }).join("");
 }
 function pelvisMove(W, L) {
   const liftOf = liftOfAt;
@@ -1823,15 +1888,16 @@ function pelvisMove(W, L) {
     if (q[1] >= j.K[1] + d) return apply(C[s], q);
     // the leg's middle line bent round an arc from d over the knee to d under it, each slice across it kept square to
     // it and as wide (r: the arc's radius, signed as the turn)
-    const t = (q[1] - y0) / (2 * d), th = j.turn, u = q[0] - j.K[0], e = ease(t);
-    let x, y;
-    if (Math.abs(th) < 1e-4) { x = j.K[0] + u; y = q[1]; }
-    else {
-      const r = d / Math.tan(th / 2), a = th * t;
-      x = j.K[0] + r * (Math.cos(a) - 1) + u * Math.cos(a);
-      y = y0 + r * Math.sin(a) + u * Math.sin(a);
-    }
-    return apply(T[s], [x + j.slide[0] * e, y + j.slide[1] * e]);
+    const th = j.turn, r = d / Math.tan(th / 2), u = q[0] - j.K[0];
+    if (Math.abs(th) < 1e-4) return apply(T[s], [q[0] + j.slide[0] * ease((q[1] - y0) / (2 * d)), q[1] + j.slide[1] * ease((q[1] - y0) / (2 * d))]);
+    const arc = (u, t) => { const a = th * t, e = ease(t);
+      return [j.K[0] + r * (Math.cos(a) - 1) + u * Math.cos(a) + j.slide[0] * e, y0 + r * Math.sin(a) + u * Math.sin(a) + j.slide[1] * e]; };
+    const t = (q[1] - y0) / (2 * d);
+    if (L["kneeY" + s] !== undefined) return apply(T[s], arc(u, t));
+    // (shorts' cloth keeps SHORTS_KEEP of the length the arc takes off it inside and adds outside, its slices slanted by
+    // it, straight between SHORTS_HALF px each way: pressed together inside, bottom031's two stripes ran into one)
+    const [a, b] = [-SHORTS_HALF, SHORTS_HALF].map((v) => arc(v, Math.min(1, t * (1 - SHORTS_KEEP * v / r)))), m = (u / SHORTS_HALF + 1) / 2;
+    return apply(T[s], [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]);
   };
   // q: a point at rest (the rest's coordinates); sd: its leg (else by its side); calf: a calf's piece
   const move = (q0, sd, calf) => {
@@ -1863,6 +1929,7 @@ function pelvisMove(W, L) {
 // leg (it stood off the leg as a corner). One line from the waist to the knee, the cloth's and under a hem the skin's,
 // both moved alike (the cloth's alone filled, the bare thigh stood out over it). Each point goes with its row's
 // outside, less toward the leg's inside
+const SHORTS_KEEP = 0.35, SHORTS_HALF = 9;  // px: about half a leg across the knee
 const HIP_TURN = [15, 45], HIP_FILL = 0.7, HEM_OFF = 0.4, HIP_SMOOTH = 5;
 function hipFill(L, move, turnOf) {
   const cx = RIG.pivots.torso[0], ease = (v) => { const c = Math.min(1, Math.max(0, v)); return c * c * (3 - 2 * c); };
@@ -1928,16 +1995,22 @@ function v2Thigh(W, L, key, sd) {
   const move = pelvisMove(W, L), calf = key.includes("calf");
   const moved = (raw, f) => cutRings(raw, -1e9, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
     "M" + r.map((q) => f(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("");
-  if (!L.stripeRows || key.startsWith("seam:") || L["rawbase:" + key] === undefined) return moved(L["raw:" + key], (q) => move(q, sd, calf));
+  if (!L.stripeRows || key.startsWith("seam:") || L["rawbase:" + key] === undefined || (calf && liftOfAt(W, L, sd) > KNEE_LIFT)) return moved(L["raw:" + key], (q) => move(q, sd, calf));
   const lay = stripeMove(W, L, move), base = moved(L["rawbase:" + key], (q) => move(q, sd, calf));
   if (!L["pat:" + key]) return base;
   // shown on the whole side's base (its thigh, its calf and the pelvis): the pattern is one across them, so where two
   // halves meet the stripes run on under the edge's soft pixels (on the half's own base alone, a hairline across them)
-  const s = sd || key[key.length - 1], all = ["thigh" + s, "calf" + s].filter((b) => L["rawbase:" + b])
+  const s = sd || key[key.length - 1], ky = L["kneeY" + s], both = (L["pat:thigh" + s] || "") + (L["pat:calf" + s] || "");
+  // see-through (025, 026): each half shows both halves' pattern, cut at the knee, on its own base. The thigh's base
+  // comes 0.5px over the calf: its own pattern alone there left a line of bare base across the stripe
+  if (ky !== undefined && /opacity="0?\./.test(both) && liftOfAt(W, L, s) <= KNEE_LIFT)
+    return patterned(base, laid(L, L["pat:thigh" + s] || "", (q, a, b) => lay([q[0], Math.min(q[1], ky)], a, b), s) +
+      laid(L, L["pat:calf" + s] || "", (q, a) => lay([q[0], Math.max(q[1], ky)], a), s));
+  const all = ["thigh" + s, "calf" + s].filter((b) => L["rawbase:" + b])
     .map((b) => moved(L["rawbase:" + b], (q) => move(q, s, b.startsWith("calf")))).join("") +
     (L.pelvisBaseRaw ? cutRings(L.pelvisBaseRaw, move.all ? -1e9 : L.crotch - PELVIS_BAND, PELVIS_STEP).map(({ rings }) => `<path d="${rings.map((r) =>
       "M" + r.map((q) => move(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") : "");
-  return base + patterned("", moved(L["pat:" + key], (q) => lay(q, sd)), all);
+  return base + patterned("", laid(L, L["pat:" + key], lay, s), all);
 }
 // the skin's leg below a bottom's hem (legLayer's bare): its thigh and calf moved by weights as a bottom's are
 // (v2Thigh), each paint's pieces one path; and where the hem cuts it, moved as its points are: below the rest's height

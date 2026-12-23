@@ -211,3 +211,48 @@ def test_shorts_hem_stays_on_the_leg_lifted_out(item):
     corner = xs.argmax()  # the cloth's outermost point: its hem's corner
     sy, sx = np.nonzero(skin)
     assert np.hypot(sx - xs[corner], sy - ys[corner]).min() < 10  # within 1px of the skin (it stood 4px off)
+
+
+def drawn(item, pose, box, *colours):
+    """The pose as drawn, 10 pixels a px, and where it is each of the colours (r, g, b)."""
+    img = oc.render_color(oc.poses_of(oc.DEFAULT_PAGE, item)[pose]["drawn"], box, 10).astype(int)[..., ::-1]
+    return [np.abs(img - c).max(axis=2) < 12 for c in colours]
+
+
+def runs(row):
+    return np.flatnonzero(np.diff(np.concatenate([[0], row.astype(int), [0]])) == 1)
+
+
+def test_stripes_down_the_standing_leg_do_not_step_by_the_crotch():
+    """page.html stripeMove: with the other knee lifted (동작01) they stepped 0.8px where the thigh's inside began."""
+    yellow, = drawn("bottom/bottom024", "동작01", (75, 181, 26, 16), (0xFF, 0xE7, 0x35))
+    starts = [runs(r) for r in yellow]
+    assert max(np.abs(a - b).max() for a, b in zip(starts, starts[1:]) if len(a) == len(b) and len(a)) <= 3
+
+
+def test_no_line_of_the_base_across_a_see_through_stripe_at_the_knee():
+    """page.html v2Thigh: the thigh's base lay 0.5px over the calf's pattern."""
+    import cv2
+    dark, = drawn("bottom/bottom026", "동작03", (60, 175, 90, 70), (0xAD, 0x50, 0xE8))
+    area = cv2.connectedComponentsWithStats(dark.astype(np.uint8))[2][1:, cv2.CC_STAT_AREA] / 100
+    assert not [a for a in area if 1 < a < 15]  # px2: a stripe's gap is 60 and more, the line was 9
+
+
+def test_a_band_across_the_hips_goes_on_over_the_crotch():
+    """page.html stripeMove's band: with the legs apart (동작04) the cloth under it shows all along the crotch."""
+    cream, blue = drawn("bottom/bottom018", "동작04", (90, 185, 20, 30), (0xF5, 0xF1, 0xE2), (0x6C, 0xAA, 0xF0))
+    middle = np.flatnonzero((cream | blue)[:, 100])
+    assert blue[middle[-1] - 4, 100] and cream[:, 100].any()
+
+
+def test_stripes_fill_the_cloth_opened_between_the_legs():
+    """page.html goreOf: bottom033's middle was bare with the legs apart (동작04)."""
+    white, blue = drawn("bottom/bottom033", "동작04", (94, 185, 12, 30), (255, 255, 255), (0x6C, 0xAA, 0xF0))
+    low = np.flatnonzero(blue[:, 60])[-1]
+    assert np.diff(runs(white[low - 10])).max() < 40  # 10 a px: the stripes 2.6px apart, the bare middle 7px
+
+
+def test_a_lifted_knees_pocket_line_is_not_on_the_bare_leg():
+    """page.html v2Thigh: laid apart from its base, bottom008's pocket line lay over the skin (동작01)."""
+    over, = drawn("bottom/bottom008", "동작01", (90, 160, 40, 60), tuple(round(c * 0.85) for c in (0xF3, 0x9F, 0x8D)))
+    assert over.sum() < 100  # (the skin's soft edges: 21; the line: 1303)
