@@ -141,3 +141,18 @@ def test_the_dogs_face_lies_over_long_trousers(monkeypatch):
         cc.check_item(shoes, ["bottom/bottom002", "bottom/bottom010"], poses=["대기"])
     assert len(maps["shoes/shoes014"]) == 2
     assert all(d < s - cc.SCALE for d, s in zip(maps["shoes/shoes014"], maps["shoes/shoes016"])), maps
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_shoes_folded_in_front_lie_over_the_pelvis(tmp_path, monkeypatch):
+    """양반다리 folded further (thighs 75, knees 160): the shoes whole in front of the trousers, the pelvis covered their tops."""
+    page = tmp_path / "page.html"
+    html = cc.PAGE.read_text()
+    pose = "{ thighL: 65, calfL: -135, thighR: -65, calfR: 135,"
+    assert html.count(pose) == 1
+    page.write_text(html.replace(pose, "{ thighL: 75, calfL: -160, thighR: -75, calfR: 160,"))
+    seen = []
+    monkeypatch.setenv("AVATAR_CHECK_CACHE", "off")
+    monkeypatch.setattr(cc, "check", lambda im: seen.append((cc.labels(im) == cc.SHOE).sum() / cc.SCALE ** 2) or [])
+    cc.check_item("shoes/shoes010", ["bottom/bottom001", "bottom/bottom010"], page, ["양반다리"])
+    assert len(seen) == 2 and min(seen) > 300, seen  # (the pelvis over them: 295 and 269)

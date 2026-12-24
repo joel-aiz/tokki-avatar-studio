@@ -828,7 +828,15 @@ function rigSvg(st) {
     const t = st.order.findIndex((id) => BONE_OF[id] === "torso"), late = st.order.filter((id, i) => i > t && (SAMPLE_PANTS.includes(id) || SHOE_SIDE[id]) && !(BONE_OF[id].startsWith("calf") && liftedCalf(BONE_OF[id])));
     if (late.length) st = { ...st, order: [...st.order.slice(0, t), ...late, ...st.order.slice(t).filter((id) => !late.includes(id))] };
   }
-  const lastPants = legs && [...st.order].reverse().find((id) => SAMPLE_PANTS.includes(id) && !liftedCalf(BONE_OF[id]));
+  // the calves and shoes over the thighs and the pelvis, the right one over the left (a leg folded in front of the body,
+  // 양반다리: the pelvis covered the shoes). The bare calf stays under the trousers' thigh; a skirt hangs over both
+  const frontCalf = (id) => !!(legs && !legs.bottom.skirt && (SHOE_SIDE[id] || (SAMPLE_PANTS.includes(id) && BONE_OF[id].startsWith("calf"))) && !liftedCalf("calf" + (SHOE_SIDE[id] || BONE_OF[id].slice(-1))));
+  if (legs && !legs.bottom.skirt) {
+    const calves = st.order.filter(frontCalf), side = (id) => SHOE_SIDE[id] || BONE_OF[id].slice(-1), rest = st.order.filter((id) => !calves.includes(id));
+    const k = rest.map((id) => SAMPLE_PANTS.includes(id) && !liftedCalf(BONE_OF[id])).lastIndexOf(true) + 1;
+    st = { ...st, order: [...rest.slice(0, k), ...["L", "R"].flatMap((s) => calves.filter((id) => side(id) === s)), ...rest.slice(k)] };
+  }
+  const lastPants = legs && [...st.order].reverse().find((id) => SAMPLE_PANTS.includes(id) && !liftedCalf(BONE_OF[id]) && !frontCalf(id));
   // a layer of the legs on bone b: the bottom's (mark: for the outline check), or the skin's below the bottom's hem
   // (hem: the rest's height it shows from; its knee only if the hem is over it)
   const legLayer = (L, b, mark, hem) => {
@@ -981,8 +989,11 @@ function rigSvg(st) {
       // (a boot between the skin leg and the trousers: drawn at the shoe's own turn, the bare ankle lay over it, bottom019 동작02)
       const boot = shoe && shoe.boot && b === "calf" + sd;
       const over = boot && shoe.over && (legs.bottom.noSkin || !bootOver(sd));
-      if (boot && !over && !bootOver(sd)) out += bootUnder(sd, hem + HEM_LOW);
+      // (cut at the hem: after its own trousers, a stripe folded past the hem lay over it, 024 in 양반다리; before 006's, whose hem comes down over it)
+      const under = boot && !over && !bootOver(sd) ? bootUnder(sd, hem + HEM_LOW) : "";
+      if (legs.bottom.noSkin) out += under;
       if (b !== "pelvis") out += b.startsWith("thigh") ? without([...pastKnee(), ...pastHem()], legLayer(legs.bottom, b, true)) : legLayer(legs.bottom, b, true);
+      if (!legs.bottom.noSkin) out += under;
       if (over) out += shoeOver(sd, hem + HEM_LOW);
       else if (boot && bootOver(sd)) out += underHem(at(b, shoe[sd]));
       if (id === lastPants && legs.bottom.skirt) done.add("skirt");
