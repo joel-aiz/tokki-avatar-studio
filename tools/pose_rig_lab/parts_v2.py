@@ -1548,7 +1548,7 @@ def convert(cat, head_box, slot, item):
             ring.stroke(FRONT_LINE_WIDTH * 2, pathops.LineCap.BUTT_CAP, pathops.LineJoin.ROUND_JOIN, 4)
             ring.convertConicsToQuads()
             sl = sleeve[sd]
-            if sl.get("half"):
+            if "mid" in sl:  # (a wristband or a glove alone has no elbow: setup050)
                 ring = op(ring, circle(sl["mid"], sl["half"] + FRONT_LINE_ELBOW), pathops.PathOp.DIFFERENCE)
             pieces.append({"bone": "fore" + sd, "d": ring, "fill": "#000", "fill-opacity": str(FRONT_LINE_ALPHA),
                            "frontLine": True, "_line": "front"})
