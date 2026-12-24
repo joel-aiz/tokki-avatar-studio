@@ -352,7 +352,7 @@
     label.className = "label";
     label.textContent = "모션 타입";
     if (type === "suit") {  // an outfit's own type (catalog/fixes.json armsFixed): shown, not picked here
-      nav.title = `${item} · 팔이 몸판에 붙어 그려진 동물 옷이라 팔은 움직이지 않고, 팔 동작은 몸으로 대신합니다`;
+      nav.title = `${item} · 팔을 움직이면 소매가 어긋나는 옷(동물 옷·기모노)이라 팔은 움직이지 않고, 팔 동작은 몸으로 대신합니다`;
       const chip = button(types[type] || type, true, () => {});
       chip.dataset.type = type; chip.disabled = true;
       return nav.replaceChildren(label, chip);

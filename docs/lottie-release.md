@@ -87,7 +87,7 @@
 | `tub`(통형) | 스페셜템 `spitem001` · `spitem002` | 몸이 한 덩어리로 움직이고 팔 · 다리가 없다 |
 | `animal`(동물형) | (배정된 스페셜템이 없다) | 꼬리가 따로 있는 한 덩어리 |
 | `cat`(고양이) | `spitem003` | 앞발 · 다리가 사람의 팔 · 다리처럼 움직인다 |
-| `suit`(동물 옷) | `setup036`~`setup041` | 팔은 고정, 다리는 움직인다 |
+| `suit`(동물 옷·기모노) | `setup036`~`setup041`, `setup059`~`setup062` | 팔은 고정, 다리는 움직인다 |
 | `legfix`(다리 고정) | `bottom012`(꼭짓점이 `regions.HEAVY_POINTS`보다 많은 하의) | 다리는 고정, 팔은 움직인다 |
 
 - **조합의 타입**: 입은 아이템의 타입 중 `TYPE_PRIORITY`(`tub` > `animal` > `cat` > `suit` > `legfix`)에서 먼저 나오는 것. 없으면 `human`이다. 파이프라인의 `motion_types.type_of_selection`과 같은 선택이다(스페셜템이 먼저, 그다음 동물 옷, 그다음 다리 고정). 목록이 `typePriority`로 순서를 주고, 아이템마다 `motionType`을 준다.
@@ -124,7 +124,7 @@ output/<YYYY-MM-DD_NN>/lottie-release/
  "format": 1,
  "catalogVersion": "0.52.5",
  "typePriority": ["tub", "animal", "cat", "suit", "legfix"],
- "typeLabels": {"tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "동물 옷(팔 고정)", "legfix": "꼭짓점 많은 옷(다리 고정)"},
+ "typeLabels": {"tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "팔 고정 옷(동물 옷·기모노)", "legfix": "꼭짓점 많은 옷(다리 고정)"},
  "builtAt": "2026-12-02T12:28:04+00:00",
  "motions": [
   {"name": "celebrate", "frames": 90, "fps": 30, "hash": "ce2363a26008b16f", "hairVersion": 1, "hairSettings": {}}

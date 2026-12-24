@@ -14,7 +14,8 @@ person's joints: its motions are the person's motions in a version for its motio
           special items do (DEDICATED); the legs move. A special item hides the person's arms behind it; a suit does
           not, so its version has no arm tracks to bake at all: the suit's own fragments, and the body's under it
           (catalog_rig: <motion>@suit.json), are made with this version, and the arm's copies in front and the
-          held items' fading are left out of it (ARM_SHOWN)
+          held items' fading are left out of it (ARM_SHOWN). The kimonos (setup059~062) too: their long sleeves hang
+          behind the hands
   legfix  a person wearing an outfit drawn with too many points to move with the legs (regions.HEAVY_POINTS: a knit
           skirt of 15,000, bottom012): the legs stay still, the rest as a person's. Found by counting the points
           (leg_fixed), not assigned. The body and the items going with the legs keep a second fragment of the
@@ -47,7 +48,7 @@ SETTING = "catalog/motion_types.json"  # the assignments, as a path in the repos
 # repository and, with an AVATAR_DATA_DIR, the data folder's copy once saved (the one in git read till then)
 MOTION_TYPES = Path(os.environ["AVATAR_MOTION_TYPES"]) if os.environ.get("AVATAR_MOTION_TYPES") else None
 SPITEM_SLOT = "spitem"
-TYPES = {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "동물 옷(팔 고정)",
+TYPES = {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "팔 고정 옷(동물 옷·기모노)",
          "legfix": "꼭짓점 많은 옷(다리 고정)"}
 SUIT, SUIT_SLOT = "suit", "setup"  # an outfit's own type: the setup items of suits(), and only they
 LEGFIX = "legfix"  # an outfit's own type too: the items of leg_fixed(), found by their points
@@ -56,7 +57,7 @@ FIXES = ROOT / "catalog" / "fixes.json"
 
 
 def suits():
-    """The animal suits: setup items whose arms stay put (catalog/fixes.json "armsFixed")."""
+    """The animal suits and the kimonos: setup items whose arms stay put (catalog/fixes.json "armsFixed")."""
     return set(json.loads(FIXES.read_text()).get("armsFixed", {}).get("items", [])) if FIXES.exists() else set()
 DEFAULT = "tub"
 ONLY = {"cat": "spitem003"}  # a type moving bones only that item has (auto_rig.special_limbs)

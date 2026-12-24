@@ -69,7 +69,8 @@ def test_assignments_and_selection_types(catalog, tmp_path):
 def test_the_studio_file_assigns_the_known_special_items(catalog):
     real = mt.load(Path(__file__).resolve().parent.parent / "catalog" / "motion_types.json")
     assert real == {"spitem001": "tub", "spitem002": "tub", "spitem003": "cat"}
-    assert mt.suits() == {f"setup0{n}" for n in range(36, 42)}  # the animal suits (catalog/fixes.json armsFixed)
+    # the animal suits and the kimonos (catalog/fixes.json armsFixed)
+    assert mt.suits() == {f"setup0{n}" for n in (*range(36, 42), *range(59, 63))}
     assert mt.errors(real, catalog) == []
 
 

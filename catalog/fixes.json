@@ -9,8 +9,9 @@
    "why": "visibleWhen requires covers:front_hair both present and absent, so the core hair never shows"}
  ],
  "armsFixed": {
-  "_comment": "Animal suits worn as the outfit: the sleeves are drawn into the body (a belly patch and stripes over the seam), and cut at the arm they came apart whatever the rule. Not cut at the arms (auto_rig.region_skins), and their motions are the \"suit\" versions: no arm turns (motion_types.suits).",
-  "items": ["setup036", "setup037", "setup038", "setup039", "setup040", "setup041"]
+  "_comment": "Animal suits worn as the outfit: the sleeves are drawn into the body (a belly patch and stripes over the seam), and cut at the arm they came apart whatever the rule. Not cut at the arms (auto_rig.region_skins), and their motions are the \"suit\" versions: no arm turns (motion_types.suits). setup059~062, kimonos: the long sleeve hanging behind the hand is drawn with the hand cut out of it; left at the hip it showed the hole as the arm lifted, turned with the arm it stuck out past the hand.",
+  "items": ["setup036", "setup037", "setup038", "setup039", "setup040", "setup041",
+            "setup059", "setup060", "setup061", "setup062"]
  },
  "heldWhole": {
   "_comment": "Items carried in both arms in front of the body that the measure in auto_rig.held_items takes for an outfit (they lie over the body: a box). Not cut at the arms; all of it goes while the arms or the legs move (motions.HELD_ALL) and is back at rest.",

@@ -440,7 +440,7 @@
         const own = (w) => {
           if (w.missing) return "생성 전이라 아바타에서 빠져 보입니다";
           if (w.motionType === "legfix") return "다리 고정(꼭짓점이 너무 많은 옷)";
-          if (w.motionType === "suit") return "팔 고정(동물 옷)";
+          if (w.motionType === "suit") return "팔 고정(동물 옷·기모노)";
           if (w.motionType) return `팔 고정(모션 타입 ${esc(RIG_TYPE_NAMES[w.motionType] || w.motionType)})`;
           const l = w.legLimits;
           return l ? `다리 벌리기 ${l.hipOut}° · 모으기 ${l.hipIn}° · 무릎 ${l.knee}°까지(옷 밖으로 나오지 않게)` : "—";
@@ -499,7 +499,7 @@
       limits.push(`<b>${g.map((k) => esc(rigOpts.effects[k])).join("·")}</b>은 같은 자리에 그려져 하나만 켤 수 있어요.`);
     limits.push("<b>어깨</b>는 고정이에요(팔꿈치·엉덩이·무릎만 굽힘).");
     if (rigLegsFixed()) limits.push("꼭짓점이 너무 많은 옷이라 <b>다리</b>는 움직이지 않아요.");
-    if (rigArmsFixed()) limits.push("팔이 몸판에 붙어 그려진 옷(동물 옷·스페셜 아이템)이라 <b>팔</b>은 움직이지 않아요.");
+    if (rigArmsFixed()) limits.push("팔을 움직이면 어긋나는 옷(동물 옷·기모노·스페셜 아이템)이라 <b>팔</b>은 움직이지 않아요.");
     const leg = rigEngine?.pkg.legLimits;
     if (leg) limits.push(`치마·코트 밖으로 다리가 나오지 않게 <b>다리</b>는 벌리기 ${leg.hipOut}°, 모으기 ${leg.hipIn}°, 무릎 ${leg.knee}°까지만 돼요.`);
     $("rig-limits").innerHTML = `<ul style="margin:0;padding-left:18px">${limits.map((l) => `<li>${l}</li>`).join("")}</ul>`;
