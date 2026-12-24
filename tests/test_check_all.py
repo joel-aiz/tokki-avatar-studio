@@ -241,6 +241,20 @@ def now_picture(run_id, item, pose, data=b"now"):
     (folder / check_all._picture_name(item, pose)).write_bytes(data)
 
 
+def test_a_combination_problem_at_one_place_of_a_pose_is_listed_once_whatever_is_worn(runs):
+    """The same sliver on many combinations is one problem (a rule of the page's draws them all); in another pose, of
+    another kind or on the shoes, another. Every combination in it is a case of its own when it comes back."""
+    def combo(item, bottom, pose, at, kind="top_out"):
+        return {"group": "combo", "target": f"{item} · {bottom}", "items": [item, bottom], "kind": kind, "mode": "pose", "pose": pose, "at": at, "message": "x"}
+    made = make_run("20260101-000000", [combo("top/top009", "bottom/bottom010", "베이직", [89, 180]), combo("top/top001", "bottom/bottom002", "베이직", [90, 182]),
+                                        combo("top/top009", "bottom/bottom010", "동작01", [89, 180]), combo("top/top009", "bottom/bottom010", "베이직", [89, 180], "waist_gap"),
+                                        combo("shoes/shoes003", "bottom/bottom005", "베이직", [89, 180])], groups=("combo",))
+    assert [(i["target"], len(i.get("also", []))) for i in made["issues"] if i["pose"] == "베이직" and i["kind"] == "top_out"] == [
+        ("top/top001 · bottom/bottom002", 1), ("shoes/shoes003 · bottom/bottom005", 0)]
+    assert made["groups"]["combo"]["issues"] == 4
+    assert check_all.case_of(made["issues"][0]) == "combo|top/top001 · bottom/bottom002|베이직|top_out"
+
+
 def test_pictures_are_kept_as_right_only_when_asked_an_outfit_at_a_time_or_all(runs):
     """An outfit's changed poses are one issue; 기준으로 저장 keeps all of them and closes it in that run, the others
     left; with no issue named, every open one. Nothing left to keep, or no such run: refused."""
@@ -292,7 +306,7 @@ def test_each_parts_system_has_its_own_checks():
     """v1's groups are of the items the pipeline rigs; the outline (parts v2) is of the 리깅 테스트's v2 outfits
     alone, in its poses: a v1 item is never checked there."""
     assert set(check_all.PARTS) == set(check_all.GROUPS)
-    assert [g for g, p in check_all.PARTS.items() if p == "v2"] == ["outline", "same"]
+    assert [g for g, p in check_all.PARTS.items() if p == "v2"] == ["outline", "combo", "same"]
     assert [g for g, p in check_all.PARTS.items() if p == "common"] == ["motions", "acting"]
     assert list(check_all.GROUPS) == [g for row in ("common", "v1", "v2") for g, p in check_all.PARTS.items() if p == row]
     path = list(sys.path)
@@ -354,7 +368,7 @@ def test_the_check_tab_shows_the_checks_of_each_parts_system_and_the_outlines_po
         shown = json.loads(out)
         break
     assert shown["errors"] == []
-    assert shown["rows"] == {"common": ["motions", "acting"], "v1": ["parts", "arm"], "v2": ["outline", "same"]}
+    assert shown["rows"] == {"common": ["motions", "acting"], "v1": ["parts", "arm"], "v2": ["outline", "combo", "same"]}
     # 확인된 그림: no 숨기기 on its card, 기준으로 저장 keeps the picture and closes it
     assert shown["base"] == {"dismiss": False, "all": True, "left": 0}, shown["base"]
     assert (check_all.BASE / "top-top018-대기.png").read_bytes() == b"now"

@@ -80,9 +80,10 @@
   // (tools/check_all.py as a job, POST api/check-runs): parts, the arm in front, the representative combinations'
   // motions and the sample scripts (parts v1), the v2 outfits' outlines in the 리깅 테스트 poses (parts v2); each run
   // kept, its issues new or not against the last, dismissible
-  const CHECK_GROUPS = { motions: "모션", acting: "액팅", parts: "의상 영역", arm: "몸 앞 팔", outline: "외곽선", same: "확인된 그림" };
+  const CHECK_GROUPS = { motions: "모션", acting: "액팅", parts: "의상 영역", arm: "몸 앞 팔", outline: "외곽선", combo: "조합", same: "확인된 그림" };
   const CHECK_ORDER = Object.keys(CHECK_GROUPS);  // (공통, 파츠 v1, 파츠 v2: as the rows; an older run's in this order too)
-  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선", apart: "끊김", seam: "맨살 선", inner: "안쪽 꺾임", lost: "무늬 빠짐", skin: "피부 비침", legslit: "맨다리 틈", changed: "기준과 다름", nobase: "기준 없음" };
+  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역", kink: "꺾임", step: "턱", gap: "틈", speck: "조각", facet: "각진 곡선", apart: "끊김", seam: "맨살 선", inner: "안쪽 꺾임", lost: "무늬 빠짐", skin: "피부 비침", legslit: "맨다리 틈", waist_gap: "허리 틈", shoe_gap: "신발 틈", top_out: "상의 조각", bottom_out: "하의 조각", shoe_out: "신발 조각", skin_out: "살 조각", belly_out: "배 위 하의", arm_out: "팔 비침", side_step: "옆선 턱", changed: "기준과 다름", nobase: "기준 없음" };
+  const ALSO_SHOWN = 12;  // (a combination's: hundreds)
   let checkRuns = [], checkRun = null, checkFilter = { group: null, show: "open", slots: new Set(), items: new Set() };
   async function renderCheckTab() {
     $("check-offline").hidden = SERVER;
@@ -148,7 +149,7 @@
   // the items an issue is about: parts, the arm and the outline check one item (the target); a motion or an acting, a
   // combination: every item it wears ([slot, item], the base body left out)
   const issueOne = (it) => ["parts", "arm", "outline", "same"].includes(it.group) && it.target.includes("/");
-  const issueParts = (it) => (issueOne(it) ? [it.target.split("/")] : selectedItems(it.selection || {}).filter(([s]) => s !== "base"));
+  const issueParts = (it) => (issueOne(it) ? [it.target.split("/")] : it.items ? it.items.map((i) => i.split("/")) : selectedItems(it.selection || {}).filter(([s]) => s !== "base"));
   // 부위 · 의상 (multi): an issue shows when one of its items is of a part picked (none picked: any) and is one of the
   // outfits picked (none picked: any). Each chip counts the issues it would show among those shown otherwise
   function partFilter(list, { slots = checkFilter.slots, items = checkFilter.items } = {}) {
@@ -227,13 +228,13 @@
         const src = THUMBS[`${s}/${i}`];
         return src ? `<img src="${esc(src)}" alt="" title="${esc(itemName(s, i))}" loading="lazy">` : "";
       }).join("");
-      const named = (i) => (one ? itemName(...i.target.split("/")) : i.target);
+      const named = (i) => (one ? itemName(...i.target.split("/")) : i.items ? i.items.map((x) => itemName(...x.split("/"))).join(" · ") : i.target);
       const name = named(it);
       // (the outline's: one outfit at the same place in other poses)
-      const alsoName = (a) => (it.mode === "pose" ? `${a.pose} 포즈` : named(a));
+      const alsoName = (a) => (it.mode === "pose" && !it.items ? `${a.pose} 포즈` : named(a));
       // the same problem on other targets (check_all.fold): listed under the one shown
-      const also = it.also?.length ? `<div class="where">같은 문제: ${it.also.map((a) =>
-        `<span title="${esc(a.message)}">${esc(alsoName(a))}</span>`).join(", ")}</div>` : "";
+      const also = it.also?.length ? `<div class="where">같은 문제: ${it.also.slice(0, ALSO_SHOWN).map((a) =>
+        `<span title="${esc(a.message)}">${esc(alsoName(a))}</span>`).join(", ")}${it.also.length > ALSO_SHOWN ? ` 외 ${it.also.length - ALSO_SHOWN}곳` : ""}</div>` : "";
       return `<div class="check-issue${it.ignored || it.hiddenBefore ? " ignored" : ""}${one ? "" : " combo"}" data-id="${esc(it.id)}">` +
         `<div class="part">${thumbs || `<div class="none">미리보기 없음</div>`}</div>` +
         `<div class="what"><div class="tags">` +

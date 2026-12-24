@@ -19,13 +19,15 @@ groups (in the 점검 tab's rows: 공통, then 파츠 v1's, then 파츠 v2's)
   outline  (v2) the outfits worn as parts v2 x the 리깅 테스트 poses (tools/pose_rig_lab/outline_check.py: kinks,
            steps, gaps, specks and curves drawn as polygons in the outline, as a person tracing it with a pen finds
            them; and at rest a paint of the asset the outfit lost much of, 무늬 빠짐)
+  combo    (v2, 조합) every top and every pair of shoes worn with every bottom in those poses, where the two meet
+           (tools/pose_rig_lab/combo_check.py: the backdrop through the waist or over a shoe, slivers of a garment past the other)
   same     (v2, 확인된 그림) the same outfits and poses against the pictures of them looked at and kept (check_base/, git
            ignores it; approve): whatever changed since, in any way. One with none kept is listed too, never passed by itself
 Each group is of a parts system (PARTS): v1's are of the items as the pipeline rigs them, v2's of the outfits converted
 for the 리깅 테스트 (a v1 item is not checked in v2's poses); the common ones look at what any parts system draws (a
 frame flickering, the face) and are run on v1's combinations till v2 is in the pipeline.
 --quick: the items once fixed (arm: QUICK, parts: REGRESSIONS), the quick combinations, 3 scripts on one face, a top
-and a bottom of v2.
+and a bottom of v2, and three of its items with every bottom.
 The motions and the acting are made in a store of their own (build/check_store, AVATAR_CHECK_STORE): made once,
 then only what changed, and never the studio's.
 """
@@ -58,11 +60,12 @@ IGNORES = Path(os.environ.get("AVATAR_CHECK_IGNORES") or ROOT / "catalog" / "che
 FIXED = Path(os.environ.get("AVATAR_CHECK_FIXED") or ROOT / "catalog" / "check_fixed.json")  # written as they are fixed
 CHECKLIST = Path(os.environ.get("AVATAR_CHECKLIST") or ROOT / "docs" / "check-checklist.md")  # made from the two
 SAMPLES = ROOT / "catalog" / "acting_samples.json"
-GROUPS = {"motions": "모션", "acting": "액팅", "parts": "의상 영역", "arm": "몸 앞 팔", "outline": "외곽선", "same": "확인된 그림"}  # (run in this order)
-PARTS = {"motions": "common", "acting": "common", "parts": "v1", "arm": "v1", "outline": "v2", "same": "v2"}  # each group's row
+GROUPS = {"motions": "모션", "acting": "액팅", "parts": "의상 영역", "arm": "몸 앞 팔", "outline": "외곽선", "combo": "조합", "same": "확인된 그림"}  # (run in this order)
+PARTS = {"motions": "common", "acting": "common", "parts": "v1", "arm": "v1", "outline": "v2", "combo": "v2", "same": "v2"}  # each group's row
 OUTLINE_KINDS = {"꺾임": "kink", "턱": "step", "틈": "gap", "조각": "speck", "각진 곡선": "facet", "끊김": "apart", "맨살 선": "seam", "안쪽 꺾임": "inner", "무늬 빠짐": "lost", "피부 비침": "skin", "맨다리 틈": "legslit"}  # (outline_check's)
 ALL_KINDS = {"pop": "깜빡임", "jump": "급변", "rest": "시작·끝 자세", "arm": "몸 앞 팔", "mouth": "입 떨림",
-             "parts": "의상 영역", "changed": "기준과 다름", "nobase": "기준 없음", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)
+             "parts": "의상 영역", "waist_gap": "허리 틈", "shoe_gap": "신발 틈", "top_out": "상의 조각", "bottom_out": "하의 조각", "shoe_out": "신발 조각", "skin_out": "살 조각", "belly_out": "배 위 하의", "arm_out": "팔 비침", "side_step": "옆선 턱",
+             "changed": "기준과 다름", "nobase": "기준 없음", **{k: v for v, k in OUTLINE_KINDS.items()}}  # (as the 점검 tab names them)
 QUICK_PARTS = ["top/top005", "top/top011", "top/top013", "top/top021", "top/top025", "top/top029", "top/top034",
                "setup/setup011", "setup/setup018", "setup/setup019", "setup/setup033"]
 CHECKED_SAMPLE = "all"  # the full check's acting: 전체 감정 보기, every emotion tag in one script
@@ -76,6 +79,8 @@ OUTLINE_SAME = 2.0  # lab units (the asset's 200 x 280): an outfit's finding thi
 OUTLINE_CELL = 2.0  # lab: where an outline finding is, in cells this big (a fix may move it a little)
 OUTLINE_SHOT = 10.0  # lab each way of a finding: its picture
 QUICK_OUTLINE = ["top/top001", "bottom/bottom001"]
+QUICK_COMBO = ["top/top009", "top/top028", "shoes/shoes003"]  # a wide top, a short one, a boot: what the rules were made on
+COMBO_SAME = 5.0  # lab: a combination's finding this near another's in the same pose is the same one
 SAME_SCALE = 8  # px per lab unit the kept pictures are drawn at
 SAME_DIFF = 8  # how far (0-255, any channel) a pixel changed is (a line 15% black on dark cloth: 11)
 SAME_THIN = 2  # px: a change thinner than this (0.25 lab) is an edge's soft pixels, a shift nobody sees
@@ -113,6 +118,8 @@ def _same(a, b):
         return all(a.get(k) == b.get(k) for k in ("motion", "sample", "frame", "message"))
     if a["group"] == "same":  # one outfit's, in all its poses: looked at and kept together
         return a["target"] == b["target"]
+    if a["group"] == "combo":  # one place of a pose, whatever is worn: a rule of the page's draws them all
+        return a["pose"] == b["pose"] and a["target"][:3] == b["target"][:3] and math.dist(a["at"], b["at"]) <= COMBO_SAME
     if a["group"] == "outline":  # one outfit's, at the same place in other poses
         return a["target"] == b["target"] and math.dist(a["at"], b["at"]) <= OUTLINE_SAME
     wa, wb = a.get("where"), b.get("where")
@@ -573,6 +580,72 @@ def run_outline(run, quick, workers, progress):
     return len(todo)
 
 
+COMBO_WORDS = {"waist_gap": "상의 밑단과 하의 사이로 바탕이 보임", "shoe_gap": "신발과 바지·다리 사이로 바탕이 보임",
+               "top_out": "상의가 하의·다리 옆으로 가늘게 나옴", "bottom_out": "하의가 상의·다리 옆으로 가늘게 나옴",
+               "shoe_out": "신발이 하의·다리 옆으로 가늘게 나옴", "skin_out": "살이 하의 옆으로 가늘게 나옴",
+               "belly_out": "하의가 맨 배 위로 뾰족하게 올라옴", "arm_out": "뒤에 있는 팔이 하의 사이로 보임",
+               "side_step": "상의나 하의의 옆선이 계단처럼 꺾임"}
+
+
+def _combo_job(item, bottoms):
+    sys.path.insert(0, str(ROOT / "tools" / "pose_rig_lab"))
+    import combo_check
+    return combo_check.check_item(item, bottoms)
+
+
+def _combo_pictures(item, places):
+    """A picture round each finding: places [(bottom, pose, at)] -> [PNG, base64]."""
+    sys.path.insert(0, str(ROOT / "tools" / "pose_rig_lab"))
+    import cv2
+    import combo_check
+    import outline_check as oc
+    figs, r, out = combo_check.drawn(item, {(b, p) for b, p, _ in places}), OUTLINE_SHOT * 1.6, []
+    for bottom, pose, (x, y) in places:
+        here = f'<circle cx="{x}" cy="{y}" r="3" fill="none" stroke="#ff00c8" stroke-width="0.4"/>'
+        out.append(base64.b64encode(cv2.imencode(".png", oc.render_color(figs[bottom, pose] + here, (x - r, y - r, 2 * r, 2 * r), 8))[1].tobytes()).decode())
+    return out
+
+
+def run_combo(run, quick, workers, progress):
+    """조합: the tops and the shoes with every bottom (--items: a top or shoes with every bottom, a bottom with every
+    top and pair of shoes). A picture for each problem once, not for each combination it shows on."""
+    sys.path.insert(0, str(ROOT / "tools" / "pose_rig_lab"))
+    import combo_check
+    tops, bottoms, shoes = combo_check.items()
+    picked = run.summary.get("items")
+    if picked:
+        mine = [i for i in picked if i in bottoms]
+        todo = {i: bottoms if i in picked else mine for i in tops + shoes if i in picked or mine}
+    else:
+        todo = {i: bottoms for i in (QUICK_COMBO if quick else tops + shoes)}
+    if not todo:
+        return 0
+    progress(0, len(todo), f"조합: 상의·신발 {len(todo)}개 × 하의")
+    found = []
+    with ProcessPoolExecutor(min(workers, len(todo))) as pool:
+        jobs = {pool.submit(_combo_job, item, wear): item for item, wear in todo.items()}
+        for done, job in enumerate(as_completed(jobs), 1):
+            item = jobs[job]
+            progress(done, len(todo), f"조합 {item}")
+            try:
+                found += [{"group": "combo", "target": f"{item} · {f['bottom']}", "kind": f["kind"], "mode": "pose", "pose": f["pose"],
+                           "at": f["at"], "items": [item, f["bottom"]],
+                           "message": f"{COMBO_WORDS[f['kind']]} (길이 {f['length']}, 폭 {f['thick']})"} for f in job.result()]
+            except Exception as e:  # noqa: BLE001
+                run.summary["failed"].append({"group": "combo", "target": item, "error": str(e)[:300]})
+        found.sort(key=lambda i: i["target"])  # (fold shows the first by target: the one given the picture)
+        shown, by_item = [], {}
+        for issue in found:
+            if not any(_same(s, issue) for s in shown):
+                shown.append(issue)
+                by_item.setdefault(issue["items"][0], []).append(issue)
+        shots = {item: pool.submit(_combo_pictures, item, [(i["items"][1], i["pose"], i["at"]) for i in mine]) for item, mine in by_item.items()}
+        images = {id(i): png for item, mine in by_item.items() for i, png in zip(mine, shots[item].result())}
+    for issue in found:
+        run.add(issue, images.get(id(issue)))
+    return sum(map(len, todo.values()))
+
+
 def _picture_name(item, pose):
     return f"{item.replace('/', '-')}-{pose}.png"
 
@@ -688,7 +761,7 @@ def main():
     ap.add_argument("--groups", nargs="+", choices=list(GROUPS), default=list(GROUPS))
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--workers", type=int, default=max(1, min(6, (os.cpu_count() or 2) - 2)))
-    ap.add_argument("--items", nargs="+", help="only these v2 outfits (outline, same), e.g. bottom/bottom001")
+    ap.add_argument("--items", nargs="+", help="only these v2 outfits (outline, combo, same), e.g. bottom/bottom001")
     ap.add_argument("--progress-json", action="store_true")
     ap.add_argument("--checklist", action="store_true", help="only write docs/check-checklist.md")
     args = ap.parse_args()
@@ -713,6 +786,7 @@ def main():
                    "motions": lambda: run_motions(run, args.quick, args.workers, progress),
                    "acting": lambda: run_acting(run, args.quick, args.workers, progress),
                    "outline": lambda: run_outline(run, args.quick, args.workers, progress),
+                   "combo": lambda: run_combo(run, args.quick, args.workers, progress),
                    "same": lambda: run_same(run, args.workers, progress)}[group]()
         run.summary["groups"][group] = {"checked": checked, "seconds": round(time.time() - started),
                                         "parts": PARTS[group]}

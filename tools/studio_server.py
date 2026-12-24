@@ -95,7 +95,7 @@ API (JSON)
   POST /api/checks            {"kind": "motions", "selection": {...}, "motions"?: [...]} or
                               {"kind": "acting", "selection": {...}, "script": {...}} -> a job (as /api/jobs) whose
                               "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
-  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting", "outline", "same"], "quick": bool, "items"?: [v2 outfit]} -> a job running
+  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting", "outline", "combo", "same"], "quick": bool, "items"?: [v2 outfit]} -> a job running
                               tools/check_all.py (the 점검 tab); its "result": {"run": id, ...}
   GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups", "kept"}], newest first: the runs
                               (build/check_runs) and the ones kept (check_kept)
@@ -5876,8 +5876,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if not isinstance(groups, list) or not groups or not all(g in check_all.GROUPS for g in groups):
                     raise ValueError(f"groups: some of {', '.join(check_all.GROUPS)}")
                 items = body.get("items") or []
-                if not isinstance(items, list) or (items and (set(groups) - {"outline", "same"} or not set(items) <= set(check_all.v2_outfits()))):
-                    raise ValueError('items: v2 옷의 목록, groups는 "outline", "same"만')
+                if not isinstance(items, list) or (items and (set(groups) - {"outline", "combo", "same"} or not set(items) <= set(check_all.v2_outfits()))):
+                    raise ValueError('items: v2 옷의 목록, groups는 "outline", "combo", "same"만')
             except (ValueError, TypeError, AttributeError) as e:
                 return self.send_refusal(e)
             quick = bool(body.get("quick"))
