@@ -94,6 +94,7 @@ def test_the_page_makes_plays_and_saves_one(server):  # noqa: F811
     assert got["saved"]["first"] == "<b>인사</b>" and got["saved"]["group"] == "내가 만든 모션" and not got["saved"]["kept"], got
     assert got["saved"]["bold"] == 0 and got["saved"]["playing"].startswith("m2_"), got  # (the name shown as text)
     assert got["feet"] == [246, 258] and got["rest"] is True, got
+    assert got["worn"] == [[k, True, True, 0, True] for k in ("squat", "jump_squat", "lunge", "disco", "dance_combo", "hi_step", "knee_dance")], got
     assert got["face"] == [30, 60], got  # (a 60-frame face over 120 frames: as long as the motion)
     assert got["code"] == [True, True] and got["edit"] == {"title": "「<b>인사</b>」 고치기", "save": "덮어쓰기", "name": "<b>인사</b>"}, got
     assert got["over"] == {"cards": 1, "trash": "휴지통 1", "less": True}, got

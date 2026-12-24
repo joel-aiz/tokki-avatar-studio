@@ -3402,7 +3402,7 @@ function trackState(m, f) {
   }
   const sf = m.studioFace && STUDIO_FACE && STUDIO_FACE.motions[m.studioFace];
   if (sf) {
-    if (m.group === "made") f *= sf.frames / m.frames;  // (a made motion longer than its face: the face as long)
+    if (m.group !== "studio") f *= sf.frames / m.frames;  // (a motion not its face's own: the face as long as it is)
     s.studio = { name: m.studioFace, t: f / 30 };
     const skin = sf.tints.skin;
     s.face = { ...noFace(), turn: s.face?.turn || 0, pitch: s.face?.pitch || 0, tint: skin ? curve(skin[1], f) : 0 };
@@ -3476,6 +3476,8 @@ const bounce = (from, to, beat, px) => (f) => f <= from || f >= to ? 0 : px * Ma
 const P_ = (name) => POSES[name];
 // a state from another with the root moved (a jump: up is −)
 const lifted = (st, dy) => { const s2 = clone(st); s2.root.move = [st.root.move[0], st.root.move[1] + dy]; return s2; };
+// the studio motion whose face each wears
+const POSE_FACES = { squat: "nervous", jump_squat: "nervous", lunge: "nervous", disco: "wink", dance_combo: "smile", hi_step: "wave", knee_dance: "smile" };
 const POSE_MOTIONS = {
   squat: { label: "스쿼트", desc: "동작04의 쪼그려 앉기로 두 번 스쿼트. 천천히 내려가(20f) 잠깐 멈추고 올라옵니다. 내려갈 때 시선이 살짝 아래로, 올라와서 숨을 쉬며 깜빡.", ...(() => {
     const sq = P_("동작04"), m = poseMotion([[0, down], [22, sq], [32, sq], [52, down], [62, down], [84, sq], [94, sq], [114, down], [120, down]],
@@ -3662,7 +3664,7 @@ const MOTIONS = {
       head: T([[0, 0], [22, 0], [24, 2], [27, -1], [30, 0], [44, 0], [46, 2], [49, -1], [52, 0], [72, 0]]),
       "face.pitch": T([[0, 0], [8, 0.4], [56, 0.4], [70, 0]]), "face.gy": T([[0, 0], [8, -0.5], [56, -0.5], [70, 0]]),
       "face.blink": T([[0, 0], [20, 0], [22, 0.6], [26, 0.2], [42, 0.2], [44, 0.6], [48, 0.2], [58, 0], [72, 0]]) }; })() },
-  ...Object.fromEntries(Object.entries(POSE_MOTIONS).map(([k, m]) => [k, { group: "pose", ...m }])),
+  ...Object.fromEntries(Object.entries(POSE_MOTIONS).map(([k, m]) => [k, { group: "pose", studioFace: POSE_FACES[k], ...m }])),
   st_idle: { group: "studio", studioFace: "idle", label: "기본 대기", loop: true, frames: 90,
     desc: "스튜디오 idle(90f): 숨에 몸이 오르고 고개가 ±2.5° 기울고 59f에 깜빡. 더한 것: 고개 기울기는 ±1.2°로 줄임. 무게가 한쪽 다리로 옮겨 가며 반대 무릎이 풀리고, 팔은 몸 옆에 붙은 채 숨을 들이쉴 때 팔꿈치가 살짝 안으로 굽습니다. 흔들림은 골반 하나로만, 여러 부위가 시차를 두고 흔들리면 어지러워 보여 뺐습니다. 모든 곡선이 90프레임 주기라 반복할 때 멈추는 곳이 없습니다.",
     tracks: (() => {
@@ -3756,7 +3758,7 @@ const MOTIONS = {
 };
 // the rest of the studio's motions, converted (studio_motions.py): the body's channels per frame are keys at every
 // frame; what the conversion added is listed in the description. The five made by hand above stay as they are.
-const HAND_MADE = new Set(Object.values(MOTIONS).map((m) => m.studioFace).filter(Boolean));
+const HAND_MADE = new Set(Object.values(MOTIONS).filter((m) => m.group === "studio").map((m) => m.studioFace));
 if (STUDIO_FACE) for (const [name, sf] of Object.entries(STUDIO_FACE.motions)) {
   if (HAND_MADE.has(name) || !sf.body) continue;
   const tracks = {};

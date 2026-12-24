@@ -22,6 +22,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.saved = await page.evaluate(() => { const b = document.querySelector('#motionBtns button[data-m]');
       return { first: b.querySelector('b').textContent, bold: b.querySelectorAll('b b').length, group: document.querySelector('.motion-group').textContent,
                playing, kept: !!localStorage.getItem(DRAFT_KEY) }; });
+    // 운동·춤 wearing a studio face: as long as the motion, at rest at both ends, the face's own motion still listed
+    out.worn = await page.evaluate(() => Object.keys(POSE_MOTIONS).map((k) => { const face = POSE_FACES[k], m = MOTIONS[k], n = motionEnd(m);
+      return [k, m.studioFace === face, !!document.querySelector(`[data-m="auto_${face}"], [data-m="st_${face}"]`), Math.round(motionAt(m, 0).studio.t * 30),
+              Math.round(motionAt(m, n).studio.t * 30) === STUDIO_FACE.motions[face].frames]; }));
     // a hop: the feet off the floor by it alone, on it with the knees bent; the first frame the rest pose
     Object.assign(out, await page.evaluate(() => {
       const up = (v) => [[0, 0], [10, v], [20, v], [40, 0]];
