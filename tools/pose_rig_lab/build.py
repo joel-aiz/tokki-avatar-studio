@@ -6,7 +6,8 @@ some studio outfits to parts v2 (parts_v2.py, docs/parts-v2.md: 상의 선택), 
     .venv/bin/python tools/pose_rig_lab/build.py --page-only  # page.html changed: the studio's motions as last built
 
 The studio's motions are read from the test catalog (tests/fixtures/catalog) without the designers' own motions, so
-the page does not change with the catalog loaded on this Mac. The page embeds the base's parts, the skeleton (bones,
+the page does not change with the catalog loaded on this Mac. The outfits are read from the catalog in use (or
+AVATAR_CATALOG_DIR), which has to have them all: top035-037 are new in 0.54. The page embeds the base's parts, the skeleton (bones,
 pivots), each pose's angles/offsets/draw order, and each pose file's own SVG for comparison."""
 import json
 import os
@@ -37,7 +38,7 @@ TOP_FITS = HERE / "top_fits.json"  # each top's own 길이 · 밑단 폭 · 치�
 # the outfits worn as parts v2: every top and every bottom but bottom012 (too many points: legfix, kept as drawn). A
 # skirt is all on the pelvis, the legs under it within its 다리 허용 범위 (item_rules.json)
 V2_SKIPPED = {"bottom012"}
-V2_ITEMS = [f"top/top{i:03d}" for i in range(1, 35)] + \
+V2_ITEMS = [f"top/top{i:03d}" for i in range(1, 38)] + \
     [f"bottom/bottom{i:03d}" for i in range(1, 35) if f"bottom{i:03d}" not in V2_SKIPPED]
 
 
@@ -58,7 +59,20 @@ def studio_motions():
                "AVATAR_USER_MOTIONS_DIR": empty}
         FACE.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([sys.executable, str(HERE / "studio_motions.py"), str(FACE)], cwd=ROOT, env=env, check=True)
-        subprocess.run([sys.executable, str(HERE / "parts_v2.py"), str(PARTS_V2), *V2_ITEMS], cwd=ROOT, env=env, check=True)
+    outfits_v2()
+
+
+def outfits_v2():
+    """The outfits converted, from the catalog in use."""
+    sys.path.insert(0, str(ROOT / "pipeline"))
+    import catalog_store
+    folder = catalog_store.active()
+    slots = json.loads((folder / "catalog.json").read_text())["slots"] if folder else {}
+    there = {f"{slot}/{it['id']}" for slot, s in slots.items() for it in s["items"]}
+    missing = [k for k in V2_ITEMS if k not in there]
+    if missing:
+        sys.exit(f"지금 카탈로그에 v2로 바꿀 옷이 없습니다: {', '.join(missing[:5])}. 0.54 이상의 카탈로그를 불러온 뒤 다시 실행하세요.")
+    subprocess.run([sys.executable, str(HERE / "parts_v2.py"), str(PARTS_V2), *V2_ITEMS], cwd=ROOT, check=True)
 
 
 def main(page_only=False):

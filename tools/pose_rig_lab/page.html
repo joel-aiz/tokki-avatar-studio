@@ -2975,7 +2975,8 @@ function warpFitD(d, f) {  // (not warpD: that one, the face's, reads H and V to
 function sideReach(top, y0, sign) {
   const cx = RIG.pivots.torso[0], pts = (d) => { const v = (d.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
     return v.flatMap((x, i) => (i % 2 ? [] : [[(x - cx) * sign, v[i + 1]]])); };
-  const all = top.pieces.filter((p) => p.bone === "torso").map((p) => pts(p.d));
+  // (a piece all above the armpit is not the body: a collar's band out to the shoulders, top035)
+  const all = top.pieces.filter((p) => p.bone === "torso").map((p) => pts(p.d)).filter((p) => p.some((q) => q[1] > y0));
   const wide = (p) => Math.max(...p.map((q) => q[0])), body = all.reduce((a, b) => (wide(b) > wide(a) ? b : a));
   const side = body.filter(([x, y]) => x > wide(body) * 0.6 && y > y0 - 3).sort((a, b) => a[1] - b[1]);
   return (y) => {

@@ -487,6 +487,20 @@ def side_line(torso, mid, sign, y0, y1):
     return tuple(np.polyfit(yy[keep], xx[keep], 1))
 
 
+def side_step(torso, mid, sign, ay):
+    """The row just under a step in the torso's side below the armpit, where a sweater's crease ends (the studio's cut
+    along the sleeve down to it, the shirt's own side under it: top035-037), or None. The lowest one."""
+    out, last = None, None
+    for y in np.arange(ay + PIT_DOWN, ay + SIDE_LINE_DOWN + SIDE_LINE_LONG, 0.5):
+        xs = row_xs(torso, y)
+        xs = xs[(xs - mid) * sign > 0]
+        x = float(xs.max() if sign > 0 else xs.min()) if len(xs) else None
+        if x is not None and last is not None and (last - x) * sign > LINE_HALF:
+            out = float(y) + 1.0
+        last = x
+    return out
+
+
 def straight_side_top(side_x, ay, bottom):
     """The top row of the torso's side's straight run down to the hem (rows within EDGE_TOL of the line fitted to them,
     read up from SIDE_HEM over the bottom), or None if it is shorter than SIDE_RUN."""
@@ -1046,6 +1060,12 @@ def convert(cat, head_box, slot, item):
     filled = {sd for sd, (_, y_) in fills.items() if any(c not in ("line", "stroke") and
               all(outermost(shape, sd, r_) for r_ in np.arange(ay_ + PIT_DOWN, y_ + 0.01, 1.0))
               for shape, _, region, c in drawn if region not in (ARM_L, ARM_R))}
+    mid_x = rig.geometry["torso_x"]
+    # (a long sleeve's crease only: a short one's ends by its hem, SEAM_BLEND under the armpit at most, top022)
+    stepped = {sd: side_step(torso, mid_x, -1 if sd == "L" else 1, ay_)
+               for sd, c_ in armpit_creases(drawn, mid_x, ay_).items() if c_[1][1] > ay_ + SEAM_BLEND}
+    stepped = {sd: y_ for sd, y_ in stepped.items() if y_}
+    filled -= set(stepped)
     if filled != set(fills):
         fills = {}
         cuts, below = shoulder_cuts(rig.geometry, torso, outlines, fills, filled, keep=keep)
@@ -1058,12 +1078,12 @@ def convert(cat, head_box, slot, item):
                   for el in ET.parse(ROOT / part["svg"]).getroot().iter(f"{NS}path"))
     if had_web:
         shoulder_cuts(rig.geometry, torso, outlines, {}, set(fills), seams, keep)
-    mid_x = rig.geometry["torso_x"]
     for sd, (pit, slope, top) in seams.items():
         if sd in fills:
             continue
         sign = -1 if sd == "L" else 1
-        fit = side_line(torso, mid_x, sign, ay_ + SEAM_FIT_FROM, ay_ + SIDE_FIT)
+        step = stepped.get(sd)
+        fit = side_line(torso, mid_x, sign, *((step, step + SEAM_BLEND) if step else (ay_ + SEAM_FIT_FROM, ay_ + SIDE_FIT)))
         if fit is None:
             continue
 
@@ -1075,9 +1095,9 @@ def convert(cat, head_box, slot, item):
         cut_x = lambda y_: float(pit[0] + slope * (ay_ - y_))
         # down to where the side is on its own line again (a short sleeve's side set out under it for a few px)
         rows_ = [(y_, dev(y_, fit_x)) for y_ in np.arange(ay_ + 0.5, ay_ + SIDE_FIT / 2 + 0.01, 0.5)]
-        y_lo = ay_ + SEAM_FIT_FROM
+        y_lo = step or ay_ + SEAM_FIT_FROM
         for y_, d_ in rows_:
-            if d_ is not None and abs(d_) > EDGE_TOL:
+            if not step and d_ is not None and abs(d_) > EDGE_TOL:
                 y_lo = max(y_lo, y_ + 1.0)
         # the side from the cut on to its own line a smooth curve (on each line's slope at its ends): a straight piece
         # between them turned 2-3° at each end, a kink the outline check finds (top009, top018)
@@ -1087,20 +1107,24 @@ def convert(cat, head_box, slot, item):
         # a corner at the armpit, as before; turned along the curve, it read as a bent side there, top009)
         side_at = lambda y_: fit_x(y_) + sign * (dev(y_, fit_x) or 0.0)
         lo = np.array([side_at(y_lo), y_lo])
-        h_, m0, m1 = y_lo - ay_, float(fit[0]), (side_at(y_lo + 1.5) - side_at(y_lo - 1.5)) / 3.0
+        h_, m0, m1 = y_lo - ay_, float(fit[0]), float(fit[0]) if step else (side_at(y_lo + 1.5) - side_at(y_lo - 1.5)) / 3.0
 
         def seg_x(y_):
             t = (y_ - ay_) / h_
             return float((2 * t ** 3 - 3 * t ** 2 + 1) * pit[0] + (t ** 3 - 2 * t ** 2 + t) * h_ * m0 +
                          (-2 * t ** 3 + 3 * t ** 2) * lo[0] + (t ** 3 - t ** 2) * h_ * m1)
-        curve = [(seg_x(y_), y_) for y_ in np.linspace(ay_, y_lo, 25)]
-        if max([d_ for y_ in np.arange(ay_ + 0.5, y_lo + 0.01, 0.5) if (d_ := dev(y_, seg_x)) is not None] or [0]) > SEAM_BUMP:
+        # (the long one's points over a lab unit apart: the page puts none of its own between nearer ones, v2HemPieces, and
+        # the side stood out in a tick there)
+        curve = [(seg_x(y_), y_) for y_ in np.linspace(ay_, y_lo, 8 if step else 25)]
+        if max([d_ for y_ in np.arange(ay_ + 0.5, y_lo + 0.01, 0.5) if (d_ := dev(y_, seg_x)) is not None] or [0]) > SEAM_BUMP * (2 if step else 1):
             continue
         trim = splitting._polygon([*curve, (lo[0] + sign * FAR, y_lo), (pit[0] + sign * FAR, ay_)])
         # (not past a line drawn along the side: a line is never cut along its length, and left whole it stood out
         # past the side, a grey streak: top025's seam under the short sleeve. That side as before)
+        # (but one that is the crease by the armpit is taken off the torso and drawn by the page: armpit_creases, the
+        # sweaters' long ones, top035: left as cut along the sleeve, the side stepped at the crease's end)
         if any(c_ in ("line", "stroke") and abs(op(s_, trim, pathops.PathOp.INTERSECTION).area) > 0.2 * abs(s_.area)
-               for s_, _, _, c_ in drawn):
+               for s_, _, _, c_ in drawn) and sd not in armpit_creases(drawn, mid_x, ay_):
             continue
         below[sd] = (trim, True)
         # the notch filled up as far as the torso's paint is near the cut (a slit between the side and the shoulder's
@@ -1484,10 +1508,15 @@ def convert(cat, head_box, slot, item):
                     # Over a sleeve, a face's edge on the body past the line (a raglan's cream front, top004, top007):
                     # on the arm, a white line under the sleeve)
                     # The torso's own side widening up to the shoulder (a vest's, top014, top029): the torso's, as drawn
+                    # (a face from over the shoulder to under the armpit: a collar's band, top035, or a pattern across the
+                    # chest, top036, out to the side was taken for it)
                     sb, tb = sh.bounds, shape.bounds
-                    if sb[3] - sb[1] > FLARE_TALL and (sb[0] - tb[0] < 0.1 if sd == "L" else tb[2] - sb[2] < 0.1):
+                    face = tb[1] < float(arms[sd]["shoulder"][1]) and tb[3] > ay_
+                    if face and sb[3] - sb[1] > FLARE_TALL and (sb[0] - tb[0] < 0.1 if sd == "L" else tb[2] - sb[2] < 0.1):
                         flared = paint
                         continue
+                    if tb[3] < float(arms[sd]["shoulder"][1]) and tb[1] - torso.bounds[1] < COLLAR_DOWN:
+                        continue  # (a collar's band on to the shoulder's edge: whole, as drawn; cut, it ended upright, top035)
                     shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
                     continue
                 if not splitting._empty(sh):

@@ -59,7 +59,7 @@ def test_what_is_found_on_a_map():
 def test_the_combinations_once_fixed_stay_right():
     """The ones the page's rules were made on (docs/parts-v2.md 조합 점검), in every pose."""
     tops, bottoms, shoes = cc.items()
-    assert len(tops) == 34 and len(bottoms) == 33 and len(shoes) == 26 and cc.SAMPLE_SHOES in shoes
+    assert len(tops) == 37 and len(bottoms) == 33 and len(shoes) == 26 and cc.SAMPLE_SHOES in shoes
     wear = {"top/top009": ["010", "018", "020"], "top/top011": ["008", "029", "033"], "top/top028": ["013", "017"], "top/top016": ["020"], "top/top002": ["013", "016", "021"], "top/top034": ["001", "011", "019", "020", "027"], "top/top008": ["021"], "top/top014": ["013"],
             "top/top023": ["017"], "top/top033": ["003", "008", "013", "017"], "top/top019": ["001", "016", "028", "030"], "shoes/shoes003": ["005", "006", "011"]}
     with ThreadPoolExecutor(4) as pool:

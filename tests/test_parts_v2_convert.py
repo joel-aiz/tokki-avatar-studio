@@ -409,6 +409,24 @@ def test_the_torsos_shape_is_its_cloth_not_a_see_through_line_past_its_side():
     assert past > 20  # the line lies past the cloth's side: the side is the cloth's, not the line's
 
 
+def test_the_step_where_a_sweaters_long_crease_ends_is_found_on_its_side():
+    """The side out along the sleeve down to the crease's end, then in at once (top035-037, not in this catalog); a
+    side straight down has none."""
+    ay = 100.0
+    stepped = splitting._polygon([(20, 80), (80, 80), (84, 121), (82.5, 121.2), (83, 160), (20, 160)])
+    got = pv.side_step(stepped, 50.0, 1, ay)
+    assert got is not None and 121 < got < 124, got
+    assert pv.side_step(stepped, 50.0, -1, ay) is None
+
+
+@pytest.mark.parametrize("item", ["top/top010", "top/top016"])
+def test_a_collar_out_to_the_shoulder_keeps_its_tips(made, item):
+    """Its end past the shoulder's cut was taken off, the tip upright; whole, both reach as far from the middle."""
+    xs = np.concatenate([pv.row_xs(shape(p["d"]), y) for p in made(item)["pieces"] if p["bone"] == "torso" and p["fill"] == "#F8F8F8"
+                         for y in np.arange(142.9, 143.3, 0.1)])
+    assert xs.min() < 90.65, (xs.min(), xs.max())
+
+
 def test_a_line_drawn_along_a_sleeves_inner_edge_is_not_left_in_the_sleeve(made):
     """The armpit's line drawn in one path with the cuff's (top011: an L in the sleeve with the arm out) is left out, the
     cuff's line kept; a collar's crease on the slant is no such line (top002)."""
