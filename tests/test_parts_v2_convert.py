@@ -504,3 +504,13 @@ def test_a_body_drawn_over_its_sleeves_keeps_its_own_outline(made):
         ln = pv.row_xs(union(sides), pit[1])
         assert min(abs(ln - pit[0])) < 0.3, (sd, pit, ln)
     assert "line" not in made("top/top013")["seams"]["L"]
+
+
+def test_the_ribbed_hems_side_is_its_line(made):
+    """top016: down its ribbed hem the body ends at the drawn side line's outer edge, both sides; as the studio cut it,
+    it stood up to 0.4 past the line, a strip of cloth outside the outline."""
+    ps = [p for p in made("top/top016")["pieces"] if p["bone"] == "torso"]
+    lines, body = union([p for p in ps if p.get("outline")]), max((shape(p["d"]) for p in ps if "fill-opacity" not in p), key=lambda s: abs(s.area))
+    for y in np.arange(176.5, 181.5, 0.5):
+        a, b = pv.row_xs(body, y), pv.row_xs(lines, y)
+        assert abs(a.min() - b.min()) < 0.05 and abs(a.max() - b.max()) < 0.05, (y, a.min() - b.min(), a.max() - b.max())

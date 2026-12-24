@@ -1715,24 +1715,27 @@ def convert(cat, head_box, slot, item):
         low = op(lines, splitting._polygon([(xs[1] - inward * OUTLINE_STRIP, y1), (rig.geometry["torso_x"], y1), (rig.geometry["torso_x"], y1 + FAR),
                                             (xs[1] - inward * OUTLINE_STRIP, y1 + FAR)]), pathops.PathOp.INTERSECTION)
         lb = None if splitting._empty(low) else low.bounds
-        if body is not None and lb and lb[2] - lb[0] <= CORNER_IN:
+        alone = lb and lb[2] - lb[0] <= CORNER_IN
+        # (top016's too, down the ribbed hem's side: the studio's cut stood past the line there, 2026-12-24. Its lines stay)
+        if body is not None and lb and (alone or down_to_hem(low, body["d"], y1, lb[3], xs[1], inward)):
             at = lambda y: row_xs(low, y)  # noqa: E731
             rows = np.arange(y1 + CORNER_STEP, lb[3] - LINE_HALF, CORNER_STEP)
             # (as far past the line's outer edge as the side comes down to it: no step there)
             t = row_xs(body["d"], y1 - CORNER_STEP)
             past = float(t.min() if inward > 0 else t.max()) - (a * (y1 - CORNER_STEP) + b)
-            edge = [(float(at(y).min() if inward > 0 else at(y).max()) + past, float(y)) for y in rows]
+            edge = [(float(at(y).min() if inward > 0 else at(y).max()) + (past if alone else 0), float(y)) for y in rows]
             x_in = xs[1] + inward * CORNER_IN
             hem = max(q[1] for _, qs in op(body["d"], splitting._polygon([(x_in, y1), (x_in + inward, y1), (x_in + inward, y1 + FAR), (x_in, y1 + FAR)]),
                                            pathops.PathOp.INTERSECTION) for q in qs)
             box = splitting._polygon([(xs[1] - inward * FAR, y1), (x_in, y1), (x_in, y1 + FAR), (xs[1] - inward * FAR, y1 + FAR)])
             side_ = splitting._polygon([(xs[1] + past, y1), *edge, (edge[-1][0], hem), (x_in, hem), (x_in, y1)])
             body["d"] = op(op(body["d"], box, pathops.PathOp.DIFFERENCE), side_, pathops.PathOp.UNION)
-            for p in pieces:
-                if p["bone"] == "torso" and p.get("_line") == "line":
-                    p["d"] = op(p["d"], box, pathops.PathOp.DIFFERENCE)
-            strips.append(strip)
-            continue
+            if alone:
+                for p in pieces:
+                    if p["bone"] == "torso" and p.get("_line") == "line":
+                        p["d"] = op(p["d"], box, pathops.PathOp.DIFFERENCE)
+                strips.append(strip)
+                continue
         strips.append(op(strip, circle((xs[1] + inward * LINE_HALF, y1), LINE_HALF), pathops.PathOp.DIFFERENCE))
         # and the body's paint under the corner's line: past the rows cut round it (side_outlines), the line's outer
         # half lay on the background, a dark rim round the corner with the arms raised
@@ -1802,6 +1805,14 @@ def convert(cat, head_box, slot, item):
 
 BODY_WAIST = 177.6  # lab: the base body's skin torso drawn down to here (a hair under the lab's trousers' top)
 SHOULDER_TOP = 16.0  # canvas px below the torso's top: a line across there is a collar's, whole with the torso
+
+
+def down_to_hem(low, body, y0, y1, x, inward):
+    """Whether the lines `low` go on down the body's side from (x, y0) to its hem, within CORNER_IN of it at every row."""
+    if y1 < body.bounds[3] - 1:
+        return False
+    rows = [row_xs(low, y) for y in np.arange(y0 + CORNER_STEP, y1 - LINE_HALF, CORNER_STEP)]
+    return all(len(r) and ((r.min() if inward > 0 else r.max()) - x) * inward < CORNER_IN for r in rows)
 
 
 def body_skin(cat, head_box):
