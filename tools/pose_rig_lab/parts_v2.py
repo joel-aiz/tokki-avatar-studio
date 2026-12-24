@@ -768,7 +768,8 @@ BAND_SAMPLES = 9    # points read along each of a pattern's segments, for whethe
 BAND_NEAR = 4.0    # canvas px: its lines read this near the strip
 STRIPE_TO_EDGE = 3.0  # canvas px: a long sleeve's stripe carried on over its own paint this near its inner edge
 SWEEP_EDGE = 0.6   # canvas px: the slice of a sleeve's pattern along the strip's edge that is carried across into it
-FRONT_LINE_WIDTH = 1.4  # canvas px: a forearm come in front outlined as the studio's copies (auto_rig.ARM_FRONT_LINE_WIDTH)
+FRONT_LINE_WIDTH = 0.35  # canvas px: a forearm's outline come in front, as the page's BEHIND_LINE_WIDTH (the studio's copies' 1.4 looked thick, 2026-12-24)
+FRONT_LINE_ELBOW = 2.8   # canvas px: none this near past the elbow's round
 FRONT_LINE_ALPHA = 0.15  # black over the color, like the outfits' own lines (auto_rig.ARM_FRONT_LINE_ALPHA)
 
 
@@ -1518,7 +1519,7 @@ def convert(cat, head_box, slot, item):
             ring.convertConicsToQuads()
             sl = sleeve[sd]
             if sl.get("half"):
-                ring = op(ring, circle(sl["mid"], sl["half"] + FRONT_LINE_WIDTH * 2), pathops.PathOp.DIFFERENCE)
+                ring = op(ring, circle(sl["mid"], sl["half"] + FRONT_LINE_ELBOW), pathops.PathOp.DIFFERENCE)
             pieces.append({"bone": "fore" + sd, "d": ring, "fill": "#000", "fill-opacity": str(FRONT_LINE_ALPHA),
                            "frontLine": True, "_line": "front"})
     # a see-through paint of the torso's lying past the torso's cloth over an arm's (a line down the sleeve's inner

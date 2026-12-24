@@ -177,3 +177,14 @@ def test_an_arm_by_the_body_comes_over_it_without_a_step(top, tmp_path, monkeypa
     rows = rows[rows > (160 + 24 - cc.FROM) * cc.SCALE]  # (below the armpit, as the pose sits down)
     left = np.array([np.nonzero(body[y])[0].min() for y in rows]) / cc.SCALE
     assert len(rows) > 10 * cc.SCALE and np.abs(left[2:] - left[:-2]).max() < 1.5, (top, np.abs(left[2:] - left[:-2]).max())
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_a_forearms_line_in_front_is_thin_and_off_its_own_sleeve():
+    """팔짱: the forearm's line goes over the body, not on past the fold into its own upper arm, where it turned at its end;
+    folded far up (동작03) it shows there. As thick as the body's side line."""
+    poses = cc.drawn("top/top013", {("bottom/bottom002", "팔짱"), ("bottom/bottom002", "동작03")})
+    folded, up = poses["bottom/bottom002", "팔짱"], poses["bottom/bottom002", "동작03"]
+    assert "v2-over-foreL-" in folded and "-own" not in folded and "-own" in up
+    import parts_v2
+    assert f"BEHIND_LINE_WIDTH = {parts_v2.FRONT_LINE_WIDTH}" in cc.PAGE.read_text()

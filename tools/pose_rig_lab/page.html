@@ -1032,9 +1032,11 @@ function rigSvg(st) {
       // background it showed a dark rim the shirt does not have (동작04)
       let line = "";
       if (b.startsWith("fore") && (inFront || done.has("torso")) && v2["line:" + b]) {
-        const id = `v2-over-${b}-${++clipCount}`, under = ["torso", "upperL", "upperR", "foreL", "foreR"].filter((o) => o !== b && v2[o])
-          .map((o) => v2[o].replace(/transform="matrix\(/g, `transform="matrix(${W[o].map(f6).join(" ")}) matrix(`)).join("");
-        line = `<defs><clipPath id="${id}">${under}</clipPath></defs><g clip-path="url(#${id})">${at(b, v2["line:" + b])}</g>`;
+        const id = `v2-over-${b}-${++clipCount}`, own = "upper" + b[4], el = v2["elbow" + b[4]];
+        const over = (os, k) => `<defs><clipPath id="${id}${k}">${os.filter((o) => v2[o]).map((o) => v2[o].replace(/transform="matrix\(/g, `transform="matrix(${W[o].map(f6).join(" ")}) matrix(`)).join("")}</clipPath></defs><g clip-path="url(#${id}${k})">${at(b, v2["line:" + b])}</g>`;
+        // (over its own upper arm only folded far up it: bent less, the line went on past the fold into the sleeve and turned at its end, top013 팔짱)
+        const up = el ? clampV((foldOf(W, el, b).bend - OWN_LINE_BEND[0]) / (OWN_LINE_BEND[1] - OWN_LINE_BEND[0]), 0, 1) : 1;
+        line = over(["torso", "upperL", "upperR", "foreL", "foreR"].filter((o) => o !== b && o !== own), "") + (up ? `<g opacity="${f3(up)}">${over([own], "-own")}</g>` : "");
       }
       // marked for the outline check (tools/pose_rig_lab/outline_check.py: the outfit's pieces, apart from the body)
       const sd = b[b.length - 1], round = b === "torso" ? { fill: [], trim: [] } : elbowFillet(W, v2["elbow" + sd]);  // with both halves: the skin of the arm drawn between them
@@ -1586,6 +1588,7 @@ const SKIN_UPPER = Object.fromEntries(["L", "R"].map((sd) => {
     fill: (MARKUP[SKIN_FORE[sd]].match(/fill="(#[0-9A-Fa-f]{3,8})"/) || [])[1] || "#F39F8D" }];
 }));
 const SKIN_BARE = 0.05;  // a sleeve ending this near the elbow (of the shoulder joint to it) covers the skin upper arm: none drawn
+const OWN_LINE_BEND = [130, 150];  // degrees the elbow is bent: a forearm's line over its own upper arm from none to whole
 const ARM_HALF = 7.5;  // px: a sleeve's half width at the elbow
 const SKIN_IN = 0.4, SKIN_CUFF = 4;  // px the skin forearm is in from a sleeve's edges, down to this short of its cuff
 const SKIN_UNDER = 1;  // px the skin upper arm goes on up under the sleeve's hem
@@ -1798,7 +1801,7 @@ const SKIN_SIDE = [157, 176, 5];  // px: from here down, on a top ending under t
 const BELLY_DOWN = "M90.05 177H109.8L109.95 179.5L107 185.6H93L89.9 179.5Z";  // from the body's skin's lower end (177.6)
 const SKIN_THIN = 0.8, SKIN_UNDER_CLOTH = 1.5;
 // px, black's share: the torso's edge drawn over the arms behind it (rigSvg behindLine), thinner than the outfits' own lines
-// (0.5–0.6 wide, black 15%: top018's; 0.5 looked thick, 2026-12-23). As wide as a forearm's front outline (parts_v2.FRONT_LINE_WIDTH, 1.4) it stood
+// (0.5–0.6 wide, black 15%: top018's; 0.5 looked thick, 2026-12-23). As wide as a forearm's front outline then was (1.4) it stood
 // out thick; its cloth cut to opaque first (feFuncA discrete) drew it in steps, the edge's antialiasing lost
 const BEHIND_LINE_WIDTH = 0.35, BEHIND_LINE_ALPHA = 0.15;
 const CREASE_ON = 8;  // px a drawn armpit line is carried on, at most: to the sleeve's end
