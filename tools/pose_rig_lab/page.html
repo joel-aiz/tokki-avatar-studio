@@ -493,7 +493,8 @@ const tr = (x, y) => [1, 0, 0, 1, x, y];
 const rotAt = (deg, [px, py]) => { const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
   return mul(tr(px, py), mul([c, s, -s, c, 0, 0], tr(-px, -py))); };
 const apply = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-const f3 = (v) => +v.toFixed(3);
+// (+v.toFixed(3), four times as fast: a patterned skirt writes 60,000 of them a frame; a tie left to toFixed)
+const f3 = (v) => { const x = v * 1000, r = Math.round(x); return Math.abs(Math.abs(x - r) - 0.5) < 1e-6 ? +v.toFixed(3) : r / 1000; };
 // matrices with 6 decimals: a rotation rounded to 3 moved far points (the studio face at 0.3665 × ~280) by up to
 // 0.7 screen px from one frame to the next, so the face shook while the head tilted
 const f6 = (v) => +v.toFixed(6);
@@ -1728,7 +1729,17 @@ const hemPieces = new Map();  // markup → {pieces: [{attrs, rings}], half, hem
 // top), cut every step px; above it, each piece's end (a curve: 8 points)
 // (curves: every curve cut every step px wherever it is, and each one kept as { at, n, ctrl, p1 } by where its n points
 // start in its ring (pieces' curves, a list for each ring), for v2Torso to draw it again as the curve it is)
+// (kept: an outfit's own markup is cut the same in every frame. What it returns is read, never changed)
+const cutKept = new Map();
 function cutRings(markup, top, step = HEM_STEP, curves = false) {
+  const how = `${top}|${step}|${curves}`, of = cutKept.get(markup) || new Map(), got = of.get(how);
+  if (got) return got;
+  if (cutKept.size > 300) cutKept.clear();
+  const cut = cutRingsNow(markup, top, step, curves);
+  cutKept.set(markup, of.set(how, cut));
+  return cut;
+}
+function cutRingsNow(markup, top, step, curves) {
   const pieces = [];
   for (const [, attrs] of markup.matchAll(/<path\b([^>]*?)\/?>/g)) {
     const d = (attrs.match(/ d="([^"]*)"/) || [])[1];
@@ -2113,8 +2124,7 @@ function v2Pelvis(W, L, skin) {
     return apply(T, [x + (l[0] - x) * (1 + (hip[1] - 1) * c), l[1]]);
   }, f);
   const move = hipIn(pelvisMove(W, L));
-  const moved = (raw, top, f) => cutRings(raw, top, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
-    "M" + r.map((q) => f(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("");
+  const moved = (raw, top, f) => cutRings(raw, top, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) => ringD(r.map(f))).join("")}"/>`).join("");
   if (!L.stripeRows) return moved(L.pelvisRaw, move.all ? -1e9 : L.crotch - PELVIS_BAND, (q) => move(q));
   const base = moved(L.pelvisBaseRaw, move.all ? -1e9 : L.crotch - PELVIS_BAND, (q) => move(q)), lay = hipIn(stripeMove(W, L));
   // (a half of a line down the middle laid by its own leg (data-side): with the legs apart its points went each by the
@@ -2128,13 +2138,38 @@ function v2Pelvis(W, L, skin) {
   const under = shown.map((s) => laid(L, L["pat:thigh" + s] || "", lay, s, (r) => !clear || !acrossBand(L, r))).join("");
   const bands = clear && shown.map((s) => laid(L, L["pat:thigh" + s] || "", lay, s, (r) => acrossBand(L, r))).join("");
   const pastOf = (id, band) => `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${cutRings(L.pelvisBaseRaw, -1e9, PELVIS_STEP).flatMap(({ rings }) =>
-    rings.map((r) => "M" + r.map((q) => lay(q, undefined, band).map(f3).join(" ")).join("L") + "Z")).join("")}"/></clipPath></defs>`;
+    rings.map((r) => ringD(r.map((q) => lay(q, undefined, band))))).join("")}"/></clipPath></defs>`;
   const thighs = clear ? "" : ["L", "R"].map((s) => L["rawbase:thigh" + s] ? moved(L["rawbase:thigh" + s], -1e9, (q) => move(q, s)) : "").join("");
   if (clear) return base + patterned("", `${pastOf(id)}<g clip-path="url(#${id})">${under}</g>${pastOf(id + "b", true)}<g clip-path="url(#${id}b)">${bands}</g>${pat}`, base);
   // (over the pelvis's edge by PAST_EDGE px: its soft pixels showed as a hairline across the stripes; no further, a hand
   // may lie on the thigh)
   const wide = [[0, 0], [0, 1], [-1, 0], [1, 0]].map(([x, y]) => base.replace(/<path /g, `<path transform="translate(${x * PAST_EDGE} ${y * PAST_EDGE})" `)).join("");
   return base + patterned("", patterned("", under, wide) + pat, base + thighs);
+}
+// posed points as a path's outline, without the ones the lines between the rest pass within THIN px of (cut every 0.1 px
+// to bend, a stripe clipped by 4,000 points a leg played at 9 frames a second: bottom024)
+const THIN = 0.01;
+function ringD(points) {
+  const out = [points[0]];
+  let a = points[0], prev = null, base = 0, lo = 0, hi = 0, far = 0;
+  for (let i = 1; i < points.length; i++) {
+    const q = points[i], x = q[0] - a[0], y = q[1] - a[1], len = Math.hypot(x, y);
+    if (len <= THIN && !prev) continue;
+    const open = len > THIN ? Math.asin(THIN / len) : Math.PI;
+    if (prev) {
+      let turn = Math.atan2(y, x) - base;
+      if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+      if (turn >= lo && turn <= hi && len >= far - THIN) {  // (all since a lie by the line to q, none turning back)
+        lo = Math.max(lo, turn - open); hi = Math.min(hi, turn + open); far = Math.max(far, len); prev = q;
+        continue;
+      }
+      out.push(prev); a = prev; prev = null; i--;
+      continue;
+    }
+    base = Math.atan2(y, x); lo = -open; hi = open; far = len; prev = q;
+  }
+  if (prev) out.push(prev);
+  return "M" + out.map((q) => `${f3(q[0])} ${f3(q[1])}`).join("L") + "Z";
 }
 // a bottom's pattern laid across it as worn (stripeMove), shown only on its base: each point as far across the leg as
 // at rest, between the leg's outline and its inside as they move. Its stripes stay as wide and as far apart as the leg
@@ -2221,7 +2256,8 @@ function thighIn(W, skin, sd) {
 // how far a thigh is turned from hanging straight down from the hips (the sine)
 const hipTurn = (W, sd) => { const m = mul(inv(W.pelvis), W["thigh" + sd]); return Math.abs(m[1]) / Math.hypot(m[0], m[1]); };
 // a pattern's rings laid (stripeMove); one of a band across both sides over the crotch (bottom018, 025, 026) as that band
-const spanOf = (r) => { const x = r.map((q) => q[0]), y = r.map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+const spans = new WeakMap();  // (cutRings' rings: the same from frame to frame)
+const spanOf = (r) => { if (!spans.has(r)) { const x = r.map((q) => q[0]), y = r.map((q) => q[1]); spans.set(r, [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]); } return spans.get(r); };
 function acrossBand(L, r) {
   const cx = RIG.pivots.torso[0];
   L.bands ||= cutRings(L.pelvisPatRaw || "", -1e9, 1).flatMap(({ rings }) => rings.map(spanOf))
@@ -2246,7 +2282,7 @@ function laid(L, raw, lay, sd, keep = () => true) {
   return cutRings(raw, -1e9, PELVIS_STEP).map(({ attrs, rings }) => {
     const side = sd || (attrs.match(/ data-side="([LR])"/) || [])[1], own = rings.filter(keep);
     return own.length ? `<path${attrs} d="${own.map((r) => { const band = acrossBand(L, r);
-      return "M" + r.map((q) => lay(q, side || overMiddle(r), band).map(f3).join(" ")).join("L") + "Z"; }).join("")}"/>` : "";
+      return ringD(r.map((q) => lay(q, side || overMiddle(r), band))); }).join("")}"/>` : "";
   }).join("");
 }
 function pelvisMove(W, L, pressed) {
@@ -2522,8 +2558,7 @@ function sideRows(raws, inner) {
 // stripes broke along it (동작02)
 function v2Thigh(W, L, key, sd) {
   const move = pelvisMove(W, L), calf = key.includes("calf");
-  const moved = (raw, f) => cutRings(raw, -1e9, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) =>
-    "M" + r.map((q) => f(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("");
+  const moved = (raw, f) => cutRings(raw, -1e9, PELVIS_STEP).map(({ attrs, rings }) => `<path${attrs} d="${rings.map((r) => ringD(r.map(f))).join("")}"/>`).join("");
   if (!L.stripeRows || key.startsWith("seam:") || L["rawbase:" + key] === undefined || (calf && liftOfAt(W, L, sd) > KNEE_LIFT)) return moved(L["raw:" + key], (q) => move(q, sd, calf));
   const lay = stripeMove(W, L), base = moved(L["rawbase:" + key], (q) => move(q, sd, calf));
   if (!L["pat:" + key]) return base;
@@ -2537,8 +2572,7 @@ function v2Thigh(W, L, key, sd) {
       laid(L, L["pat:calf" + s] || "", (q, a) => lay([q[0], Math.max(q[1], ky)], a), s));
   const all = ["thigh" + s, "calf" + s].filter((b) => L["rawbase:" + b])
     .map((b) => moved(L["rawbase:" + b], (q) => move(q, s, b.startsWith("calf")))).join("") +
-    (L.pelvisBaseRaw ? cutRings(L.pelvisBaseRaw, move.all ? -1e9 : L.crotch - PELVIS_BAND, PELVIS_STEP).map(({ rings }) => `<path d="${rings.map((r) =>
-      "M" + r.map((q) => move(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") : "");
+    (L.pelvisBaseRaw ? cutRings(L.pelvisBaseRaw, move.all ? -1e9 : L.crotch - PELVIS_BAND, PELVIS_STEP).map(({ rings }) => `<path d="${rings.map((r) => ringD(r.map((q) => move(q)))).join("")}"/>`).join("") : "");
   return base + patterned("", laid(L, L["pat:" + key], lay, s), all);
 }
 // the skin's leg below a bottom's hem (legLayer's bare): its thigh and calf moved by weights as a bottom's are
@@ -2614,8 +2648,8 @@ function skirtShape(W, L, skin) {
     const t = Math.max(0, (q[1] - fit.y) / (yc - fit.y));
     return [mid + (q[0] - mid) * (1 + (k - 1) * (1 - t * t * (3 - 2 * t))), q[1]]; };
   const drawn = (at) => `<g transform="matrix(${L["rest:pelvis"].map(f6).join(" ")})">` + cutRings(L.skirtRaw, -1e9, PELVIS_STEP).map(({ attrs, rings }) =>
-    `<path${attrs} d="${rings.map((r) => "M" + r.map((q) => at(q).map(f3).join(" ")).join("L") + "Z").join("")}"/>`).join("") + "</g>";
-  const whole = () => ({ markup: fit || over ? drawn(narrow) : L.pelvis, at: narrow });
+    `<path${attrs} d="${rings.map((r) => ringD(r.map(at))).join("")}"/>`).join("") + "</g>";
+  const whole = () => ({ get markup() { return fit || over ? drawn(narrow) : L.pelvis; }, at: narrow });
   if (!skin["raw:thighL"]) return whole();
   const cx = RIG.pivots.torso[0], y0 = L.skirtTop, n = Math.floor(L.skirtHem - 2 - y0) + 1, into = inv(mul(W.pelvis, L["rest:pelvis"]));
   // each side's reach from the middle at every px of height down to over the hem's round corners
@@ -2642,13 +2676,14 @@ function skirtShape(W, L, skin) {
     const i = Math.min(Math.floor(y), n + 1), v = g.even[i] + (g.even[i + 1] - g.even[i]) * Math.min(1, y - i);
     return [q[0] + s * v * Math.min(1, s * (q[0] - cx) / (g.own[Math.min(i, n - 1)] || 1e9)), q[1]];
   };
-  return { markup: drawn(at), at };
+  return { get markup() { return drawn(at); }, at };  // (drawn when asked: most ask only where a point goes)
 }
 function v2HemClip(W, L, sd, hem) {
   const f = v2LegMove(W, L, sd), span = L["kneeSpan" + sd], y1 = f3(L["kneeY" + sd] + HEM_CLIP_DOWN);
   const x0 = f3(span[0] - HEM_CLIP_PAD), x1 = f3(span[1] + HEM_CLIP_PAD);  // (cutRings reads M L C Q Z only)
-  const ring = `<path d="M${x0} ${f3(hem)}L${x1} ${f3(hem)}L${x1} ${y1}L${x0} ${y1}Z"/>`;
-  return cutRings(ring, -1e9, PELVIS_STEP).map(({ rings }) => `<path d="${rings.map((r) => "M" + r.map((q) => f(q)).join("L") + "Z").join("")}"/>`).join("");
+  const y0 = f3(Math.max(hem, RIG.pivots.head[1]));  // (no leg above the neck: under a skirt the hem is far over the head, and its edge was 26,000 points)
+  const ring = `<path d="M${x0} ${y0}L${x1} ${y0}L${x1} ${y1}L${x0} ${y1}Z"/>`;
+  return cutRingsNow(ring, -1e9, PELVIS_STEP, false).map(({ rings }) => `<path d="${rings.map((r) => "M" + r.map((q) => f(q)).join("L") + "Z").join("")}"/>`).join("");
 }
 // each top's placing per bone (the studio's drawing -> the world at rest), kept for the conversion check (convert_poses.js)
 const V2_PLACE_OF = {};

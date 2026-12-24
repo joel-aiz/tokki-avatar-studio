@@ -18,7 +18,14 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         const all = [...d.querySelectorAll('*')], back = all.findIndex((e) => (e.getAttribute('d') || '').startsWith('M0 20C'));
         return all.map((e, i) => [e.dataset?.worn, i > back]).filter(([w]) => w);
       };
-      return { frames: [0, 30, 60].map(worn), note: avatarNote.textContent || document.getElementById('avatarNote').textContent };
+      // (a checked skirt, a striped pair of trousers: 1.2 MB and 0.75 MB a frame played at 9 to 20 frames a second)
+      sampleOn = true;
+      const size = ['bottom/bottom011', 'bottom/bottom024'].map((id) => {
+        $('outfitV2Bottom').value = id; $('hipMode').value = hipOf(id); v2Cache = null;
+        return rigSvg(motionAt(MOTIONS.lunge, 30)).length;
+      });
+      sampleOn = false;
+      return { size, frames: [0, 30, 60].map(worn), note: avatarNote.textContent || document.getElementById('avatarNote').textContent };
     });
     process.stdout.write(JSON.stringify({ out, errors }));
   } finally { await b.close(); }
