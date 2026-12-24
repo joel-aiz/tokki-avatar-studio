@@ -143,6 +143,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     { const worn = val('outfitV2Bottom');  // (over the sample's trousers: a skirt's waist narrows a tucked top)
       set('outfitV2Bottom', ''); set('outfitV2', 'top/top001'); set('topLength', 'normal'); r.short = topWarp(); set('topLength', '');
       set('outfitV2Bottom', worn); }
+    // a one-piece's skirt as wide as drawn; a long one's legs and body held near the rest, its arms hanging in by the body, a raised one as posed
+    // (no leg lifted under a long one in any motion, nor does the body jump as it sways instead)
+    { const each = (f) => Object.values(MOTIONS).flatMap((m) => { let was = null; return Array.from({ length: motionEnd(m) + 1 }, (_, i) => { const st = ruled(sizedState(motionAt(m, i))), v = f(st, was); was = st; return v; }); });
+      const lifts = (id) => { set('outfitSetup', id); return +Math.max(...each((st) => Math.max(...['calfL', 'calfR'].map((b) => -((st.offsets[b] || [0, 0])[1]))))).toFixed(1); };
+      const jump = (id) => { set('outfitSetup', id); return +Math.max(...each((st, was) => was ? Math.abs((st.angles.torso || 0) - (was.angles.torso || 0)) : 0)).toFixed(1); };
+      const at = (id, pose) => { set('outfitSetup', id); const a = ruled(clone(POSES[pose])).angles; return ['torso', 'thighL', 'upperL'].map((b) => +fromRest(b, a[b]).toFixed(1)); };
+      r.dress = { long: at('setup016', '대기'), posed: at('setup016', '동작02'), hips: ['bottom/setup016', 'bottom/setup010', 'bottom/setup002', 'bottom/bottom005'].map(hipOf), short: at('setup010', '대기'), lifts: ['setup016', 'setup010'].map(lifts), jump: jump('setup016') }; set('outfitSetup', ''); }
     // tucked in, the skirt's waist is as wide as the top at every height of the belt: where the top's side is (the clip's,
     // its edge less) the skirt is drawn, in every pose
     { const kept = val('outfitV2Bottom'), bad = [], bare = []; let n = 0;

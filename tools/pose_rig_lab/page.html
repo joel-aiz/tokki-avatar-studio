@@ -425,10 +425,31 @@ function cleanItemRules(r) {
 }
 let itemRulesSaved = cleanItemRules(ITEM_RULES), itemRules = structuredClone(itemRulesSaved), itemRulesCanSave = false;
 const isSkirt = (id) => !!id && !!(PARTS_V2 || []).find((it) => it.id === id && it.skirt);
+// a one-piece outfit's skirt (a dress, a robe, a long coat: 일체형, in two at the waist): the drawing's own line from the
+// armpit to the hem is kept, at the cost of movement (the user's, 2026-12-25). A long one's legs all but stand and its
+// body leans only a little off the skirt (a bend at the waist showed)
+const isDress = (id) => /^bottom\/setup/.test(id || "") && isSkirt(id);
+const DRESS_CURVE = 1.3, DRESS_LONG = 210, LONG_RULES = { thighL: [-1.5, 1.5], calfL: [-3, 3], thighR: [-1.5, 1.5], calfR: [-3, 3] }, LONG_LEAN = { torso: [-4, 4] };  // how round its side goes out; px, a long one's hem is under; degrees from rest
+const dressHems = new Map();
+const isLong = (id) => { if (!isDress(id)) return false;
+  if (!dressHems.has(id)) dressHems.set(id, Math.max(...PARTS_V2.find((it) => it.id === id).pieces.map((p) => lowestY(p.d))));
+  return dressHems.get(id) >= DRESS_LONG; };
+const skirtRules = (id) => isLong(id) ? LONG_RULES : SKIRT_RULES;
 // the worn bottom's own ranges (a skirt's: saved, or the default), or null
 function wornItemRules() {
   const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
-  return isSkirt(id) ? itemRules[id] || SKIRT_RULES : null;
+  return isSkirt(id) ? { ...(isLong(id) ? LONG_LEAN : {}), ...(itemRules[id] || skirtRules(id)) } : null;
+}
+// a long one's arm hanging down (upper arm by 대기's angle) hangs in by the body as drawn, the sleeve along the skirt:
+// less and less as it is raised, none from HANG[1] on
+const HANG = [62, 44], HANG_IN = 6;  // degrees down from the T pose; degrees in
+function hung(angles) {
+  const out = { ...angles };
+  for (const [b, s] of [["upperL", -1], ["upperR", 1]]) if (b in out) {
+    const w = Math.max(0, Math.min(1, (s * fromRest(b, out[b]) - HANG[1]) / (HANG[0] - HANG[1])));
+    out[b] += s * HANG_IN * w * w * (3 - 2 * w);
+  }
+  return out;
 }
 function ruled(st) {
   const own = wornItemRules();
@@ -436,13 +457,32 @@ function ruled(st) {
   const angles = { ...st.angles };
   for (const r of [rules, own]) if (r)
     for (const [b, [lo, hi]] of Object.entries(r)) if (b in angles) angles[b] = (REST_ANG[b] || 0) + Math.max(lo, Math.min(hi, fromRest(b, angles[b])));
-  return own ? underSkirt({ ...st, angles }) : { ...st, angles };
+  return own ? underSkirt({ ...st, angles: isLong($("outfitV2Bottom").value) ? hung(angles) : angles }) : { ...st, angles };
 }
 // a knee lifted under a skirt (동작01): the calf and its shoe drawn under the skirt, not over it, and the leg lifted only
 // so far that its shoe shows below the hem: at least SKIRT_LIFT[0] (a long skirt), at most [1] (more, the knee came out
 // at the waist)
 const SOLE_Y = 235, SHOE_BELOW = 9, SKIRT_LIFT = [6, 23];  // px: the standing sole's height, how much of the shoe shows
+// under a long one-piece no leg is lifted (the user's, 2026-12-25): both feet stay down and the body goes over to the
+// standing foot instead, as far as the other was lifted. A march is a sway
+const SWAY = 3, SWAY_LEAN = 4, SWAY_LIFT = 30;  // px, degrees; px of lift for all of it
+function swayed(st) {
+  const offsets = { ...st.offsets }, angles = { ...st.angles };
+  let go = 0;
+  for (const [sd, s] of [["L", 1], ["R", -1]]) {
+    const t = offsets["thigh" + sd], c = offsets["calf" + sd], up = t && c ? -(t[1] + c[1]) : 0;
+    if (!t || !c || -c[1] <= KNEE_LIFT) continue;
+    const less = KNEE_LIFT / up, w = Math.min(1, (up - KNEE_LIFT) / SWAY_LIFT);
+    for (const b of ["thigh" + sd, "calf" + sd]) offsets[b] = offsets[b].map((v) => v * less);
+    go += s * w * w * (3 - 2 * w);
+  }
+  if (!go) return { ...st, offsets };
+  for (const b of ["thighL", "thighR"]) { const o = offsets[b] || [0, 0]; offsets[b] = [o[0] - go * SWAY, o[1]]; }
+  angles.torso = (angles.torso || 0) + go * SWAY_LEAN;
+  return { ...st, offsets, angles, root: { ...st.root, move: [st.root.move[0] + go * SWAY, st.root.move[1]] } };
+}
 function underSkirt(st) {
+  if (isLong($("outfitV2Bottom").value)) return swayed(st);
   const offsets = { ...st.offsets };
   let order = st.order;
   for (const sd of ["L", "R"]) {
@@ -475,7 +515,7 @@ function drawSkirtRules() {
   if (!box) return;
   box.hidden = !isSkirt(id);
   if (box.hidden) return;
-  const r = { ...SKIRT_RULES, ...(itemRules[id] || {}) }, deg = (v) => `${v}°`;
+  const base = skirtRules(id), r = { ...base, ...(itemRules[id] || {}) }, deg = (v) => `${v}°`;
   const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null), changed = !same(itemRules[id], itemRulesSaved[id]);
   const row = (b) => { const v = r[b] || [-90, 90];
     return `<tr><th>${LABEL[b]}</th>
@@ -484,7 +524,7 @@ function drawSkirtRules() {
     <td><output>${r[b] ? `${deg(v[0])} ~ ${deg(v[1])}` : "제한 없음"}</output></td></tr>`; };
   box.innerHTML = `<h4 style="margin:12px 0 4px">다리 허용 범위 (이 치마)</h4>
     <p class="note" style="margin:0 0 6px">치마는 골반에 붙어 움직이지 않고, 다리는 이 범위까지만 돕니다. 각도는 기본 자세에서 돌린 양(허벅지 L은 + , 허벅지 R은 − 가 벌림)입니다.
-      ${itemRulesSaved[id] ? "이 치마에 저장된 값입니다." : `저장된 값이 없어 모든 치마의 기본값(허벅지 ±${SKIRT_RULES.thighL[1]}°, 종아리 ±${SKIRT_RULES.calfL[1]}°)입니다.`}
+      ${itemRulesSaved[id] ? "이 치마에 저장된 값입니다." : `저장된 값이 없어 ${base === LONG_RULES ? "긴 일체형" : "모든 치마"}의 기본값(허벅지 ±${base.thighL[1]}°, 종아리 ±${base.calfL[1]}°)입니다.`}
       ${itemRulesCanSave ? "" : "스튜디오 서버에서 열어야 저장합니다."}</p>
     <table class="rules">${ITEM_RULE_BONES.map(row).join("")}</table>
     <div class="rules-acts">
@@ -494,7 +534,7 @@ function drawSkirtRules() {
       <span class="note" id="skirtSaved" style="margin:0"></span></div>`;
   box.querySelectorAll("input[data-skirt]").forEach((el) => el.oninput = () => {
     const b = el.dataset.skirt, end = Number(el.dataset.end), v = Number(el.value);
-    const one = { ...SKIRT_RULES, ...(itemRules[id] || {}) }, cur = one[b] || [-90, 90];
+    const one = { ...skirtRules(id), ...(itemRules[id] || {}) }, cur = one[b] || [-90, 90];
     one[b] = end ? [Math.min(cur[0], v), v] : [v, Math.max(cur[1], v)];
     itemRules[id] = one;
     if (!playing) draw();
@@ -2099,10 +2139,15 @@ function v2Torso(st, W, markup) {
   // (tucked in, all of it from the skirt's waist down: the hem's move at the hem, a belt stood off the body's sides, 동작05; from HEM_FROM as over trousers, top022's side kinked)
   const held = into ? Math.max(Y0 + 1, Math.min(hem, skirtRows(into).sides.L[0][0])) : hem;
   v2Torso.bend = { Y0, hem: held, torso: W.torso, pelvis: W.pelvis };  // (the last drawn: the outline check reads it back, 안쪽 꺾임)
+  const curved = into && isLong($("outfitV2Bottom").value);
   const drawn = ([x, y]) => {
     if (y <= Y0 || hem <= top + 1) return apply(W.torso, [x, y]);
     if (y >= held) return apply(W.pelvis, [x, y]);
     const u = (y - Y0) / (held - Y0), a = apply(W.torso, [x, y]);
+    if (curved) {  // (a long one-piece: one curve from the armpits into the skirt, along both at its ends, its pattern on it)
+      const p0 = apply(W.torso, [x, Y0]), p1 = apply(W.pelvis, [x, held]), n = held - Y0, uu = u * u, u3 = uu * u;
+      return [0, 1].map((k) => (2 * u3 - 3 * uu + 1) * p0[k] + (u3 - 2 * uu + u) * n * W.torso[2 + k] + (3 * uu - 2 * u3) * p1[k] + (u3 - uu) * n * W.pelvis[2 + k]);
+    }
     const h0 = apply(W.torso, [x, held]), h1 = apply(W.pelvis, [x, held]);
     return [a[0] + u * (h1[0] - h0[0]), a[1] + u * (h1[1] - h0[1])];
   };
@@ -2734,6 +2779,11 @@ function skirtShape(W, L, skin) {
     if (!out.some((v) => v > 0)) continue;
     const slope = out[n - 1] - out[n - 2], row = (i) => (i < 0 ? 0 : i < n ? out[i] : Math.max(0, out[n - 1] + slope * (i - n + 1)));
     const even = Array.from({ length: n + 3 }, (_, i) => { let v = 0; for (let k = -SKIRT_SMOOTH; k <= SKIRT_SMOOTH; k++) v += row(i + k); return v / (2 * SKIRT_SMOOTH + 1); });
+    // (a dress's side out in one curve from the waist to the hem, clear of the leg all the way: out by the leg's own line, it bent where that began)
+    if (isDress($("outfitV2Bottom").value)) {
+      const f = (i) => i ** DRESS_CURVE, k = Math.max(...even.map((v, i) => i < 8 ? 0 : v / f(i)));
+      even.forEach((v, i) => { even[i] = Math.max(v, k * f(i)); });
+    }
     grow[sd] = { own, even };
   }
   if (!grow.L && !grow.R) return whole();
@@ -3096,7 +3146,8 @@ function replacePieces(id) {
 const HIP_WIDTHS = /*HIP_WIDTHS*/null;
 let hipModes = { ...(HIP_WIDTHS || {}) }, hipSaving = false;
 // none picked: half (the user's, 2026-12-22). Pieces the designer replaced are each width's own (part_overrides.json: the id with its #mode)
-const hipOf = (id) => hipModes[id] || "half";
+// (a dress as drawn: widened under the waist its side turned out there)
+const hipDefaultOf = (id) => isDress(id) ? "orig" : "half", hipOf = (id) => hipModes[id] || hipDefaultOf(id);
 const hipSfx = (id) => { const m = hipOf(id); return m === "half" || m === "orig" ? "#" + m : ""; };
 // 입은 옷's top fitted to the bottom, each top's own choice (tools/pose_rig_lab/top_fits.json, built in; the studio's
 // /api/rig-test/top-fits reads and writes it, as the hips): 밑단 폭 — the hem's sides, where they meet the bottom, as
@@ -4346,8 +4397,8 @@ function wornText() {
   $("topLength").value = f.length; $("topHemWidth").value = f.width; $("topSkirt").value = f.skirt; $("topSkirt").disabled = $("topLength").disabled = $("topHemWidth").disabled = !t;
   $("hipMode").disabled = !b;
   // (what is not the default stands out, and can be put back)
-  for (const [el, on] of [["topLength", f.length], ["topHemWidth", f.width], ["topSkirt", f.skirt], ["hipMode", b && hipOf(b) !== "half"]]) $(el).classList.toggle("adjusted", !!on);
-  $("topDefault").disabled = !t || !(f.length || f.width || f.skirt); $("hipDefault").disabled = !b || hipOf(b) === "half";
+  for (const [el, on] of [["topLength", f.length], ["topHemWidth", f.width], ["topSkirt", f.skirt], ["hipMode", b && hipOf(b) !== hipDefaultOf(b)]]) $(el).classList.toggle("adjusted", !!on);
+  $("topDefault").disabled = !t || !(f.length || f.width || f.skirt); $("hipDefault").disabled = !b || hipOf(b) === hipDefaultOf(b);
   $("fitNote").textContent = !on ? "" : !w ? "바뀌는 곳이 없습니다(이미 그 길이이거나 밑단이 하의와 만나지 않음)." :
     [w.k !== 1 ? `길이 ${w.k < 1 ? "줄임" : "늘림"} ×${w.k.toFixed(2)}` : "", w.side ? `밑단 폭 왼쪽 ×${w.side.L.toFixed(2)} · 오른쪽 ×${w.side.R.toFixed(2)}` : ""].filter(Boolean).join(" · ");
 }

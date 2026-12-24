@@ -365,6 +365,7 @@ def test_the_worn_top_fits_the_bottom():
                           "worn": [["none", "socks/socks003"], ["shoes/shoes001", "socks/socks003"], ["", ""]]}, c["socks"]
     assert c["setup"] == {"on": ["top/setup045", "bottom/setup045", "shoes/setup045", "socks/setup045"], "listed": [0, 0, 0, 0], "grid": False, "alone": "", "off": ["", "", "", ""],
                           "worn": [["setup028", "top/setup028", "bottom/setup028", "shoes/setup028", "socks/setup028", 0], ["", "", "", "", "", 1]]}, c["setup"]
+    assert c["dress"] == {"long": [0, 0, -70], "posed": [4, 1.5, -30.2], "hips": ["orig", "orig", "half", "half"], "short": [0, 0, -64], "lifts": [1.9, 14.1], "jump": 3.1}, c["dress"]
     assert c["belt"]["n"] > 2000 and not c["belt"]["bad"], c["belt"]
     (a, b), (_, calf) = c["behind"]
     assert b < calf and b - a < 60, c["behind"]
