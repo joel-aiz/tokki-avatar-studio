@@ -201,10 +201,17 @@ def combine(a, b, kind, must=True):
 
 
 def stroked(p, width, join=LineJoin.ROUND_JOIN):
-    s = pathops.Path(p)
-    s.stroke(width, LineCap.ROUND_CAP, join, 4)
-    s.convertConicsToQuads(1e-3)
-    return simple(s)
+    for turn in (0, 0.01, 0.03, 0.1):  # (skia gives up on an outline now and then: again turned a little, then turned back)
+        c, s = math.cos(turn), math.sin(turn)
+        q = p.transform(c, s, -s, c, 0, 0) if turn else pathops.Path(p)
+        q.stroke(width, LineCap.ROUND_CAP, join, 4)
+        q.convertConicsToQuads(1e-3)
+        try:
+            q = simple(q)
+        except pathops.PathOpsError:
+            continue
+        return q.transform(c, -s, s, c, 0, 0) if turn else q
+    raise pathops.PathOpsError("no outline of a line")
 
 
 def grow(p, r):
