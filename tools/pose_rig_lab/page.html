@@ -151,6 +151,22 @@
   .gaps-note { max-width: 560px; line-height: 1.55; margin-top: 8px; }
   .warn { color: #c0392b; font-weight: 600; }
   /* 모아보기 (?view=grid): the v2 outfits in the poses picked, an outfit a row, its poses on one line as wide as the row */
+  /* 모션 (?view=motions, the studio's 모션 tab with 파츠 v2): the preview, a card a motion, the picked one's bar; the frame as
+     tall as the window and scrolled in itself, so the preview and the bar stay in sight */
+  body.motions-view :is(.rig-target, .lab-nav, .lab-pane h3, #motionDesc, .fine, .size-note) { display: none; }
+  body.motions-view .lab-menu { display: block; border: 0; padding: 0; background: none; }
+  body.motions-view .lab-stage { top: 0; }
+  body.motions-view .motion-tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  body.motions-view .motion-tiles button { height: auto; padding: 6px; margin: 0; border: 1.5px solid var(--line); border-radius: 12px; background: var(--panel); }
+  body.motions-view .motion-tiles button:hover { border-color: var(--accent); }
+  body.motions-view .motion-tiles button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .motion-tiles img { display: block; width: 100%; aspect-ratio: 200 / 280; border-radius: 8px; background: var(--chip); }
+  .motion-tiles b, .motion-tiles small { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .motion-tiles b { font-size: 13px; margin-top: 4px; }
+  .motion-tiles small { font-size: 11.5px; color: var(--muted); }
+  body.motions-view .export-bar { position: sticky; bottom: 12px; display: flex; gap: 10px; align-items: center; margin: 12px 0 !important; padding: 8px 12px;
+                                  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, .08); }
+  body.motions-view .export-bar .note { flex: 1; }
   body.grid-view > .lab-main { display: none; }
   #grid { display: none; }
   body.grid-view #grid { display: block; }
@@ -263,9 +279,9 @@
         <details class="fine" open><summary>세부 조정</summary>
           <label class="size-row" id="motionSizeRow"><b>모션 크기</b><input type="range" id="motionSize" min="0.5" max="1.5" step="0.01" value="1">
             <output id="motionSizeOut">1배</output></label></details>
-        <p style="margin:10px 0 0"><button type="button" id="btnExport" disabled>Lottie 내보내기</button>
+        <p class="export-bar" style="margin:10px 0 0"><button type="button" id="btnExport" disabled>Lottie 내보내기</button>
           <span class="note" id="exportNote" role="status"></span></p>
-        <p class="note" style="margin:8px 0 0">모션 크기는 관절이 기본 자세에서 돌아가는 양과 몸이 옮겨 가는 양이고, 관절 허용 범위 안에서 잘립니다. 두 번 누르면 1배로.</p></section>
+        <p class="note size-note" style="margin:8px 0 0">모션 크기는 관절이 기본 자세에서 돌아가는 양과 몸이 옮겨 가는 양이고, 관절 허용 범위 안에서 잘립니다. 두 번 누르면 1배로.</p></section>
       <section data-pane="look" hidden></section>
       <section data-pane="rules" hidden><h3>관절 허용 범위</h3><div id="rulesPane"></div></section>
       <section data-pane="outfit" hidden><h3>의상 조정</h3>
@@ -3829,21 +3845,43 @@ function motionGroupOf(key, m) {
   if (m.group === "studio") return STUDIO_ACTIONS.includes(key.replace(/^(st|auto)_/, "")) ? "동작" : "감정";
   return "시험 샘플";
 }
+const motionsView = new URLSearchParams(location.search).get("view") === "motions";
 function drawMotionBtns() {
-  const groups = ["동작", "감정", "운동 · 춤", "시험 샘플"], entries = Object.entries(MOTIONS);
-  $("motionBtns").innerHTML = groups.map((g) => {
-    const list = entries.filter(([k, m]) => motionGroupOf(k, m) === g);
-    return list.length ? `<h4 class="motion-group">${g}</h4><div class="motion-tiles">${list.map(([k, m]) =>
-      `<button type="button" data-m="${k}" aria-pressed="${picked === k}" title="${m.label}">${m.label}</button>`).join("")}</div>` : "";
-  }).join("");
-  $("motionBtns").querySelectorAll("button").forEach((b) => b.onclick = () => {
-    if (picked !== b.dataset.m) return play(b.dataset.m);
-    stopMotion(); $("motionDesc").textContent = "";
-  });
+  if (!$("motionBtns").firstChild) {
+    const groups = ["동작", "감정", "운동 · 춤", "시험 샘플"], entries = Object.entries(MOTIONS);
+    const face = (k, m) => motionsView ? `<img alt=""><b>${m.label}</b><small>${k} · ${(motionEnd(m) / 30).toFixed(1)}초 · v2</small>` : m.label;
+    $("motionBtns").innerHTML = groups.map((g) => {
+      const list = entries.filter(([k, m]) => motionGroupOf(k, m) === g);
+      return list.length ? `<h4 class="motion-group">${g}</h4><div class="motion-tiles">${list.map(([k, m]) =>
+        `<button type="button" data-m="${k}" title="${m.label}">${face(k, m)}</button>`).join("")}</div>` : "";
+    }).join("");
+    $("motionBtns").querySelectorAll("button").forEach((b) => b.onclick = () => {
+      if (picked !== b.dataset.m) return play(b.dataset.m);
+      stopMotion(); $("motionDesc").textContent = "";
+    });
+  }
+  $("motionBtns").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(picked === b.dataset.m)));
   $("motionSizeRow").classList.toggle("off", !picked);
   exportReady();
   $("motionSize").disabled = !picked;
   $("motionSize").title = picked ? "두 번 누르면 1배로" : "모션을 고르면 조절할 수 있어요";
+}
+// the cards' pictures: each motion's middle frame on the avatar, one after another (a motion's face is asked of the studio,
+// some 0.25 s: all at once, they kept it from anything else); begun again when the avatar changes
+let thumbRun = 0;
+async function motionThumbs() {
+  const run = ++thumbRun;
+  await new Promise((r) => setTimeout(r, 0));  // (an avatar's face and its outfit told one after the other: once)
+  for (const b of $("motionBtns").querySelectorAll("button")) {
+    const m = MOTIONS[b.dataset.m], img = b.querySelector("img");
+    if (run !== thumbRun) return;
+    if (editSelection && location.protocol !== "file:") await askAvatar(m.studioFace || "idle");
+    if (run !== thumbRun) return;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 280" width="300" height="420">${rigSvg(motionAt(m, Math.floor(motionEnd(m) / 2)))}</svg>`;
+    URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    await new Promise((r) => setTimeout(r, 0));
+  }
 }
 $("motionSize").addEventListener("input", () => {
   motionSize = Number($("motionSize").value);
@@ -4064,7 +4102,7 @@ function wornText() {
   $("fitNote").textContent = !on ? "" : !w ? "바뀌는 곳이 없습니다(이미 그 길이이거나 밑단이 하의와 만나지 않음)." :
     [w.k !== 1 ? `길이 ${w.k < 1 ? "줄임" : "늘림"} ×${w.k.toFixed(2)}` : "", w.side ? `밑단 폭 왼쪽 ×${w.side.L.toFixed(2)} · 오른쪽 ×${w.side.R.toFixed(2)}` : ""].filter(Boolean).join(" · ");
 }
-let sampleOn = (() => { try { return localStorage.getItem(SAMPLE_KEY) === "1"; } catch { return false; } })();
+let sampleOn = !motionsView && (() => { try { return localStorage.getItem(SAMPLE_KEY) === "1"; } catch { return false; } })();
 $("avatarTarget").querySelectorAll("button").forEach((b) => b.onclick = () => {
   sampleOn = b.dataset.target === "sample";
   try { localStorage.setItem(SAMPLE_KEY, sampleOn ? "1" : "0"); } catch { /* (this page only) */ }
@@ -4080,12 +4118,20 @@ window.addEventListener("message", (e) => {
   if (JSON.stringify(sel) !== JSON.stringify(editSelection)) {
     editSelection = sel; avatarAsk = new Map(); avatarNote();
     if (!playing) draw();
+    if (motionsView) motionThumbs();
   }
   if (JSON.stringify(now) === JSON.stringify(editAvatar)) return;  // (편집's outfit is the same: what is picked here stays)
   editAvatar = now;
   wearAvatar();
+  if (motionsView) motionThumbs();
 });
 wearAvatar();
+if (motionsView) {
+  document.body.classList.add("motions-view");
+  document.querySelector('#labNav button[data-pane="motion"]').click();
+  play("st_idle");
+  if (parent === window) motionThumbs();  // (in the studio, once it says what 편집 has on)
+}
 if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.origin === "null" ? "*" : location.origin);
 /*PARTS_EDIT_JS*/
 

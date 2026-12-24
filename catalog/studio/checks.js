@@ -290,6 +290,7 @@
       if (a && acting) { rigPaused = true; a.goToAndStop(Math.floor(it.t * acting.lottie.fr), true); $("btn-play").textContent = "▶"; }
       return;
     }
+    if (partsSystem !== "v1") setParts("v1");  // (what is found here is a v1 motion's)
     setMode("motion");
     if (!it.motion) return;
     // the check made its motions in a store of its own: the studio's may not have this combination's yet. Its one

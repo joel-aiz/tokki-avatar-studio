@@ -15,15 +15,17 @@
   }
   // tabs of two views: 연기's 대본 ("acting") or 대화 ("chat") picked on top (.tab-view), the one used last opened again;
   // 리깅's 파츠 v1 ("rig") or 파츠 v2 ("rigtest"), as the header's parts system says (setParts)
-  const TAB_VIEWS = { acting: ["acting", "chat"], rig: ["rig", "rigtest"] };
+  // and 모션's the same (v2: "motionv2", setMode)
+  const TAB_VIEWS = { acting: ["acting", "chat"], rig: ["rig", "rigtest"], motion: ["motion", "motionv2"] };
   const tabView = { acting: "acting", rig: partsSystem === "v2" ? "rigtest" : "rig" };
-  // the tabs that make and keep motions: with 파츠 v2 they say they show v1 alone and make nothing (partsBlocked)
-  const PARTS_NOTE_MODES = ["motion", "hairitems", "accitems", "bodyitems", "acting", "chat"];
+  // the tabs that make and keep motions of v1 alone: with 파츠 v2 they say so and make nothing (partsBlocked)
+  const PARTS_NOTE_MODES = ["hairitems", "accitems", "bodyitems", "acting", "chat"];
   const tabOf = (m) => Object.keys(TAB_VIEWS).find((t) => TAB_VIEWS[t].includes(m)) || m;
   function renderPartsNote() {
     const note = $("parts-note");
-    note.hidden = partsSystem !== "v2" || !PARTS_NOTE_MODES.includes(mode);
-    note.textContent = note.hidden ? "" : `파츠 v2: 보이는 모션과 아이템은 모두 v1입니다. ${PARTS_V2_NOTE}.`;
+    note.hidden = partsSystem !== "v2" || !["motionv2", ...PARTS_NOTE_MODES].includes(mode);
+    note.textContent = note.hidden ? "" : mode === "motionv2" ? "파츠 v2: 재생과 Lottie 내보내기가 됩니다. 새로 만들기 · 고치기는 아직 안 됩니다."
+      : `파츠 v2: 보이는 모션과 아이템은 모두 v1입니다. ${PARTS_V2_NOTE}.`;
   }
   // the header's pick: kept in this browser; the 리깅 tab shows the parts' own view, the tabs that make motions open or
   // shut their makes (their bars and cards drawn again)
@@ -49,13 +51,14 @@
     renderPartsMenu();
     tabView.rig = partsSystem === "v2" ? "rigtest" : "rig";
     if (tabOf(mode) === "rig") setMode(tabView.rig);
+    else if (tabOf(mode) === "motion") setMode("motion");
     else renderPartsNote();
     if (mode === "lab") openLab();
-    if (mode === "motion") { renderMotionActions(); markNewMotionCard(); }
     if (itemsMode()) renderItemsActions();
   }
   function setMode(next) {
     if (window.AVATAR_APP && APP_LEFT_OUT_MODES.includes(next)) next = "edit";
+    if (next === "motion" && partsSystem === "v2") next = "motionv2";
     const was = mode;
     mode = next;
     if (tabOf(mode) === "acting") tabView.acting = mode;
@@ -68,6 +71,7 @@
     $("panel-edit").hidden = mode !== "edit";
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
+    $("panel-motionv2").hidden = mode !== "motionv2";
     $("panel-create").hidden = mode !== "create";
     createPlaceStage(mode === "create");  // the preview and its player in the maker's left column, or back
     $("panel-acting").hidden = mode !== "acting";
@@ -87,14 +91,14 @@
     // (헤어 · 악세사리 · 바디템's list: shown by items.js once the item picked plays)
     $("player").hidden = !["motion", "acting", "rig", "create", "itemedit"].includes(mode);
     $("motion-perf").hidden = mode !== "motion";
-    $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create", "itemedit", "rigtest"].includes(mode) || itemsMode();  // these tabs play the avatar, not the editor
+    $("toolbar").hidden = ["motion", "motionv2", "acting", "rig", "chat", "create", "itemedit", "rigtest"].includes(mode) || itemsMode();  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
     // the maker and the item editor have the preview in their left column; the items' lists show the item picked)
     showRigZoom();
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create", "history",
-                                                                     "itemedit", "rigtest"].includes(mode));
+                                                                     "itemedit", "rigtest", "motionv2"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
@@ -109,6 +113,7 @@
     // 리깅 테스트: the pose rig lab (tools/pose_rig_lab, built into catalog/rig_test/index.html), a page of its own beside
     // this one (also from a file: it needs no server); loaded the first time the tab is opened (5 MB)
     if (mode === "rigtest" && !$("rigtest-frame").getAttribute("src")) $("rigtest-frame").src = "rig_test/index.html";
+    if (mode === "motionv2" && !$("motionv2-frame").getAttribute("src")) $("motionv2-frame").src = "rig_test/index.html?view=motions";
     if (mode === "history") renderHistoryTab();  // (read anew each time: the maker keeps drafts meanwhile)
     if (itemsMode()) openItems();
     renderPreview();
@@ -159,17 +164,18 @@
     if (frame.getAttribute("src") !== page) { labReady = false; frame.src = page; }  // made the first time (or parts changed)
     else if (!v2) labSend();
   }
-  // the 리깅 테스트 (파츠 v2): told the top, bottom and set 편집 has on (a slot's default, the inner wear, as none), when it
+  // the 리깅 테스트 and 모션 (파츠 v2; the one on show): told the top, bottom and set 편집 has on (a slot's default, the inner wear, as none), when it
   // says it is ready and each time the avatar changes; it puts on their v2 conversions where it has them. The whole
   // selection too: its face, hair and accessories (POST /api/rig-test/avatar)
+  const V2_FRAMES = ["rigtest", "motionv2"];
   function rigTestSend() {
-    const frame = $("rigtest-frame");
+    const frame = $(`${mode}-frame`);
     if (!frame.contentWindow || !frame.getAttribute("src")) return;
     const sel = effectiveSelection(selection), worn = (k) => (sel[k] && sel[k] !== slots[k]?.defaultItemId ? sel[k] : null);
     frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), shoes: worn("shoes"), setup: worn("setup"), selection: sel }, location.origin);
   }
   window.addEventListener("message", (e) => {
-    if (e.origin === location.origin && e.source === $("rigtest-frame").contentWindow && e.data?.type === "rig-test:ready") rigTestSend();
+    if (e.origin === location.origin && e.data?.type === "rig-test:ready" && V2_FRAMES.includes(mode) && e.source === $(`${mode}-frame`).contentWindow) rigTestSend();
   });
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow) return;

@@ -307,7 +307,7 @@ def every_tab_opens(server):
     assert acting["talk"] == {"panels": ["panel-chat"], "tab": "acting", "view": ["chat"]}, acting
     assert acting["back"] == acting["talk"], acting
     # 파츠 시스템 in the header: 리깅 shows 파츠 v1 (the rig) or 파츠 v2 (the 리깅 테스트, its page in a frame); with v2 the
-    # motion tab says it shows v1 alone and its '+' card is shut; the pick kept over a reload
+    # motion tab shows the v2 motions; the pick kept over a reload
     rig = shown["rig"]
     assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "button": "파츠 v1", "open": False, "note": "", "plus": False}, rig
     assert rig["v2"]["panels"] == ["panel-rigtest"] and rig["v2"]["tab"] == "rig" and rig["v2"]["pressed"] == ["v2"], rig
@@ -319,7 +319,10 @@ def every_tab_opens(server):
     assert sizes["told"] == ["bottom", "setup", "shoes", "top"], sizes
     assert sizes["round"]["v1"] == sizes["round"]["v2"] == ["16px", "hidden", "1px"], sizes
     assert rig["v2"]["note"] == "" and rig["frame"] == "rig_test/index.html", rig  # (the rig tab makes no motion)
-    assert rig["motionV2"]["plus"] is True and "파츠 v2" in rig["motionV2"]["note"] and "v1" in rig["motionV2"]["note"], rig
+    got = rig["motionV2"]  # (모션 with v2: its own motions on 편집's avatar, played and exported, none made yet)
+    assert got["panels"] == ["panel-motionv2"] and got["tab"] == "motion" and "아직 안 됩니다" in got["note"], got
+    assert got["cards"] == got["motions"] >= 62 and got["first"] == "st_idle" and got["hidden"] and not got["sample"], got
+    assert got["playing"] == "st_wave" and got["pressed"] == ["st_wave"] and got["frame"] > 0 and got["canExport"], got
     lab = rig["labV2"]  # (모아보기 with v2: the v2 outfits in every pose of the 리깅 테스트)
     assert lab["src"] == "rig_test/index.html?view=grid" and "팔짱" in lab["poses"] and len(lab["poses"]) >= 7, lab
     assert {"top/top001", "bottom/bottom001"} <= {r[0] for r in lab["rows"]}, lab

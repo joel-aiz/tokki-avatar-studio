@@ -79,9 +79,17 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       return { play: !!d.querySelector('#btnPlay'), scrub: !!d.querySelector('#scrub'), bar: !!d.querySelector('#btnRigPlay') };
     });
     await page.click('#modes button[data-mode="motion"]');
-    await page.waitForSelector('#motion-cards .card.new-motion', { timeout: 30000 });
+    // 모션 with v2: the v2 motions' cards, the rest motion playing on 편집's avatar, another picked, its export at hand
+    const mf = await (await page.$('#motionv2-frame')).contentFrame();
+    await mf.waitForFunction(() => document.querySelector('#motionBtns img')?.src && eval('editSelection') && eval('avatarAsk').get('idle')?.got, { timeout: 30000 });
+    const first = await mf.evaluate(() => eval('playing'));
+    await mf.$eval('#motionBtns button[data-m="st_wave"]', (b) => b.click());
     await new Promise((r) => setTimeout(r, 400));
-    const motionV2 = await parts();
+    const motionV2 = { ...(await shown()), note: (await parts()).note, first, ...(await mf.evaluate(() => ({
+      cards: document.querySelectorAll('#motionBtns button').length, motions: Object.keys(eval('MOTIONS')).length,
+      playing: eval('playing'), frame: eval('frame'), pressed: [...document.querySelectorAll('#motionBtns button[aria-pressed="true"]')].map((b) => b.dataset.m),
+      sample: eval('sampleOn'), canExport: !document.querySelector('#btnExport').disabled,
+      hidden: ['.rig-target', '.lab-nav'].every((s) => getComputedStyle(document.querySelector(s)).display === 'none') }))) };
     // 모아보기 with v2: the 리깅 테스트's grid, the v2 outfits in its poses
     await page.click('#modes button[data-mode="lab"]');
     await page.waitForFunction(() => document.querySelector('#lab-frame').contentDocument?.querySelectorAll('#gridRows .row').length > 0,

@@ -496,7 +496,6 @@
   .parts-option .parts-check { visibility: hidden; color: var(--accent); font-weight: 700; }
   .parts-option[aria-checked="true"] .parts-check { visibility: visible; }
   .parts-option .catalog-when { grid-column: 2; }
-  .card.new-motion.blocked { opacity: 0.45; cursor: not-allowed; }
   .catalog-status { color: var(--muted); font-size: 13px; }
   .catalog-status.bad { color: var(--danger); }
   .catalog-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 3000; min-width: 280px; max-width: calc(100vw - 32px);
@@ -854,6 +853,7 @@
   .lab-frame[hidden] { display: none; }
   /* 리깅 테스트: the pose rig lab's page (catalog/rig_test/index.html, a page of its own: no data from the studio) */
   .rigtest-frame { height: 1250px; }
+  .motionv2-frame { height: max(560px, calc(100vh - 205px)); }  /* (scrolled in itself: its preview and bar stay in sight) */
   /* 히스토리: a row a work (when, the base, the first request, v1~vN, its tags), its versions under it when unfolded */
   .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 980px; }
   .history-work { background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; font-size: 13px; }
@@ -1443,6 +1443,10 @@
 
     <div class="panel" id="panel-rigtest" hidden>
       <iframe class="lab-frame rigtest-frame" id="rigtest-frame" title="리깅 테스트"></iframe>
+    </div>
+    <!-- 모션 with 파츠 v2: the 리깅 테스트's page as the motions' cards (the same drawing) -->
+    <div class="panel" id="panel-motionv2" hidden>
+      <iframe class="lab-frame motionv2-frame" id="motionv2-frame" title="파츠 v2 모션"></iframe>
     </div>
     <div class="panel" id="panel-lab" hidden>
       <div class="warn" id="lab-offline" hidden>모아보기는 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
