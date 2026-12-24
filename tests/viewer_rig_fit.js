@@ -102,6 +102,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       // one over the knee: no bare leg left under it; its stripes on a bent and on a lifted knee
       { const grey = '#D9D9D9', kept = state; set('outfitV2Bottom', 'bottom/bottom001'); const plain = (set('outfitSocks', ''), own());
         r.socks.knee = ['대기', '동작04', '동작01'].map((q) => { state = clone(POSES[q]); set('outfitSocks', 'socks/socks004'); return own().split(grey).length > 6; });
+        // a short one on a leg bent deep goes in with the leg's side: its rightmost point further in than straight on the shin
+        { const it = SOCKS_V2['socks/socks010'], bend = it.bend; state = clone(POSES['동작02']); set('outfitSocks', 'socks/socks010');
+          const right = () => document.querySelector('#rig [data-sock="R"]').getBoundingClientRect().right, bent = right(); it.bend = null; draw(); r.socks.short = right() > bent; it.bend = bend; }
         state = kept; set('outfitSocks', ''); r.socks.back = own() === plain; set('outfitSocks', 'socks/socks015'); }
       sampleOn = false; r.socks.worn = [{ socks: 'socks003' }, { socks: 'socks003', shoes: 'shoes001' }, { socks: 'socks099' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitShoes'), val('outfitSocks')]; });
       [sampleOn, editAvatar] = was; set('outfitShoes', ''); set('outfitSocks', ''); set('outfitV2Bottom', kept); }

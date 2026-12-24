@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -54,15 +55,41 @@ def shoes_v2():
     return out
 
 
+def as_paths(markup):
+    """A drawing's shapes as filled paths of M L C Q Z in its own space, circles, strokes and transforms worked in: the
+    page moves their points (sockAt)."""
+    sys.path.insert(0, str(ROOT / "pipeline"))
+    import parts_v2_legs
+    import parts_v2_lottie as lottie
+    out = []
+
+    def walk(e, m):
+        m = lottie.mul(m, lottie.transform(e.get("transform") or ""))
+        for c in e:
+            walk(c, m)
+        if e.tag == "g":
+            return
+        p, stroke = lottie.to_path(lottie.outline_d(e), m), e.get("stroke")
+        paint, alpha = (stroke, e.get("stroke-opacity")) if stroke else (e.get("fill"), e.get("fill-opacity"))
+        if stroke:
+            p = lottie.stroked(p, float(e.get("stroke-width")))
+        out.append(f'<path d="{parts_v2_legs.d_of(p)}" fill="{paint}"' + (f' fill-opacity="{alpha}"' if alpha else "") + "/>")
+    walk(ET.fromstring(markup), lottie.IDENTITY)
+    return "".join(out)
+
+
 def socks_v2():
     """{"socks/<id>": {"L", "R": its markup, "boot": the height of its top (the page draws one as a boot; "bootR": the right one's), "fill": its colour,
-    "up": [[y, colour], ...] of one reaching the knee: the bare leg from y down in the colour, each over the last}}"""
+    "up": [[y, colour], ...] of one reaching the knee: the bare leg from y down in the colour, each over the last;
+    of the others "bend": {"L", "R": its shapes as paths, to be bent with the leg}}}"""
     out = {}
     for f in sorted(SOCKS_V2.glob("*.svg")):
         got = {g.group(1): g for g in re.finditer(r'<g id="socks_([LR])" data-top="([\d.]+)"(?: data-up="([^"]*)")?([^>]*)>(.*?)</g>', f.read_text(), re.S)}
-        out[f"socks/{f.stem}"] = {sd: f'<g data-sock="{sd}"{g.group(4)}>{g.group(5).strip()}</g>' for sd, g in got.items()} | \
+        drawn = {sd: f'<g data-sock="{sd}"{g.group(4)}>{g.group(5).strip()}</g>' for sd, g in got.items()}
+        out[f"socks/{f.stem}"] = drawn | \
             {"boot": float(got["L"].group(2)), "bootR": float(got["R"].group(2)), "fill": re.search(r'fill="(#\w+)"', got["L"].group(5)).group(1)} | \
-            ({"up": [[float(y), c] for y, c in re.findall(r"(\S+) (\S+)", got["L"].group(3))]} if got["L"].group(3) else {})
+            ({"up": [[float(y), c] for y, c in re.findall(r"(\S+) (\S+)", got["L"].group(3))]} if got["L"].group(3) else
+             {"bend": {sd: as_paths(drawn[sd]) for sd in "LR"}})
     return out
 
 
