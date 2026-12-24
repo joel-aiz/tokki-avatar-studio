@@ -1,0 +1,40 @@
+// 말로 모션 만들기 on the v2 motions' page: made, changed, kept over a reload, saved; and the channels as the page's tracks.
+// usage: node tests/viewer_motion_v2.js <url of rig_test/index.html?view=motions>
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
+  try {
+    const page = await browser.newPage(), errors = [], out = { errors };
+    page.on('pageerror', (e) => errors.push(e.message));
+    const said = (re) => page.waitForFunction((s) => new RegExp(s).test(document.getElementById('makeState').textContent), { timeout: 30000 }, re);
+    await page.goto(process.argv[2]);
+    await page.evaluate(() => { $('makeRequest').value = '손 흔들어 줘'; $('btnMake').click(); });
+    await said('시안을 재생');
+    await page.evaluate(() => { $('makeState').textContent = ''; $('makeRequest').value = '덜'; $('btnMakeAgain').click(); });
+    await said('시안을 재생');
+    out.draft = await page.evaluate(() => ({ playing, group: !!document.querySelector('[data-m="draft"]'), face: MOTIONS.draft.studioFace,
+      kept: !!localStorage.getItem(DRAFT_KEY), again: Math.max(...made.motion.tracks.elbowR.map((k) => k[1])) === 100 }));
+    await page.reload();
+    await said('저장하지 않은');
+    out.reloaded = await page.evaluate(() => ({ about: $('madeAbout').textContent, playing }));
+    await page.evaluate(() => { $('madeName').value = '<b>인사</b>'; $('btnMadeSave').click(); });
+    await said('저장했습니다');
+    out.saved = await page.evaluate(() => { const b = document.querySelector('#motionBtns button[data-m]');
+      return { first: b.querySelector('b').textContent, bold: b.querySelectorAll('b b').length, group: document.querySelector('.motion-group').textContent,
+               playing, kept: !!localStorage.getItem(DRAFT_KEY) }; });
+    // a hop: the feet off the floor by it alone, on it with the knees bent; the first frame the rest pose
+    Object.assign(out, await page.evaluate(() => {
+      const up = (v) => [[0, 0], [10, v], [20, v], [40, 0]];
+      const m = madeMotion({ label: '', frames: 40, face: '', over: 'L', tracks: { hop: up(12), legL: up(20), kneeL: up(20), legR: up(20), kneeR: up(20), elbowL: up(-120) } });
+      const W0 = worlds(down), low = (f) => { const W = worlds(motionState(m, f), true);
+        return Math.round(Math.max(...['calfL', 'calfR'].map((b) => apply(W[b], apply(inv(W0[b]), [RIG.pivots[b][0], FLOOR_Y]))[1]))); };
+      const plain = (s) => s.replace(/(id="|url\(#|href="#)[^")]*/g, '$1');
+      const long = madeMotion({ label: '', frames: 120, face: 'smile', over: '', tracks: { head: [[0, 0], [60, 4], [120, 0]] } });
+      return { face: [60, 120].map((f) => Math.round(motionState(long, f).studio.t * 30)), feet: [low(15), low(40)], rest: plain(rigSvg(motionState(m, 0))) === plain(rigSvg({ ...clone(down), moving: true })) };
+    }));
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('[data-m^="m2_"]'), { timeout: 30000 });
+    out.after = await page.evaluate(() => document.querySelectorAll('[data-m^="m2_"]').length);
+    console.log(JSON.stringify(out));
+  } finally { await browser.close(); }
+})().catch((e) => { console.error(e); process.exit(1); });

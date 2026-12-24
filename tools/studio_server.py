@@ -95,6 +95,10 @@ API (JSON)
   POST /api/rig-test/avatar   {"selection", "motion"} -> {"frames", "skin", "layers"}: the face, hair, hats, glasses and
                               what is on the back and in the hands of 편집's avatar, by that motion, for the page to lay
                               on its bones (parts_v2_avatar; under a second)
+  GET  /api/motion-v2         [the 파츠 v2 motions made by words (motion_v2.saved)]
+  POST /api/motion-v2/create  {"request", "previous"?: the motion on show} -> 202 a job (the AI's queue): its "result" is
+                              {"motion", "fixes", "usage", "mode"}
+  POST /api/motion-v2/save    {"motion", "label", "request"} -> its record, kept in user_motions/v2/
   PUT  /api/rig-test/hips     {"item": "bottom/<id>", "mode": "" | "match" | "half" | "orig"} -> written to
                               tools/pose_rig_lab/hip_widths.json (git: the page is built from it, docs/parts-v2.md);
                               the app answers it as a left-out feature's (the file is in its bundle)
@@ -1771,8 +1775,9 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
-                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/avatar")
-CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck")  # the jobs that ask the AI: a queue of their own, one at a time
+                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/avatar",
+                "/api/motion-v2/create", "/api/motion-v2/save")
+CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck", "motionv2")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
 APP_MODE = os.environ.get("AVATAR_APP") == "1"
@@ -3694,6 +3699,35 @@ def run_part_check(job, progress):
     return {"report": report, "dropped": dropped, "usage": got["usage"], "mode": got["mode"]}
 
 
+def run_motion_v2(job, progress):
+    """A 파츠 v2 motion made by words (motion_v2.ask), the answer held to what the rig can show (motion_v2.clean_motion)
+    -> {"motion", "fixes": what was changed, "usage", "mode"}. JobFailed (Korean) when it could not ask or the answer is
+    no motion (the usage on the job all the same)."""
+    import motion_v2
+    inputs = create_inputs.pop(job["id"], None)
+    if inputs is None:
+        raise JobFailed("요청 내용을 찾지 못했습니다. 다시 해 주세요")
+    progress(0, 2, "Claude가 모션을 만드는 중")
+    try:
+        got = motion_v2.ask(inputs["request"], inputs["previous"])
+    except motion_ai.MotionAIError as e:
+        raise JobFailed(f"Claude에게 모션을 받지 못했습니다: {e}") from None
+    job["usage"] = got["usage"]
+    progress(1, 2, "받은 모션을 맞추는 중")
+    try:
+        motion, fixes = motion_v2.clean_motion(got["motion"])
+    except ValueError as e:
+        raise JobFailed(f"AI가 준 모션을 쓸 수 없습니다({e}). 다시 해 주세요") from None
+    progress(2, 2, "시안 완료")
+    return {"motion": motion, "fixes": fixes, "usage": got["usage"], "mode": got["mode"]}
+
+
+def save_motion_v2(body):
+    """POST /api/motion-v2/save -> motion_v2.save."""
+    import motion_v2
+    return motion_v2.save(body)
+
+
 def run_item_plan(job, progress):
     """An item plan job: the item drawn with its elements numbered (item_brief.item_picture), the AI asked once
     (motion_ai.ask_item_plan, with the card to refine and its request), the answer cleaned (item_plan.clean_plan) and,
@@ -4950,7 +4984,7 @@ def worker(source=None):
             continue
         job.update(state="running", started=time.time(), message="시작")
         action = {"delete": "삭제", "create": "모션 만들기", "plan": "모션 연출안",
-                  "itemplan": "아이템 연출안", "partcheck": "조각 검사", "catalog": "카탈로그 불러오기",
+                  "itemplan": "아이템 연출안", "partcheck": "조각 검사", "motionv2": "v2 모션 만들기", "catalog": "카탈로그 불러오기",
                   "release": "Lottie 릴리즈"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
@@ -4969,6 +5003,11 @@ def worker(source=None):
                 job["result"] = run_part_check(job, progress)
                 job.update(state="done", finished=time.time(), message="검사 완료")
                 print(f"[job {job_id}] 조각 검사 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
+            if job["action"] == "motionv2":
+                job["result"] = run_motion_v2(job, progress)
+                job.update(state="done", finished=time.time(), message="시안 완료")
+                print(f"[job {job_id}] v2 모션 만들기 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             if job["action"] == "itemplan":
                 job["result"] = run_item_plan(job, progress)
@@ -5714,12 +5753,15 @@ class Handler(SimpleHTTPRequestHandler):
             if not ENGINE_BUILD:
                 return self.send_json({"error": ENGINE_BUILD_OFF}, HTTPStatus.NOT_FOUND)
             return self.send_json(engine_package.info())
-        if path in MOTION_POSTS or path.startswith(("/api/user-motions/", "/api/motion-drafts", "/api/item-drafts")):
+        if path in MOTION_POSTS or path.startswith(("/api/motion-v2", "/api/user-motions/", "/api/motion-drafts", "/api/item-drafts")):
             refused = self.foreign_origin()
             if refused:
                 return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
         if path == "/api/motion-ai/settings":
             return self.send_json(local_settings.ai_settings())
+        if path == "/api/motion-v2":
+            import motion_v2
+            return self.send_json(motion_v2.saved())
         if path == "/api/motion-drafts":
             return self.send_json(list_drafts())
         if path == "/api/item-drafts":
@@ -5836,7 +5878,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(model_loader.load(body), HTTPStatus.ACCEPTED)
                 except model_loader.Busy as e:
                     return self.send_json({"error": str(e)}, HTTPStatus.CONFLICT)
-            if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan", "/api/rig-test/parts/check"):
+            if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan", "/api/rig-test/parts/check",
+                             "/api/motion-v2/create"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)
                     going = create_going()
                     if going:
@@ -5848,6 +5891,10 @@ class Handler(SimpleHTTPRequestHandler):
                         inputs = clean_part_check(body)
                         job = new_job([], None, False, f"조각 검사: {inputs['facts'].get('item', '')}", "partcheck",
                                       inputs=inputs)
+                    elif self.path == "/api/motion-v2/create":
+                        import motion_v2
+                        inputs = motion_v2.clean_request(body)
+                        job = new_job([], None, False, create_label(inputs["request"], "v2 모션"), "motionv2", inputs=inputs)
                     elif self.path == "/api/item-motion/plan":
                         inputs = clean_item_plan_request(body)
                         job = new_job([], None, False, create_label(inputs["request"], "아이템 연출안"), "itemplan",
@@ -5868,6 +5915,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
                        "/api/rig-test/export": export_rig_test, "/api/rig-test/avatar": rig_test_avatar,
+                       "/api/motion-v2/save": save_motion_v2,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,
                        "/api/motion-reimport/check": reimport_check, "/api/motion-reimport/save": reimport_save,

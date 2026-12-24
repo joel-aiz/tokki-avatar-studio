@@ -1187,7 +1187,7 @@ def test_the_plan_and_the_revert_take_json_from_this_server_only(server):
 
 def test_the_brief_endpoint_is_gone(server):
     assert "/api/motion-brief" not in studio_server.MOTION_POSTS
-    assert studio_server.CREATE_ACTIONS == ("create", "plan", "itemplan", "partcheck")  # (an item's plan, a piece's check share the queue)
+    assert studio_server.CREATE_ACTIONS == ("create", "plan", "itemplan", "partcheck", "motionv2")  # (an item's plan, a piece's check, a v2 motion share the queue)
     jobs_before = len(server.get("/api/jobs"))
     out = server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION}, expect=404)
     assert out["error"] == "unknown endpoint" and len(server.get("/api/jobs")) == jobs_before

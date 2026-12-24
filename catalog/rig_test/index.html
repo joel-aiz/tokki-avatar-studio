@@ -167,6 +167,12 @@
   body.motions-view .export-bar { position: sticky; bottom: 12px; display: flex; gap: 10px; align-items: center; margin: 12px 0 !important; padding: 8px 12px;
                                   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, .08); }
   body.motions-view .export-bar .note { flex: 1; }
+  .make-box { border: 1.5px dashed var(--line); border-radius: 12px; background: var(--panel); padding: 12px 14px; margin: 0 0 14px; }
+  .make-box textarea { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 8px 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+  .make-box input { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; width: 220px; }
+  .make-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .make-box [hidden] { display: none; }
+  #madeAbout { white-space: pre-line; margin: 8px 0; }
   body.grid-view > .lab-main { display: none; }
   #grid { display: none; }
   body.grid-view #grid { display: block; }
@@ -274,7 +280,15 @@
         <h4 class="pose-sub">관절 각도</h4>
         <div class="sliders" id="sliders"></div>
         <p class="note" style="margin:8px 0 0">자세를 고르면 관절 각도가 그 자세로 맞춰지고, 슬라이더로 바꾸면 그 자리에서 고쳐 봅니다. 각도는 부모 뼈에 대한 회전(도, + 는 시계 방향)입니다. 팔·다리는 화면에 보이는 쪽에 맞춰 왼쪽·오른쪽 열에 놓았습니다.</p></section>
-      <section data-pane="motion" hidden><h3>모션 (하나씩, 누르면 재생)</h3><div id="motionBtns"></div>
+      <section data-pane="motion" hidden><h3>모션 (하나씩, 누르면 재생)</h3>
+        <div class="make-box" id="makeBox" hidden><label for="makeRequest"><b>+ 말로 새 모션 만들기</b></label>
+          <textarea id="makeRequest" rows="2" maxlength="4000" placeholder="예: 두 손을 허리에 얹고 뿌듯해하며 고개를 두 번 끄덕여요"></textarea>
+          <div class="make-acts"><button type="button" class="primary" id="btnMake">만들기</button>
+            <button type="button" id="btnMakeAgain" title="지금 시안을 두고 적은 내용만 고칩니다" hidden>이 시안에서 고치기</button><span class="note" id="makeState" role="status"></span></div>
+          <div id="madeRow" hidden><p class="note" id="madeAbout"></p>
+            <div class="make-acts"><button type="button" id="btnMadeShow">시안 재생</button><input id="madeName" maxlength="40" aria-label="모션 이름">
+              <button type="button" class="primary" id="btnMadeSave">저장</button></div></div></div>
+        <div id="motionBtns"></div>
         <p class="note" id="motionDesc" style="margin:8px 0 0; min-height:1.5em"></p>
         <details class="fine" open><summary>세부 조정</summary>
           <label class="size-row" id="motionSizeRow"><b>모션 크기</b><input type="range" id="motionSize" min="0.5" max="1.5" step="0.01" value="1">
@@ -3412,6 +3426,7 @@ function trackState(m, f) {
   }
   const sf = m.studioFace && STUDIO_FACE && STUDIO_FACE.motions[m.studioFace];
   if (sf) {
+    if (m.group === "made") f *= sf.frames / m.frames;  // (a made motion longer than its face: the face as long)
     s.studio = { name: m.studioFace, t: f / 30 };
     const skin = sf.tints.skin;
     s.face = { ...noFace(), turn: s.face?.turn || 0, pitch: s.face?.pitch || 0, tint: skin ? curve(skin[1], f) : 0 };
@@ -3776,6 +3791,29 @@ if (STUDIO_FACE) for (const [name, sf] of Object.entries(STUDIO_FACE.motions)) {
     desc: `스튜디오 ${name}(${sf.frames}f): 얼굴은 인상 1 그대로, 몸은 스튜디오 값을 이 리그로 옮김.` +
       (sf.added.length ? ` 더한 것: ${sf.added.join(", ")}.` : "") };
 }
+// a motion made by words (pipeline/motion_v2.py: channels 0 at rest, each side's + outward) as this page's tracks, a key a
+// frame. The body sits as low as its feet need to stay on the floor (`hop` px off it); a forearm in `over` is drawn over
+// the body while folded in
+const FLOOR_Y = 258;
+function madeMotion(made) {
+  const n = made.frames, at = (ch, f) => made.tracks[ch] ? curve(made.tracks[ch], f) : 0, tracks = {};
+  const put = (ch, fn) => { const keys = sampled(fn, n, 1); if (keys.some(([, v]) => Math.abs(v - keys[0][1]) > 1e-4)) tracks[ch] = keys; };
+  put("rx", (f) => at("shiftX", f)); put("ra", (f) => at("lean", f)); put("torso", (f) => at("torso", f)); put("head", (f) => at("head", f));
+  put("face.turn", (f) => at("faceTurn", f)); put("face.pitch", (f) => at("facePitch", f));
+  for (const [sd, s] of [["L", 1], ["R", -1]]) {
+    put("upper" + sd, (f) => -s * REST_ARM + s * at("arm" + sd, f)); put("fore" + sd, (f) => s * at("elbow" + sd, f));
+    put("thigh" + sd, (f) => s * at("leg" + sd, f)); put("calf" + sd, (f) => -s * at("knee" + sd, f));
+    const lift = liftKeys(sd, Array.from({ length: n + 1 }, (_, f) => [f, clampV(at("lift" + sd, f), 0, 1)]));
+    if (made.tracks["lift" + sd]) Object.assign(tracks, lift);
+  }
+  const rest = worlds(down), soles = ["L", "R"].map((sd) => ["calf" + sd, apply(inv(rest["calf" + sd]), [RIG.pivots["calf" + sd][0], FLOOR_Y])]);
+  const low = Array.from({ length: n + 1 }, (_, f) => { const W = worlds(trackState({ tracks }, f), true); return Math.max(...soles.map(([b, p]) => apply(W[b], p)[1])); });
+  put("ry", (f) => FLOOR_Y - low[f] - at("hop", f));
+  const front = [...(made.over || "")].map((sd) => "fore" + sd).filter((b) => tracks[b]);
+  if (front.length) tracks.front = sampled((f) => clampV(Math.max(...front.map((b) => -at("elbow" + b.slice(-1), f))) / 30, 0, 1), n, 1);
+  return { group: "made", label: made.label, frames: n, tracks, front: front.length ? front : undefined, desc: made.about,
+    studioFace: made.face && STUDIO_FACE?.motions[made.face] ? made.face : undefined };
+}
 const motionEnd = (m) => m.tracks ? m.frames : m.keys[m.keys.length - 1][0];
 const motionAt = (m, frame) => ({ ...motionState(m, frame), held: { L: heldAt(m, frame, "L"), R: heldAt(m, frame, "R"), LR: heldAt(m, frame, "LR") } });
 function motionState(m, frame) {
@@ -3870,19 +3908,21 @@ $("btnRigReset").onclick = () => setPose(POSE_NAMES[0], false);
 // catalog_rig's labels), the designer's poses put to use (운동 · 춤), the first tries (시험 샘플: 동작 이어 보기 among them)
 const STUDIO_ACTIONS = ["idle", "wave", "talk", "nod", "shake", "look_around", "listen", "ponder", "sway"];
 function motionGroupOf(key, m) {
+  if (m.group === "made") return key === "draft" ? "" : "내가 만든 모션";
   if (m.group === "pose") return "운동 · 춤";
   if (m.group === "studio") return STUDIO_ACTIONS.includes(key.replace(/^(st|auto)_/, "")) ? "동작" : "감정";
   return "시험 샘플";
 }
+const escText = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const motionsView = new URLSearchParams(location.search).get("view") === "motions";
 function drawMotionBtns() {
   if (!$("motionBtns").firstChild) {
-    const groups = ["동작", "감정", "운동 · 춤", "시험 샘플"], entries = Object.entries(MOTIONS);
-    const face = (k, m) => motionsView ? `<img alt=""><b>${m.label}</b><small>${k} · ${(motionEnd(m) / 30).toFixed(1)}초 · v2</small>` : m.label;
+    const groups = ["내가 만든 모션", "동작", "감정", "운동 · 춤", "시험 샘플"], entries = Object.entries(MOTIONS);
+    const face = (k, m) => motionsView ? `<img alt=""><b>${escText(m.label)}</b><small>${k} · ${(motionEnd(m) / 30).toFixed(1)}초 · v2</small>` : escText(m.label);
     $("motionBtns").innerHTML = groups.map((g) => {
       const list = entries.filter(([k, m]) => motionGroupOf(k, m) === g);
       return list.length ? `<h4 class="motion-group">${g}</h4><div class="motion-tiles">${list.map(([k, m]) =>
-        `<button type="button" data-m="${k}" title="${m.label}">${face(k, m)}</button>`).join("")}</div>` : "";
+        `<button type="button" data-m="${k}" title="${escText(m.label)}">${face(k, m)}</button>`).join("")}</div>` : "";
     }).join("");
     $("motionBtns").querySelectorAll("button").forEach((b) => b.onclick = () => {
       if (picked !== b.dataset.m) return play(b.dataset.m);
@@ -3901,7 +3941,7 @@ let thumbRun = 0;
 async function motionThumbs() {
   const run = ++thumbRun;
   await new Promise((r) => setTimeout(r, 0));  // (an avatar's face and its outfit told one after the other: once)
-  for (const b of $("motionBtns").querySelectorAll("button")) {
+  for (const b of $("motionBtns").querySelectorAll("button[data-m]")) {
     const m = MOTIONS[b.dataset.m], img = b.querySelector("img");
     if (run !== thumbRun) return;
     if (editSelection && location.protocol !== "file:") await askAvatar(m.studioFace || "idle");
@@ -3950,6 +3990,70 @@ $("btnExport").onclick = async () => {
   exporting = false; exportReady();
 };
 $("motionSize").addEventListener("dblclick", () => { $("motionSize").value = "1"; $("motionSize").dispatchEvent(new Event("input")); });
+// 말로 모션 만들기 (모션's view): the request asked as a job of the studio's AI (POST /api/motion-v2/create), its answer played
+// as a draft (kept in this browser till it is saved: it was paid for), asked again with it on show, saved under a name
+const DRAFT_KEY = "pose-rig-lab.motion-draft";
+let made = null, making = false;  // {motion, fixes, request, usage}
+const makeSay = (text) => { $("makeState").textContent = text; };
+async function api(path, body) {
+  const res = await fetch(path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const got = await res.json();
+  if (!res.ok) throw new Error(got.error || res.status);
+  return got;
+}
+function drawMade() {
+  $("btnMake").disabled = $("btnMakeAgain").disabled = $("btnMadeSave").disabled = making;
+  $("btnMakeAgain").hidden = $("madeRow").hidden = !made;
+  $("btnMake").textContent = made ? "새로 만들기" : "만들기";
+  $("madeAbout").textContent = made ? [made.motion.about, made.motion.cannot && `못 한 것: ${made.motion.cannot}`,
+    made.fixes?.length && `맞춘 것: ${made.fixes.join(" · ")}`].filter(Boolean).join("\n") : "";
+}
+function showMade() {
+  $("madeName").value = made.motion.label;
+  MOTIONS.draft = madeMotion(made.motion); reachCache = null;
+  play("draft"); drawMade();
+}
+function keepDraft() { try { made ? localStorage.setItem(DRAFT_KEY, JSON.stringify(made)) : localStorage.removeItem(DRAFT_KEY); } catch { /* (this page only) */ } }
+async function make(previous) {
+  const request = $("makeRequest").value.trim();
+  if (!request) { makeSay("어떤 모션인지 적어 주세요."); $("makeRequest").focus(); return; }
+  making = true; drawMade();
+  const began = Date.now(), tick = setInterval(() => makeSay(`만드는 중… ${Math.round((Date.now() - began) / 1000)}초`), 500);
+  try {
+    let job = await api("/api/motion-v2/create", previous ? { request, previous } : { request });
+    while (job.state !== "done" && job.state !== "failed") {
+      await new Promise((ok) => setTimeout(ok, 800));
+      job = await api(`/api/jobs/${job.id}`);
+    }
+    if (job.state === "failed") throw new Error(job.failures?.[0]?.error || job.message);
+    made = { motion: job.result.motion, fixes: job.result.fixes, request };
+    keepDraft(); showMade(); makeSay("시안을 재생합니다. 저장해야 목록에 남습니다.");
+  } catch (e) { makeSay(`만들지 못했습니다: ${e.message}`); }
+  clearInterval(tick); making = false; drawMade();
+}
+$("btnMake").onclick = () => make(null);
+$("btnMakeAgain").onclick = () => make(made.motion);
+$("btnMadeShow").onclick = () => play("draft");
+$("btnMadeSave").onclick = async () => {
+  try {
+    const kept = await api("/api/motion-v2/save", { motion: made.motion, label: $("madeName").value, request: made.request });
+    MOTIONS[kept.name] = madeMotion(kept); delete MOTIONS.draft; made = null; keepDraft();
+    listMotions(); play(kept.name); drawMade(); makeSay(`「${kept.label}」을(를) 「내가 만든 모션」에 저장했습니다.`);
+  } catch (e) { makeSay(`저장하지 못했습니다: ${e.message}`); }
+};
+function listMotions() { reachCache = null; $("motionBtns").innerHTML = ""; drawMotionBtns(); if (motionsView) motionThumbs(); }
+async function loadMade() {
+  if (location.protocol === "file:") { $("makeBox").hidden = true; return; }
+  try {
+    const kept = await api("/api/motion-v2");
+    for (const m of kept) MOTIONS[m.name] = madeMotion(m);
+    if (kept.length) listMotions();
+  } catch { /* (another server's page: the ones built in) */ }
+  if (!motionsView) return;
+  try { made = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (made) { $("makeRequest").value = made.request; showMade(); makeSay("저장하지 않은 시안입니다."); } }
+  catch { made = null; keepDraft(); }
+  drawMade();
+}
 drawPoseBtns(); drawMotionBtns(); toSliders(); draw(); drawPlayer();
 drawFace();
 
@@ -4159,6 +4263,7 @@ if (motionsView) {
   document.body.classList.add("motions-view");
   document.querySelector('#labNav button[data-pane="motion"]').click();
   play("st_idle");
+  $("makeBox").hidden = false;
   if (parent === window) motionThumbs();  // (in the studio, once it says what 편집 has on)
 }
 if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.origin === "null" ? "*" : location.origin);
@@ -5003,7 +5108,8 @@ function drawGrid() {
   };
   if (todo.length) setTimeout(step, 0);
 }
-if (new URLSearchParams(location.search).get("view") === "grid") {
+if (new URLSearchParams(location.search).get("view") !== "grid") loadMade();
+else {
   document.body.classList.add("grid-view");
   drawGrid();
   window.addEventListener("load", drawGrid);  // (hipModes come later from the server: drawn again once the page is in)
