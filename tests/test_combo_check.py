@@ -156,3 +156,24 @@ def test_shoes_folded_in_front_lie_over_the_pelvis(tmp_path, monkeypatch):
     monkeypatch.setattr(cc, "check", lambda im: seen.append((cc.labels(im) == cc.SHOE).sum() / cc.SCALE ** 2) or [])
     cc.check_item("shoes/shoes010", ["bottom/bottom001", "bottom/bottom010"], page, ["양반다리"])
     assert len(seen) == 2 and min(seen) > 300, seen  # (the pelvis over them: 295 and 269)
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+@pytest.mark.parametrize("top", ["top/top001", "top/top013", "top/top029"])
+def test_an_arm_by_the_body_comes_over_it_without_a_step(top, tmp_path, monkeypatch):
+    """양반다리 with the hands together in front: the body narrows down to the elbows evenly, its edge does not jump where
+    the arm comes over it (the forearm alone in front: 6 at the elbow)."""
+    page = tmp_path / "page.html"
+    html = cc.PAGE.read_text()
+    pose = "upperL: -48, foreL: -14, upperR: 48, foreR: 14 }"
+    assert html.count(pose) == 1
+    page.write_text(html.replace(pose, "upperL: -85, foreL: -20, upperR: 85, foreR: 20 }"))
+    maps = []
+    monkeypatch.setenv("AVATAR_CHECK_CACHE", "off")
+    monkeypatch.setattr(cc, "check", lambda im: maps.append(cc.labels(im)) or [])
+    cc.check_item(top, ["bottom/bottom010"], page, ["양반다리"])
+    body = maps[0] == cc.TOP
+    rows = np.nonzero(body.any(axis=1))[0]
+    rows = rows[rows > (160 + 24 - cc.FROM) * cc.SCALE]  # (below the armpit, as the pose sits down)
+    left = np.array([np.nonzero(body[y])[0].min() for y in rows]) / cc.SCALE
+    assert len(rows) > 10 * cc.SCALE and np.abs(left[2:] - left[:-2]).max() < 1.5, (top, np.abs(left[2:] - left[:-2]).max())

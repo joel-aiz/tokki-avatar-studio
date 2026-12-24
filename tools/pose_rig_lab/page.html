@@ -971,7 +971,21 @@ function rigSvg(st) {
     if (!L || L.skirt || !L.crotch || !/^(upper|fore)/.test(BONE_OF[id] || "") || i < 0 || i > st.order.indexOf(lastPants)) return partOf(id);
     const M = mul(W.pelvis, L["rest:pelvis"]), x = RIG.pivots.torso[0], y = L.crotch;
     return without([[[x - 6, y - 4], [x + 6, y - 4], [x + 6, y + 16], [x - 6, y + 16]].map((q) => apply(M, q))], partOf(id)); };
+  // an arm by the body with its forearm in front of it: its upper arm in front too, from none at the armpit to all of it
+  // at the elbow. The shoulder stays behind (over the body it lay on the neck and the chest); behind down to the
+  // elbow, the arm's edge jumped there from the body's side to the sleeve's inside
+  const upperOver = (sd) => { const top = (PARTS_V2 || []).find((it) => it.id === $("outfitV2").value), s = sd === "L" ? -1 : 1, cx = RIG.pivots.torso[0];
+    const I = inv(W.torso), [a, e] = ["upper", "fore"].map((o) => apply(I, apply(W[o + sd], RIG.pivots[o + sd]))), l = Math.hypot(e[0] - a[0], e[1] - a[1]);
+    const y0 = top.joints[sd].shoulder[1], p = [cx + s * sideReach(top, y0, s)(y0), y0], n = [(e[1] - a[1]) / l, (a[0] - e[0]) / l].map((x) => x * -s * ARM_HALF), q = [e[0] + n[0], e[1] + n[1]];
+    if (q[1] <= p[1] || (q[0] - cx) * s > sideReach(top, y0, s)(q[1])) return "";  // (an arm out or up: its elbow not over the body)
+    for (const k of ["", "skin:"]) done.delete(k + "upper" + sd);
+    const id = `v2-upper-${sd}-${++clipCount}`, ring = [[cx + s * 200, p[1]], p, q, [q[0], 400], [cx + s * 200, 400]].map((x) => apply(W.torso, x).map(f3).join(" ")).join("L");
+    return `<defs><clipPath id="${id}"><path d="M${ring}Z"/></clipPath></defs><g clip-path="url(#${id})">${st.order.filter((o) => BONE_OF[o] === "upper" + sd).map(partOf).join("")}</g>` +
+      // (and its edge over a body of its own colour, on up from the forearm's)
+      (v2["upper" + sd] && v2["line:fore" + sd] && !v2.apart ? `<defs><clipPath id="${id}-line">${v2["upper" + sd].replace(/transform="matrix\(/g, `transform="matrix(${W["upper" + sd].map(f6).join(" ")}) matrix(`)}</clipPath></defs>` +
+        `<path clip-path="url(#${id}-line)" fill="none" stroke="#000" stroke-opacity="${v2.behindAlpha}" stroke-width="${BEHIND_LINE_WIDTH}" d="M${[p, q].map((x) => apply(W.torso, x).map(f3).join(" ")).join("L")}"/>` : ""); };
   const partOf = (id) => { const b = BONE_OF[id];
+    if (v2 && v2.torso && !inFront && /^fore/.test(b || "") && done.has("torso") && done.has("skin:upper" + b[4]) && !done.has("over" + b[4])) { done.add("over" + b[4]); return upperOver(b[4]) + partOf(id); }
     if (legs && SAMPLE_PANTS.includes(id)) {
       let out = "";
       // the skin leg whole (thigh and calf) before its side's trousers: a skin calf drawn with the calf, over the
@@ -1494,7 +1508,7 @@ const REST_ARM = 64;
 // the motions' layers, back to front: the legs (left < pelvis < right, each calf over its thigh), then the arms over
 // the legs (left < right, each upper arm over its forearm), the torso, the head. At rest arms and legs do not touch, so
 // this draws the base pose as its own order does (0 px). The designer's poses keep their own orders.
-const LAYER_BONES = ["thighL", "calfL", "pelvis", "thighR", "calfR", "foreL", "upperL", "foreR", "upperR", "torso", "head"];
+const LAYER_BONES = ["thighL", "calfL", "pelvis", "thighR", "calfR", "upperL", "upperR", "torso", "foreL", "foreR", "head"];  // (the forearms before the body, over the legs)
 const byBones = (order, bones) => [...order.filter((id) => !BONE_OF[id]), ...bones.flatMap((b) => order.filter((id) => BONE_OF[id] === b))];
 const down = withAngles(base, { upperL: -REST_ARM, upperR: REST_ARM }, { order: byBones(base.order, LAYER_BONES) });
 
@@ -1572,6 +1586,7 @@ const SKIN_UPPER = Object.fromEntries(["L", "R"].map((sd) => {
     fill: (MARKUP[SKIN_FORE[sd]].match(/fill="(#[0-9A-Fa-f]{3,8})"/) || [])[1] || "#F39F8D" }];
 }));
 const SKIN_BARE = 0.05;  // a sleeve ending this near the elbow (of the shoulder joint to it) covers the skin upper arm: none drawn
+const ARM_HALF = 7.5;  // px: a sleeve's half width at the elbow
 const SKIN_IN = 0.4, SKIN_CUFF = 4;  // px the skin forearm is in from a sleeve's edges, down to this short of its cuff
 const SKIN_UNDER = 1;  // px the skin upper arm goes on up under the sleeve's hem
 // each arm's middle line in a pose, as rigSvg draws it: the shoulder joint, the elbow, the hand's middle (the outline
@@ -3172,7 +3187,6 @@ POSE_NAMES.push("팔짱");
 // trousers too), less bend dropped them further, and from 68° the fingertips peeked past the hips (top001, top015).
 const ARMS_BEHIND = byBones(down.order, ["foreL", "upperL", "foreR", "upperR", "thighL", "calfL", "pelvis", "thighR", "calfR", "torso", "head"]);
 // both forearms over the body and the bottom, under the head (the upper arms too, a bare shoulder lay on the top as a ball and covered its neck)
-const ARMS_OVER = byBones(down.order, ["thighL", "calfL", "pelvis", "thighR", "calfR", "upperL", "upperR", "torso", "foreL", "foreR", "head"]);
 POSES["뒷짐"] = withAngles(down, { upperL: -72, foreL: -67, upperR: 72, foreR: 67 }, { order: ARMS_BEHIND, gaps: {} });
 POSE_NAMES.push("뒷짐");
 // sitting cross-legged: the knees out and folded, the soles together in the middle, the hands on the knees; down as far
@@ -3327,13 +3341,12 @@ const POSE_MOTIONS = {
       { ry: bounce(10, 89, 11, 1.8) });
     m.tracks["face.turn"] = T([[0, 0], [12, -0.25], [22, -0.25], [34, 0.2], [44, 0.2], [56, 0.3], [66, 0.3], [78, 0.35], [88, 0.35], [102, 0], [110, 0]]);
     m.tracks["face.gy"] = T([[0, 0], [22, 0], [34, 0.2], [44, 0.2], [56, -0.6], [66, -0.6], [78, -0.2], [88, -0.2], [102, 0], [110, 0]]);
+    m.orders = [[0, down.order], [66, P_("동작06").order], [102, down.order]];  // (its hand on the hip behind the body, as in the pose)
     m.tracks["face.blink"] = blinks(70, 95); return m; })() },
   hi_step: { label: "손 흔들며 스텝", desc: "동작06의 손 들고 다리 꼬기로 들어가 들어 올린 손을 흔들고(8f마다), 박자에 맞춰 무릎으로 들썩인 뒤 돌아옵니다.", ...(() => {
     const d6 = P_("동작06"), wave = (f) => f <= 16 || f >= 64 ? 0 : 14 * Math.sin(Math.PI * (f - 16) / 8) * Math.min(1, (f - 16) / 6, (64 - f) / 6);
     const m = poseMotion([[0, down], [14, d6, 1, hit], [64, d6], [80, down], [86, down]], { foreR: wave, ry: bounce(14, 64, 16, 1.6) });
     m.tracks["face.turn"] = T([[0, 0], [16, 0.3], [64, 0.3], [80, 0], [86, 0]]);
-    // (both arms over the top and the bottom: behind the top and before the bottom, the hand on the hip was cut along the hem)
-    m.orders = [[0, ARMS_OVER]];
     m.tracks["face.blink"] = blinks(40); return m; })() },
   knee_dance: { label: "무릎 들기 춤", desc: "동작01의 무릎 들기를 박자(18f)마다 탁 들고 내리기를 네 번. 들 때 팔이 함께 펼쳐지고, 내릴 때 몸이 내려앉습니다.", ...(() => {
     const d1 = P_("동작01"), seq = [[0, down]];
