@@ -263,6 +263,8 @@
         <details class="fine" open><summary>세부 조정</summary>
           <label class="size-row" id="motionSizeRow"><b>모션 크기</b><input type="range" id="motionSize" min="0.5" max="1.5" step="0.01" value="1">
             <output id="motionSizeOut">1배</output></label></details>
+        <p style="margin:10px 0 0"><button type="button" id="btnExport" disabled>Lottie 내보내기</button>
+          <span class="note" id="exportNote" role="status"></span></p>
         <p class="note" style="margin:8px 0 0">모션 크기는 관절이 기본 자세에서 돌아가는 양과 몸이 옮겨 가는 양이고, 관절 허용 범위 안에서 잘립니다. 두 번 누르면 1배로.</p></section>
       <section data-pane="look" hidden></section>
       <section data-pane="rules" hidden><h3>관절 허용 범위</h3><div id="rulesPane"></div></section>
@@ -3732,6 +3734,7 @@ function drawMotionBtns() {
     stopMotion(); $("motionDesc").textContent = "";
   });
   $("motionSizeRow").classList.toggle("off", !picked);
+  exportReady();
   $("motionSize").disabled = !picked;
   $("motionSize").title = picked ? "두 번 누르면 1배로" : "모션을 고르면 조절할 수 있어요";
 }
@@ -3740,6 +3743,36 @@ $("motionSize").addEventListener("input", () => {
   $("motionSizeOut").textContent = `${Math.round(motionSize * 100) / 100}배`;
   if (cur && !playing) renderFrame();
 });
+// Lottie 내보내기: the motion picked, on the outfits worn here and in its 모션 크기, every frame as rigSvg draws it, sent to
+// the studio, which makes it one Lottie in output/ (pipeline/parts_v2_lottie.py). Opened as a file there is no studio
+let exporting = false;
+function exportReady() {
+  const file = location.protocol === "file:";
+  $("btnExport").disabled = !picked || exporting || file;
+  $("btnExport").title = file ? "스튜디오에서 열어야 내보낼 수 있습니다" : picked ? "지금 입은 옷과 고른 모션을 Lottie 파일 하나로 저장합니다" : "모션을 고르면 내보낼 수 있어요";
+}
+function motionFrames(m) {
+  const shown = ["showBones", "ghost"].filter((id) => $(id).checked), was = state, out = [];
+  shown.forEach((id) => { $(id).checked = false; });  // (보기 옵션 are the page's, not the avatar's)
+  try {
+    for (let f = 0, end = motionEnd(m); f <= end; f++) { state = sizedState(motionAt(m, f)); out.push(rigSvg(state)); }
+  } finally { state = was; shown.forEach((id) => { $(id).checked = true; }); }
+  return out;
+}
+$("btnExport").onclick = async () => {
+  const motion = picked, m = MOTIONS[motion], note = $("exportNote");
+  if (playing) pause();
+  exporting = true; exportReady(); note.textContent = `「${m.label}」 내보내는 중… (수십 초까지 걸립니다)`;
+  await new Promise((r) => setTimeout(r, 30));  // (the words drawn before the frames are: some seconds)
+  try {
+    const res = await fetch("/api/rig-test/export", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ motion, frames: motionFrames(m) }) });
+    const got = await res.json();
+    if (!res.ok) throw new Error(got.error);
+    note.textContent = `저장함: ${got.path} (${got.bytes >= 1048576 ? `${(got.bytes / 1048576).toFixed(1)}MB` : `${Math.ceil(got.bytes / 1024)}KB`})`;
+  } catch (e) { note.textContent = `내보내지 못했습니다: ${e.message}`; }
+  exporting = false; exportReady();
+};
 $("motionSize").addEventListener("dblclick", () => { $("motionSize").value = "1"; $("motionSize").dispatchEvent(new Event("input")); });
 drawPoseBtns(); drawMotionBtns(); toSliders(); draw(); drawPlayer();
 drawFace();

@@ -89,6 +89,9 @@ API (JSON)
                               the sources the engine's references were made from that changed since (engine/fixtures/
                               out/sources.json's hashes), and the files saved on the 리깅 테스트 that its page has not got
   POST /api/rig-test/build    {} -> {"stale": []}: the 리깅 테스트's page made again (build.py --page-only); the app: 404
+  POST /api/rig-test/export   {"motion", "frames": [the page's drawing of each, SVG]} -> as /api/export/lottie: the
+                              리깅 테스트's motion on the v2 outfits worn there, output/<YYYY-MM-DD_NN>/v2_<motion>.json
+                              (export_rig_test; some seconds, up to 512 MB of body; the app has it too)
   PUT  /api/rig-test/hips     {"item": "bottom/<id>", "mode": "" | "match" | "half" | "orig"} -> written to
                               tools/pose_rig_lab/hip_widths.json (git: the page is built from it, docs/parts-v2.md);
                               the app answers it as a left-out feature's (the file is in its bundle)
@@ -451,6 +454,8 @@ SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_BODY = 1 << 20
 LOG_LINES = 200
 OUTPUT_DIR = Path(os.environ.get("AVATAR_OUTPUT_DIR") or app_paths.data_path("output"))  # env: a separate folder (tests)
+RIG_TEST_FRAMES = 301  # a motion of the 리깅 테스트 (10 seconds; its longest is far under)
+RIG_TEST_EXPORT_MAX = 512 << 20  # its frames as the page draws them (a checked skirt: 1 MB a frame)
 MAX_EXPORT = 64 << 20  # a Lottie exported (a knit skirt flaring with the legs was 18 MB)
 MOTION_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # 모션 만들기: the drafts (each one the AI made, before it is saved) and what a request may carry
@@ -737,8 +742,14 @@ def export_lottie(body):
         lottie["meta"] = {**(meta if isinstance(meta, dict) else {}), "g": "avatar-studio", MARKER_KEY: marker}
     elif isinstance(meta, dict) and MARKER_KEY in meta:
         lottie["meta"] = {k: v for k, v in meta.items() if k != MARKER_KEY}
-    made = body.get("folder") is None
-    folder = export_folder(body.get("folder"))
+    return write_lottie(motion, lottie, body.get("folder"))
+
+
+def write_lottie(motion, lottie, folder=None):
+    """The Lottie written to output/<folder>/<motion>.json (no folder: the day's next one, export_folder) -> {"path",
+    "folder", "folderName", "bytes"}."""
+    made = folder is None
+    folder = export_folder(folder)
     out = OUTPUT_DIR / folder
     text = json.dumps(lottie, ensure_ascii=False, separators=(",", ":"))
     tmp = out / f".{motion}.json.tmp"
@@ -756,6 +767,26 @@ def export_lottie(body):
                          else f"{motion}.json을 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
     return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.json", "folder": f"{OUTPUT_DIR.name}/{folder}",
             "folderName": folder, "bytes": len(text.encode())}
+
+
+def export_rig_test(body):
+    """POST /api/rig-test/export {"motion", "frames"}: a motion of the 리깅 테스트 page (파츠 v2), each frame as the
+    page draws it, made one Lottie (parts_v2_lottie) and written as v2_<motion>.json -> as write_lottie. It carries no
+    marker: the studio's own motions are v1's, and one of the same name is not what is drawn here."""
+    if not isinstance(body, dict):
+        raise ValueError("JSON object expected")
+    motion, frames = body.get("motion"), body.get("frames")
+    if not isinstance(motion, str) or not MOTION_NAME.fullmatch(f"v2_{motion}"):
+        raise ValueError("motion: letters, digits, - and _ only (at most 61)")
+    if not isinstance(frames, list) or not 2 <= len(frames) <= RIG_TEST_FRAMES \
+            or not all(isinstance(f, str) for f in frames):
+        raise ValueError(f"frames: 2 to {RIG_TEST_FRAMES} of them expected")
+    import parts_v2_lottie
+    lottie = parts_v2_lottie.build(frames, f"v2_{motion}")
+    off = lottie_compat.problems(lottie)
+    if off:
+        raise ValueError("iOS·Android에서 다르게 재생될 부분이 있어 저장하지 않았습니다: " + "; ".join(off))
+    return write_lottie(f"v2_{motion}", lottie)
 
 
 # ---------------------------------------------------------------- 내보내기: a motion saved as a GIF to share
@@ -1718,7 +1749,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
-                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build")
+                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -5741,6 +5772,7 @@ class Handler(SimpleHTTPRequestHandler):
                                   HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
         limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/motion-plan": CREATE_BODY_MAX,
                  "/api/motion-create/import": CREATE_BODY_MAX,   # (a Lottie is often over 1 MB)
+                 "/api/rig-test/export": RIG_TEST_EXPORT_MAX,
                  "/api/motion-create/export-gif": MAX_EXPORT,    # (the Lottie the Lottie export takes)
                  "/api/user-motions": USER_MOTION_BODY_MAX,
                  "/api/import/work/check": WORK_IMPORT_BODY_MAX, "/api/import/work": WORK_IMPORT_BODY_MAX,
@@ -5813,6 +5845,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
+                       "/api/rig-test/export": export_rig_test,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,
                        "/api/motion-reimport/check": reimport_check, "/api/motion-reimport/save": reimport_save,
