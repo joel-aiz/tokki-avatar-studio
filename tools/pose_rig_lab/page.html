@@ -252,6 +252,7 @@
       <button type="button" data-target="edit" aria-pressed="true" title="스튜디오 편집에서 조합한 아바타의 상의·하의를 v2로 바꾼 것으로 봅니다(v2가 없는 옷은 샘플)">편집 조합</button>
       <button type="button" data-target="sample" aria-pressed="false" title="샘플 셔츠·바지를 입힌 아바타로 리깅을 봅니다">샘플 의상</button>
     </div>
+    <span class="rig-target-label">일체형</span><select id="outfitSetup" aria-label="일체형" title="상의·하의·신발·양말이 한 벌인 옷입니다. 고르면 넷을 모두 그 옷의 것으로 바꿉니다. 이 화면에서만 갈아입힙니다"></select>
     <span class="rig-target-label">상의</span><select id="outfitV2" aria-label="상의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
     <span class="rig-target-label">하의</span><select id="outfitV2Bottom" aria-label="하의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
     <span class="rig-target-label">신발</span><select id="outfitShoes" aria-label="신발" title="정면으로 다시 그린 신발입니다. 이 화면에서만 갈아신깁니다. 「편집 조합」을 누르면 편집에서 신은 신발로 돌아갑니다"></select>
@@ -3329,13 +3330,28 @@ function outfitV2() {
   v2Cache = { id, color, fit, v };
   return v;
 }
+// a one-piece outfit (setups_v2/): worn as its own top, bottom, shoes and socks -> the four pickers' values ("": none of it)
+const isSetup = (id) => id.includes("/setup");
+const setupWorn = (id) => id ? { top: "top/" + id, bottom: "bottom/" + id, shoes: "shoes/" + id, socks: (SOCKS_V2 || {})["socks/" + id] ? "socks/" + id : "" } : { top: "", bottom: "", shoes: "", socks: "" };
+function wear({ top, bottom, shoes, socks }) {
+  $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("outfitSocks").value = socks; $("hipMode").value = hipOf(bottom);
+}
 if ($("outfitV2")) {
-  $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => `<option value="${it.id}">${it.id.replace("top/", "")}</option>`).join("");
-  $("outfitSocks").innerHTML = `<option value="">양말 없음</option>` + Object.keys(SOCKS_V2 || {}).map((id) => `<option value="${id}">${id.replace("socks/", "")}</option>`).join("");
+  // (a one-piece outfit's own top, bottom, shoes and socks are in their pickers, hidden: 일체형 puts them on)
+  const pick = (id) => `<option value="${id}"${isSetup(id) ? " hidden" : ""}>${id.replace(/^\w+\//, "")}</option>`;
+  $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => pick(it.id)).join("");
+  $("outfitSetup").innerHTML = `<option value="">일체형 없음</option>` + (PARTS_V2 || []).filter((it) => !it.kind && isSetup(it.id)).map((it) => `<option>${it.id.replace("top/", "")}</option>`).join("");
+  $("outfitSetup").addEventListener("input", () => {
+    wear(setupWorn($("outfitSetup").value)); $("avatarNote").hidden = true;
+    v2Cache = null; wornText(); drawSkirtRules(); if (!playing) draw();
+  });
+  // (any of the four changed alone: no longer the one outfit)
+  for (const id of ["outfitV2", "outfitV2Bottom", "outfitShoes", "outfitSocks"]) $(id).addEventListener("input", () => { $("outfitSetup").value = ""; });
+  $("outfitSocks").innerHTML = `<option value="">양말 없음</option>` + Object.keys(SOCKS_V2 || {}).map(pick).join("");
   $("outfitSocks").addEventListener("input", () => { if (!playing) draw(); });
-  $("outfitShoes").innerHTML = `<option value="">샘플 신발</option><option value="none">신발 없음 (양말만)</option>` + Object.keys(SHOES_V2 || {}).map((id) => `<option value="${id}">${id.replace("shoes/", "")}</option>`).join("");
+  $("outfitShoes").innerHTML = `<option value="">샘플 신발</option><option value="none">신발 없음 (양말만)</option>` + Object.keys(SHOES_V2 || {}).map(pick).join("");
   $("outfitShoes").addEventListener("input", () => { if (!playing) draw(); });
-  $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id.replace("bottom/", "")}</option>`).join("");
+  $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => pick(it.id)).join("");
   $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipOf($("outfitV2Bottom").value); });
   $("outfitV2Bottom").addEventListener("input", drawSkirtRules);
   const saveHip = (id, mode) => {
@@ -4287,14 +4303,15 @@ function wearAvatar() {
   if (!on) {
     if (editAvatar.shoes && (SHOES_V2 || {})["shoes/" + editAvatar.shoes]) shoes = "shoes/" + editAvatar.shoes;
     if (editAvatar.socks && (SOCKS_V2 || {})["socks/" + editAvatar.socks]) { socks = "socks/" + editAvatar.socks; if (!editAvatar.shoes) shoes = "none"; }
-    if (editAvatar.setup) notes.push(`세트 ${editAvatar.setup}는 아직 v2가 없어 샘플 의상으로 봅니다.`);
+    if (editAvatar.setup && V2_PLACED["top/" + editAvatar.setup]) ({ top, bottom, shoes, socks } = setupWorn(editAvatar.setup));
+    else if (editAvatar.setup) notes.push(`세트 ${editAvatar.setup}는 아직 v2가 없어 샘플 의상으로 봅니다.`);
     else {
       const t = editAvatar.top && "top/" + editAvatar.top, b = editAvatar.bottom && "bottom/" + editAvatar.bottom;
       if (t && V2_PLACED[t]) top = t; else if (t) notes.push(`상의 ${editAvatar.top}는 아직 v2가 없어 샘플 셔츠로 봅니다.`);
       if (b && LEGS_PLACED[b]) bottom = b; else if (b) notes.push(`하의 ${editAvatar.bottom}는 아직 v2가 없어 샘플 바지로 봅니다.`);
     }
   }
-  $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("outfitSocks").value = socks; $("hipMode").value = hipOf(bottom);
+  wear({ top, bottom, shoes, socks }); $("outfitSetup").value = isSetup(top) ? top.replace("top/", "") : "";
   wornNotes = notes; avatarNote();
   v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
@@ -4366,7 +4383,7 @@ if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.o
 // pose picked, drawn by rigSvg as the page draws them one at a time (the outfit selects set for the drawing, then put
 // back). The poses and the outfits picked are kept in this browser.
 const GRID_KEY = "pose-rig-lab.grid";
-const gridOutfits = (PARTS_V2 || []).filter((it) => !it.kind || (it.kind === "bottom" && !it.id.includes("#")))
+const gridOutfits = (PARTS_V2 || []).filter((it) => !isSetup(it.id)).filter((it) => !it.kind || (it.kind === "bottom" && !it.id.includes("#")))
   .map((it) => ({ id: it.id, top: !it.kind }));
 let gridPick = (() => { try { return JSON.parse(localStorage.getItem(GRID_KEY)) || {}; } catch { return {}; } })();
 const gridOn = (kind, k) => !(gridPick[kind] || []).includes(k);  // (what is left out is kept: a new pose or outfit shows)

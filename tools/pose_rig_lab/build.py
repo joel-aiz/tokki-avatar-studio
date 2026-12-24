@@ -32,6 +32,7 @@ HIP_WIDTHS = HERE / "hip_widths.json"  # each bottom's 엉덩이 폭 as chosen o
 V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # the outfits converted, for the studio's 편집 (상의 · 하의: v1 / v2)
 SHOES_V2 = HERE / "shoes_v2"  # each shoe drawn from the front as the sample's (shoes_L, shoes_R; data-boot: its top, a boot's; data-over: over long trousers too)
 SOCKS_V2 = HERE / "socks_v2"  # the socks drawn anew from the front (a group a foot, data-top: the height of its top)
+SETUPS_V2 = HERE / "setups_v2"  # the one-piece outfits: top and bottom as drawn, in two at the waist, shoes and socks from the front (one svg each)
 PART_OVERRIDES = HERE / "part_overrides.json"  # the pieces the designer replaced (the page's 조각 card, PUT /api/rig-test/parts)
 PARTS_EDIT = HERE / "parts_edit.js"            # the 조각 card's script, put into the page
 JOINT_RULES_V2 = HERE / "joint_rules_v2.json"  # the 각도 룰 saved on the page (PUT /api/rig-test/rules); none: joints free
@@ -42,12 +43,13 @@ TOP_FITS = HERE / "top_fits.json"  # each top's own 길이 · 밑단 폭 · 치�
 V2_SKIPPED = {"bottom012"}
 V2_ITEMS = [f"top/top{i:03d}" for i in range(1, 38)] + \
     [f"bottom/bottom{i:03d}" for i in range(1, 35) if f"bottom{i:03d}" not in V2_SKIPPED]
+V2_SETUPS = [f"{slot}/{f.stem}" for f in sorted(SETUPS_V2.glob("*.svg")) for slot in ("top", "bottom")]  # (each one-piece outfit in two at the waist)
 
 
 def shoes_v2():
     """{"shoes/<id>": {"L", "R": its markup, "boot": the height of a boot's top, or None, "over": over long trousers too}}"""
     out = {}
-    for f in sorted(SHOES_V2.glob("*.svg")):
+    for f in sorted([*SHOES_V2.glob("*.svg"), *SETUPS_V2.glob("*.svg")]):
         got = {g.group(1): g for g in re.finditer(r'<g id="shoes_([LR])"([^>]*)>(.*?)</g>', f.read_text(), re.S)}
         boot = re.search(r'data-boot="([\d.]+)"', got["L"].group(2))
         out[f"shoes/{f.stem}"] = {sd: f"<g data-shoe=\"{sd}\"{re.sub(r' data-(boot|over)="[^"]*"', '', g.group(2))}>{g.group(3).strip()}</g>" for sd, g in got.items()} | \
@@ -83,8 +85,10 @@ def socks_v2():
     "up": [[y, colour], ...] of one reaching the knee: the bare leg from y down in the colour, each over the last;
     of the others "bend": {"L", "R": its shapes as paths, to be bent with the leg}}}"""
     out = {}
-    for f in sorted(SOCKS_V2.glob("*.svg")):
+    for f in sorted([*SOCKS_V2.glob("*.svg"), *SETUPS_V2.glob("*.svg")]):
         got = {g.group(1): g for g in re.finditer(r'<g id="socks_([LR])" data-top="([\d.]+)"(?: data-up="([^"]*)")?([^>]*)>(.*?)</g>', f.read_text(), re.S)}
+        if not got:  # (a one-piece outfit without socks)
+            continue
         drawn = {sd: f'<g data-sock="{sd}"{g.group(4)}>{g.group(5).strip()}</g>' for sd, g in got.items()}
         out[f"socks/{f.stem}"] = drawn | \
             {"boot": float(got["L"].group(2)), "bootR": float(got["R"].group(2)), "fill": re.search(r'fill="(#\w+)"', got["L"].group(5)).group(1)} | \
@@ -109,10 +113,10 @@ def outfits_v2():
     folder = catalog_store.active()
     slots = json.loads((folder / "catalog.json").read_text())["slots"] if folder else {}
     there = {f"{slot}/{it['id']}" for slot, s in slots.items() for it in s["items"]}
-    missing = [k for k in V2_ITEMS if k not in there]
+    missing = [k for k in [*V2_ITEMS, *(f"setup/{f.stem}" for f in SETUPS_V2.glob("*.svg"))] if k not in there]
     if missing:
         sys.exit(f"지금 카탈로그에 v2로 바꿀 옷이 없습니다: {', '.join(missing[:5])}. 0.54 이상의 카탈로그를 불러온 뒤 다시 실행하세요.")
-    subprocess.run([sys.executable, str(HERE / "parts_v2.py"), str(PARTS_V2), *V2_ITEMS], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, str(HERE / "parts_v2.py"), str(PARTS_V2), *V2_ITEMS, *V2_SETUPS], cwd=ROOT, check=True)
 
 
 def main(page_only=False):

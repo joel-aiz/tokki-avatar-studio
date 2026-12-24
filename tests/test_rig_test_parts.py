@@ -187,7 +187,7 @@ def test_the_page_plays_as_the_studios_rig_tab():
     got = json.loads(done.stdout)
     assert got["errors"] == [], got
     out = got["out"]
-    assert out["top"]["labels"] == ["아바타", "상의", "하의", "신발", "양말", "자세"] and len(set(out["top"]["heights"])) == 1, out
+    assert out["top"]["labels"] == ["아바타", "일체형", "상의", "하의", "신발", "양말", "자세"] and len(set(out["top"]["heights"])) == 1, out
     assert out["start"]["dis"] and out["start"]["btn"] == "▶", out
     assert out["back"] == "rgb(97, 97, 97)", out  # (the box filled with the drawing's backdrop: no white in its rounding)
     assert out["playing"]["btn"] == "❚❚" and int(out["playing"]["max"]) > 0 and int(out["playing"]["v"]) > 0, out
@@ -363,6 +363,8 @@ def test_the_worn_top_fits_the_bottom():
     assert c["shoes"] == {"n": 25, "over": True, "gone": True, "under": 2, "ankle": [], "back": True}, c["shoes"]
     assert c["socks"] == {"n": 27, "none": True, "long": 2, "knee": [True, True, True], "short": True, "back": True, "uneven": ["", "R", "LR"], "alone": [False, True, False, False], "under": True, "toes": ["#FEFFEC", "#F39F8D"],
                           "worn": [["none", "socks/socks003"], ["shoes/shoes001", "socks/socks003"], ["", ""]]}, c["socks"]
+    assert c["setup"] == {"on": ["top/setup045", "bottom/setup045", "shoes/setup045", "socks/setup045"], "listed": [0, 0, 0, 0], "grid": False, "alone": "", "off": ["", "", "", ""],
+                          "worn": [["setup028", "top/setup028", "bottom/setup028", "shoes/setup028", "socks/setup028", 0], ["", "", "", "", "", 1]]}, c["setup"]
     assert c["belt"]["n"] > 2000 and not c["belt"]["bad"], c["belt"]
     (a, b), (_, calf) = c["behind"]
     assert b < calf and b - a < 60, c["behind"]

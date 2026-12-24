@@ -21,9 +21,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import catalog_rig  # noqa: E402
 import splitting  # noqa: E402
-from catalog_model import Catalog  # noqa: E402
+from catalog_model import Catalog, Layer  # noqa: E402
 
 NS = "{http://www.w3.org/2000/svg}"
+SETUPS_V2 = Path(__file__).parent / "setups_v2"
 LAB = (0.3665, 0.1116, 0.0956)  # studio canvas -> lab: scale, x, y (the studio face's xform, studio_motions.py)
 FAR = 400.0                      # canvas px: "off the arm" for the half planes cutting at the elbow
 CIRCLE_K = 0.5522847  # a quarter circle's Bezier handles, × the radius
@@ -1865,8 +1866,22 @@ def body_skin(cat, head_box):
     return {**it, "id": "base/body", "kind": "skin", "pieces": keep}
 
 
+class WithSetups(Catalog):
+    """The catalog, and a one-piece outfit's top and bottom as a top and a bottom of its id (setups_v2/<id>.svg: the
+    outfit's drawing in two at the waist), cut, turned and joined as any other."""
+
+    def item_layers(self, slot, item_id):
+        if slot not in ("top", "bottom") or not item_id.startswith("setup"):
+            return super().item_layers(slot, item_id)
+        group = re.search(rf'<g id="{slot}">.*?</g>', (SETUPS_V2 / f"{item_id}.svg").read_text(), re.S).group(0)
+        svg = catalog_rig.WORK / "setups_v2" / f"{item_id}_{slot}.svg"
+        svg.parent.mkdir(parents=True, exist_ok=True)
+        svg.write_text(f'<svg width="200" height="280" viewBox="0 0 200 280" fill="none" xmlns="http://www.w3.org/2000/svg">{group}</svg>')
+        return [Layer(slot, slot, item_id, svg, None, self.bands.get(slot, 0))]
+
+
 def main(out, keys):
-    cat = Catalog()
+    cat = WithSetups()
     head_box = catalog_rig.reference_head_box(cat)
     items = [convert(cat, head_box, *k.split("/", 1)) for k in keys if not k.startswith("bottom/")]
     if items:  # the body's skin torso to show round a crop or sleeveless top

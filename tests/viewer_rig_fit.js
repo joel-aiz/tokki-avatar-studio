@@ -76,7 +76,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       r.skirt.out = ['베이직', '대기'].map(drawn); r.skirt.tieOut = tieLow(); r.skirt.side = topWarp().side.L;
       set('topSkirt', ''); }
     // 신발: every one drawn on both feet; a boot over a bare leg, under long trousers cut at their hem; none: the sample's
-    { const kept = val('outfitV2Bottom'), own = () => document.getElementById('rig').innerHTML; state = clone(POSES['대기']); r.shoes = { n: Object.keys(SHOES_V2).length };
+    { const kept = val('outfitV2Bottom'), own = () => document.getElementById('rig').innerHTML; state = clone(POSES['대기']); r.shoes = { n: Object.keys(SHOES_V2).filter((id) => !isSetup(id)).length };
       set('outfitV2Bottom', 'bottom/bottom017'); const sample = own();
       set('outfitShoes', 'shoes/shoes003'); const bare = own(), red = '#D60000';
       r.shoes.over = !bare.includes('v2-boot') && bare.lastIndexOf(red) > bare.lastIndexOf('v2-hem-');  // (after the skin legs)
@@ -91,7 +91,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // hem; what 편집 has on
     { const kept = val('outfitV2Bottom'), was = [sampleOn, editAvatar], own = () => document.getElementById('rig').innerHTML, pink = '#FF6FD7';
       set('outfitV2Bottom', 'bottom/bottom001'); set('outfitShoes', ''); const sample = own();
-      set('outfitShoes', 'none'); r.socks = { n: Object.keys(SOCKS_V2).length, none: own() === sample };
+      set('outfitShoes', 'none'); r.socks = { n: Object.keys(SOCKS_V2).filter((id) => !isSetup(id)).length, none: own() === sample };
       set('outfitSocks', 'socks/socks005'); const alone = own();
       r.socks.alone = [alone.includes('#4D2206'), alone.includes(pink), alone.includes('v2-sock-'), alone.includes('v2-boot-')];
       set('outfitShoes', 'shoes/shoes001'); const under = own(); r.socks.under = under.includes(pink) && under.lastIndexOf(pink) < under.lastIndexOf('data-shoe');
@@ -108,6 +108,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         state = kept; set('outfitSocks', ''); r.socks.back = own() === plain; set('outfitSocks', 'socks/socks015'); }
       sampleOn = false; r.socks.worn = [{ socks: 'socks003' }, { socks: 'socks003', shoes: 'shoes001' }, { socks: 'socks099' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitShoes'), val('outfitSocks')]; });
       [sampleOn, editAvatar] = was; set('outfitShoes', ''); set('outfitSocks', ''); set('outfitV2Bottom', kept); }
+    // 일체형: its own top, bottom, shoes and socks on, the four pickers' lists without them; one of the four changed alone:
+    // none; what 편집 has on, one without v2 said
+    { const was = [sampleOn, editAvatar], four = () => ['outfitV2', 'outfitV2Bottom', 'outfitShoes', 'outfitSocks'].map(val);
+      const shown = (id) => [...document.getElementById(id).options].filter((o) => !o.hidden && o.value.includes('/setup')).length;
+      set('outfitSetup', 'setup045'); r.setup = { on: four(), listed: ['outfitV2', 'outfitV2Bottom', 'outfitShoes', 'outfitSocks'].map(shown), grid: gridOutfits.some((o) => isSetup(o.id)) };
+      set('outfitShoes', 'shoes/shoes001'); r.setup.alone = val('outfitSetup');
+      set('outfitSetup', 'setup024'); set('outfitSetup', ''); r.setup.off = four();
+      sampleOn = false; r.setup.worn = [{ setup: 'setup028' }, { setup: 'setup060' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitSetup'), ...four(), wornNotes.length]; });
+      [sampleOn, editAvatar] = was; set('outfitSetup', ''); }
     // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces leave the width as it is
     { const id = 'bottom/bottom001', kept = hipModes, over = partOverrides; hipModes = {};
       const legs = () => LEGS_PLACED[id + hipSfx(id)] === bottomV2().bottom;
