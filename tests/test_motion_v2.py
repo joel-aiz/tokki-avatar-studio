@@ -63,6 +63,26 @@ def test_a_motion_is_made_changed_saved_and_kept_apart(server, tmp_path):  # noq
     assert server.get("/api/motion-v2") == [kept]
 
 
+def test_a_kept_motion_is_saved_over_trashed_and_put_back(server):  # noqa: F811
+    motion = motion_v2.clean_motion(motion_v2.fake_motion("", None))[0]
+    post = lambda body, **k: server.post("/api/motion-v2/trash", body, **k)  # noqa: E731
+    one = server.post("/api/motion-v2/save", {"motion": motion, "label": "하나", "request": ""})
+    two = server.post("/api/motion-v2/save", {"motion": {**motion, "frames": 80}, "label": "둘", "request": "길게", "name": one["name"]})
+    assert two["name"] == one["name"] and two["created"] == one["created"] and server.get("/api/motion-v2") == [two]
+    (old,) = server.get("/api/motion-v2/trash")
+    assert old["label"] == "하나"  # (what was saved over is not lost)
+    got = post({"do": "restore", "id": old["id"]})
+    assert sorted(m["label"] for m in got["motions"]) == ["둘", "하나"] and len({m["name"] for m in got["motions"]}) == 2 and got["trash"] == []
+    got = post({"do": "trash", "name": two["name"]})
+    assert [m["label"] for m in got["motions"]] == ["하나"] and [t["label"] for t in got["trash"]] == ["둘"]
+    assert two in post({"do": "restore", "id": got["trash"][0]["id"]})["motions"]  # (its own name again)
+    gone = post({"do": "trash", "name": two["name"]})["trash"][0]["id"]
+    assert post({"do": "purge", "id": gone})["trash"] == []
+    for bad in ({"do": "purge", "id": gone}, {"do": "trash", "name": "../m2_00000000"}, {"do": "restore", "id": "../x"}, {"do": "trash", "name": "wave"}, {"do": "x"}, []):
+        post(bad, expect=400)
+    server.post("/api/motion-v2/save", {"motion": motion, "label": "셋", "request": "", "name": "m2_00000000"}, expect=400)
+
+
 def test_the_page_makes_plays_and_saves_one(server):  # noqa: F811
     done = subprocess.run(["node", str(ROOT / "tests" / "viewer_motion_v2.js"), f"{server.base}/rig_test/index.html?view=motions"],
                           capture_output=True, text=True, cwd=ROOT, timeout=120)
@@ -75,4 +95,7 @@ def test_the_page_makes_plays_and_saves_one(server):  # noqa: F811
     assert got["saved"]["bold"] == 0 and got["saved"]["playing"].startswith("m2_"), got  # (the name shown as text)
     assert got["feet"] == [246, 258] and got["rest"] is True, got
     assert got["face"] == [30, 60], got  # (a 60-frame face over 120 frames: as long as the motion)
+    assert got["code"] == [True, True] and got["edit"] == {"title": "「<b>인사</b>」 고치기", "save": "덮어쓰기", "name": "<b>인사</b>"}, got
+    assert got["over"] == {"cards": 1, "trash": "휴지통 1", "less": True}, got
+    assert got["binned"] == {"cards": 0, "trash": "휴지통 2", "playing": "st_idle"} and got["back"] == {"cards": 1, "trash": "휴지통 1"}, got
     assert got["after"] == 1, got  # (there again once the page is opened anew)

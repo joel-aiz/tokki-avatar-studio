@@ -320,7 +320,7 @@ def every_tab_opens(server):
     assert sizes["round"]["v1"] == sizes["round"]["v2"] == ["16px", "hidden", "1px"], sizes
     assert rig["v2"]["note"] == "" and rig["frame"] == "rig_test/index.html", rig  # (the rig tab makes no motion)
     got = rig["motionV2"]  # (모션 with v2: its own motions on 편집's avatar, played and exported, none made yet)
-    assert got["panels"] == ["panel-motionv2"] and got["tab"] == "motion" and "아직 안 됩니다" in got["note"], got
+    assert got["panels"] == ["panel-motionv2"] and got["tab"] == "motion" and "v1과 따로" in got["note"], got
     assert got["cards"] == got["motions"] >= 62 and got["first"] == "st_idle" and got["hidden"] and not got["sample"], got
     assert got["playing"] == "st_wave" and got["pressed"] == ["st_wave"] and got["frame"] > 0 and got["canExport"], got
     lab = rig["labV2"]  # (모아보기 with v2: the v2 outfits in every pose of the 리깅 테스트)

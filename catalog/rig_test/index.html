@@ -172,6 +172,7 @@
   .make-box input { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; width: 220px; }
   .make-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .make-box [hidden] { display: none; }
+  #trashList { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; max-height: 220px; overflow: auto; }
   #madeAbout { white-space: pre-line; margin: 8px 0; }
   body.grid-view > .lab-main { display: none; }
   #grid { display: none; }
@@ -281,19 +282,23 @@
         <div class="sliders" id="sliders"></div>
         <p class="note" style="margin:8px 0 0">자세를 고르면 관절 각도가 그 자세로 맞춰지고, 슬라이더로 바꾸면 그 자리에서 고쳐 봅니다. 각도는 부모 뼈에 대한 회전(도, + 는 시계 방향)입니다. 팔·다리는 화면에 보이는 쪽에 맞춰 왼쪽·오른쪽 열에 놓았습니다.</p></section>
       <section data-pane="motion" hidden><h3>모션 (하나씩, 누르면 재생)</h3>
-        <div class="make-box" id="makeBox" hidden><label for="makeRequest"><b>+ 말로 새 모션 만들기</b></label>
+        <div class="make-box" id="makeBox" hidden><div class="make-acts"><label for="makeRequest"><b id="makeTitle"></b></label><span style="flex:1"></span>
+            <button type="button" id="btnTrash" aria-expanded="false">휴지통</button></div>
+          <div id="trashList" hidden></div>
           <textarea id="makeRequest" rows="2" maxlength="4000" placeholder="예: 두 손을 허리에 얹고 뿌듯해하며 고개를 두 번 끄덕여요"></textarea>
           <div class="make-acts"><button type="button" class="primary" id="btnMake">만들기</button>
             <button type="button" id="btnMakeAgain" title="지금 시안을 두고 적은 내용만 고칩니다" hidden>이 시안에서 고치기</button><span class="note" id="makeState" role="status"></span></div>
           <div id="madeRow" hidden><p class="note" id="madeAbout"></p>
             <div class="make-acts"><button type="button" id="btnMadeShow">시안 재생</button><input id="madeName" maxlength="40" aria-label="모션 이름">
-              <button type="button" class="primary" id="btnMadeSave">저장</button></div></div></div>
+              <button type="button" class="primary" id="btnMadeSave">저장</button><button type="button" id="btnMadeSaveNew">새 모션으로 저장</button>
+              <button type="button" id="btnMadeDrop">시안 버리기</button></div></div></div>
         <div id="motionBtns"></div>
         <p class="note" id="motionDesc" style="margin:8px 0 0; min-height:1.5em"></p>
         <details class="fine" open><summary>세부 조정</summary>
           <label class="size-row" id="motionSizeRow"><b>모션 크기</b><input type="range" id="motionSize" min="0.5" max="1.5" step="0.01" value="1">
             <output id="motionSizeOut">1배</output></label></details>
         <p class="export-bar" style="margin:10px 0 0"><button type="button" id="btnExport" disabled>Lottie 내보내기</button>
+          <button type="button" id="btnMadeEdit" hidden>고치기</button><button type="button" id="btnMadeTrash" hidden>삭제</button>
           <span class="note" id="exportNote" role="status"></span></p>
         <p class="note size-note" style="margin:8px 0 0">모션 크기는 관절이 기본 자세에서 돌아가는 양과 몸이 옮겨 가는 양이고, 관절 허용 범위 안에서 잘립니다. 두 번 누르면 1배로.</p></section>
       <section data-pane="look" hidden></section>
@@ -3932,6 +3937,7 @@ function drawMotionBtns() {
   $("motionBtns").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(picked === b.dataset.m)));
   $("motionSizeRow").classList.toggle("off", !picked);
   exportReady();
+  $("btnMadeEdit").hidden = $("btnMadeTrash").hidden = !motionsView || !picked?.startsWith("m2_");
   $("motionSize").disabled = !picked;
   $("motionSize").title = picked ? "두 번 누르면 1배로" : "모션을 고르면 조절할 수 있어요";
 }
@@ -3993,7 +3999,7 @@ $("motionSize").addEventListener("dblclick", () => { $("motionSize").value = "1"
 // 말로 모션 만들기 (모션's view): the request asked as a job of the studio's AI (POST /api/motion-v2/create), its answer played
 // as a draft (kept in this browser till it is saved: it was paid for), asked again with it on show, saved under a name
 const DRAFT_KEY = "pose-rig-lab.motion-draft";
-let made = null, making = false;  // {motion, fixes, request, usage}
+let made = null, making = false;  // {motion, fixes, request, name?: the kept one being changed, touched?: changed since}
 const makeSay = (text) => { $("makeState").textContent = text; };
 async function api(path, body) {
   const res = await fetch(path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -4002,7 +4008,12 @@ async function api(path, body) {
   return got;
 }
 function drawMade() {
-  $("btnMake").disabled = $("btnMakeAgain").disabled = $("btnMadeSave").disabled = making;
+  for (const id of ["btnMake", "btnMakeAgain", "btnMadeSave", "btnMadeSaveNew", "btnMadeDrop", "btnMadeEdit", "btnMadeTrash"]) $(id).disabled = making;
+  $("makeTitle").textContent = made?.name ? `「${made.label}」 고치기` : "+ 말로 새 모션 만들기";
+  $("btnMadeSaveNew").hidden = !made?.name;
+  $("btnMadeSave").textContent = made?.name ? "덮어쓰기" : "저장";
+  $("btnMadeSave").title = made?.name ? "이전 모션은 휴지통에 남습니다" : "";
+  $("btnMadeDrop").textContent = made?.name ? "고치기 취소" : "시안 버리기";
   $("btnMakeAgain").hidden = $("madeRow").hidden = !made;
   $("btnMake").textContent = made ? "새로 만들기" : "만들기";
   $("madeAbout").textContent = made ? [made.motion.about, made.motion.cannot && `못 한 것: ${made.motion.cannot}`,
@@ -4026,7 +4037,8 @@ async function make(previous) {
       job = await api(`/api/jobs/${job.id}`);
     }
     if (job.state === "failed") throw new Error(job.failures?.[0]?.error || job.message);
-    made = { motion: job.result.motion, fixes: job.result.fixes, request };
+    made = { motion: job.result.motion, fixes: job.result.fixes, request, touched: true, ...(previous && made?.name ? { name: made.name, label: made.label } : {}) };
+    if (made.name) made.motion.label = made.label;  // (its name stays till the designer changes it)
     keepDraft(); showMade(); makeSay("시안을 재생합니다. 저장해야 목록에 남습니다.");
   } catch (e) { makeSay(`만들지 못했습니다: ${e.message}`); }
   clearInterval(tick); making = false; drawMade();
@@ -4034,20 +4046,67 @@ async function make(previous) {
 $("btnMake").onclick = () => make(null);
 $("btnMakeAgain").onclick = () => make(made.motion);
 $("btnMadeShow").onclick = () => play("draft");
-$("btnMadeSave").onclick = async () => {
+async function saveMade(name) {
   try {
-    const kept = await api("/api/motion-v2/save", { motion: made.motion, label: $("madeName").value, request: made.request });
-    MOTIONS[kept.name] = madeMotion(kept); delete MOTIONS.draft; made = null; keepDraft();
-    listMotions(); play(kept.name); drawMade(); makeSay(`「${kept.label}」을(를) 「내가 만든 모션」에 저장했습니다.`);
+    const kept = await api("/api/motion-v2/save", { motion: made.motion, label: $("madeName").value, request: made.request, ...(name ? { name } : {}) });
+    dropMade(); putMade(await api("/api/motion-v2")); play(kept.name); $("makeRequest").value = "";
+    makeSay(`「${kept.label}」을(를) 「내가 만든 모션」에 저장했습니다.`); drawTrash();
   } catch (e) { makeSay(`저장하지 못했습니다: ${e.message}`); }
+}
+$("btnMadeSave").onclick = () => saveMade(made.name);
+$("btnMadeSaveNew").onclick = () => saveMade(null);
+function dropMade() { if (picked === "draft") stopMotion(); delete MOTIONS.draft; made = null; keepDraft(); drawMade(); }
+const mayDrop = () => !made?.touched || confirm("저장하지 않은 시안이 있습니다. 버릴까요?");
+$("btnMadeDrop").onclick = () => { if (!mayDrop()) return; const back = made.name; dropMade(); makeSay(""); play(MOTIONS[back] ? back : "st_idle"); };
+// the kept motions as the studio has them now, in place of the ones listed
+let kept2 = {};
+function putMade(list) {
+  for (const k of Object.keys(MOTIONS)) if (k.startsWith("m2_")) delete MOTIONS[k];
+  kept2 = Object.fromEntries(list.map((m) => [m.name, m]));
+  for (const m of list) MOTIONS[m.name] = madeMotion(m);
+  listMotions();
+}
+$("btnMadeEdit").onclick = () => {
+  const m = kept2[picked];
+  if (!m || !mayDrop()) return;
+  made = { motion: m, fixes: [], request: m.request, name: m.name, label: m.label };
+  $("makeRequest").value = ""; showMade(); makeSay("바꿀 내용을 적고 「이 시안에서 고치기」를 누릅니다. 이름만 바꾸려면 이름을 고치고 「덮어쓰기」를 누릅니다.");
+  $("makeBox").scrollIntoView({ block: "start" }); $("makeRequest").focus({ preventScroll: true });
 };
+async function trashDo(body, say) {
+  try {
+    const got = await api("/api/motion-v2/trash", body), was = picked;
+    if (body.do !== "purge") putMade(got.motions);
+    if (!MOTIONS[was]) play("st_idle");
+    drawTrash(got.trash); makeSay(say);
+  } catch (e) { makeSay(`하지 못했습니다: ${e.message}`); }
+}
+$("btnMadeTrash").onclick = () => {
+  const m = kept2[picked];
+  if (!m) return;
+  if (made?.name === m.name) { if (!mayDrop()) return; dropMade(); }
+  trashDo({ do: "trash", name: m.name }, `「${m.label}」을(를) 휴지통으로 옮겼습니다.`);
+};
+async function drawTrash(list) {
+  try { list ||= await api("/api/motion-v2/trash"); } catch { return; }
+  $("btnTrash").textContent = `휴지통 ${list.length}`;
+  $("trashList").innerHTML = list.length ? list.map((t) => `<div class="make-acts" data-id="${escText(t.id)}"><span style="flex:1">${escText(t.label)} <span class="note">${
+    escText(new Date(t.trashed).toLocaleString("ko-KR"))}</span></span><button type="button" data-do="restore">복구</button><button type="button" data-do="purge">영구 삭제</button></div>`).join("")
+    : `<p class="note">비어 있습니다.</p>`;
+  $("trashList").querySelectorAll("button").forEach((b) => b.onclick = () => {
+    const t = list.find((x) => x.id === b.parentElement.dataset.id), gone = b.dataset.do === "purge";
+    if (gone && !confirm(`「${t.label}」을(를) 영구 삭제할까요? 되돌릴 수 없습니다.`)) return;
+    trashDo({ do: b.dataset.do, id: t.id }, gone ? `「${t.label}」을(를) 영구 삭제했습니다.` : `「${t.label}」을(를) 복구했습니다.`);
+  });
+}
+$("btnTrash").onclick = () => { const open = $("trashList").hidden; $("trashList").hidden = !open; $("btnTrash").setAttribute("aria-expanded", String(open)); };
 function listMotions() { reachCache = null; $("motionBtns").innerHTML = ""; drawMotionBtns(); if (motionsView) motionThumbs(); }
 async function loadMade() {
   if (location.protocol === "file:") { $("makeBox").hidden = true; return; }
   try {
     const kept = await api("/api/motion-v2");
-    for (const m of kept) MOTIONS[m.name] = madeMotion(m);
-    if (kept.length) listMotions();
+    if (kept.length) putMade(kept);
+    if (motionsView) drawTrash();
   } catch { /* (another server's page: the ones built in) */ }
   if (!motionsView) return;
   try { made = JSON.parse(localStorage.getItem(DRAFT_KEY)); if (made) { $("makeRequest").value = made.request; showMade(); makeSay("저장하지 않은 시안입니다."); } }

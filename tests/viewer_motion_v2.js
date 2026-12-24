@@ -35,6 +35,24 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.reload();
     await page.waitForFunction(() => document.querySelector('[data-m^="m2_"]'), { timeout: 30000 });
     out.after = await page.evaluate(() => document.querySelectorAll('[data-m^="m2_"]').length);
+    // a kept one changed and saved over, put in the trash and back; a built-in one has neither button
+    const cards = () => document.querySelectorAll('[data-m^="m2_"]').length;
+    await page.evaluate(`window.cards = ${cards}`);
+    out.code = await page.evaluate(() => { play('st_wave'); return [$('btnMadeEdit').hidden, $('btnMadeTrash').hidden]; });
+    out.edit = await page.evaluate(() => { document.querySelector('[data-m^="m2_"]').click(); $('btnMadeEdit').click();
+      return { title: $('makeTitle').textContent, save: $('btnMadeSave').textContent, name: $('madeName').value }; });
+    await page.evaluate(() => { $('makeRequest').value = '덜'; $('btnMakeAgain').click(); });
+    await said('시안을 재생');
+    await page.evaluate(() => { $('makeState').textContent = ''; $('btnMadeSave').click(); });
+    await said('저장했습니다');
+    await page.waitForFunction(() => $('btnTrash').textContent === '휴지통 1');
+    out.over = await page.evaluate(() => ({ cards: cards(), trash: $('btnTrash').textContent, less: Math.max(...Object.values(kept2)[0].tracks.elbowR.map((k) => k[1])) === 100 }));
+    await page.evaluate(() => $('btnMadeTrash').click());
+    await said('옮겼습니다');
+    out.binned = await page.evaluate(() => ({ cards: cards(), trash: $('btnTrash').textContent, playing }));
+    await page.evaluate(() => { $('btnTrash').click(); document.querySelector('#trashList [data-do="restore"]').click(); });
+    await said('복구했습니다');
+    out.back = await page.evaluate(() => ({ cards: cards(), trash: $('btnTrash').textContent }));
     console.log(JSON.stringify(out));
   } finally { await browser.close(); }
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -98,7 +98,9 @@ API (JSON)
   GET  /api/motion-v2         [the 파츠 v2 motions made by words (motion_v2.saved)]
   POST /api/motion-v2/create  {"request", "previous"?: the motion on show} -> 202 a job (the AI's queue): its "result" is
                               {"motion", "fixes", "usage", "mode"}
-  POST /api/motion-v2/save    {"motion", "label", "request"} -> its record, kept in user_motions/v2/
+  POST /api/motion-v2/save    {"motion", "label", "request", "name"?: over that one} -> its record, kept in user_motions/v2/
+  GET  /api/motion-v2/trash   [{"id", "label", "trashed"}]
+  POST /api/motion-v2/trash   {"do": "trash", "name"} | {"do": "restore" | "purge", "id"} -> {"motions", "trash"}
   PUT  /api/rig-test/hips     {"item": "bottom/<id>", "mode": "" | "match" | "half" | "orig"} -> written to
                               tools/pose_rig_lab/hip_widths.json (git: the page is built from it, docs/parts-v2.md);
                               the app answers it as a left-out feature's (the file is in its bundle)
@@ -1776,7 +1778,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
                 "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/avatar",
-                "/api/motion-v2/create", "/api/motion-v2/save")
+                "/api/motion-v2/create", "/api/motion-v2/save", "/api/motion-v2/trash")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck", "motionv2")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -3726,6 +3728,12 @@ def save_motion_v2(body):
     """POST /api/motion-v2/save -> motion_v2.save."""
     import motion_v2
     return motion_v2.save(body)
+
+
+def trash_motion_v2(body):
+    """POST /api/motion-v2/trash -> motion_v2.trash."""
+    import motion_v2
+    return motion_v2.trash(body)
 
 
 def run_item_plan(job, progress):
@@ -5762,6 +5770,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/motion-v2":
             import motion_v2
             return self.send_json(motion_v2.saved())
+        if path == "/api/motion-v2/trash":
+            import motion_v2
+            return self.send_json(motion_v2.trashed())
         if path == "/api/motion-drafts":
             return self.send_json(list_drafts())
         if path == "/api/item-drafts":
@@ -5915,7 +5926,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
                        "/api/rig-test/export": export_rig_test, "/api/rig-test/avatar": rig_test_avatar,
-                       "/api/motion-v2/save": save_motion_v2,
+                       "/api/motion-v2/save": save_motion_v2, "/api/motion-v2/trash": trash_motion_v2,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,
                        "/api/motion-reimport/check": reimport_check, "/api/motion-reimport/save": reimport_save,

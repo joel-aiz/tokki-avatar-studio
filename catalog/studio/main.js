@@ -24,7 +24,7 @@
   function renderPartsNote() {
     const note = $("parts-note");
     note.hidden = partsSystem !== "v2" || !["motionv2", ...PARTS_NOTE_MODES].includes(mode);
-    note.textContent = note.hidden ? "" : mode === "motionv2" ? "파츠 v2: 만들기 · 재생 · Lottie 내보내기가 됩니다. 저장한 모션을 고치거나 지우는 것은 아직 안 됩니다."
+    note.textContent = note.hidden ? "" : mode === "motionv2" ? "파츠 v2: 만든 모션은 v1과 따로 저장합니다. 엔진 · 릴리즈에는 아직 들어가지 않습니다."
       : `파츠 v2: 보이는 모션과 아이템은 모두 v1입니다. ${PARTS_V2_NOTE}.`;
   }
   // the header's pick: kept in this browser; the 리깅 tab shows the parts' own view, the tabs that make motions open or

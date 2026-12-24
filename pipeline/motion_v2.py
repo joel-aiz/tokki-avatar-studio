@@ -13,6 +13,7 @@ the releases nor the engine reads them. The studio server asks it as a job of th
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import uuid
@@ -30,6 +31,7 @@ LABEL_MAX = user_motions.LABEL_MAX
 REQUEST_MAX = motion_ai.REQUEST_MAX
 TEXT_MAX = 300
 NAME = re.compile(r"m2_[0-9a-f]{8}")
+TRASH_ID = re.compile(r"m2_[0-9a-f]{8}-\d{8}T\d{12}", re.ASCII)
 EFFORT = "medium"
 MAX_TOKENS = 20000
 
@@ -260,18 +262,42 @@ def folder():
     return user_motions.USER_MOTIONS_DIR / "v2"
 
 
+def _kept(name):
+    """The file of a motion kept (ValueError when the name is none's)."""
+    if not isinstance(name, str) or not NAME.fullmatch(name) or not (folder() / f"{name}.json").is_file():
+        raise ValueError("그런 모션이 없습니다")
+    return folder() / f"{name}.json"
+
+
 def save(body):
-    """POST /api/motion-v2/save {"motion", "label", "request"}: a motion made, kept under a new name -> its record."""
+    """POST /api/motion-v2/save {"motion", "label", "request", "name"?}: a motion made, kept under a new name, or over the
+    one of `name` (which goes to the trash) -> its record."""
     if not isinstance(body, dict):
         raise ValueError("본문: {motion, label, request}")
+    over = _kept(body["name"]) if body.get("name") is not None else None
     motion, _ = clean_motion(body.get("motion"))
     label, request = body.get("label"), body.get("request", "")
     if not isinstance(label, str) or not label.strip() or len(label.strip()) > LABEL_MAX:
         raise ValueError(f"이름은 1~{LABEL_MAX}자로 적어 주세요")
     if not isinstance(request, str) or len(request) > REQUEST_MAX:
         raise ValueError("요청 글이 너무 깁니다")
-    record = {**motion, "name": f"m2_{uuid.uuid4().hex[:8]}", "label": " ".join(label.split()), "request": request,
+    record = {**motion, "name": over.stem if over else _new_name(), "label": " ".join(label.split()), "request": request,
               "created": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if over:
+        try:
+            record["created"] = str(json.loads(over.read_text())["created"])  # (its place in the list stays)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        shutil.copy2(over, _trash_file(over.stem))
+    _write(record)
+    return record
+
+
+def _new_name():
+    return f"m2_{uuid.uuid4().hex[:8]}"
+
+
+def _write(record):
     folder().mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder(), suffix=".tmp")
     try:
@@ -281,18 +307,66 @@ def save(body):
     except BaseException:
         os.unlink(tmp)
         raise
-    return record
+
+
+def _read(path, name):
+    r = json.loads(path.read_text())
+    if not NAME.fullmatch(name) or r["name"] != name:
+        raise ValueError("이름이 파일과 다릅니다")
+    return {**clean_motion(r)[0], "name": name, "request": str(r.get("request", "")), "created": str(r.get("created", ""))}
+
+
+def _readable(paths, name_of):
+    """(path, record) of each that reads; one that does not is skipped with a line on stderr."""
+    for path in paths:
+        try:
+            yield path, _read(path, name_of(path))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"[motion_v2] {path.name}을(를) 건너뜁니다: {e}", file=sys.stderr, flush=True)
 
 
 def saved():
-    """GET /api/motion-v2: the records kept, the oldest first; one that cannot be read is skipped with a line on stderr."""
-    out = []
-    for path in folder().glob("m2_*.json"):
-        try:
-            r = json.loads(path.read_text())
-            if not NAME.fullmatch(path.stem) or r["name"] != path.stem:
-                raise ValueError("이름이 파일과 다릅니다")
-            out.append({**clean_motion(r)[0], "name": path.stem, "request": str(r.get("request", "")), "created": str(r.get("created", ""))})
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            print(f"[motion_v2] {path.name}을(를) 건너뜁니다: {e}", file=sys.stderr, flush=True)
-    return sorted(out, key=lambda r: (r["created"], r["name"]))
+    """GET /api/motion-v2: the records kept, the oldest first."""
+    return sorted((r for _, r in _readable(folder().glob("m2_*.json"), lambda p: p.stem)), key=lambda r: (r["created"], r["name"]))
+
+
+# ---------------------------------------------------------------- the trash: user_motions/v2/.trash/<name>-<UTC time>.json
+def _trash_file(name):
+    (folder() / ".trash").mkdir(parents=True, exist_ok=True)
+    return folder() / ".trash" / f"{name}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')}.json"
+
+
+def _trashed(trash_id):
+    path = folder() / ".trash" / f"{trash_id}.json"
+    if not isinstance(trash_id, str) or not TRASH_ID.fullmatch(trash_id) or not path.is_file():
+        raise ValueError("휴지통에 그런 모션이 없습니다")
+    return path
+
+
+def trashed():
+    """GET /api/motion-v2/trash: [{"id", "label", "trashed": when (UTC)}], the newest first."""
+    out = [{"id": p.stem, "label": r["label"], "trashed": datetime.strptime(p.stem[12:], "%Y%m%dT%H%M%S%f").replace(tzinfo=timezone.utc).isoformat(timespec="seconds")}
+           for p, r in _readable((p for p in (folder() / ".trash").glob("m2_*.json") if TRASH_ID.fullmatch(p.stem)), lambda p: p.stem[:11])]
+    return sorted(out, key=lambda t: t["id"][12:], reverse=True)
+
+
+def trash(body):
+    """POST /api/motion-v2/trash {"do": "trash", "name"} | {"do": "restore" | "purge", "id"}: a kept motion put in the
+    trash, one in it put back (under a new name when its own is taken: an older one saved over), or gone for good
+    -> {"motions": saved(), "trash": trashed()}."""
+    do = body.get("do") if isinstance(body, dict) else None
+    if do == "trash":
+        path = _kept(body.get("name"))
+        os.replace(path, _trash_file(path.stem))
+    elif do == "restore":
+        path = _trashed(body.get("id"))
+        record = _read(path, path.stem[:11])
+        if (folder() / f"{record['name']}.json").exists():
+            record["name"] = _new_name()
+        _write(record)
+        path.unlink()
+    elif do == "purge":
+        _trashed(body.get("id")).unlink()
+    else:
+        raise ValueError("do: trash, restore, purge 중 하나")
+    return {"motions": saved(), "trash": trashed()}
