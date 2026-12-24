@@ -2032,3 +2032,9 @@ def test_the_same_judgement_is_not_acted_the_same_way_twice():
     assert 0.5 < worst < max(v for _, v in acting.VARY_TILT_HOLD) + 0.1
     asked = acting.perform({"lines": [{"speaker": "bot", "text": "[잔잔함] 내일 같이 공원에 갈래?"}]})
     assert "end" not in asked.lines[0]["acted"][0]["vary"]
+
+
+def test_a_box_in_both_arms_does_not_bend(item_rigs):
+    """fixes.json heldWhole: one piece on root. Taken for a tail, the letters on the box swung as the avatar idled."""
+    _, rig, _, owned = item_rigs("bddeco", "item016")
+    assert {(p["bone"], p["name"] in rig.skins) for p in rig.parts if p["name"] in owned} == {("root", False)}

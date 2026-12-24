@@ -937,10 +937,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         else:
             # catalog scenes name the role by layerKey (catalog_scene.LAYER_ROLES); else guess from geometry
             # (a box carried in both arms lies over the body like an outfit: one piece on root, held_whole)
-            role = ov.get("role") or part.get("role") or ("appendage" if part.get("item") in held_whole() else None) \
+            whole = part.get("item") in held_whole()
+            role = ov.get("role") or part.get("role") or ("prop" if whole else None) \
                 or classify(part, masks, face_bottom, body_mask, parts[BODY_PART]["z"])
             bone = part.get("bone") or {"head": "head", "head_accessory": "head", "outfit": "root",
-                                        "appendage": "root", "prop": None}[role]
+                                        "appendage": "root", "prop": "root" if whole else None}[role]
             if bone == "head" and part.get("layerKey") in FEATURE_LAYERS:
                 bone = FEATURES_BONE
         part["role"], part["bone"] = role, ov.get("bone", bone)

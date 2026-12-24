@@ -14,7 +14,7 @@
  },
  "heldWhole": {
   "_comment": "Items carried in both arms in front of the body that the measure in auto_rig.held_items takes for an outfit (they lie over the body: a box). Not cut at the arms; all of it goes while the arms or the legs move (motions.HELD_ALL) and is back at rest.",
-  "items": ["item016"]
+  "items": ["item016", "Item037", "item040", "item041", "item043", "item045", "item048", "item049"]
  },
  "coversEyes": {
   "_comment": "Eye-covering face items the measure in catalog_rig.covers_eyes gets wrong: true = dim during expressions.",
