@@ -92,6 +92,9 @@ API (JSON)
   POST /api/rig-test/export   {"motion", "frames": [the page's drawing of each, SVG]} -> as /api/export/lottie: the
                               리깅 테스트's motion on the v2 outfits worn there, output/<YYYY-MM-DD_NN>/v2_<motion>.json
                               (export_rig_test; some seconds, up to 512 MB of body; the app has it too)
+  POST /api/rig-test/avatar   {"selection", "motion"} -> {"frames", "skin", "layers"}: the face, hair, hats, glasses and
+                              what is on the back and in the hands of 편집's avatar, by that motion, for the page to lay
+                              on its bones (parts_v2_avatar; under a second)
   PUT  /api/rig-test/hips     {"item": "bottom/<id>", "mode": "" | "match" | "half" | "orig"} -> written to
                               tools/pose_rig_lab/hip_widths.json (git: the page is built from it, docs/parts-v2.md);
                               the app answers it as a left-out feature's (the file is in its bundle)
@@ -767,6 +770,25 @@ def write_lottie(motion, lottie, folder=None):
                          else f"{motion}.json을 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
     return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.json", "folder": f"{OUTPUT_DIR.name}/{folder}",
             "folderName": folder, "bytes": len(text.encode())}
+
+
+rig_test_state, rig_test_lock = {"rigs": {}, "head_box": None}, threading.Lock()
+
+
+def rig_test_avatar(body):
+    """POST /api/rig-test/avatar {"selection", "motion"} -> parts_v2_avatar.avatar."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    selection, name = clean_draft_selection(body.get("selection")), body.get("motion")
+    motion = catalog_rig.all_motions().get(name) if isinstance(name, str) else None
+    if motion is None:
+        raise ValueError("motion: 모르는 모션입니다")
+    import parts_v2_avatar
+    catalog = Catalog()
+    with rig_test_lock:
+        if rig_test_state["head_box"] is None:
+            rig_test_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        return parts_v2_avatar.avatar(catalog, selection, motion, rig_test_state["head_box"], rig_test_state["rigs"])
 
 
 def export_rig_test(body):
@@ -1749,7 +1771,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
-                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export")
+                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/avatar")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -5845,7 +5867,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
-                       "/api/rig-test/export": export_rig_test,
+                       "/api/rig-test/export": export_rig_test, "/api/rig-test/avatar": rig_test_avatar,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,
                        "/api/motion-reimport/check": reimport_check, "/api/motion-reimport/save": reimport_save,

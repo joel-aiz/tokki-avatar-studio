@@ -593,6 +593,67 @@ function elbowFillet(W, edges) {
   return { fill: d, trim };
 }
 
+// 편집's face, hair, hats, glasses, what is on the back and in the hands (POST /api/rig-test/avatar, parts_v2_avatar.py), a
+// motion's at a time: kept while the avatar is the same. Until a motion's has come, the rest one's first frame; none
+// (샘플 의상, a page opened alone, not come yet), the sample's head and 인상 1
+let editSelection = null, avatarAsk = new Map();  // motion -> the promise asked; its .got once come, its .error if not
+function askAvatar(motion) {
+  if (avatarAsk.has(motion)) return avatarAsk.get(motion);
+  const asked = avatarAsk, p = fetch("/api/rig-test/avatar", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ selection: editSelection, motion }) }).then(async (r) => { const got = await r.json(); if (!r.ok) throw new Error(got.error); p.got = got; })
+    .catch((e) => { p.error = e.message; }).then(() => { if (asked === avatarAsk) { avatarNote(); if (!playing) draw(); } });
+  asked.set(motion, p);
+  return p;
+}
+function avatarAt(st) {
+  if (!editSelection || sampleOn || location.protocol === "file:") return null;
+  const name = st.studio?.name, own = name && askAvatar(name).got, d = own || askAvatar("idle").got;
+  return d ? { ...d, f: own ? Math.max(0, Math.min(d.frames, Math.round(st.studio.t * 30))) : 0 } : null;
+}
+const BODY_BAND = 135;  // the catalog's layerBands: what is under it lies behind the body
+// the studio's hanging forearm (canvas -> lab) onto this body's: elbow to hand the same way, the hands together
+const heldPlace = (sd) => {
+  const j = PARTS_V2.find((q) => q.id === "base/body").joints[sd], R = worlds(down, true)["fore" + sd];
+  const e = RIG.pivots["fore" + sd], out = [e[0] - RIG.pivots["upper" + sd][0], 0], h = apply(R, armAxis(SKIN_FORE[sd], out).hand), c = apply(R, e);
+  const a = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI;
+  return mul(inv(R), mul(tr(...h), mul(rotAt(a(c, h) - a(j.elbow, j.hand), [0, 0]), tr(-j.hand[0], -j.hand[1]))));
+};
+// what both hands hold (a barbell): one piece going with the two hands, its middle at theirs, leaning as the line between
+// them has turned from the hanging arms'
+const bothPlace = (W) => {
+  const j = PARTS_V2.find((q) => q.id === "base/body").joints;
+  const hands = (w) => ["L", "R"].map((sd) => apply(w["fore" + sd], armAxis(SKIN_FORE[sd], [RIG.pivots["fore" + sd][0] - RIG.pivots["upper" + sd][0], 0]).hand));
+  const mid = ([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], lean = ([a, b]) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+  const now = hands(W), rest = hands(worlds(down, true)), from = mid([j.L.hand, j.R.hand]);
+  return mul(tr(...mid(now)), mul(rotAt(lean(now) - lean(rest), [0, 0]), tr(-from[0], -from[1])));
+};
+// what a hand holds (a layer's `held`: L, R or LR) is gone while a motion moves that arm, from the first frame it leaves
+// its hanging to the last, 4 frames of fading on each side (the studio's), so it does not come back as the arm passes by
+// in between; breathing keeps it
+const armsOff = (st, held) => [...held].some((sd) => ["upper", "fore"].some((b) => Math.abs(normAng(st.angles[b + sd] - down.angles[b + sd])) > 5));
+const heldSpans = new Map();  // motion -> { L, R, LR: [first, last] or null }
+function heldAt(m, f, held) {
+  if (!heldSpans.has(m)) {
+    const all = Array.from({ length: Math.floor(motionEnd(m)) + 1 }, (_, i) => motionState(m, i));
+    heldSpans.set(m, Object.fromEntries(["L", "R", "LR"].map((h) => {
+      const off = all.map((_, i) => i).filter((i) => armsOff(all[i], h));
+      return [h, off.length ? [Math.max(4, off[0]), Math.min(motionEnd(m) - 4, off.at(-1))] : null];
+    })));
+  }
+  const span = heldSpans.get(m)[held];
+  return span ? Math.max(0, Math.min(1, Math.max(span[0] - f, f - span[1]) / 4)) : 1;
+}
+function avatarLayers(av, W, st, bone, over) {
+  const both = bone === "both", fc = st.face;
+  const turn = studioTurn(fc), whole = tr((fc?.turn || 0) * FACE_K.headPx, (fc?.pitch || 0) * FACE_K.headPx);
+  return av.layers.filter((l) => l.bone === bone && (l.band >= BODY_BAND) === over).map((l) => {
+    const shown = l.held ? st.held?.[l.held] ?? (armsOff(st, l.held) ? 0 : 1) : 1;
+    if (!shown) return "";
+    const m = both ? mul(bothPlace(W), STUDIO_FACE.xform) :
+      mul(W[bone], mul(bone === "head" ? (l.turn ? turn : whole) : bone === "torso" ? [1, 0, 0, 1, 0, 0] : heldPlace(bone[4]), STUDIO_FACE.xform));
+    return `<g data-worn="${l.slot}"${shown < 1 ? ` opacity="${f6(shown)}"` : ""} transform="matrix(${m.map(f6).join(" ")})" fill="none">${l.template.replace(/\{\{(\d+)\}\}/g, (_, i) => l.values[i].u[l.values[i].k[av.f]])}</g>`;
+  }).join("");
+}
 function rigSvg(st) {
   st = ruled(st);  // (the 관절 허용 범위: every drawing, the poses, the motions, the grid, within the joints' ranges)
   const W = worlds(st, $("useOffsets").checked);
@@ -1104,10 +1165,18 @@ function rigSvg(st) {
     s += `<defs><clipPath id="v2-cut-${b}"><path d="M${q(-60, -0.2)}L${q(60, -0.2)}L${q(60, 60)}L${q(-60, 60)}Z"/></clipPath></defs>`;
     s += `<defs><clipPath id="v2-cap-${b}" clip-path="url(#v2-cut-${b})">${wider}${round.map((d) => `<path transform="matrix(${into.map(f6).join(" ")})" d="${d}"/>`).join("")}</clipPath></defs>`;
   }
-  const sf = st.studio && STUDIO_FACE && STUDIO_FACE.motions[st.studio.name];
+  const av = avatarAt(st), worn = (bone, over) => (av ? avatarLayers(av, W, st, bone, over) : "");
+  const lastOf = {}, firstOf = {};
+  st.order.forEach((id) => { const b = BONE_OF[id]; lastOf[b] = id; firstOf[b] ??= id; });
+  const lastFore = st.order.filter((id) => ["foreL", "foreR"].includes(BONE_OF[id])).pop();
+  // a part, with what 편집's avatar has on that bone: the whole head in place of the sample's
+  const dressed = (id) => { const b = BONE_OF[id];
+    if (!av || !["head", "torso", "foreL", "foreR"].includes(b)) return part(id);
+    if (b === "head") return id === firstOf[b] ? worn(b, true) : "";
+    return (id === firstOf[b] && b !== "torso" ? worn(b, false) : "") + part(id) + (id === lastOf[b] ? worn(b, true) : "") + (id === lastFore ? worn("both", true) : ""); };
+  const sf = !av && st.studio && STUDIO_FACE && STUDIO_FACE.motions[st.studio.name];
   const faceLayer = (layer) => sf && sf.layers[layer] ?
     `<g transform="matrix(${mul(W.head, mul(studioTurn(st.face), STUDIO_FACE.xform)).map(f6).join(" ")})" fill="none">${studioFaceAt(sf, layer, st.studio.t)}</g>` : "";
-  s += faceLayer("back");
   for (const id of st.order) {
     if (sf && STUDIO_FACE_PARTS.includes(id)) continue;
     if (id === "front_hair") s += faceLayer("under");
@@ -1118,7 +1187,8 @@ function rigSvg(st) {
       s += skin;
     }
     const bodyOn = done.has("torso");
-    s += part(id);
+    s += dressed(id);
+    if (id === "-") s += faceLayer("back") + worn("torso", false) + worn("head", false);  // (over the backdrop, under the body)
     if (!bodyOn && done.has("torso") && done.has("skirt")) s += tucked();
     if (v2) s += creased();  // (over the later of the body and that arm)
     if (id === "front_hair") s += faceLayer("over");
@@ -1127,11 +1197,11 @@ function rigSvg(st) {
   done.clear();
   inFront = true;
   if (st.front && st.front.a > 0.001)
-    s += `<g opacity="${f3(Math.min(1, st.front.a))}">${st.order.filter((id) => st.front.bones.includes(BONE_OF[id])).map(part).join("")}</g>`;
+    s += `<g opacity="${f3(Math.min(1, st.front.a))}">${st.order.filter((id) => st.front.bones.includes(BONE_OF[id])).map(dressed).join("")}</g>`;
   if (st.face) s += `<g transform="matrix(${W.head.map(f6).join(" ")})">${faceMarks(st.face)}</g>`;
   if ($("ghost").checked && shownPose && RIG.originals[shownPose]) s += `<g opacity="0.45">${inner(RIG.originals[shownPose])}</g>`;
   if ($("showBones").checked) s += bonesSvg(W);
-  return ownIds(s);
+  return ownIds(av?.skin ? s.replaceAll("#F39F8D", av.skin) : s);  // (the body's own skin: no outfit is that colour)
 }
 // each drawing's ids its own: rigSvg names its clips, masks and filters (v2-hemline, v2-trim-thighR-3, v2-cap-upperL,
 // …) the same in every drawing, and drawings put together in one page or picture (모아보기's cells, 크게 보기, the poses
@@ -3656,7 +3726,8 @@ if (STUDIO_FACE) for (const [name, sf] of Object.entries(STUDIO_FACE.motions)) {
       (sf.added.length ? ` 더한 것: ${sf.added.join(", ")}.` : "") };
 }
 const motionEnd = (m) => m.tracks ? m.frames : m.keys[m.keys.length - 1][0];
-function motionAt(m, frame) {
+const motionAt = (m, frame) => ({ ...motionState(m, frame), held: { L: heldAt(m, frame, "L"), R: heldAt(m, frame, "R"), LR: heldAt(m, frame, "LR") } });
+function motionState(m, frame) {
   if (m.tracks) return trackState(m, frame);
   const k = m.keys; let i = 0;
   while (i < k.length - 2 && k[i + 1][0] <= frame) i++;
@@ -3793,6 +3864,8 @@ $("btnExport").onclick = async () => {
   const motion = picked, m = MOTIONS[motion], note = $("exportNote");
   if (playing) pause();
   exporting = true; exportReady(); note.textContent = `「${m.label}」 내보내는 중… (수십 초까지 걸립니다)`;
+  // (편집's face and hair come first)
+  if (!sampleOn && editSelection) await Promise.all(["idle", ...(m.studioFace ? [m.studioFace] : [])].map(askAvatar));
   await new Promise((r) => setTimeout(r, 30));  // (the words drawn before the frames are: some seconds)
   try {
     const res = await fetch("/api/rig-test/export", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -3928,6 +4001,14 @@ if (location.protocol !== "file:") {
 // not (said under the bar); 상의 · 하의 change either here alone, its button pressed again puts it back. Opened alone (no studio), off leaves
 // them as they are. Kept in this browser (the picks are not).
 const SAMPLE_KEY = "studio.rig.sample";
+let wornNotes = [];
+function avatarNote() {
+  const failed = !sampleOn && [...avatarAsk.values()].find((p) => p.error);
+  const sel = (!sampleOn && editSelection) || {}, none = [["socks", "양말"], ["spitem", "특수 의상"]].filter(([k]) => typeof sel[k] === "string").map(([k, n]) => `${n} ${sel[k]}`);
+  if (typeof sel.shoes === "string" && !(SHOES_V2 || {})["shoes/" + sel.shoes]) none.push(`신발 ${sel.shoes}`);
+  const notes = [...wornNotes, ...(none.length ? [`아직 v2가 없어 그리지 않습니다: ${none.join(", ")}.`] : []), ...(failed ? [`얼굴·헤어·액세서리를 불러오지 못해 샘플로 봅니다: ${failed.error}`] : [])];
+  $("avatarNote").textContent = notes.join(" "); $("avatarNote").hidden = !notes.length;
+}
 let editAvatar = null;  // {top, bottom, setup}: item ids, null for none or the inner wear
 function wearAvatar() {
   const on = sampleOn, notes = [];
@@ -3944,7 +4025,7 @@ function wearAvatar() {
     }
   }
   $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("hipMode").value = hipOf(bottom);
-  $("avatarNote").textContent = notes.join(" "); $("avatarNote").hidden = !notes.length;
+  wornNotes = notes; avatarNote();
   v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
 }
@@ -3989,6 +4070,11 @@ window.addEventListener("message", (e) => {
   if (e.source !== parent || !own || e.data?.type !== "rig-test:avatar") return;
   const id = (v) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : null);  // (item ids only: they name keys here)
   const now = { top: id(e.data.top), bottom: id(e.data.bottom), shoes: id(e.data.shoes), setup: id(e.data.setup) };
+  const sel = e.data.selection && typeof e.data.selection === "object" ? e.data.selection : null;
+  if (JSON.stringify(sel) !== JSON.stringify(editSelection)) {
+    editSelection = sel; avatarAsk = new Map(); avatarNote();
+    if (!playing) draw();
+  }
   if (JSON.stringify(now) === JSON.stringify(editAvatar)) return;  // (편집's outfit is the same: what is picked here stays)
   editAvatar = now;
   wearAvatar();

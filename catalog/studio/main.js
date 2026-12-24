@@ -160,12 +160,13 @@
     else if (!v2) labSend();
   }
   // the 리깅 테스트 (파츠 v2): told the top, bottom and set 편집 has on (a slot's default, the inner wear, as none), when it
-  // says it is ready and each time the avatar changes; it puts on their v2 conversions where it has them
+  // says it is ready and each time the avatar changes; it puts on their v2 conversions where it has them. The whole
+  // selection too: its face, hair and accessories (POST /api/rig-test/avatar)
   function rigTestSend() {
     const frame = $("rigtest-frame");
     if (!frame.contentWindow || !frame.getAttribute("src")) return;
     const sel = effectiveSelection(selection), worn = (k) => (sel[k] && sel[k] !== slots[k]?.defaultItemId ? sel[k] : null);
-    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), shoes: worn("shoes"), setup: worn("setup") }, location.origin);
+    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), shoes: worn("shoes"), setup: worn("setup"), selection: sel }, location.origin);
   }
   window.addEventListener("message", (e) => {
     if (e.origin === location.origin && e.source === $("rigtest-frame").contentWindow && e.data?.type === "rig-test:ready") rigTestSend();
