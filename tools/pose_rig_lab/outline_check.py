@@ -375,8 +375,10 @@ def refine(p, im):
     n = np.stack([-t[:, 1], t[:, 0]], 1) / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
     offs = np.arange(-REFINE_PX, REFINE_PX + 1e-9, 0.25)
     q = p[:, None, :] + n[:, None, :] * offs[None, :, None]
-    v = cv2.remap(im.astype(np.float32) / 255, q[..., 0].astype(np.float32), q[..., 1].astype(np.float32),
-                  cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE) - 0.5
+    grey, q = im.astype(np.float32) / 255, q.astype(np.float32)
+    # (in parts: remap takes fewer than 32767 rows, and a long edge has more points: top/setup002)
+    v = np.concatenate([cv2.remap(grey, part[..., 0], part[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                        for part in np.array_split(q, len(q) // 30000 + 1)]) - 0.5
     out = p.copy()
     for i in range(len(p)):
         c = np.nonzero(np.sign(v[i, :-1]) != np.sign(v[i, 1:]))[0]
