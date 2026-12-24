@@ -126,3 +126,28 @@ def test_only_the_studios_own_page_and_a_motions_frames_are_taken(server, tmp_pa
     assert not (tmp_path / "output").exists()
     code, said = send(good)
     assert code == 200 and said["path"].endswith("/v2_x.json"), said
+
+
+def test_an_eased_turn_with_a_bend_is_a_few_keys():
+    """(straight keys alone, its turn in its points: a key every other frame, half of a file)"""
+    import numpy as np
+    frames, drawn = 31, []
+    for t in range(frames):
+        k = t / (frames - 1)
+        k = k * k * (3 - 2 * k)
+        at = lambda x, y: (100 + x * np.cos(k) - y * np.sin(k), 140 + x * np.sin(k) + y * np.cos(k))  # noqa: B023,E731
+        points = [at(-30, -10), at(30, -10), at(30 + 8 * k, 12), at(-30, 10)]
+        drawn.append(BACK + '<path fill="#123456" d="M' + "L".join(f"{x:.4f} {y:.4f}" for x, y in points) + 'Z"/>')
+    (group,), _ = groups(drawn)
+    tr = group["it"][-1]
+    keys = [len(p["k"]) for p in [group["it"][0]["ks"], tr["r"], tr["p"]] if p["a"]]
+    assert tr["r"]["a"] and max(keys) <= 10, keys  # (31 before; the middle goes round an arc, in a few straight ways)
+
+
+def test_an_eased_key_keeps_every_frame_within_its_tolerance():
+    import numpy as np
+    t = np.linspace(0, 1, 41)
+    x = np.stack([100 * t ** 3, -40 * t ** 3], 1)
+    how = v2.eased(x, 0, 40, 0.5)
+    assert how and how != (0, 0, 1, 1)
+    assert v2.eased(np.stack([100 * np.sin(6 * t), t], 1), 0, 40, 0.5) is None

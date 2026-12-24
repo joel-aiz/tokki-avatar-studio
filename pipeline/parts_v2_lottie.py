@@ -6,6 +6,7 @@ shapes (clips cut, masks and the filter worked out by skia-pathops), the shapes 
 each is written as the least that draws it: a rigid piece turning, an outline's points moving, or runs of either shown
 in turn. docs/parts-v2.md 「Lottie 내보내기」."""
 import difflib
+import json
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -630,7 +631,7 @@ def tracks_of(frames):
 
 # ---------------------------------------------------------------- Lottie
 def rounded(values, digits=2):
-    return [round(float(v), digits) for v in values]
+    return [int(v) if v == int(v) else v for v in (round(float(v), digits) for v in values)]  # (0, not -0.0: a fifth of a file)
 
 
 def color(text):
@@ -641,30 +642,79 @@ def color(text):
     return [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
 
 
+EASE_X = (0, 1 / 6, 1 / 3, 1 / 2, 2 / 3, 5 / 6, 1)  # where an eased key's two handles may stand in time
+
+
+@lru_cache(None)
+def eases(n):
+    """For a stretch of n frames, each pair of handle times: (x1, x2, the frames' values from the end alone, the rows
+    that give the values from y1 and y2, and their pseudo-inverse)."""
+    want, out = np.arange(1, n) / n, []
+    for x1 in EASE_X:
+        for x2 in EASE_X:
+            lo, hi = np.zeros(n - 1), np.ones(n - 1)
+            for _ in range(24):
+                s = (lo + hi) / 2
+                under = 3 * (1 - s) ** 2 * s * x1 + 3 * (1 - s) * s * s * x2 + s ** 3 < want
+                lo, hi = np.where(under, s, lo), np.where(under, hi, s)
+            rows = np.stack([3 * (1 - s) ** 2 * s, 3 * (1 - s) * s * s], 1)
+            out.append((x1, x2, s ** 3, rows, np.linalg.pinv(rows)))
+    return out
+
+
+def eased(x, i, j, tol):
+    """(x1, y1, x2, y2) of one eased move from x[i] to x[j] that keeps every frame between within tol; else None."""
+    if j - i < 2:
+        return 0, 0, 1, 1
+    d, r = x[j] - x[i], x[i + 1:j] - x[i]
+    size, reach = d @ d, np.abs(d).max()
+    if reach < 1e-9:
+        return (0, 0, 1, 1) if np.abs(r).max() <= tol else None
+    w = r @ d / size                                  # how far along each frame is
+    if np.abs(r - w[:, None] * d).max() > tol * 0.7:  # (off the straight way: no easing brings it back)
+        return None
+    if np.abs(r - (np.arange(1, j - i) / (j - i))[:, None] * d).max() <= tol:
+        return 0, 0, 1, 1
+    best = None
+    for x1, x2, end, rows, inverse in eases(j - i):
+        y = np.round((inverse @ (w - end)).clip(0, 1), 2)
+        off = np.abs(end + rows @ y - w).max()
+        if best is None or off < best[0]:
+            best = off, x1, y[0], x2, y[1]
+    _, x1, y1, x2, y2 = best
+    end, rows = next((e, r) for a, b, e, r, _ in eases(j - i) if (a, b) == (x1, x2))
+    if np.abs(r - (end + rows @ (y1, y2))[:, None] * d).max() > tol:
+        return None
+    return round(x1, 3), float(y1), round(x2, 3), float(y2)
+
+
 def keyed(times, values, tol, write):
-    """A property: `values` a frame, its keys as few as keep straight lines between them within tol."""
+    """A property: `values` a frame (the frames in a row), its keys as few as keep the eased moves between them within
+    tol."""
     x = np.asarray(values, float).reshape(len(times), -1)
     if np.abs(x - x[0]).max() <= tol / 2:
         v = write(x[0])
         return {"a": 0, "k": v[0] if isinstance(v, list) and len(v) == 1 else v}
-    keep, todo = {0, len(times) - 1}, [(0, len(times) - 1)]
-    while todo:
-        i, j = todo.pop()
-        if j - i < 2:
-            continue
-        w = ((np.array(times[i + 1:j]) - times[i]) / (times[j] - times[i]))[:, None]
-        off = np.abs(x[i] + (x[j] - x[i]) * w - x[i + 1:j]).max(1)
-        k = int(off.argmax())
-        if off[k] > tol:
-            keep.add(i + 1 + k)
-            todo += [(i, i + 1 + k), (i + 1 + k, j)]
+    last, i, moves = len(times) - 1, 0, []
+    while i < last:
+        far, how, step = i + 1, (0, 0, 1, 1), 1
+        while step:  # (on by twice as much while it fits, then by half: the farthest one move reaches)
+            j = min(last, far + step)
+            got = eased(x, i, j, tol) if j > far else None
+            if got:
+                far, how, step = j, got, step * 2
+            else:
+                step = step // 2 if j - far > 1 or step > 1 else 0
+        moves.append((i, how))
+        i = far
     keys = []
-    for i in sorted(keep):
+    for i, how in [*moves, (last, None)]:
         v = write(x[i])
         n = 1 if isinstance(v, dict) else len(v)
         key = {"t": times[i], "s": [v] if isinstance(v, dict) else v}
-        if i < len(times) - 1:
-            key.update(o={"x": [0] * n, "y": [0] * n}, i={"x": [1] * n, "y": [1] * n})
+        if how:
+            x1, y1, x2, y2 = how
+            key.update(o={"x": [x1] * n, "y": [y1] * n}, i={"x": [x2] * n, "y": [y2] * n})
         keys.append(key)
     return {"a": 1, "k": keys}
 
@@ -674,8 +724,8 @@ def shape_of(outline):
 
     def write(values):
         q = values.reshape(len(c), 3, 2) * SCALE + OFFSET
-        return {"c": closed, "v": [rounded(v) for v in q[:, 0]], "i": [rounded(v) for v in q[:, 1] - q[:, 0]],
-                "o": [rounded(v) for v in q[:, 2] - q[:, 0]]}
+        return {"c": closed, "v": [rounded(v, 1) for v in q[:, 0]], "i": [rounded(v, 1) for v in q[:, 1] - q[:, 0]],
+                "o": [rounded(v, 1) for v in q[:, 2] - q[:, 0]]}
     return write
 
 
@@ -703,8 +753,24 @@ def group_of(run, last):
         tr["s"] = keyed(times, size, TOL / radius, lambda v: rounded([v[0] * 100] * 2, 3))
         items = [{"ty": "sh", "ks": {"a": 0, "k": shape_of(o)(o[0])}} for o in run[0][2]]
     else:
-        items = [{"ty": "sh", "ks": keyed(times, [x[2][k][0].ravel() for x in run], TOL, shape_of(o))}
-                 for k, o in enumerate(run[0][2])]
+        def morphs(outlines):
+            return [{"ty": "sh", "ks": keyed(times, [o[k].ravel() for o in outlines], TOL, shape_of(o))}
+                    for k, o in enumerate(run[0][2])]
+        items = morphs([[c for c, _ in x[2]] for x in run])
+        # or its turn and move apart from what its points do besides (the hair's ends on a turning head): the shorter
+        spin = np.unwrap(np.angle([x[0] for x in laid]))
+        radius, two = np.abs(a - middle).max() + 1, np.array([middle.real, middle.imag])
+        turned = {"a": {"a": 0, "k": rounded(two * SCALE + OFFSET, 3)},
+                  "p": keyed(times, [(x[1].real, x[1].imag) for x in laid], TOL, lambda v: rounded(v * SCALE + OFFSET, 3)),
+                  "r": keyed(times, np.degrees(spin), math.degrees(TOL / radius), lambda v: rounded(v, 3))}
+        back = []
+        for x, (_, b, _), q in zip(run, laid, spin):
+            c, s = math.cos(q), math.sin(q)
+            back.append([(o - (b.real, b.imag)) @ np.array([[c, -s], [s, c]]) + two for o, _ in x[2]])
+        apart = morphs(back)
+        if len(json.dumps([apart, turned])) < len(json.dumps(items)):
+            items = apart
+            tr.update(turned)
     paint = {"c": keyed(times, [color(x[1]["fill"]) for x in run], 0.004, lambda v: rounded([*v, 1], 4)),
              "o": keyed(times, [x[1]["op"] * 100 for x in run], 0.5, rounded)}
     if first["w"]:  # (a group's size widens its line too)
