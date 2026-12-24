@@ -28,7 +28,7 @@ FACE = ROOT / "build" / "rig_test_studio_motions.json"  # the studio's motions a
 PARTS_V2 = ROOT / "build" / "rig_test_parts_v2.json"     # the outfits converted to parts v2 (parts_v2.py), as last made
 HIP_WIDTHS = HERE / "hip_widths.json"  # each bottom's 엉덩이 폭 as chosen on the page (the studio's PUT /api/rig-test/hips)
 V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # the outfits converted, for the studio's 편집 (상의 · 하의: v1 / v2)
-SHOES_V2 = HERE / "shoes_v2"  # each shoe drawn from the front as the sample's (shoes_L, shoes_R; data-boot: its top, a boot's)
+SHOES_V2 = HERE / "shoes_v2"  # each shoe drawn from the front as the sample's (shoes_L, shoes_R; data-boot: its top, a boot's; data-over: over long trousers too)
 PART_OVERRIDES = HERE / "part_overrides.json"  # the pieces the designer replaced (the page's 조각 card, PUT /api/rig-test/parts)
 PARTS_EDIT = HERE / "parts_edit.js"            # the 조각 card's script, put into the page
 JOINT_RULES_V2 = HERE / "joint_rules_v2.json"  # the 각도 룰 saved on the page (PUT /api/rig-test/rules); none: joints free
@@ -42,13 +42,13 @@ V2_ITEMS = [f"top/top{i:03d}" for i in range(1, 35)] + \
 
 
 def shoes_v2():
-    """{"shoes/<id>": {"L", "R": its markup, "boot": the height of a boot's top, or None}}"""
+    """{"shoes/<id>": {"L", "R": its markup, "boot": the height of a boot's top, or None, "over": over long trousers too}}"""
     out = {}
     for f in sorted(SHOES_V2.glob("*.svg")):
         got = {g.group(1): g for g in re.finditer(r'<g id="shoes_([LR])"([^>]*)>(.*?)</g>', f.read_text(), re.S)}
         boot = re.search(r'data-boot="([\d.]+)"', got["L"].group(2))
-        out[f"shoes/{f.stem}"] = {sd: f"<g{re.sub(r' data-boot=.[^ ]*', '', g.group(2))}>{g.group(3).strip()}</g>" for sd, g in got.items()} | \
-            {"boot": float(boot.group(1)) if boot else None}
+        out[f"shoes/{f.stem}"] = {sd: f"<g data-shoe=\"{sd}\"{re.sub(r' data-(boot|over)="[^"]*"', '', g.group(2))}>{g.group(3).strip()}</g>" for sd, g in got.items()} | \
+            {"boot": float(boot.group(1)) if boot else None, "over": "data-over" in got["L"].group(2)}
     return out
 
 

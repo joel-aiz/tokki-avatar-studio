@@ -362,8 +362,8 @@ def test_the_worn_top_fits_the_bottom():
     assert abs(left - x0) < 0.01 and abs(right - x1) < 0.01, c["tuckedIn"]
     assert c["shoes"] == {"n": 25, "over": True, "gone": True, "under": 2, "ankle": [], "back": True}, c["shoes"]
     assert c["belt"]["n"] > 2000 and not c["belt"]["bad"], c["belt"]
-    (a, b), (_, hip) = c["behind"]
-    assert b < hip and b - a < 60, c["behind"]
+    (a, b), (_, calf) = c["behind"]
+    assert b < calf and b - a < 60, c["behind"]
     # a long skirt's side goes out over a leg kicked past it, left as drawn while the legs are inside
     assert c["cover"]["rest"] and not c["cover"]["same"] and 4 < c["cover"]["more"] < 8, c["cover"]
     # 동작01's lifted leg goes under a skirt, the shoe over the leg, a long skirt's lifted less; over trousers as posed

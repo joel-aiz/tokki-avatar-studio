@@ -136,7 +136,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       r.tuckedIn = [w[1], w[2], ...[-1, 1].map((s) => topWarp().at([RIG.pivots.torso[0] + s * sideReach(top, y0, s)(w[0]), w[0]])[0])];
       set('outfitV2Bottom', 'bottom/bottom001'); state = clone(POSES['동작01']); draw();
       const box = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.left, b.right]; };
-      r.behind = [box('#rig [data-v2="thighR"]'), box('#rig [data-v2="pelvis"]')];
+      // (against the calf's own knee, on the screen)
+      const skin = bottomV2().skin, M = mul(worlds(ruled(clone(state)), true).calfR, skin['rest:calfR']), [k0, k1, ky] = skin.kneeSpanR, scr = document.getElementById('rig').getScreenCTM();
+      r.behind = [box('#rig [data-v2="thighR"]'), [k0, k1].map((x) => { const [a, b] = apply(M, [x, ky]); return scr.a * a + scr.c * b + scr.e; })];
       set('outfitV2Bottom', kept); set('outfitV2', 'top/top001'); }
     // a drawn side line (top016's) over an arm hanging down only: the shapes its clip is made of, the arms out and down
     set('outfitV2', 'top/top016');
