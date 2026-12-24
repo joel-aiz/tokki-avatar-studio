@@ -2038,3 +2038,10 @@ def test_a_box_in_both_arms_does_not_bend(item_rigs):
     """fixes.json heldWhole: one piece on root. Taken for a tail, the letters on the box swung as the avatar idled."""
     _, rig, _, owned = item_rigs("bddeco", "item016")
     assert {(p["bone"], p["name"] in rig.skins) for p in rig.parts if p["name"] in owned} == {("root", False)}
+
+
+def test_an_item_in_front_of_the_head_keeps_its_arm_copies_in_their_tiers():
+    """front_bddeco is 870 since catalog 0.54: its forearm copy came over the hoods, its upper arm's over the forearms."""
+    import catalog_rig
+    band = catalog_rig.arm_front_band
+    assert band(870, 0) < band(135, 1) and band(870, 1) < band(0, 2) and band(870, 2) < band(0, 3)

@@ -43,14 +43,16 @@ import splitting
 
 ROOT = Path(__file__).resolve().parent.parent
 
-HEAD_PARTS = {"face", "earL", "earR", "nose", "teeth", "core_hair", "back_hair"}
+HEAD_PARTS = {"face", "earL", "earR", "nose", "teeth", "core_hair", "back_hair", "deco_hair", "back_deco_hair"}
 # a turned head (face_channels head_turn): what lies on the face (eyes, mouth, cheeks, brows, the effects
 # drawn on them, glasses and beards) rides the "features" bone under the head and slides toward the side
 # turned to; the nose, standing out of the face, slides further; the ears and the back hair, behind it,
 # slide the other way. The face outline and the hair around it stay with the head
 FEATURES_BONE = "features"
-TURN_BONES = {"nose": "nose", "earL": "ears", "earR": "ears", "back_hair": "back_hair"}  # part -> bone
-FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, beards around the mouth
+TURN_BONES = {"nose": "nose", "earL": "ears", "earR": "ears", "back_hair": "back_hair",
+              "back_deco_hair": "back_hair"}  # part -> bone
+# layerKeys: glasses sit on the eyes, beards around the mouth
+FEATURE_LAYERS = {"faceitem", "faceitem_front", "beard", "beard_back", "beard_rear"}
 # effects around the head, not on the face: they stay with the head as the features turn
 MARK_EYE_SPOT = (3.0, -3.5)  # eye radii from the screen-right eye's center: where a comic mark's middle goes (up and
 # out on the eye's diagonal, by the head's top-right edge; the sorry drop's middle too); the scared zigzag stays by the

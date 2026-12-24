@@ -48,3 +48,39 @@ def test_the_bucket_hat_sits_on_the_head(catalog, tmp_path):
     v = points(load_svg_paths(catalog_scene.ROOT / hat["svg"]))
     assert (v[:, 0].min() + v[:, 0].max()) / 2 == pytest.approx(HEAD_X, abs=1.0)
     assert np.ptp(v[:, 0]) == pytest.approx(138.74 * 200 / 208 * catalog_scene.SCALE, abs=0.5)
+
+
+@pytest.mark.parametrize("slot, item, renamed", [
+    ("bddeco", "item002", {"front_bddeco": "bddeco"}), ("beard", "beard001", {"beard": "beard_rear"}),
+    ("beard", "beard006", {"beard": "beard_back"}), ("faceitem", "faceitem006", {"faceitem": "faceitem_front"}),
+    ("shoes", "shoes014", {"shoes": "shoes_front"}), ("top", "top013", {"top": "top_front"}),
+    ("hair", "hair001", {"core_hair": "deco_hair", "back_hair": "back_deco_hair"})])
+def test_the_layers_of_0_54_hang_where_the_old_ones_did(catalog, item_rigs, head_box, tmp_path, slot, item, renamed):
+    """Catalog 0.54 moved items to layers of new names (an unknown one was guessed from its shape: gloves went to one hand,
+    dog shoes were held, beards stayed behind as the face turned): the same roles, bones and bending as the old layers."""
+    import copy
+
+    import catalog_rig
+    import hair_motion
+    moved = copy.copy(catalog)
+    moved.raw = copy.deepcopy(catalog.raw)
+    moved.slots = moved.raw["slots"]
+    for layer in moved.item(slot, item)["layers"]:
+        layer["layerKey"] = renamed.get(layer["layerKey"], layer["layerKey"])
+    moved.bands = {**catalog.bands, **{new: catalog.bands[old] for old, new in renamed.items()}}
+
+    def hung(rig, owned):
+        old_of = {new: old for old, new in renamed.items()}
+        return sorted((old_of.get(owned[p["name"]][0], owned[p["name"]][0]), p["role"], p["bone"], p["name"] in rig.skins)
+                      for p in rig.parts if p["name"] in owned)
+    _, rig, _, owned = item_rigs(slot, item)
+    _, new_rig, _, new_owned = catalog_rig.item_rig(moved, slot, item, head_box, tmp_path)
+    assert hung(new_rig, new_owned) == hung(rig, owned)
+    for old, new in renamed.items():
+        assert hair_motion.part_of(new) == hair_motion.part_of(old)
+
+
+def test_every_layer_of_an_outfit_or_the_hair_has_a_role():
+    for key in ("top_front", "top_back", "bottom_front", "shoes_front"):
+        assert catalog_scene.LAYER_ROLES[key] == ("outfit", "root")
+    assert {"deco_hair", "back_deco_hair"} <= set(catalog_scene.LAYER_ROLES)

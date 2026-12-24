@@ -292,6 +292,21 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 저장한 세트 카드에 지금 버전에 없는 아이템(슬롯이 없는 것 포함)의 개수가 「없는 아이템 n개」로 뜬다. 마우스를 올리면 목록이 보인다. 세트 파일(`sets/`)은 바꾸지 않는다.
 세트를 불러오면 없는 것을 빼고 입히고 토스트에 「카탈로그에 없는 항목 n개 제외」를 붙인다(2단계 전과 같다).
 
+### 레이어 이름이 바뀐 카탈로그 (0.54)
+
+0.54.9는 레이어 이름 열 개를 더하고 옛 아이템 일부를 새 레이어로 옮겼다. 모르는 레이어 이름은 모양으로 짐작해서 장갑이 한 손에만 붙고 신발이 손에 든 것으로 잡힌다.
+그래서 카탈로그에 새 레이어 이름이 생기면 아래 자리에 더한다.
+
+| 새 레이어 | 무엇 | 더한 곳 |
+|---|---|---|
+| `top_front` · `top_back` · `bottom_front` · `shoes_front` | 의상의 앞뒤 순서만 다름 | `catalog_scene.LAYER_ROLES` |
+| `beard_back` · `beard_rear` · `faceitem_front` | 얼굴에 붙는 것 | `LAYER_ROLES`, `auto_rig.FEATURE_LAYERS` |
+| `deco_hair` · `back_deco_hair` | 옆머리 · 모자를 쓰면 대신 보이는 뒷머리(태그 `show:back_deco`) | `LAYER_ROLES`, `auto_rig.HEAD_PARTS` · `TURN_BONES`, `hair_motion.PARTS` |
+| `bddeco` · `rear_bditem` | 손에 드는 것 · 등에 메는 것 | `catalog_scene.HAND_ITEM_KEYS` |
+
+- `front_bddeco`는 430에서 870으로 올라가 모자 · 얼굴 아이템보다 앞이다. 손에 든 것은 그 위치를 그대로 쓰고, 팔 사본은 원래 층을 벗어나지 않는다(`catalog_rig.arm_front_band`).
+- 아이템 모션 설정의 `layer`(비눗방울 · 반짝임 등이 그려질 레이어)는 불러올 때 그 아이템의 새 레이어 이름으로 바꾼다(`catalog_store.follow_layers`, 레이어가 하나인 아이템만).
+
 ## 10. 남은 것과 알려진 한계
 
 계획한 2단계 항목(그림 해시로 조각 가져오기, 차이 요약, 「신규」 · 「다시 맞춰야 함」, 이력 · 세트 표시)은 모두 있다. 아직 없는 것은 없다. 알려진 한계:

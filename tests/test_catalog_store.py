@@ -407,6 +407,17 @@ def test_the_source_sha_does_not_depend_on_key_order():
     assert len(catalog_store.source_sha({"a": "한글"})) == 16
 
 
+def test_a_bubble_follows_its_item_to_the_layer_the_new_catalog_names():
+    """0.54 moved items from front_bddeco to bddeco: their bubbles, set on the old layer, would not be drawn."""
+    slots = {"bddeco": {"items": [{"id": "item024", "layers": [{"layerKey": "bddeco"}]},
+                                  {"id": "item030", "layers": [{"layerKey": "back_bddeco"}, {"layerKey": "bddeco"}]}]}}
+    settings = {"item024": {"bubble": {"layer": "front_bddeco", "x": 1}, "swing": {"ids": ["a"]}},
+                "item030": {"bubble": {"layer": "front_bddeco"}}, "gone": {"bubble": {"layer": "front_bddeco"}}}
+    got = catalog_store.follow_layers(settings, slots)
+    assert got["item024"] == {"bubble": {"layer": "bddeco", "x": 1}, "swing": {"ids": ["a"]}}
+    assert got["item030"] == settings["item030"] and got["gone"] == settings["gone"]  # (which layer is the designer's to say)
+
+
 def test_settings_come_from_the_version_in_use(loading):
     master = master_of_fixture()
     catalog_store.load_master(master, fetch_fn=fake_fetch)

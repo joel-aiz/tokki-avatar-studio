@@ -48,11 +48,14 @@ SPLITS = {
 # layerKey -> (role, bone) for auto_rig; roles as in auto_rig.classify
 LAYER_ROLES = {
     "front_hair": ("head", "head"), "core_hair": ("head", "head"), "back_hair": ("head", "head"),
+    "deco_hair": ("head", "head"), "back_deco_hair": ("head", "head"),  # side locks; the back hair shown under a hat
     "hat": ("head_accessory", "head"), "hood": ("head_accessory", "head"),
-    "faceitem": ("head_accessory", "head"), "beard": ("head_accessory", "head"),
+    "faceitem": ("head_accessory", "head"), "faceitem_front": ("head_accessory", "head"),
+    "beard": ("head_accessory", "head"), "beard_back": ("head_accessory", "head"), "beard_rear": ("head_accessory", "head"),
     "faceexpression": ("head", "head"),
     "top": ("outfit", "root"), "bottom": ("outfit", "root"), "setup": ("outfit", "root"),
-    "socks": ("outfit", "root"), "shoes": ("outfit", "root"),
+    "top_front": ("outfit", "root"), "top_back": ("outfit", "root"), "bottom_front": ("outfit", "root"),
+    "socks": ("outfit", "root"), "shoes": ("outfit", "root"), "shoes_front": ("outfit", "root"),
     # special items replace the body (covers:body) with a shape of their own: one rigid
     # piece on root, so the base body's arms do not bend or split it
     "front_spitem": ("prop", "root"), "back_spitem": ("prop", "root"),
@@ -60,7 +63,7 @@ LAYER_ROLES = {
 
 # body items worn on both hands (gloves) are split into a left and a right part so each
 # follows its own hand; the hands of the base body (auto_rig.analyze_body, pipeline canvas)
-HAND_ITEM_KEYS = {"front_bddeco", "back_bddeco", "front_bditem", "back_bditem"}
+HAND_ITEM_KEYS = {"front_bddeco", "bddeco", "back_bddeco", "front_bditem", "back_bditem", "rear_bditem"}
 HANDS = {"L": (218.0, 547.5), "R": (326.0, 547.5)}
 # a special item's tail (element id): a part of its own on the tail bone, so it can swing
 TAIL_IDS = {"꼬리", "tail"}

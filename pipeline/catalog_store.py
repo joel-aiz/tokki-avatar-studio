@@ -551,6 +551,16 @@ def drop_items(catalog, ids):
                 group.pop("defaultItemId")
 
 
+def follow_layers(settings, slots):
+    """The accessory settings with the layer of a generated kind (a sparkle, a bubble) put to the item's layer as the catalog
+    names it now: 0.54 moved front_bddeco items to bddeco, and the bubbles of a layer that is gone are not drawn. Only for
+    an item of one layer; with more the designer picks (the studio flags the item)."""
+    keys = {item["id"]: [layer["layerKey"] for layer in item.get("layers", [])] for _, item in _items({"slots": slots})}
+    return {item: {kind: {**rule, "layer": keys[item][0]} if isinstance(rule, dict) and "layer" in rule
+                   and len(keys.get(item, ())) == 1 else rule for kind, rule in rules.items()}
+            for item, rules in settings.items()}
+
+
 def load_master(master, progress=None, fetch_fn=None, say=None):
     """Load a master catalog into a new version folder and return its name. Nothing is in the list until it is whole:
     check_master, then CATALOGS/.incoming-<id>/ gets master.json, the downloaded assets (progress(done, total)), the
@@ -591,6 +601,10 @@ def load_master(master, progress=None, fetch_fn=None, say=None):
                 shutil.copyfile(source, incoming / name)
             else:
                 (incoming / name).write_text("{}", encoding="utf-8")
+        moving = incoming / "accessory_parts.json"
+        settings = json.loads(moving.read_text(encoding="utf-8"))
+        if (followed := follow_layers(settings, catalog["slots"])) != settings:  # (else the file as it was written)
+            moving.write_text(json.dumps(followed, ensure_ascii=False, indent=1), encoding="utf-8")
         in_use = active()
         used = in_use if in_use is not None and is_version(in_use) else None
         if say:

@@ -1,7 +1,7 @@
 """Hair that bends at its ends: the roots stay on the head, the ends follow it a beat late and settle (follow), and a
 gust of wind may blow them once a motion (wind). docs/item-motion.md has the rules; the 「헤어」 tab edits them.
 
-Each hair layer (front_hair, core_hair: the front's, back_hair: the back's) whose drawing hangs MIN_HANG px or more
+Each hair layer (PARTS: the front's and the back's) whose drawing hangs MIN_HANG px or more
 below its root line gets two bones under its own (<part>_mid at the root line, <part>_tip halfway down, on the mid)
 and a skin: weight 0 above the root line, blending into the mid bone down to the middle of what hangs, then into
 the tip bone at its lowest point. The bones only move (no turn: a side lock is not lifted). Their tracks are worked
@@ -37,7 +37,8 @@ HAIR_MOTION = Path(os.environ.get("AVATAR_HAIR_MOTION") or catalog_store.setting
 HAIR_SLOT = "hair"
 VERSION = 1  # what the fragments of a hair are made with: raised when how it moves changes (they go stale)
 
-PARTS = {"front": ("front_hair", "core_hair"), "back": ("back_hair",)}  # core_hair: the front hair under a hat
+# core_hair: the front hair under a hat; deco_hair: its side locks; back_deco_hair: the back hair under a hat
+PARTS = {"front": ("front_hair", "core_hair", "deco_hair"), "back": ("back_hair", "back_deco_hair")}
 STRENGTHS = ("weak", "normal", "strong")
 FOLLOWS = (*STRENGTHS, "off")
 FOLLOW_TIMES = {"weak": 0.5, "normal": 1.0, "strong": 1.6}

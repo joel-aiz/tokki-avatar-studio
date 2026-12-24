@@ -112,8 +112,9 @@ EFFECT_BANDS = {
 ARM_FRONT_BANDS = (586, 606, 626, 629)  # upper arm, forearm, at rest, held
 ARM_FRONT_STEPS = (25, 25, 200, 1000)
 AT_REST = (ARM_FRONT_COVER, ARM_FRONT_EDGE)
-# what the hand holds (auto_rig.held_items) in front of the body (its front layer, front_bddeco 430 / front_bditem 405,
+# what the hand holds (auto_rig.held_items) in front of the body (its front layer, bddeco 420 / front_bditem 405,
 # not its back one behind the body): over the arm's copies, at the held tier
+# (one the catalog draws further in front, front_bddeco 870, stays there)
 HELD_TRACKS = (motion_defs.HELD_R, motion_defs.HELD_LR, motion_defs.HELD_L, motion_defs.HELD_ALL)
 HELD_OVER_ARM_FROM = 400
 
@@ -122,7 +123,8 @@ ARM_FRONT_LEFT_UNDER = 0.5  # the screen-left arm's copies: this much under the 
 
 
 def arm_front_band(band, tier, side="R"):
-    return ARM_FRONT_BANDS[tier] + band // ARM_FRONT_STEPS[tier] - (ARM_FRONT_LEFT_UNDER if side == "L" else 0)
+    # (an item in front of the head, front_bddeco 870 since 0.54: its copies as the frontmost of the body's, in their tier)
+    return ARM_FRONT_BANDS[tier] + min(band, 499) // ARM_FRONT_STEPS[tier] - (ARM_FRONT_LEFT_UNDER if side == "L" else 0)
 EFFECT_DEFAULT_BAND = 720  # eye/mouth effects (lids, arcs, welling, spirals, tongue, drool, ...): with the face
 
 def all_motions():
@@ -434,12 +436,12 @@ def item_rig(catalog, slot, item, head_box, work=None):
         elif name in held_left and owned[name][1] >= HELD_OVER_ARM_FROM:
             # what the screen-left hand alone holds (auto_rig.left_held_items): over the left arm's copies, as it is
             # over the arm at rest (the copies showing while it fades, the hand came over a wand's handle)
-            owned[name] = (owned[name][0], arm_front_band(owned[name][1], 3, "L"))
+            owned[name] = (owned[name][0], max(owned[name][1], arm_front_band(owned[name][1], 3, "L")))
         elif rig.opacity_alias.get(name) in HELD_TRACKS and owned[name][1] >= HELD_OVER_ARM_FROM:
             # what the hand holds, in front of the body: over the arm's copies too, as it is over the arm at rest. It
             # goes over the first 4 frames of a hand gesture while the copies are already on: under them, the hand and
             # the forearm came over a fading barbell or doll (1,000 to 9,000 px in one frame: a flicker)
-            owned[name] = (owned[name][0], arm_front_band(owned[name][1], 3))
+            owned[name] = (owned[name][0], max(owned[name][1], arm_front_band(owned[name][1], 3)))
     return scene, rig, canvas, owned
 
 
