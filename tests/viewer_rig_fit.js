@@ -98,6 +98,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const toes = () => (own().match(/data-shoe="L"[^>]*>\s*<path[^>]*fill="([^"]+)"/) || [])[1];
       set('outfitShoes', 'shoes/shoes006'); r.socks.toes = [toes()]; set('outfitSocks', ''); r.socks.toes.push(toes());
       set('outfitSocks', 'socks/socks005'); set('outfitShoes', 'none'); set('outfitV2Bottom', 'bottom/bottom002'); r.socks.long = (own().match(/clipPath id="v2-boot/g) || []).length;
+      set('outfitSocks', 'socks/socks015'); r.socks.uneven = ['bottom/bottom001', 'bottom/bottom008', 'bottom/bottom019'].map((b) => { set('outfitV2Bottom', b); return (own().match(/clipPath id="v2-boot-[LR]/g) || []).map((m) => m.slice(-1)).join(''); });
       sampleOn = false; r.socks.worn = [{ socks: 'socks003' }, { socks: 'socks003', shoes: 'shoes001' }, { socks: 'socks099' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitShoes'), val('outfitSocks')]; });
       [sampleOn, editAvatar] = was; set('outfitShoes', ''); set('outfitSocks', ''); set('outfitV2Bottom', kept); }
     // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces leave the width as it is

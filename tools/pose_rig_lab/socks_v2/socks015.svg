@@ -1,0 +1,10 @@
+<svg width="200" height="280" viewBox="0 0 200 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="socks_L" data-top="223.4">
+<path d="M82.81 223.4L82.5 226.5C82.1 229.2 79.7 230.6 79.7 234C79.7 236.6 81.1 237.8 83.5 237.8H93.6C96 237.8 97.2 236.6 97.2 234C97.2 230.8 96.1 229.2 95.8 226.5L96.03 223.4Z" fill="#926F50"/>
+<path d="M84.6 225.1H93.9M83.4 226.6H89.4M91.2 226.6H95.4" fill="none" stroke="#313131" stroke-opacity="0.25" stroke-width="0.5" stroke-linecap="round"/>
+</g>
+<g id="socks_R" data-top="211.3" transform="matrix(-1 0 0 1 199.892 0)">
+<path d="M84.23 211.3L84.14 212L83.59 216L83.14 220L82.5 226.5C82.1 229.2 79.7 230.6 79.7 234C79.7 236.6 81.1 237.8 83.5 237.8H93.6C96 237.8 97.2 236.6 97.2 234C97.2 230.8 96.1 229.2 95.8 226.5L96.25 220L96.55 216L96.9 212L96.96 211.3Z" fill="#926F50"/>
+<path d="M85.2 214.35H88.1" fill="none" stroke="#313131" stroke-opacity="0.25" stroke-width="0.5" stroke-linecap="round"/>
+</g>
+</svg>

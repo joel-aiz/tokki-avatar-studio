@@ -1060,7 +1060,7 @@ function rigSvg(st) {
   const underHem = (markup) => { if (!legs.bottom.skirt) return markup;
     const M = mul(W.pelvis, legs.bottom["rest:pelvis"]), y = legs.bottom.skirtHem - 1;
     return without([[[-200, y], [400, y], [400, y - 200], [-200, y - 200]].map((q) => apply(M, q))], markup); };
-  const bootOver = (sd, it = shoe) => !!(it && it.boot && legs && (legs.bottom.hem[sd] ?? -1000) + HEM_LOW <= it.boot + 1);  // (+ 1: a boot's top a hair over the hem, bottom015 with shoes003: its end stood out beside the bent leg)
+  const bootOver = (sd, it = shoe) => !!(it && it.boot && legs && (legs.bottom.hem[sd] ?? -1000) + HEM_LOW <= ((sd === "R" && it.bootR) || it.boot) + (it.fill ? 0 : 1));  // (+ 1, not for a sock, whose top lay over the hem, 015 under bottom008: a boot's top a hair over the hem, bottom015 with shoes003: its end stood out beside the bent leg)
   // how far a shoe goes over to stand under its trousers' hem: its middle under the hem's, and out with the leg's lean
   // (the same place under them all, it looked in from the leg: 010's wide hem by 1.8, shoes014 by 0.8)
   const shoeOut = (sd, markup, hem) => { if (hem < LONG_HEM) return 0;  // (ankle trousers: the bare leg showed beside a boot moved off it, 030 with 007)
