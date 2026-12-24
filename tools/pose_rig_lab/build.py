@@ -55,12 +55,14 @@ def shoes_v2():
 
 
 def socks_v2():
-    """{"socks/<id>": {"L", "R": its markup, "boot": the height of its top (the page draws one as a boot; "bootR": the right one's), "fill": its colour}}"""
+    """{"socks/<id>": {"L", "R": its markup, "boot": the height of its top (the page draws one as a boot; "bootR": the right one's), "fill": its colour,
+    "up": [[y, colour], ...] of one reaching the knee: the bare leg from y down in the colour, each over the last}}"""
     out = {}
     for f in sorted(SOCKS_V2.glob("*.svg")):
-        got = {g.group(1): g for g in re.finditer(r'<g id="socks_([LR])" data-top="([\d.]+)"([^>]*)>(.*?)</g>', f.read_text(), re.S)}
-        out[f"socks/{f.stem}"] = {sd: f'<g data-sock="{sd}"{g.group(3)}>{g.group(4).strip()}</g>' for sd, g in got.items()} | \
-            {"boot": float(got["L"].group(2)), "bootR": float(got["R"].group(2)), "fill": re.search(r'fill="(#\w+)"', got["L"].group(4)).group(1)}
+        got = {g.group(1): g for g in re.finditer(r'<g id="socks_([LR])" data-top="([\d.]+)"(?: data-up="([^"]*)")?([^>]*)>(.*?)</g>', f.read_text(), re.S)}
+        out[f"socks/{f.stem}"] = {sd: f'<g data-sock="{sd}"{g.group(4)}>{g.group(5).strip()}</g>' for sd, g in got.items()} | \
+            {"boot": float(got["L"].group(2)), "bootR": float(got["R"].group(2)), "fill": re.search(r'fill="(#\w+)"', got["L"].group(5)).group(1)} | \
+            ({"up": [[float(y), c] for y, c in re.findall(r"(\S+) (\S+)", got["L"].group(3))]} if got["L"].group(3) else {})
     return out
 
 

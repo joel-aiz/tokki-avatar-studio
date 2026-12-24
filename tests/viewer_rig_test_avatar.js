@@ -10,7 +10,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const out = await p.evaluate(async () => {
       sampleOn = false;
       window.postMessage({ type: 'rig-test:avatar', top: null, bottom: null, shoes: null, setup: null,
-        selection: { hair: 'hair001', bditem: 'backitem003', bddeco: 'item013', socks: 'socks004' } }, '*');
+        selection: { hair: 'hair001', bditem: 'backitem003', bddeco: 'item013', socks: 'socks099' } }, '*');
       await new Promise((r) => setTimeout(r, 100));
       await Promise.all(['idle', 'wave'].map(askAvatar));
       const worn = (f) => {
