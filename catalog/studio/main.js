@@ -172,7 +172,7 @@
     const frame = $(`${mode}-frame`);
     if (!frame.contentWindow || !frame.getAttribute("src")) return;
     const sel = effectiveSelection(selection), worn = (k) => (sel[k] && sel[k] !== slots[k]?.defaultItemId ? sel[k] : null);
-    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), shoes: worn("shoes"), setup: worn("setup"), selection: sel }, location.origin);
+    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), shoes: worn("shoes"), socks: worn("socks"), setup: worn("setup"), selection: sel }, location.origin);
   }
   window.addEventListener("message", (e) => {
     if (e.origin === location.origin && e.data?.type === "rig-test:ready" && V2_FRAMES.includes(mode) && e.source === $(`${mode}-frame`).contentWindow) rigTestSend();

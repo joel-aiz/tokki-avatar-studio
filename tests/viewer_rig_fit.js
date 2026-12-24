@@ -87,6 +87,19 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         return ['L', 'R'].some((s) => !(m.indexOf('id="v2-boot-' + s) > Math.max(m.lastIndexOf('id="v2-hem-thigh' + s), m.lastIndexOf('id="v2-hem-calf' + s)))); });
       state = clone(POSES['대기']);
       set('outfitV2Bottom', 'bottom/bottom017'); set('outfitShoes', ''); r.shoes.back = own() === sample; set('outfitV2Bottom', kept); }
+    // 양말: alone in the shoes' place, under a shoe on the calf before it, a sandal's bare toes in its colour, cut at a long
+    // hem; what 편집 has on
+    { const kept = val('outfitV2Bottom'), was = [sampleOn, editAvatar], own = () => document.getElementById('rig').innerHTML, pink = '#FF6FD7';
+      set('outfitV2Bottom', 'bottom/bottom001'); set('outfitShoes', ''); const sample = own();
+      set('outfitShoes', 'none'); r.socks = { n: Object.keys(SOCKS_V2).length, none: own() === sample };
+      set('outfitSocks', 'socks/socks005'); const alone = own();
+      r.socks.alone = [alone.includes('#4D2206'), alone.includes(pink), alone.includes('v2-sock-'), alone.includes('v2-boot-')];
+      set('outfitShoes', 'shoes/shoes001'); const under = own(); r.socks.under = under.includes(pink) && under.lastIndexOf(pink) < under.lastIndexOf('data-shoe');
+      const toes = () => (own().match(/data-shoe="L"[^>]*>\s*<path[^>]*fill="([^"]+)"/) || [])[1];
+      set('outfitShoes', 'shoes/shoes006'); r.socks.toes = [toes()]; set('outfitSocks', ''); r.socks.toes.push(toes());
+      set('outfitSocks', 'socks/socks005'); set('outfitShoes', 'none'); set('outfitV2Bottom', 'bottom/bottom002'); r.socks.long = (own().match(/clipPath id="v2-boot/g) || []).length;
+      sampleOn = false; r.socks.worn = [{ socks: 'socks003' }, { socks: 'socks003', shoes: 'shoes001' }, { socks: 'socks099' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitShoes'), val('outfitSocks')]; });
+      [sampleOn, editAvatar] = was; set('outfitShoes', ''); set('outfitSocks', ''); set('outfitV2Bottom', kept); }
     // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces leave the width as it is
     { const id = 'bottom/bottom001', kept = hipModes, over = partOverrides; hipModes = {};
       const legs = () => LEGS_PLACED[id + hipSfx(id)] === bottomV2().bottom;

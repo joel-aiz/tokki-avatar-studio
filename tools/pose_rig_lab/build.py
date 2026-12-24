@@ -30,6 +30,7 @@ PARTS_V2 = ROOT / "build" / "rig_test_parts_v2.json"     # the outfits converted
 HIP_WIDTHS = HERE / "hip_widths.json"  # each bottom's 엉덩이 폭 as chosen on the page (the studio's PUT /api/rig-test/hips)
 V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # the outfits converted, for the studio's 편집 (상의 · 하의: v1 / v2)
 SHOES_V2 = HERE / "shoes_v2"  # each shoe drawn from the front as the sample's (shoes_L, shoes_R; data-boot: its top, a boot's; data-over: over long trousers too)
+SOCKS_V2 = HERE / "socks_v2"  # the socks drawn anew from the front (a group a foot, data-top: the height of its top)
 PART_OVERRIDES = HERE / "part_overrides.json"  # the pieces the designer replaced (the page's 조각 card, PUT /api/rig-test/parts)
 PARTS_EDIT = HERE / "parts_edit.js"            # the 조각 card's script, put into the page
 JOINT_RULES_V2 = HERE / "joint_rules_v2.json"  # the 각도 룰 saved on the page (PUT /api/rig-test/rules); none: joints free
@@ -50,6 +51,16 @@ def shoes_v2():
         boot = re.search(r'data-boot="([\d.]+)"', got["L"].group(2))
         out[f"shoes/{f.stem}"] = {sd: f"<g data-shoe=\"{sd}\"{re.sub(r' data-(boot|over)="[^"]*"', '', g.group(2))}>{g.group(3).strip()}</g>" for sd, g in got.items()} | \
             {"boot": float(boot.group(1)) if boot else None, "over": "data-over" in got["L"].group(2)}
+    return out
+
+
+def socks_v2():
+    """{"socks/<id>": {"L", "R": its markup, "boot": the height of its top (the page draws one as a boot), "fill": its colour}}"""
+    out = {}
+    for f in sorted(SOCKS_V2.glob("*.svg")):
+        got = {g.group(1): g for g in re.finditer(r'<g id="socks_([LR])" data-top="([\d.]+)"([^>]*)>(.*?)</g>', f.read_text(), re.S)}
+        out[f"socks/{f.stem}"] = {sd: f'<g data-sock="{sd}"{g.group(3)}>{g.group(4).strip()}</g>' for sd, g in got.items()} | \
+            {"boot": float(got["L"].group(2)), "fill": re.search(r'fill="(#\w+)"', got["L"].group(4)).group(1)}
     return out
 
 
@@ -92,6 +103,7 @@ def main(page_only=False):
                    .replace("/*JOINT_RULES_V2*/null", JOINT_RULES_V2.read_text() if JOINT_RULES_V2.exists() else "null")
                    .replace("/*ITEM_RULES*/null", ITEM_RULES.read_text() if ITEM_RULES.exists() else "{}")
                    .replace("/*SHOES_V2*/null", json.dumps(shoes_v2()))
+                   .replace("/*SOCKS_V2*/null", json.dumps(socks_v2()))
                    .replace("/*TOP_FITS*/null", TOP_FITS.read_text() if TOP_FITS.exists() else "{}")
                    .replace("/*PARTS_EDIT_JS*/", PARTS_EDIT.read_text()))
     V2_LIST.write_text(json.dumps(V2_ITEMS) + "\n")

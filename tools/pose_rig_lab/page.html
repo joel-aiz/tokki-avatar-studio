@@ -255,6 +255,7 @@
     <span class="rig-target-label">상의</span><select id="outfitV2" aria-label="상의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
     <span class="rig-target-label">하의</span><select id="outfitV2Bottom" aria-label="하의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
     <span class="rig-target-label">신발</span><select id="outfitShoes" aria-label="신발" title="정면으로 다시 그린 신발입니다. 이 화면에서만 갈아신깁니다. 「편집 조합」을 누르면 편집에서 신은 신발로 돌아갑니다"></select>
+    <span class="rig-target-label">양말</span><select id="outfitSocks" aria-label="양말" title="정면으로 다시 그린 양말입니다. 신발을 「신발 없음」으로 두면 양말만 신습니다"></select>
     <span class="rig-target-label">자세</span>
     <button type="button" class="primary" id="btnRigPlay" title="쉬는 자세에서 지금 자세로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
     <button type="button" id="btnRigReset" title="기본 자세로 되돌립니다">초기화</button>
@@ -1051,26 +1052,32 @@ function rigSvg(st) {
     return `<defs><clipPath id="${id}"><path d="M${[...L, ...R].map((q) => q.map(f3).join(" ")).join("L")}Z"/>${behind}</clipPath></defs><g opacity="0.999" clip-path="url(#${id})">` +
       `${legLayer({ ...legs.bottom, pelvis: skirtOver(W, { ...legs.bottom, over: sides }, legs.skin) }, "pelvis", false)}</g>`;
   };
-  const shoe = SHOES_V2 && SHOES_V2[$("outfitShoes") && $("outfitShoes").value];
+  // socks alone stand in the shoes' place, drawn as a boot; under shoes they show on the calf over them (sock)
+  const socks = SOCKS_V2 && SOCKS_V2[$("outfitSocks").value], own = SHOES_V2 && SHOES_V2[$("outfitShoes").value];
+  const shoe = $("outfitShoes").value === "none" ? socks : own && socks ? { ...own, ...Object.fromEntries(["L", "R"].map((sd) => [sd, own[sd].replace(FOOT_SKIN, (m) => m.replace("#F39F8D", socks.fill))])) } : own;
+  const sock = shoe === socks ? null : socks;
   // (a boot up under a long skirt: only below its hem, it stood out beside the skirt's side)
   const underHem = (markup) => { if (!legs.bottom.skirt) return markup;
     const M = mul(W.pelvis, legs.bottom["rest:pelvis"]), y = legs.bottom.skirtHem - 1;
     return without([[[-200, y], [400, y], [400, y - 200], [-200, y - 200]].map((q) => apply(M, q))], markup); };
-  const bootOver = (sd) => !!(shoe && shoe.boot && legs && (legs.bottom.hem[sd] ?? -1000) + HEM_LOW <= shoe.boot + 1);  // (+ 1: a boot's top a hair over the hem, bottom015 with shoes003: its end stood out beside the bent leg)
+  const bootOver = (sd, it = shoe) => !!(it && it.boot && legs && (legs.bottom.hem[sd] ?? -1000) + HEM_LOW <= it.boot + 1);  // (+ 1: a boot's top a hair over the hem, bottom015 with shoes003: its end stood out beside the bent leg)
   // how far a shoe goes over to stand under its trousers' hem: its middle under the hem's, and out with the leg's lean
   // (the same place under them all, it looked in from the leg: 010's wide hem by 1.8, shoes014 by 0.8)
   const shoeOut = (sd, markup, hem) => { if (hem < LONG_HEM) return 0;  // (ankle trousers: the bare leg showed beside a boot moved off it, 030 with 007)
     const [x0, x1] = hemSpan(legs ? legs.bottom["calf" + sd] : MARKUP[SAMPLE_CALF[sd]], hem - HEM_CORNER), [s0, s1] = shoeSpan(markup);
     return (x0 + x1 - s0 - s1) / 2 + (sd === "L" ? -SHOE_LEAN : SHOE_LEAN); };
   // (a face on the shoe, 014's: over long trousers too, without its bare foot)
-  const shoeOver = (sd, hem) => at("calf" + sd, `<g transform="translate(${f3(shoeOut(sd, shoe[sd], hem))} 0)">${shoe[sd].replace(FOOT_SKIN, "")}</g>`);
-  const bootUnder = (sd, hem) => { const cid = `v2-boot-${sd}-${++clipCount}`;  // (under trousers: only what is below their hem)
-    const [x0, x1] = hemSpan(legs ? legs.bottom["calf" + sd] : MARKUP[SAMPLE_CALF[sd]], hem - HEM_CORNER), go = shoeOut(sd, shoe[sd], hem), [s0, s1] = shoeSpan(shoe[sd]).map((x) => x + go);
+  const shoeOver = (sd, hem) => at("calf" + sd, `<g transform="translate(${f3(shoeOut(sd, shoe[sd], hem))} 0)">${own[sd].replace(FOOT_SKIN, "")}</g>`);
+  const bootUnder = (sd, hem, it = shoe) => { const cid = `v2-boot-${sd}-${++clipCount}`;  // (under trousers: only what is below their hem)
+    const [x0, x1] = hemSpan(legs ? legs.bottom["calf" + sd] : MARKUP[SAMPLE_CALF[sd]], hem - HEM_CORNER), go = shoeOut(sd, it[sd], hem), [s0, s1] = shoeSpan(it[sd]).map((x) => x + go);
     // (a shoe wider than the hem goes round from the hem's end out to its side: cut flat, its corners stood out beside the hem)
     const end = (x, out) => { const w = out - x, h = Math.min(4.5, Math.abs(w) * 1.5);
       return [[x, hem], [x + w * 0.55, hem], [out, hem + h * 0.45], [out, hem + h]].map((q) => q.map(f3).join(" ")); };
     const r = end(Math.min(x1, s1), s1), l = end(Math.max(x0, s0), s0);
-    return at("calf" + sd, `<defs><clipPath id="${cid}"><path d="M${l[0]}L${r[0]}C${r[1]} ${r[2]} ${r[3]}L1000 ${r[3].split(" ")[1]}V1000H-1000V${l[3].split(" ")[1]}L${l[3]}C${l[2]} ${l[1]} ${l[0]}Z"/></clipPath></defs><g clip-path="url(#${cid})"><g transform="translate(${f3(go)} 0)">${shoe[sd]}</g></g>`); };
+    return at("calf" + sd, `<defs><clipPath id="${cid}"><path d="M${l[0]}L${r[0]}C${r[1]} ${r[2]} ${r[3]}L1000 ${r[3].split(" ")[1]}V1000H-1000V${l[3].split(" ")[1]}L${l[3]}C${l[2]} ${l[1]} ${l[0]}Z"/></clipPath></defs><g clip-path="url(#${cid})"><g transform="translate(${f3(go)} 0)">${it[sd]}</g></g>`); };
+  // (without its foot: the shoe's own outline stands over it)
+  const sockLeg = (sd, hem) => { const id = `v2-sock-${sd}-${++clipCount}`, cut = { ...sock, [sd]: `<g clip-path="url(#${id})">${sock[sd]}</g>` };
+    return `<defs><clipPath id="${id}"><path d="M-1000 -1000H1000V${SOCK_IN}H-1000Z"/></clipPath></defs>` + (bootOver(sd, sock) ? underHem(at("calf" + sd, cut[sd])) : bootUnder(sd, hem + HEM_LOW, cut)); };
   // an arm drawn behind the trousers (뒷짐): not in the gap between their legs, a hand or a wide sleeve showed there
   const part = (id) => { const L = legs && legs.bottom, i = st.order.indexOf(id), b = BONE_OF[id];
     // (or before them with its hand still at the hem: handBehind)
@@ -1117,9 +1124,10 @@ function rigSvg(st) {
       const over = boot && shoe.over && (legs.bottom.noSkin || !bootOver(sd));
       // (cut at the hem: after its own trousers, a stripe folded past the hem lay over it, 024 in 양반다리; before 006's, whose hem comes down over it)
       const under = boot && !over && !bootOver(sd) ? bootUnder(sd, hem + HEM_LOW) : "";
-      if (legs.bottom.noSkin) out += under;
+      const leg = sock && b === "calf" + sd ? sockLeg(sd, hem) : "";
+      if (legs.bottom.noSkin) out += leg + under;
       if (b !== "pelvis") out += b.startsWith("thigh") ? without([...pastKnee(), ...pastHem()], legLayer(legs.bottom, b, true)) : legLayer(legs.bottom, b, true);
-      if (!legs.bottom.noSkin) out += under;
+      if (!legs.bottom.noSkin) out += leg + under;
       if (over) out += shoeOver(sd, hem + HEM_LOW);
       else if (boot && bootOver(sd)) out += underHem(at(b, shoe[sd]));
       if (id === lastPants && legs.bottom.skirt) done.add("skirt");
@@ -2928,6 +2936,8 @@ const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "bas
 // laid on its bone as it is at the rest, and each knee's two edges in the thigh's and the calf's space (elbowFillet)
 // the shoes drawn anew from the front (shoes_v2/, build.py), worn in place of the sample's (「신발」 at the top)
 const SHOES_V2 = /*SHOES_V2*/null;
+const SOCKS_V2 = /*SOCKS_V2*/null;  // the socks drawn anew likewise (socks_v2/)
+const SOCK_IN = 229;  // px: a sock under a shoe goes down to here, inside the shoe's opening
 const SHOE_SIDE = { Intersect_5: "L", "Rectangle 43457_2": "L", Intersect_4: "R", "Rectangle 43457": "R" };  // the sample's shoes and soles
 const TROUSERS_HEM = 227, HEM_LOW = 4.9, HAND_R = 10, HAND_LOW = 194;  // px: the sample's trousers' hem on a boot; a v2 bottom's hem as drawn ends 5 under its `hem`: up to there, a hair under the trousers
 const HEM_CORNER = 0.8, SHOE_LEAN = 0.8, LONG_HEM = 226, FOOT_SKIN = /<path[^>]*fill="#F39F8D"[^>]*>/g;  // px: the hem's ends read this far over it (its corners are round); a shoe under it out with the leg's lean; a hem lower than this is long trousers'
@@ -3275,7 +3285,9 @@ function outfitV2() {
 }
 if ($("outfitV2")) {
   $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => `<option value="${it.id}">${it.id.replace("top/", "")}</option>`).join("");
-  $("outfitShoes").innerHTML = `<option value="">샘플 신발</option>` + Object.keys(SHOES_V2 || {}).map((id) => `<option value="${id}">${id.replace("shoes/", "")}</option>`).join("");
+  $("outfitSocks").innerHTML = `<option value="">양말 없음</option>` + Object.keys(SOCKS_V2 || {}).map((id) => `<option value="${id}">${id.replace("socks/", "")}</option>`).join("");
+  $("outfitSocks").addEventListener("input", () => { if (!playing) draw(); });
+  $("outfitShoes").innerHTML = `<option value="">샘플 신발</option><option value="none">신발 없음 (양말만)</option>` + Object.keys(SHOES_V2 || {}).map((id) => `<option value="${id}">${id.replace("shoes/", "")}</option>`).join("");
   $("outfitShoes").addEventListener("input", () => { if (!playing) draw(); });
   $("outfitV2Bottom").innerHTML = `<option value="">샘플 바지</option>` + (PARTS_V2 || []).filter((it) => it.kind === "bottom" && !it.id.includes("#")).map((it) => `<option value="${it.id}">${it.id.replace("bottom/", "")}</option>`).join("");
   $("outfitV2Bottom").addEventListener("input", () => { $("hipMode").value = hipOf($("outfitV2Bottom").value); });
@@ -4215,7 +4227,7 @@ const SAMPLE_KEY = "studio.rig.sample";
 let wornNotes = [];
 function avatarNote() {
   const failed = !sampleOn && [...avatarAsk.values()].find((p) => p.error);
-  const sel = (!sampleOn && editSelection) || {}, none = [["socks", "양말"], ["spitem", "특수 의상"]].filter(([k]) => typeof sel[k] === "string").map(([k, n]) => `${n} ${sel[k]}`);
+  const sel = (!sampleOn && editSelection) || {}, none = [["socks", "양말"], ["spitem", "특수 의상"]].filter(([k]) => typeof sel[k] === "string" && !(SOCKS_V2 || {})[`${k}/${sel[k]}`]).map(([k, n]) => `${n} ${sel[k]}`);
   if (typeof sel.shoes === "string" && !(SHOES_V2 || {})["shoes/" + sel.shoes]) none.push(`신발 ${sel.shoes}`);
   const notes = [...wornNotes, ...(none.length ? [`아직 v2가 없어 그리지 않습니다: ${none.join(", ")}.`] : []), ...(failed ? [`얼굴·헤어·액세서리를 불러오지 못해 샘플로 봅니다: ${failed.error}`] : [])];
   $("avatarNote").textContent = notes.join(" "); $("avatarNote").hidden = !notes.length;
@@ -4225,9 +4237,10 @@ function wearAvatar() {
   const on = sampleOn, notes = [];
   $("avatarTarget").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.target === "sample") === on)));
   if (!on && !editAvatar) { $("avatarNote").hidden = true; return; }
-  let top = "", bottom = "", shoes = "";
+  let top = "", bottom = "", shoes = "", socks = "";
   if (!on) {
     if (editAvatar.shoes && (SHOES_V2 || {})["shoes/" + editAvatar.shoes]) shoes = "shoes/" + editAvatar.shoes;
+    if (editAvatar.socks && (SOCKS_V2 || {})["socks/" + editAvatar.socks]) { socks = "socks/" + editAvatar.socks; if (!editAvatar.shoes) shoes = "none"; }
     if (editAvatar.setup) notes.push(`세트 ${editAvatar.setup}는 아직 v2가 없어 샘플 의상으로 봅니다.`);
     else {
       const t = editAvatar.top && "top/" + editAvatar.top, b = editAvatar.bottom && "bottom/" + editAvatar.bottom;
@@ -4235,7 +4248,7 @@ function wearAvatar() {
       if (b && LEGS_PLACED[b]) bottom = b; else if (b) notes.push(`하의 ${editAvatar.bottom}는 아직 v2가 없어 샘플 바지로 봅니다.`);
     }
   }
-  $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("hipMode").value = hipOf(bottom);
+  $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("outfitSocks").value = socks; $("hipMode").value = hipOf(bottom);
   wornNotes = notes; avatarNote();
   v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
@@ -4280,7 +4293,7 @@ window.addEventListener("message", (e) => {
   const own = e.origin === location.origin || (location.protocol === "file:" && e.origin === "null");
   if (e.source !== parent || !own || e.data?.type !== "rig-test:avatar") return;
   const id = (v) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : null);  // (item ids only: they name keys here)
-  const now = { top: id(e.data.top), bottom: id(e.data.bottom), shoes: id(e.data.shoes), setup: id(e.data.setup) };
+  const now = { top: id(e.data.top), bottom: id(e.data.bottom), shoes: id(e.data.shoes), socks: id(e.data.socks), setup: id(e.data.setup) };
   const sel = e.data.selection && typeof e.data.selection === "object" ? e.data.selection : null;
   if (JSON.stringify(sel) !== JSON.stringify(editSelection)) {
     editSelection = sel; avatarAsk = new Map(); avatarNote();
