@@ -50,6 +50,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.mouse.click(5, 300);  // (a click elsewhere shuts it)
     const shut = await list();
 
+    // (the 파츠 v2 motions' page open: what comes in shows in it with no reload)
+    await page.evaluate(() => { document.getElementById('motionv2-frame').src = 'rig_test/index.html?view=motions'; });
+    const v2Page = await (await page.$('#motionv2-frame')).contentFrame();
+    await v2Page.waitForFunction(() => document.getElementById('btnTrash')?.textContent === '휴지통 0', { timeout: 30000 });
+    const made = () => v2Page.evaluate(() => [...document.querySelectorAll('[data-m^="m2_"] b')].map((b) => b.textContent));
+    const v2 = [await made()];
     const input = await page.$('#work-import-file');
     await input.uploadFile(zip);
     await page.waitForFunction(() => !document.getElementById('work-import').hidden, { timeout: 20000 });
@@ -72,10 +78,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#ask-yes-ok');
     await page.waitForFunction(() => document.getElementById('work-import').hidden, { timeout: 20000 });
     await page.waitForFunction(() => document.getElementById('toast').textContent.startsWith('가져왔습니다'));
+    await v2Page.waitForFunction(() => document.querySelector('[data-m^="m2_"]'), { timeout: 20000 });
+    v2.push(await made());
     const sets = await page.evaluate(async () => (await (await fetch('api/sets')).json()).sets.map((s) => [s.id, s.name]));
     const types = await page.evaluate(async () => (await (await fetch('api/motion-types')).json()).assigned);
     process.stdout.write(JSON.stringify({ first, exportDialog, exportNoneOk, exportShut, afterExport, second, shut, dialog,
-                                          asked, toasts, sets, types, errors }));
+                                          asked, toasts, v2, sets, types, errors }));
   } finally {
     await browser.close();
   }

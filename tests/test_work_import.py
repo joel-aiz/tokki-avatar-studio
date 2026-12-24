@@ -300,6 +300,39 @@ def test_a_file_of_mine_that_is_no_motion_is_not_replaceable_and_the_check_goes_
     assert "SECRET_TEXT" not in str(refused.value)
 
 
+def test_a_v2_motion_comes_in_new_as_a_copy_or_in_place_of_mine(here):
+    import motion_v2
+    mine = motion_v2.save({"motion": motion_v2.fake_motion("", None), "label": "인사", "request": "손 흔들어 줘"})
+    name, key = mine["name"], f"motion/{mine['name']}"
+    theirs = {**mine, "label": "큰 인사"}
+    zip_of = lambda r, n=name: work_zip({f"user_motions/v2/{n}.json": r})  # noqa: E731
+    assert states(studio_server.work_import_check({"zip": zip_of(mine)})) == {key: "same"}
+    (entry,) = studio_server.work_import_check({"zip": zip_of(theirs)})["entries"]
+    assert (entry["state"], entry["replaceable"], entry["mine"], entry["name"]) == ("copy", True, "인사", f"파츠 v2 · 큰 인사 ({name})")
+    assert motion_v2.saved() == [mine]  # (nothing written by the check)
+
+    got = studio_server.work_import_apply({"zip": zip_of(theirs), "skip": [key]})
+    assert got["added"]["motion"] == 0 and motion_v2.saved() == [mine]
+    got = studio_server.work_import_apply({"zip": zip_of(theirs)})
+    (renamed,) = got["renamed"]
+    assert renamed["from"] == name and {m["name"]: m["label"] for m in motion_v2.saved()} == {name: "인사", renamed["to"]: "큰 인사"}
+    got = studio_server.work_import_apply({"zip": zip_of(theirs), "replace": [key]})
+    assert motion_v2.mine(name) == theirs and got["renamed"] == [] and got["deleteJob"] is None and here["jobs"] == []
+    assert [(t["id"], t["label"]) for t in motion_v2.trashed()] == [(got["replaced"][0]["trashId"], "인사")]
+    (motion_v2.folder() / f"{name}.json").unlink()
+    assert states(studio_server.work_import_check({"zip": zip_of(theirs)})) == {key: "new"}
+    studio_server.work_import_apply({"zip": zip_of(theirs)})
+    assert motion_v2.mine(name) == theirs  # (new here: its own name)
+
+    (motion_v2.folder() / f"{name}.json").write_text("[1]")  # (mine does not read: the zip's comes in beside it)
+    (entry,) = studio_server.work_import_check({"zip": zip_of(theirs)})["entries"]
+    assert entry["state"] == "copy" and "replaceable" not in entry
+    for bad in ([1], {**theirs, "name": "m2_00000000"}, {**theirs, "tracks": {"wing": [[0, 1]]}}, {**theirs, "face": ["x"]}):
+        assert states(studio_server.work_import_check({"zip": zip_of(bad)})) == {key: "skip"}
+    plan = studio_server.work_import_check({"zip": work_zip({"user_motions/v2/../m2_00000000.json": theirs, "user_motions/m2_00000000.json": theirs})})
+    assert plan["entries"] == [] and len(plan["skipped"]) == 2
+
+
 def test_mine_gone_between_the_check_and_the_replace_writes_nothing(here, monkeypatch):
     """Mine taken away (모션 탭's 삭제) after the plan said it can be replaced: refused before anything is written, the
     other pieces chosen (a motion type that differs) included, with a sentence of its own (no file's words)."""
@@ -352,6 +385,8 @@ def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path, monkeypat
     theirs, nod = motion_record(), motion_record("u_nod", "끄덕")
     (motions / "u_hungry.json").write_text(json.dumps({**theirs, "label": "내 배고픔"}, ensure_ascii=False))
     (motions / "u_nod.json").unlink()  # (new to this studio)
+    import motion_v2
+    hello = {**motion_v2.clean_motion(motion_v2.fake_motion("", None))[0], "name": "m2_0000000a", "label": "인사", "request": "", "created": "2026-12-24"}
     sets.mkdir()
     (sets / "couple.json").write_text(json.dumps(SET, ensure_ascii=False))
     types = tmp_path / "motion_types.json"
@@ -360,7 +395,8 @@ def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path, monkeypat
     zip_path.write_bytes(base64.b64decode(work_zip({
         "catalog/accessory_parts.json": {"backitem004": WINGS}, "settings/motion_types.json": {"spitem001": "tub"},
         "sets/couple.json": {**SET, "name": "다른 커플"}, "sets/solo.json": {**SET, "id": "solo", "name": "혼자"},
-        "user_motions/u_hungry.json": theirs, "user_motions/u_nod.json": nod})))
+        "user_motions/u_hungry.json": theirs, "user_motions/u_nod.json": nod,
+        "user_motions/v2/m2_0000000a.json": hello})))
     for url in run_server(tmp_path / "rigged", {"AVATAR_SETS_DIR": str(sets), "AVATAR_OUTPUT_DIR": str(out),
                                                 "AVATAR_MOTION_TYPES": str(types),
                                                 "AVATAR_USER_MOTIONS_DIR": str(motions),
@@ -387,15 +423,16 @@ def test_the_work_menu_exports_lists_and_imports_in_the_page(tmp_path, monkeypat
     assert d["groups"] == [
         {"group": "accessory", "title": "악세사리·바디템 모션 설정", "counts": "가져올 수 없음 1", "takes": []},
         {"group": "type", "title": "스페셜 아이템 모션 타입", "counts": "내 것과 다름 1", "takes": ["type/spitem001"]},
-        {"group": "motion", "title": "내가 만든 모션", "counts": "새로 추가 1 · 이름이 겹쳐 사본으로 추가 1", "takes": []},
+        {"group": "motion", "title": "내가 만든 모션", "counts": "새로 추가 2 · 이름이 겹쳐 사본으로 추가 1", "takes": []},
         {"group": "set", "title": "세트", "counts": "새로 추가 1 · 이름이 겹쳐 사본으로 추가 1", "takes": []}], d["groups"]
-    assert d["motionTakes"] == [["motion/u_nod", True]]
+    assert d["motionTakes"] == [["motion/u_nod", True], ["motion/m2_0000000a", True]]
     assert d["motionPicks"] == [["motion/u_hungry", "copy", ["copy", "replace", "skip"]]]
     assert d["ok"] == ["가져오기", False]
     assert "내 모션 '내 배고픔'을(를) 가져온 것으로 바꿉니다" in got["asked"] and "휴지통" in got["asked"], got["asked"]
-    assert "가져왔습니다: 모션 타입 1 · 모션 1 · 세트 2 (사본 1개 · 대체 1개, 내 것은 휴지통)" in got["toasts"], got["toasts"]
+    assert "가져왔습니다: 모션 타입 1 · 모션 2 · 세트 2 (사본 1개 · 대체 1개, 내 것은 휴지통)" in got["toasts"], got["toasts"]
     assert sorted(p.name for p in motions.glob("*.json")) == ["u_hungry.json"]
     assert json.loads((motions / "u_hungry.json").read_text())["label"] == "배고픔"
+    assert (motions / "v2" / "m2_0000000a.json").is_file() and got["v2"] == [[], ["인사"]], got["v2"]  # (shown with no reload)
     assert [t["name"] for t in user_motions.trashed()] == ["u_hungry"]
     assert sorted(got["sets"]) == [["couple", "커플"], ["couple-2", "다른 커플"], ["solo", "혼자"]]
     assert got["types"] == {"spitem001": "tub"}

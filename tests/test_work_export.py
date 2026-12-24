@@ -314,6 +314,20 @@ def test_the_export_holds_only_what_was_picked(work):
     assert json.loads(opened(work, made).read("manifest.json"))["files"] == names
 
 
+def test_a_v2_motion_goes_in_beside_the_others_and_its_trash_stays_out(work):
+    (work["motions"] / "v2" / ".trash").mkdir(parents=True)
+    for file in ("m2_0000000a.json", "m2_0000000b.json", "notes.json", ".trash/m2_0000000c-20261224T101010101010.json"):
+        (work["motions"] / "v2" / file).write_text('{"label": "인사"}')
+    (work["motions"] / "v2" / "m2_0000000d.json").symlink_to(work["types"])
+    assert [f for f in studio_server.export_work(DAY)["files"] if "/v2/" in f] == [
+        "user_motions/v2/m2_0000000a.json", "user_motions/v2/m2_0000000b.json"]
+    assert studio_server.work_export_list()["motions"][-1] == {"name": "m2_0000000b", "label": "인사"}
+    assert studio_server.export_work(DAY, pick={"motions": ["u_nod", "m2_0000000b"], "groups": []})["files"] == [
+        "manifest.json", "user_motions/u_nod.json", "user_motions/v2/m2_0000000b.json"]
+    with pytest.raises(ValueError, match="m2_0000000c: 내보낼 수 있는 모션이 아닙니다"):
+        studio_server.export_work(DAY, pick={"motions": ["m2_0000000c"], "groups": []})
+
+
 def test_the_groups_picked_go_in_whole(work):
     made = studio_server.export_work(DAY, pick={"motions": [], "groups": ["catalog", "types"]})
     assert made["files"] == ["manifest.json", "catalog/accessory_parts.json", "catalog/hair_motion.json",

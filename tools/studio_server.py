@@ -249,7 +249,7 @@ API (JSON)
                               "version"} or null with no version in use, "files": the names in the zip}, catalog/
                               accessory_parts.json, hair_motion.json and reviewed.json of the version in use (those
                               there), settings/motion_types.json (when saved: the data folder's copy), user_motions/*.json
-                              (not .trash/), sets/*.json. Never the API key or .env.local, the catalog and its assets,
+                              and v2/*.json (not .trash/), sets/*.json. Never the API key or .env.local, the catalog and its assets,
                               the motions' pieces (rigged/) or the drafts (build/): what it reads is settings and motions
                               only. 400 in Korean for a file that cannot be read or written; JSON from this server's own
                               page only, as 모션 만들기's POSTs
@@ -450,6 +450,7 @@ import motion_parts  # noqa: E402
 import motion_plan  # noqa: E402
 import motion_style  # noqa: E402
 import motion_types  # noqa: E402
+import motion_v2  # noqa: E402
 import regions  # noqa: E402
 import user_motions  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
@@ -926,8 +927,8 @@ def repository_commit():
 def work_files(version):
     """[(name in the zip, file)] of the designer's work that is there, in the zip's order: the item settings of the
     catalog version folder `version` (None: no version in use), the motion-type setting the studio saved (motion_types:
-    with an AVATAR_DATA_DIR the data folder's copy, there once a save made it), the motions made (user_motions/*.json:
-    the trash is a folder of its own) and the sets. Settings and motions only: nothing here can hold the API key. A
+    with an AVATAR_DATA_DIR the data folder's copy, there once a save made it), the motions made (user_motions/*.json,
+    파츠 v2's in v2/: the trash is a folder of its own) and the sets. Settings and motions only: nothing here can hold the API key. A
     motion's or a set's file that is a symbolic link is left out (it may point at any file, .env.local among them)."""
     found = []
     if version is not None:
@@ -935,6 +936,8 @@ def work_files(version):
     found.append(("settings/motion_types.json", motion_types._files()[1]))  # (the file the studio saves it to)
     found += [(f"user_motions/{path.name}", path) for path in sorted(user_motions.USER_MOTIONS_DIR.glob("*.json"))
               if not path.is_symlink()]
+    found += [(f"user_motions/v2/{path.name}", path) for path in sorted(motion_v2.folder().glob("*.json"))
+              if motion_v2.NAME.fullmatch(path.stem) and not path.is_symlink()]
     found += [(f"sets/{path.name}", path) for path in sorted(SETS_DIR.glob("*.json")) if not path.is_symlink()]
     return [(name, path) for name, path in found if path.is_file()]
 
@@ -1016,12 +1019,14 @@ def picked_files(files, pick):
     is not among them (a name is said only when it is a motion's name, never a path)."""
     if pick is None:
         return files
-    there = {name for name, _ in files}
+    there, keep = {name for name, _ in files}, set()
     for motion in pick["motions"]:
-        if f"user_motions/{motion}.json" not in there or not user_motions.is_user_name(motion):
-            said = f"{motion}: " if user_motions.is_user_name(motion) else ""
+        v2 = bool(motion_v2.NAME.fullmatch(motion))
+        file, is_name = f"user_motions/{'v2/' if v2 else ''}{motion}.json", v2 or user_motions.is_user_name(motion)
+        if file not in there or not is_name:
+            said = f"{motion}: " if is_name else ""
             raise ValueError(f"{said}내보낼 수 있는 모션이 아닙니다")
-    keep = {f"user_motions/{m}.json" for m in pick["motions"]}
+        keep.add(file)
     folders = tuple(WORK_PICK_GROUPS[g] for g in pick["groups"])
     return [(name, path) for name, path in files if name in keep or (folders and name.startswith(folders))]
 
@@ -1139,6 +1144,8 @@ def read_work_zip(raw):
                 work["reviewed"] = [i for i in items if isinstance(i, str)] if isinstance(items, list) else []
             elif folder == "user_motions" and stem and user_motions.is_user_name(stem):
                 work["motions"][stem] = read(info)
+            elif folder == "user_motions" and stem and stem.startswith("v2/") and motion_v2.NAME.fullmatch(stem[3:]):
+                work["motions"][stem[3:]] = read(info)
             elif folder == "sets" and stem and SET_ID.fullmatch(stem):
                 work["sets"][stem] = read(info)
             else:
@@ -1223,6 +1230,20 @@ def work_import_plan(work):
         key = f"motion/{name}"
         label = record.get("label") if isinstance(record, dict) and isinstance(record.get("label"), str) else ""
         shown = f"{label.strip()[:40]} ({name})" if label.strip() else name
+        if motion_v2.NAME.fullmatch(name):  # (파츠 v2's: a store of its own)
+            shown = f"파츠 v2 · {shown}"
+            try:
+                record = motion_v2.record_of(record, name)
+            except (ValueError, TypeError) as e:
+                entries.append(work_entry("motion", key, shown, "skip", f"모션을 읽을 수 없습니다: {str(e)[:120]}"))
+                continue
+            mine = motion_v2.mine(name)
+            taken = (motion_v2.folder() / f"{name}.json").exists()
+            entry = work_entry("motion", key, shown, "new" if not taken else "same" if mine == record else "copy")
+            if entry["state"] == "copy" and mine:
+                entry.update(replaceable=True, mine=mine["label"])
+            entries.append(entry)
+            continue
         try:
             if not isinstance(record, dict) or record.get("name") != name:
                 raise ValueError("파일 이름과 모션 이름이 맞지 않습니다")
@@ -1319,7 +1340,8 @@ def replace_user_motions(entries, work):
     names = [e["key"].split("/", 1)[1] for e in entries]
     with user_motions_lock:
         for name in names:
-            if readable_user_motion(user_motions.USER_MOTIONS_DIR / f"{name}.json", name) is None:
+            v2 = motion_v2.NAME.fullmatch(name)
+            if (motion_v2.mine(name) if v2 else readable_user_motion(user_motions.USER_MOTIONS_DIR / f"{name}.json", name)) is None:
                 raise ValueError(f"{name}: {WORK_REPLACE_UNREADABLE}")
         replaced = []
         for name in names:
@@ -1333,6 +1355,8 @@ def replace_user_motions(entries, work):
 def replace_user_motion(name, record):
     """Mine of `name` to the trash and the zip's record kept under that name, with my release mark (the mark is this
     Mac's choice: 4단계). -> the trash id. The caller holds user_motions_lock."""
+    if motion_v2.NAME.fullmatch(name):
+        return motion_v2.take_in(record, name, replace=True)[1]
     marked = name in user_motions.release_marks()
     motion = user_motions.check_import(record)
     trash_id = user_motions.trash(name)
@@ -1390,7 +1414,8 @@ def work_import_apply(body):
         if e["key"] in replace:  # (done first: replace_user_motions)
             added["motion"] += 1
             continue
-        got = user_motions.import_(work["motions"][name])
+        got = (motion_v2.take_in(work["motions"][name], name)[0] if motion_v2.NAME.fullmatch(name)
+               else user_motions.import_(work["motions"][name]))
         added["motion"] += 1
         if got != name:
             renamed.append({"group": "motion", "from": name, "to": got})
@@ -3705,7 +3730,6 @@ def run_motion_v2(job, progress):
     """A 파츠 v2 motion made by words (motion_v2.ask), the answer held to what the rig can show (motion_v2.clean_motion)
     -> {"motion", "fixes": what was changed, "usage", "mode"}. JobFailed (Korean) when it could not ask or the answer is
     no motion (the usage on the job all the same)."""
-    import motion_v2
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("요청 내용을 찾지 못했습니다. 다시 해 주세요")
@@ -3726,13 +3750,11 @@ def run_motion_v2(job, progress):
 
 def save_motion_v2(body):
     """POST /api/motion-v2/save -> motion_v2.save."""
-    import motion_v2
     return motion_v2.save(body)
 
 
 def trash_motion_v2(body):
     """POST /api/motion-v2/trash -> motion_v2.trash."""
-    import motion_v2
     return motion_v2.trash(body)
 
 
@@ -5768,10 +5790,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/motion-ai/settings":
             return self.send_json(local_settings.ai_settings())
         if path == "/api/motion-v2":
-            import motion_v2
             return self.send_json(motion_v2.saved())
         if path == "/api/motion-v2/trash":
-            import motion_v2
             return self.send_json(motion_v2.trashed())
         if path == "/api/motion-drafts":
             return self.send_json(list_drafts())
@@ -5903,7 +5923,6 @@ class Handler(SimpleHTTPRequestHandler):
                         job = new_job([], None, False, f"조각 검사: {inputs['facts'].get('item', '')}", "partcheck",
                                       inputs=inputs)
                     elif self.path == "/api/motion-v2/create":
-                        import motion_v2
                         inputs = motion_v2.clean_request(body)
                         job = new_job([], None, False, create_label(inputs["request"], "v2 모션"), "motionv2", inputs=inputs)
                     elif self.path == "/api/item-motion/plan":

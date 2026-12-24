@@ -309,11 +309,36 @@ def _write(record):
         raise
 
 
+def record_of(r, name):
+    """The record of a file's JSON (this studio's or a work zip's) held to the rig; ValueError (Korean) when it is none of `name`."""
+    if not isinstance(r, dict) or not NAME.fullmatch(name) or r.get("name") != name:
+        raise ValueError("파일 이름과 모션 이름이 맞지 않습니다")
+    return {**clean_motion(r)[0], "name": name, "request": str(r.get("request", ""))[:REQUEST_MAX], "created": str(r.get("created", ""))[:40]}
+
+
 def _read(path, name):
-    r = json.loads(path.read_text())
-    if not NAME.fullmatch(name) or r["name"] != name:
-        raise ValueError("이름이 파일과 다릅니다")
-    return {**clean_motion(r)[0], "name": name, "request": str(r.get("request", "")), "created": str(r.get("created", ""))}
+    return record_of(json.loads(path.read_text()), name)
+
+
+def mine(name):
+    """My motion of `name`; None when there is none or its file does not read."""
+    try:
+        return _read(folder() / f"{name}.json", name)
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def take_in(r, name, replace=False):
+    """작업 가져오기: a zip's motion kept under its name; with one of that name here, under a new one, or (replace) in its place,
+    mine to the trash -> (the name it got, the trash id or None)."""
+    record, path, trashed_as = record_of(r, name), folder() / f"{name}.json", None
+    if replace:
+        trashed_as = _trash_file(name)
+        shutil.copy2(path, trashed_as)
+    elif path.exists():
+        record["name"] = _new_name()
+    _write(record)
+    return record["name"], trashed_as and trashed_as.stem
 
 
 def _readable(paths, name_of):

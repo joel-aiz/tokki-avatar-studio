@@ -97,7 +97,7 @@
     if (list.motions.length) {
       const box = workEl("fieldset", "work-import-group");
       box.append(workEl("legend", "", "내가 만든 모션"));
-      for (const m of list.motions) box.append(workExportTick({ "data-motion": m.name }, m.label ? `${m.label} · ${m.name}` : m.name));
+      for (const m of list.motions) box.append(workExportTick({ "data-motion": m.name }, (m.name.startsWith("m2_") ? "파츠 v2 · " : "") + (m.label ? `${m.label} · ${m.name}` : m.name)));
       body.append(box);
     }
     const groups = [["catalog", "아이템 모션 설정", list.groups.catalog], ["types", "스페셜 아이템 모션 타입", list.groups.types],
@@ -284,7 +284,8 @@
     if (replace.length) {
       const mine = replace.map((key) => workImport.plan.entries.find((x) => x.key === key)?.mine || key.split("/")[1]);
       const text = mine.map((m) => `내 모션 '${m}'을(를) 가져온 것으로 바꿉니다.`).join("\n") +
-        "\n내 것은 휴지통으로 옮겨 복구할 수 있습니다. 그 모션의 아이템 조각은 지워지니 다시 생성해 주세요.";
+        "\n내 것은 휴지통으로 옮겨 복구할 수 있습니다." +
+        (replace.some((key) => !key.startsWith("motion/m2_")) ? " 그 모션의 아이템 조각은 지워지니 다시 생성해 주세요." : "");  // (파츠 v2's have none)
       if (!(await askYes("내 모션 대체", text, { ok: "대체", cancel: "취소" }))) return;
       if (workBusy || !workImport) return;
     }
@@ -319,6 +320,7 @@
     if (got.added.set) { await loadServerSets(); renderSaved(); if (mode === "saved") renderSets(); }
     try { await refreshManifest(); } catch { /* the lists show it next time */ }
     if (mode === "motion") renderMotion();
+    if (got.added.motion) $("motionv2-frame").contentWindow?.refreshMade?.();  // (the 파츠 v2 list, when it was opened)
     if (itemsMode()) renderItemsList();
     if (mode === "history") renderHistoryTab();
     if (got.job) pollJob(got.job.id);  // (the items whose settings came in, made again: its progress and its end toasted)
