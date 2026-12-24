@@ -1133,6 +1133,11 @@ function rigSvg(st) {
       const sd = b[b.length - 1], hem = legs.bottom.hem[sd] ?? -1000, bare = legs.bottom.noSkin ? 1000 : hem, lifted = liftOf(legs.skin, sd) > KNEE_LIFT;
       if (b !== "pelvis" && !done.has("skin" + sd)) {
         done.add("skin" + sd);
+        // (the bare thigh on up under a skirt whose hem is by its top: the leg out to the side, the backdrop showed between, setup010)
+        if (!lifted && legs.bottom.skirt && legs.bottom.skirtHem < THIGH_TOP + 2) {
+          const [a, b] = hemSpan(legs.skin["thigh" + sd], THIGH_TOP + 1), [x0, x1] = sd === "L" ? [a + 0.8, b] : [a, b - 0.8];  // (its outer side in: a step beside the leg)
+          out += `<path transform="matrix(${mul(W["thigh" + sd], legs.skin["rest:thigh" + sd]).map(f6).join(" ")})" fill="#F39F8D" d="M${f3(x0)} ${THIGH_TOP - THIGH_UP}H${f3(x1)}V${THIGH_TOP + 1}H${f3(x0)}Z"/>`;
+        }
         // (a leg lifted under a skirt: only below its hem, it stood out at the skirt's side)
         out += lifted ? underHem(skinLeg("thigh" + sd, bare)) : skinLeg("thigh" + sd, bare);  // (noSkin: a hem down over the shoe, no skin in its arch)
         if (!lifted) { done.add("skinCalf" + sd); out += skinLeg("calf" + sd, bare); }
@@ -1955,6 +1960,7 @@ function v2HemPieces(markup, top) {
 // cloth's edge: a shoulder's, a side bent with the hips), and the rest SKIN_UNDER_CLOTH in under the cloth (a crop
 // top's hem lies on the belly's skin). Drawn whole, the skin's edge on the cloth's let it show as a thin line round the
 // shoulders and down a raised arm's side
+const THIGH_TOP = 189.6, THIGH_UP = 6;  // px: the bare thigh's top, and how far it goes on up under a short skirt
 const SKIN_SIDE = [157, 176, 5];  // px: from here down, on a top ending under this, no skin further out than this
 const BELLY_DOWN = "M90.05 177H109.8L109.95 179.5L107 185.6H93L89.9 179.5Z";  // from the body's skin's lower end (177.6)
 const SKIN_THIN = 0.8, SKIN_UNDER_CLOTH = 1.5;
