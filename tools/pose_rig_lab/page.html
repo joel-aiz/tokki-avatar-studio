@@ -768,15 +768,28 @@ function rigSvg(st) {
     return `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${rings.map((r) => "M" + r.map((q) => q.map(f3).join(" ")).join("L") + "Z").join("")}"/></clipPath></defs><g clip-path="url(#${id})">${markup}</g>`; };
   // how far a thigh hangs straight down from the hips, 1, to turned out, 0 (HEM_HIP_TURN: less and less, no jump in a motion)
   const hangs01 = (sd) => Math.max(0, Math.min(1, (HEM_HIP_TURN[1] - hipTurn(W, sd)) / (HEM_HIP_TURN[1] - HEM_HIP_TURN[0])));
-  // past a lifted knee's outer side, from the knee down: the shirt and the shorts behind it showed there as slivers (동작01)
+  // past a lifted knee's outer side, from the knee down: the shorts behind it showed there as slivers (동작01).
+  // Not the shirt: its side turned in over the knee, as if pulled up (2026-12-24)
   // (coming in from the side as the thigh goes in behind the calf (THIGH_IN), and not on a thigh turned out: from the
   // first lift on, it cut the shorts' leg off beside the knee on the way up, and a pocket to splinters, 023)
-  const pastKnee = (top) => !legs || legs.bottom.skirt ? [] : ["L", "R"].flatMap((sd) => {
+  const pastKnee = () => !legs || legs.bottom.skirt ? [] : ["L", "R"].flatMap((sd) => {
     const n = legs.skin["kneeSpan" + sd] ? Math.min(1, (liftOf(legs.skin, sd) - THIGH_IN[0]) / (THIGH_IN[1] - THIGH_IN[0])) * hangs01(sd) : 0;
     if (n <= 0.01) return [];
     const [x0, x1, y] = legs.skin["kneeSpan" + sd], M = mul(W["calf" + sd], legs.skin["rest:calf" + sd]), o = sd === "L" ? -20 : 20, x = (sd === "L" ? x0 + 1 : x1 - 1) + o * (1 - n);
-    // (a top's side in to the knee over a slope: cut level, it stepped there, top011)
-    return [[[x, y - 2], [x + o, y - (top ? 100 : 2)], [x + o, y + 40], [x, y + 40]].map((q) => apply(M, q))]; });
+    return [[[x, y - 2], [x + o, y - 2], [x + o, y + 40], [x, y + 40]].map((q) => apply(M, q))]; });
+  // a top's side standing past that knee, a sliver down the leg: in behind the leg over its whole length, from the
+  // armpit. Turned in just over the knee it looked pulled up (top013 동작01, 2026-12-24). (The leg: the trousers' where
+  // they cover the knee, the skin's under shorts ending over it, bottom008)
+  const pastSide = () => !legs || legs.bottom.skirt ? [] : ["L", "R"].flatMap((sd) => {
+    const n = legs.skin["kneeSpan" + sd] ? Math.min(1, (liftOf(legs.skin, sd) - THIGH_IN[0]) / (THIGH_IN[1] - THIGH_IN[0])) * hangs01(sd) : 0;
+    if (n <= 0.01) return [];
+    const skin = legs.skin["kneeSpan" + sd], span = (legs.bottom.hem[sd] ?? 1e9) > skin[2] + 8 && legs.bottom["kneeSpan" + sd] || skin, go = v2Torso.move || ((q) => apply(W.torso, q));
+    const k = sd === "L" ? 0 : 1, s = k ? 1 : -1, y = span[2], M = mul(W["calf" + sd], legs.skin["rest:calf" + sd]), back = inv(M);
+    const { hem, profiles } = v2HemPieces(v2.torso, RIG.pivots.torso[1] - HEM_BAND), top = go(profiles[k][0]);
+    const past = Math.max(0, ...Array.from({ length: 40 }, (_, i) => apply(back, go([sideAt(profiles[k], hem - i), hem - i]))).filter((q) => q[1] > y && q[1] < y + 8).map((q) => (q[0] - span[k]) * s));
+    if (!past) return [];
+    const x = span[k] - s + s * (past + 1) * (1 - n);
+    return [[top, ...[[x, y + 2], [x, y + 40], [x + 20 * s, y + 40]].map((q) => apply(M, q)), [top[0] + 20 * s, top[1]]]]; });
   // beside a top's hem, over it: a hip wider than the hem stood up there past the top's side (top034, 011). Cut from the
   // hem's corner down out to the hip's side. Not a thigh turned out, that passes the hem (HEM_HIP_TURN)
   const pastHem = () => { if (!v2 || !v2.torso || !legs || tuckedInto()) return [];
@@ -1057,7 +1070,7 @@ function rigSvg(st) {
       }
       const anchored = v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "";  // (under the sleeve: v2Placed, SLEEVE_OFF_ARM)
       const whole = `<g data-v2="${b}">${b === "torso" ? (behind ? `<g id="v2-body">${outlined(edged(v2Torso(st, W, v2.torso)) + flareOn())}</g>` : outlined(edged(v2Torso(st, W, v2.torso)) + flareOn())) : line + anchored + fill + half + behindLine(b)}</g>`;
-      return skin + (b === "torso" ? without(pastKnee(true), whole) : whole);
+      return skin + (b === "torso" ? without(pastSide(), whole) : whole);
     }
     // the skin forearm under a sleeve down past the elbow a little in from its edges (on them it showed as a hairline, top013)
     if (b && /^fore/.test(b) && id === SKIN_FORE[b[4]] && v2 && v2["skinTo:" + b[4]] && !(FM && FM[id])) {
@@ -1100,7 +1113,7 @@ function rigSvg(st) {
     if (v2 && BODY_SKIN && !done.has("bodySkin") && BONE_OF[id] && BONE_OF[id] !== "head") {
       done.add("bodySkin");
       const skin = bodySkin(st, W, v2, at, ++clipCount);
-      s += without(pastKnee(true), skin);
+      s += skin;
     }
     const bodyOn = done.has("torso");
     s += part(id);

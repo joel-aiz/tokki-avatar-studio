@@ -188,3 +188,18 @@ def test_a_forearms_line_in_front_is_thin_and_off_its_own_sleeve():
     assert "v2-over-foreL-" in folded and "-own" not in folded and "-own" in up
     import parts_v2
     assert f"BEHIND_LINE_WIDTH = {parts_v2.FRONT_LINE_WIDTH}" in cc.PAGE.read_text()
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+@pytest.mark.parametrize("top", ["top/top011", "top/top013", "top/top034"])
+def test_a_tops_side_runs_straight_down_to_a_lifted_knee(top, monkeypatch):
+    """동작01: the side over the lifted knee goes in behind it from the armpit; turned in just over it, it bent there
+    (0.42 to 0.52 off a straight line, now 0.14) as if pulled up."""
+    maps = []
+    monkeypatch.setenv("AVATAR_CHECK_CACHE", "off")
+    monkeypatch.setattr(cc, "check", lambda im: maps.append(cc.labels(im)) or [])
+    cc.check_item(top, ["bottom/bottom024"], poses=["동작01"])
+    ys = np.arange(int((160 - cc.FROM) * cc.SCALE), int((171 - cc.FROM) * cc.SCALE))
+    side = np.array([np.nonzero(maps[0][y] == cc.TOP)[0].max() for y in ys]) / cc.SCALE
+    off = np.abs(side - np.polyval(np.polyfit(ys, side, 1), ys)).max()
+    assert off < 0.25, (top, off)
