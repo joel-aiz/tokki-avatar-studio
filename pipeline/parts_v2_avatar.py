@@ -111,7 +111,7 @@ def item_layers(catalog, slot, item, shown, motion, head_box, rigs, colors):
         if part["name"] in owned:
             runs.setdefault((bone_of(rig, part), owned[part["name"]][1]), []).append(part)
     dim, out = dimmed(slot, item, scene, motion), []
-    for (bone, band), parts in runs.items():
+    for (bone, band), parts in reversed(runs.items()):  # (back to front, as the sort by band keeps those of one band)
         one = copy.copy(rig)
         one.parts = parts
         svg = recolour(export_svg(one, motion, canvas), colors)

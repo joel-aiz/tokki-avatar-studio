@@ -79,3 +79,9 @@ def test_the_page_draws_it_over_the_backdrop_and_hides_a_barbell_as_the_arms_mov
     assert all({"hair", "bditem", "faceexpression"} <= {slot for slot, _ in worn} for worn in frames)
     assert "양말 socks099" in got["out"]["note"]
     assert max(got["out"]["size"]) < 400_000, got["out"]["size"]  # (the preview stutters as a frame's drawing grows)
+
+
+def test_a_barbells_plates_lie_on_its_bar_on_both_sides(layers):
+    """(pieces of one height: the bar lay on the plates of the right)"""
+    bar, plates = [l["template"] for l in layers({"bddeco": "item013"})["layers"] if l["slot"] == "bddeco"]
+    assert 'id="front_bddeco_L"' in bar and 'id="front_bddeco_R"' in plates

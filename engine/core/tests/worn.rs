@@ -8,7 +8,7 @@ use std::sync::Arc;
 // Measured: 0.0034 (the hand's heart, which the page draws under the hat and the engine, as on a body of parts v1, over
 // it), and 0.0064 where confetti falls (the page draws it behind the head, the engine in front as v1's).
 const MAX_OFF: f64 = 0.004;
-// (and of the barbell's: the page lays its bar over the plates of the right, which the studio and the engine draw on the bar)
+// (and of a barbell half gone: the engine fades each shape, the page the whole, so the bar shows through the plates)
 const MAX_OFF_CONFETTI: f64 = 0.007;
 
 fn body(case: &str) -> Arc<WornBody> {
@@ -57,7 +57,7 @@ fn a_worn_bodys_motions_are_the_pages() {
         let reference = tiny_skia::Pixmap::load_png(out_dir().join(format!("worn/{name}.png"))).unwrap();
         let o = off(&rgba, &reference, background(&combo));
         println!("{name}{}: {o:.5}", if live { " bent here" } else { "" });
-        if o >= if motion == "auto_celebrate" || case == "barbell" { MAX_OFF_CONFETTI } else { MAX_OFF } { far.push(format!("{name} {live} {o:.5}")) }
+        if o >= if motion == "auto_celebrate" || case == "barbell" && frame == 3 { MAX_OFF_CONFETTI } else { MAX_OFF } { far.push(format!("{name} {live} {o:.5}")) }
         if o > worst.0 {
             worst = (o, name);
         }
