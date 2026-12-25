@@ -10,7 +10,8 @@ const { BundleBuilder, AvatarEngine, Performance } = wasm.default ?? wasm;
 
 const builder = new BundleBuilder();
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
-for (const f of walk(path.join(out, 'bundle'))) builder.addFile(path.relative(path.join(out, 'bundle'), f).split(path.sep).join('/'), fs.readFileSync(f));
+// (without the bending hairs, as the Mac's pictures are drawn: core/tests/common bundle_files)
+for (const f of walk(path.join(out, 'bundle')).filter((f) => !f.startsWith(path.join(out, 'bundle', 'hair') + path.sep))) builder.addFile(path.relative(path.join(out, 'bundle'), f).split(path.sep).join('/'), fs.readFileSync(f));
 const bundle = builder.build();
 const poses = JSON.parse(fs.readFileSync(path.join(out, 'poses.json'), 'utf8'));
 let worst = 0;
