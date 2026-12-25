@@ -117,6 +117,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       set('outfitSetup', 'setup024'); set('outfitSetup', ''); r.setup.off = four();
       sampleOn = false; r.setup.worn = [{ setup: 'setup028' }, { setup: 'setup099' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitSetup'), ...four(), wornNotes.length]; });
       [sampleOn, editAvatar] = was;
+      // an animal suit's round belly: with the body, not with a sleeve; its line on over the forearm hanging by it, none over one folded in front
+      set('outfitSetup', 'setup040'); r.setup.belly = ['대기', '동작04'].map((q) => { const d = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${rigSvg(clone(POSES[q]))}</svg>`, 'image/svg+xml'), n = BELLIES_V2['top/setup040'].match(/ d="([^"]+)"/)[1];
+        return [[...d.querySelectorAll('path')].filter((x) => x.getAttribute('d') === n).map((x) => x.closest('[data-v2]').getAttribute('data-v2')).join(), d.querySelectorAll('[data-v2^="fore"] use').length]; });
       // 특수 의상: drawn whole over the body, no arm or leg of its own beside it
       set('outfitSetup', 'spitem001'); const m = rigSvg(clone(POSES['동작01'])); r.setup.special = [!!special(), /data-(sock|shoe)=/.test(m), four().join('')]; set('outfitSetup', ''); r.setup.special.push(!!special()); }
     // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces leave the width as it is

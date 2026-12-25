@@ -97,6 +97,13 @@ def socks_v2():
     return out
 
 
+def bellies_v2():
+    """{"top/<setup>": markup}: a suit's round belly, wider than a body between its arms may be (the converter gave what was
+    past the arm's line to the sleeves): whole on the torso, over it and the hips, under the arms"""
+    return {f"top/{f.stem}": g.group(1).strip() for f in sorted(SETUPS_V2.glob("*.svg"))
+            if (g := re.search(r'<g id="belly">(.*?)</g>', f.read_text(), re.S))}
+
+
 def spitems_v2():
     """{"<id>": {"feet", "tail", "body": its markup ("": none), "foot": the height it stands on and leans about, "pivot": its
     tail's, "over": in front of the head}}: the special items covering the whole body, as drawn (the page: special)"""
@@ -150,6 +157,7 @@ def main(page_only=False):
                    .replace("/*ITEM_RULES*/null", ITEM_RULES.read_text() if ITEM_RULES.exists() else "{}")
                    .replace("/*SHOES_V2*/null", json.dumps(shoes_v2()))
                    .replace("/*SOCKS_V2*/null", json.dumps(socks_v2()))
+                   .replace("/*BELLIES_V2*/null", json.dumps(bellies_v2()))
                    .replace("/*SPITEMS_V2*/null", json.dumps(spitems_v2()))
                    .replace("/*TOP_FITS*/null", TOP_FITS.read_text() if TOP_FITS.exists() else "{}")
                    .replace("/*PARTS_EDIT_JS*/", PARTS_EDIT.read_text()))

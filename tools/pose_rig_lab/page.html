@@ -883,8 +883,11 @@ function rigSvg(st) {
   // torso is drawn first and nothing changes (but 동작06's hand on the hip, its forearm behind the body). The outline
   // check draws the filter with OpenCV (outline_check.flat_edge: resvg's took minutes a pose)
   let behind = false;
+  const belly = (BELLIES_V2 || {})[$("outfitV2").value];
   const behindLine = (b) => {
-    if (done.has("torso") || inFront || !v2.torso || v2.outlineStrips || (v2["seam:L"] || {}).line || v2.apart) return "";
+    // (a round belly's line on down over the forearm hanging by it, which is drawn after the body: it broke off at the elbow)
+    const on = belly && behind && done.has("torso") && b.startsWith("fore") ? hangs(b[4]) : 0;
+    if ((done.has("torso") && !on) || inFront || !v2.torso || v2.outlineStrips || (v2["seam:L"] || {}).line || v2.apart) return "";
     const sd = b[b.length - 1];
     // an arm come in front (its forearm's front copy on: 팔짱) has that copy's outline; on its upper arm the line
     // showed as a grey tick past the copy's edge by the elbow
@@ -920,7 +923,7 @@ function rigSvg(st) {
       `<feMorphology in="SourceAlpha" operator="dilate" radius="${BEHIND_LINE_WIDTH}" result="grown"/>` +
       `<feComposite in="grown" in2="SourceAlpha" operator="out" result="ring"/>` +
       `<feFlood flood-color="#000" flood-opacity="${v2.behindAlpha}"/><feComposite in2="ring" operator="in"/></filter></defs>` +
-      (half ? `<g mask="url(#v2-behind-half-${n})">${line}</g>` : line);
+      (half ? `<g mask="url(#v2-behind-half-${n})">${line}</g>` : on ? `<g opacity="${f3(on)}">${line}</g>` : line);
   };
   // a very short sleeve's hem down the arm as it is raised: turning about the shoulder joint inside the body, the sleeve
   // was left a sliver past the torso's side, as if rolled up (top026, 베이직)
@@ -1271,7 +1274,7 @@ function rigSvg(st) {
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
       }
       const anchored = v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "";  // (under the sleeve: v2Placed, SLEEVE_OFF_ARM)
-      const whole = `<g data-v2="${b}">${b === "torso" ? (behind ? `<g id="v2-body">${outlined(edged(v2Torso(st, W, v2.torso)) + flareOn())}</g>` : outlined(edged(v2Torso(st, W, v2.torso)) + flareOn())) : line + anchored + fill + half + behindLine(b)}</g>`;
+      const whole = `<g data-v2="${b}">${b === "torso" ? ((body) => behind ? `<g id="v2-body">${body}</g>` : body)(outlined(edged(v2Torso(st, W, v2.torso)) + flareOn()) + (belly ? at(b, belly) : "")) : line + anchored + fill + half + behindLine(b)}</g>`;
       return skin + (b === "torso" ? without(pastSide(), whole) : whole);
     }
     // the skin forearm under a sleeve down past the elbow a little in from its edges (on them it showed as a hairline, top013)
@@ -3073,6 +3076,7 @@ const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "bas
 // the shoes drawn anew from the front (shoes_v2/, build.py), worn in place of the sample's (「신발」 at the top)
 const SHOES_V2 = /*SHOES_V2*/null;
 const SPITEMS_V2 = /*SPITEMS_V2*/null;
+const BELLIES_V2 = /*BELLIES_V2*/null;  // {"top/<setup>": markup}: a suit's round belly, whole on the torso
 const SOCKS_V2 = /*SOCKS_V2*/null;  // the socks drawn anew likewise (socks_v2/)
 const SOCK_OVER = 0.8, SOCK_UNDER = 1.5, SOCK_SKIN = 4, SOCK_SHIN = [5, 17], SOCK_EASE = 4, SOCK_SIDE = [6, 0.6], SKIN_FILL = /fill="#F39F8D"/g;  // px: a long sock's leg drawn this much wider than the bare one, both sides together; and from this much over the hem, under the trousers; the skin on under its top, a slit there in 양반다리; turning to the shin's own line this far under the knee; a short sock's sides eased to the leg's over this much, and moved in and out by these at most (in the fold the leg's side runs on up the thigh, and pulled the sock with it)
 const SOCK_IN = 229;  // px: a sock under a shoe goes down to here, inside the shoe's opening
@@ -4134,7 +4138,7 @@ function motionData(name) {
   return { format: "avatar-v2-motion", version: 1, motion: { name, label: m.label, fps: 30, size: motionSize, loop: !!m.loop }, canvas: [200, 280],
     worn, selection: sampleOn ? null : editSelection,
     rig: { bones: Object.fromEntries(BONES.map((b) => [b, { parent: RIG.bones[b].parent, pivot: RIG.pivots[b] || null }])), rootPivot: RIG.root_pivot, layers: BONE_OF },
-    items: { body: MARKUP, top: part(worn.top), bottom: part(bottom && bottom + (hip ? "#" + hip : "")) || part(bottom), shoes: SHOES_V2?.[worn.shoes] || null, socks: SOCKS_V2?.[worn.socks] || null, special: sp || null },
+    items: { body: MARKUP, top: part(worn.top), belly: (BELLIES_V2 || {})[worn.top] || null, bottom: part(bottom && bottom + (hip ? "#" + hip : "")) || part(bottom), shoes: SHOES_V2?.[worn.shoes] || null, socks: SOCKS_V2?.[worn.socks] || null, special: sp || null },
     avatar: av && { skin: av.skin, frames: av.frames, layers: av.layers }, orders, frames };
 }
 $("btnExport").onclick = () => exportMotion("/api/rig-test/export", (motion, m) => ({ motion, frames: motionFrames(m) }));

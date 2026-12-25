@@ -364,7 +364,7 @@ def test_the_worn_top_fits_the_bottom():
     assert c["socks"] == {"n": 27, "none": True, "long": 2, "knee": [True, True, True], "short": True, "back": True, "uneven": ["", "R", "LR"], "alone": [False, True, False, False], "under": True, "toes": ["#FEFFEC", "#F39F8D"],
                           "worn": [["none", "socks/socks003"], ["shoes/shoes001", "socks/socks003"], ["", ""]]}, c["socks"]
     assert c["setup"] == {"on": ["top/setup045", "bottom/setup045", "shoes/setup045", "socks/setup045"], "listed": [0, 0, 0, 0], "grid": False, "alone": "", "off": ["", "", "", ""],
-                          "worn": [["setup028", "top/setup028", "bottom/setup028", "shoes/setup028", "socks/setup028", 0], ["", "", "", "", "", 1]], "special": [True, False, "", False]}, c["setup"]
+                          "worn": [["setup028", "top/setup028", "bottom/setup028", "shoes/setup028", "socks/setup028", 0], ["", "", "", "", "", 1]], "special": [True, False, "", False], "belly": [["torso", 2], ["torso", 0]]}, c["setup"]
     assert c["dress"] == {"long": [0, 0, -70], "posed": [4, 1.5, -30.2], "hips": ["orig", "orig", "half", "half"], "short": [0, 0, -64], "lifts": [3.4, 14.1], "jump": 3.1, "floor": [True] * 3}, c["dress"]  # (3.4: the skirt down over the feet, LONG_DIP; floor: they stay on it)
     assert c["belt"]["n"] > 2000 and not c["belt"]["bad"], c["belt"]
     (a, b), (_, calf) = c["behind"]
@@ -486,3 +486,11 @@ def test_an_off_shoulder_band_lies_with_the_torso_while_the_arms_hang():
     for pose in ("뒷짐", "대기", "팔짱"):
         assert np.abs(laid(pose, "L") - laid(pose, "R")).max() < 0.01, pose
     assert np.abs(laid("베이직", "L") - laid("베이직", "R")).max() > 5
+
+
+def test_the_animal_suits_are_one_body():
+    """setup036-041 differ in color, marks and cuffs only (036 and 037 were drawn with a narrower belly)."""
+    drawn = [(ROOT / f"tools/pose_rig_lab/setups_v2/setup{n:03d}.svg").read_text() for n in range(36, 42)]
+    for group, k in (("top", 0), ("top", 1), ("bottom", 0), ("belly", 0)):  # the arms and shoulders, the body, the legs, the belly
+        found = {re.findall(r' d="([^"]+)"', re.search(rf'<g id="{group}">(.*?)</g>', svg, re.S)[1])[k] for svg in drawn}
+        assert len(found) == 1, (group, k)
