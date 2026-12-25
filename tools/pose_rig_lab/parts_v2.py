@@ -1297,7 +1297,8 @@ def convert(cat, head_box, slot, item):
                     sg = np.sign(c_in[0] + c_in[1] * ts[i0_])
                     c_in = (float(sg * reach_ - c_out[1] * ts[i0_]), c_out[1])
                     P_ = lambda t, d: e + (s - e) * t + n * (d[0] + d[1] * t)  # noqa: E731
-                    a_, b_ = P_(-1.0, c_in), P_(2.0, c_in)
+                    # (down to the elbow: on to the hand it cut a glove's inner side too, setup045, setup049)
+                    a_, b_ = P_(0.0, c_in), P_(2.0, c_in)
                     sl["trim"] = splitting._polygon([a_, b_, b_ + n * sg * FAR, a_ + n * sg * FAR])
                     base = op(base, sl["trim"], pathops.PathOp.DIFFERENCE)
                     sl["base"] = base

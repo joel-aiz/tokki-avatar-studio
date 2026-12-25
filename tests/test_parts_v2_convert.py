@@ -28,7 +28,7 @@ U = pathops.PathOp.UNION
 
 @pytest.fixture(scope="module")
 def made():
-    cat = Catalog()
+    cat = pv.WithSetups()  # (a setup's own v2 drawing: with the plain catalog it has no pieces, and a check on it passed empty)
     head_box = pv.catalog_rig.reference_head_box(cat)
     lab = pl.lab_legs()
     cache = {}
@@ -277,10 +277,18 @@ def test_no_hems_corner_is_left_on_a_torsos_side(made, item):
     """A short sleeve's hem's corner left on the torso by the studio's cut: a step in the side with the arm raised
     (setup030~032: the drawing's own corner where the sleeve leaves the side)."""
     cloth = union([p for p in made(item)["pieces"] if p["bone"] == "torso" and not p.get("fill-opacity")])
+    assert cloth.area
     row = lambda y: pv.op(cloth, splitting._polygon([(60, y - .02), (140, y - .02), (140, y + .02), (60, y + .02)]), pathops.PathOp.INTERSECTION).bounds  # noqa: E731
     for y in np.arange(158, 172, 0.1):
         (l0, _, r0, _), (l1, _, r1, _), (l2, _, r2, _) = row(y - 0.8), row(y), row(y + 0.8)
         assert (l0 + l2) / 2 - l1 < 0.15 and r1 - (r0 + r2) / 2 < 0.15, (item, round(y, 1))
+
+
+@pytest.mark.parametrize("item", ["top/setup045", "top/setup049"])
+def test_a_short_sleeves_trim_leaves_the_gloves(made, item):
+    """The two gloves are drawn alike (the short sleeve's trim, run on down to the hand, cut the left one's inner side)."""
+    left, right = (abs(union([p for p in made(item)["pieces"] if p["bone"] == "fore" + sd]).area) for sd in "LR")
+    assert abs(left - right) / right < 0.01, (left, right)
 
 
 def test_a_sleeveless_tops_edge_past_its_side_is_not_put_on_the_arm(made):
