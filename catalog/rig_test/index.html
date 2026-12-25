@@ -995,6 +995,8 @@ function rigSvg(st) {
   // hem's corner down out to the hip's side. Not a thigh turned out, that passes the hem (HEM_HIP_TURN)
   const pastHem = () => { if (!v2 || !v2.torso || !legs || tuckedInto()) return [];
     const { hem, ends, profiles } = v2HemPieces(v2.torso, RIG.pivots.torso[1] - HEM_BAND), go = v2Torso.move || ((q) => apply(W.torso, q));
+    // (up to the trousers' waist: a jacket hanging far over them had the hip stand out past its side from 6 up, setup005)
+    const over = Math.max(6, Math.ceil(2 * (hem - legs.bottom.sideOut?.L[0][0] || 0)) / 2 + 1);
     return ["L", "R"].flatMap((sd) => {
       if (liftOf(legs.skin, sd) > KNEE_LIFT) return [];  // (pastKnee's)
       const n = hangs01(sd);
@@ -1003,8 +1005,8 @@ function rigSvg(st) {
       const down = Math.max(0, Math.min(5, (legs.bottom.hem[sd] ?? 1e9) - 6 - hem));
       // (on out past the widest hip: 4 only, a wider one was left standing beyond it as a thorn, 014 with 001)
       // (its lower edge up to its top, a hip cut from above only: narrowed instead, it left a piece standing past it)
-      const k = sd === "L" ? 0 : 1, o = k ? 4 : -4, low = hem - 6 * (1 - n), side = Array.from({ length: 12 }, (_, i) => hem - 6 + i / 2).filter((y) => y < low).map((y) => [sideAt(profiles[k], y) - Math.sign(o) * 0.1, y]);
-      return [[...side, n === 1 ? ends[k] : [sideAt(profiles[k], low), low], [ends[k][0] + 3 * o, low + 3 * down * n], [ends[k][0] + 3 * o, hem - 6]].map(go)]; }); };
+      const k = sd === "L" ? 0 : 1, o = k ? 4 : -4, low = hem - 6 * (1 - n), up = 6 + (over - 6) * n, side = Array.from({ length: Math.ceil(2 * up) }, (_, i) => hem - up + i / 2).filter((y) => y < low).map((y) => [sideAt(profiles[k], y) - Math.sign(o) * 0.1, y]);
+      return [[...side, n === 1 ? ends[k] : [sideAt(profiles[k], low), low], [ends[k][0] + 3 * o, low + 3 * down * n], [ends[k][0] + 3 * o, hem - up]].map(go)]; }); };
   // sat down, the thighs draw the waist's middle down from under the hem, the backdrop between: the pelvis again
   // SIT_WAIST higher under it, no further out than the hem's ends
   const sitWaist = (drawn) => {

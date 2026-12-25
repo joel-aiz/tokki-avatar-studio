@@ -10,6 +10,7 @@
 
 | 고친 날 | 경우 | 무엇이 | 원인 | 고친 곳 | 다시 안 생기게 |
 |---|---|---|---|---|---|
+| 2026-12-25 | 조합 · setup/setup005 · bottom/setup005 · 베이직 · 하의 조각<br>조합 · setup/setup006 · bottom/setup006 · 베이직 · 하의 조각<br>조합 · setup/setup044 · bottom/setup044 · 베이직 · 하의 조각 | 파츠 v2 도복(setup005·006)과 코트(setup044)의 옆선이 계단처럼 꺾임 | 밑단 옆 엉덩이를 밑단 위 6px까지만 잘라, 바지를 더 깊이 덮는 상의에서는 그 위의 엉덩이가 남음 | 바지 허리까지 자름(page.html pastHem, 엔진 draw.rs past_hem) | tests/test_combo_check.py test_no_hip_stands_out_beside_a_long_jacket |
 | 2026-12-24 | 조합 · top/top009 · bottom/bottom010 · 베이직 · 상의 조각<br>조합 · top/top011 · bottom/bottom033 · 베이직 · 상의 조각 | 파츠 v2 베이직에서 상의가 바지 허리 옆으로 나오거나 골반과 허벅지 사이로 보임 | 베이직만 바지를 상의 위에 그려 허리보다 넓은 상의가 옆으로 나옴 | 베이직도 다른 자세처럼 바지(와 신발)를 상의보다 먼저 그림(page.html rigSvg) | 점검의 「조합」(tools/pose_rig_lab/combo_check.py), tests/test_combo_check.py, docs/parts-v2.md 조합 점검 |
 | 2026-12-24 | 조합 · top/top011 · bottom/bottom029 · 동작01 · 상의 조각<br>조합 · top/top015 · bottom/bottom013 · 동작01 · 상의 조각<br>조합 · top/top002 · bottom/bottom016 · 동작01 · 하의 조각 | 파츠 v2 동작01에서 든 다리 옆으로 상의·반바지 조각이 나오고 맨무릎에 가로선이 보임 | 상의와 바지가 든 다리보다 조금 넓고, 맨무릎의 둥근 끝과 종아리가 같은 선에서 끝남 | 든 다리 바깥쪽의 옷을 무릎부터 그리지 않음(page.html pastKnee), 무릎 이음에 살을 겹침(kneeCap) | 점검의 「조합」(tools/pose_rig_lab/combo_check.py), tests/test_combo_check.py, docs/parts-v2.md 조합 점검 |
 | 2026-12-24 | 조합 · top/top034 · bottom/bottom020 · 대기 · 하의 조각 | 파츠 v2 top034 밑단 모서리 옆으로 바지 엉덩이가 밑단보다 위에 보임 | 엉덩이가 밑단보다 넓음 | 밑단 모서리에서 엉덩이 쪽으로 비스듬히 자름(page.html pastHem) | 점검의 「조합」(tools/pose_rig_lab/combo_check.py), tests/test_combo_check.py, docs/parts-v2.md 조합 점검 |

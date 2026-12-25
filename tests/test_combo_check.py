@@ -209,6 +209,13 @@ def test_a_forearms_line_in_front_is_thin_and_off_its_own_sleeve():
 
 
 @pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+@pytest.mark.parametrize("setup", ["setup005", "setup006", "setup044"])
+def test_no_hip_stands_out_beside_a_long_jacket(setup):
+    """The trousers' hip, wider than the jacket hanging far over it, is cut beside it up to the waist, not only 6 over the hem."""
+    assert cc.check_item(f"setup/{setup}", [f"bottom/{setup}"], poses=["베이직", "동작01", "팔짱", "축하 · 만세@17"]) == []
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
 @pytest.mark.parametrize("top", ["top/top011", "top/top013", "top/top034"])
 def test_a_tops_side_runs_straight_down_to_a_lifted_knee(top, monkeypatch):
     """동작01: the side over the lifted knee goes in behind it from the armpit; turned in just over it, it bent there

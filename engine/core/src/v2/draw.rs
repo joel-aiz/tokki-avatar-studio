@@ -680,14 +680,16 @@ impl<'a> Draw<'a> {
     }
     fn past_hem(&self) -> Vec<Vec<P>> {
         let (Some(legs), Some(h)) = (self.legs().filter(|_| self.tucked_into().is_none()), self.hem()) else { return vec![] };
+        let waist = legs.bottom.sides.as_ref().and_then(|x| x.out[0].first()).map(|r| r.0 as f64);
+        let over = waist.map_or(6.0, |y| ((2.0 * (h.hem - y)).ceil() / 2.0 + 1.0).max(6.0));
         (0..2).filter_map(|s| {
             let n = self.hangs01(s);
             if self.lift(&legs.skin, s) > KNEE_LIFT || n <= 0.01 { return None }
             let down = (legs.bottom.hem[s].unwrap_or(1e9) - 6.0 - h.hem).clamp(0.0, 5.0);
-            let (o, low, end) = (4.0 * way(s), h.hem - 6.0 * (1.0 - n), h.ends[s]);
-            let mut ring: Vec<P> = (0..12).map(|i| h.hem - 6.0 + i as f64 / 2.0).filter(|y| *y < low).map(|y| [side_at(&h.profiles[s], y) - way(s) * 0.1, y]).collect();
+            let (o, low, up, end) = (4.0 * way(s), h.hem - 6.0 * (1.0 - n), 6.0 + (over - 6.0) * n, h.ends[s]);
+            let mut ring: Vec<P> = (0..(2.0 * up).ceil() as usize).map(|i| h.hem - up + i as f64 / 2.0).filter(|y| *y < low).map(|y| [side_at(&h.profiles[s], y) - way(s) * 0.1, y]).collect();
             ring.push(if n == 1.0 { end } else { [side_at(&h.profiles[s], low), low] });
-            ring.extend([[end[0] + 3.0 * o, low + 3.0 * down * n], [end[0] + 3.0 * o, h.hem - 6.0]]);
+            ring.extend([[end[0] + 3.0 * o, low + 3.0 * down * n], [end[0] + 3.0 * o, h.hem - up]]);
             Some(ring.into_iter().map(|q| self.go(q)).collect())
         }).collect()
     }
