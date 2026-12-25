@@ -262,6 +262,26 @@ def test_a_sleeves_check_is_not_copied_across_into_its_strip_to_the_shoulder(mad
         assert abs(blue.area) / abs(cloth.area) < 0.165, (bone, abs(blue.area) / abs(cloth.area))
 
 
+def test_a_checks_line_along_the_arm_is_not_copied_across_it(made):
+    """top032's line along the arm, met at the end of the strip up to the shoulder, was carried across the arm: a short
+    stray line on the right sleeve (0.2 thick; the check's own are 0.5)."""
+    for p in made("top/top032")["pieces"]:
+        if p["bone"] in ("upperL", "upperR") and p.get("fill") == "#4373F6":
+            for c in shape(p["d"]).contours:
+                x0, y0, x1, y1 = c.bounds
+                assert not (x1 - x0 > 2 and y1 - y0 < 0.4), (p["bone"], c.bounds)
+
+
+@pytest.mark.parametrize("item", ["top/top007", "top/top022", "top/top023", "top/top030"])
+def test_no_hems_corner_is_left_on_a_torsos_side(made, item):
+    """A short sleeve's hem's corner left on the torso by the studio's cut: a step in the side with the arm raised."""
+    cloth = union([p for p in made(item)["pieces"] if p["bone"] == "torso" and not p.get("fill-opacity")])
+    row = lambda y: pv.op(cloth, splitting._polygon([(60, y - .02), (140, y - .02), (140, y + .02), (60, y + .02)]), pathops.PathOp.INTERSECTION).bounds  # noqa: E731
+    for y in np.arange(158, 166, 0.1):
+        (l0, _, r0, _), (l1, _, r1, _), (l2, _, r2, _) = row(y - 0.8), row(y), row(y + 0.8)
+        assert (l0 + l2) / 2 - l1 < 0.15 and r1 - (r0 + r2) / 2 < 0.15, (item, round(y, 1))
+
+
 def test_a_sleeveless_tops_edge_past_its_side_is_not_put_on_the_arm(made):
     """top029 (sleeveless): nothing on the arms (its edge past the side's line, a sliver, stood up off the shoulder
     turning with the arm); top026's sleeves, drawn on the torso, go with the arms still."""

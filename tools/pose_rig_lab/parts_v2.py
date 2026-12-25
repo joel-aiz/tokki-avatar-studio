@@ -779,6 +779,8 @@ FLARE_TALL = 10.0  # canvas px: that part this tall and at the torso's very side
 FLARE_BELOW = 4.0  # lab px under the shoulder's corner the armhole's way is read at
 SHOULDER_LIFT, LIFT_FULL, LIFT_FROM = 1.1, 145.0, 156.0  # lab px: a widened shoulder up onto the rig's arm (its top ~2px over the drawing's), whole above LIFT_FULL, nothing under LIFT_FROM (the armpit)
 SLIVER = 4.0      # canvas px: the torso's part past the side's line this narrow (area / height), no sleeve on it, stays
+CRUMB = 0.5       # canvas px²: a separate bit of the torso's paint this small, down to the armpit, is left out
+HEM_TIP = 1.0     # canvas px: thinner than this it is a hem's corner left on the torso's side (hem_tips)
 BAND_TURN = 25.0   # degrees: a sleeve's stripe whose lines lie within this of square across the arm is carried on along them
 STRIPE_FULL = 0.9   # of a stripe's span by the strip its own paint: carried on straight between its edges
 BAND_SAMPLES = 9    # points read along each of a pattern's segments, for whether it passes by the strip
@@ -832,6 +834,24 @@ def band_span(shape, d, near, cut):
         if abs(float(v @ m)) / float(np.linalg.norm(v)) <= np.sin(np.radians(BAND_TURN)):
             us += [float(p0 @ m), float(p1 @ m)]
     return (min(us), max(us)) if us else None
+
+
+def hem_tips(torso, armpit_y):
+    """The torso's thin points standing out from its sides by a short sleeve's hem: the studio's cut along the sleeve
+    left the hem's corner on the torso (a step in the side with the arm raised, top022; read as the side, top007)."""
+    def rim(shape):  # (its outline, HEM_TIP wide)
+        ring = shape.transform()
+        ring.stroke(HEM_TIP, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+        ring.convertConicsToQuads()
+        return ring
+    inner = op(torso, rim(torso), pathops.PathOp.DIFFERENCE)
+    whole = op(inner, rim(inner), pathops.PathOp.UNION)
+    out = pathops.Path()
+    for c in op(torso, whole, pathops.PathOp.DIFFERENCE).contours:
+        x0, y0, x1, y1 = c.bounds
+        if x1 - x0 > HEM_TIP and y1 - y0 < HEM_TIP * 8 and armpit_y - 5 < y0 and y1 < armpit_y + 40:
+            out = op(out, c, pathops.PathOp.UNION)
+    return out
 
 
 def contours_of(shape):
@@ -1050,6 +1070,11 @@ def convert(cat, head_box, slot, item):
         x_, t_ = row_x(shape, y_, sd), row_x(torso, y_, sd)
         return x_ is not None and t_ is not None and abs(x_ - t_) < 0.5
 
+    tips = hem_tips(torso, float(rig.geometry["armpit_y"]))
+    if not splitting._empty(tips):
+        torso = op(torso, tips, pathops.PathOp.DIFFERENCE)
+        drawn = [(sh if region in (ARM_L, ARM_R) or cut in ("line", "stroke") else op(sh, tips, pathops.PathOp.DIFFERENCE), paint, region, cut)
+                 for sh, paint, region, cut in drawn]
     fills, flared = {}, None
     # (the small pieces on the torso a cut leaning in stops short of: shoulder_cuts)
     big = max([abs(sh.area) for sh, _, region, _ in drawn if region not in (ARM_L, ARM_R)] or [0.0])
@@ -1419,6 +1444,11 @@ def convert(cat, head_box, slot, item):
                 # carried part in a bend by the armpit (top021's, top031's band)
                 for band in contours_of(upper):
                     edge = op(band, rim, I)
+                    # (not a slice along the strip's end, a line along the arm met there: carried across, a line of its own, top032)
+                    for c in contours_of(edge):
+                        at = np.array([q for _, qs in c for q in qs])
+                        if np.ptp(at @ sl["axis"]) < SWEEP_EDGE * 1.5 < np.ptp(at @ n):
+                            edge = op(edge, c, pathops.PathOp.DIFFERENCE)
                     if splitting._empty(edge):
                         continue
                     d = band_dir(band, n, near_rim, rim)
@@ -1528,6 +1558,10 @@ def convert(cat, head_box, slot, item):
                 shape = op(shape, cut_, pathops.PathOp.DIFFERENCE)
             for f_ in to_fill:
                 shape = op(shape, f_, pathops.PathOp.UNION)
+            if float(paint.get("fill-opacity", 1)) * float(paint.get("opacity", 1)) == 1:
+                for c in shape.contours:  # (a crumb the cuts left by the shoulder: a white tick on top004's)
+                    if abs(c.area) < CRUMB and c.bounds[1] < ay_ + 10 and len(list(shape.contours)) > 1:
+                        shape = op(shape, c, pathops.PathOp.DIFFERENCE)
             if not splitting._empty(shape):
                 pieces.append({"bone": "torso", "d": shape, **paint})
             continue

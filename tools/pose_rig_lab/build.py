@@ -97,6 +97,46 @@ def socks_v2():
     return out
 
 
+NECK = (99.95, 4.65)  # the lab's neck: its middle and half its width
+NECK_DOWN, SKIN_TOP = 0.35, 142.4  # px under the shoulder's crest the hole starts (along it: a sliver); the body's own shoulders, no skin over them
+
+
+def necks_v2():
+    """{"top/<item>": [clear, skin]}: the hole a top's neck is, on its torso: clear, it and up between the neck's sides, where
+    no sleeve lies (a lifted arm's round shoulder came over the neck there: a step in a round one, half of top027's V);
+    skin, the hole of one wider than the lab's neck, down a little under the cloth ("": none), painted as skin: with the
+    sleeve out of it the background showed beside the neck (top015, 035)"""
+    sys.path[:0] = [str(ROOT / "pipeline")]
+    import pathops
+    import splitting
+    cut, whole, out = pathops.PathOp.DIFFERENCE, pathops.PathOp.UNION, {}
+    for it in json.loads(PARTS_V2.read_text()):
+        cloth = pathops.Path()
+        for p in it["pieces"] if it["id"].startswith("top/") else ():
+            if p["bone"] == "torso" and p.get("fill") not in (None, "none") and float(p.get("fill-opacity") or 1) * float(p.get("opacity") or 1) == 1:
+                cloth = pathops.op(cloth, splitting._to_pathops(p["d"], p.get("fill-rule"), (0, 0)), whole)
+        tops = {}
+        for k in range(-48, 49):
+            x = NECK[0] + k / 4
+            strip = pathops.op(cloth, splitting._polygon([(x - .05, 100), (x + .05, 100), (x + .05, 175), (x - .05, 175)]), pathops.PathOp.INTERSECTION)
+            if list(strip):
+                tops[x] = strip.bounds[1]
+        sides = []
+        for near in ([x for x in tops if x < NECK[0]][::-1], [x for x in tops if x > NECK[0]]):
+            high = min((tops[x] for x in near), default=0)
+            sides.append(next(((x, tops[x]) for x in near if tops[x] <= high + 0.4), None))  # (the neck's side: the first as high as the shoulder)
+        if None in sides or NECK[0] not in tops or tops[NECK[0]] - max(y for _, y in sides) < 0.5:
+            continue  # (no hole: a collar up round the neck, a top drawn flat across)
+        (x0, y0), (x1, y1), (a, b) = *sides, (NECK[0] - NECK[1], NECK[0] + NECK[1])
+        y0, y1 = y0 + NECK_DOWN, y1 + NECK_DOWN
+        low = [(x1, max(y1, SKIN_TOP)), (x1, 175), (x0, 175), (x0, max(y0, SKIN_TOP))]
+        up = [(max(a, x0), low[3][1]), (max(a, x0), 120), (min(b, x1), 120), (min(b, x1), low[0][1])]
+        clear, skin = ("".join(splitting._d(c, (0, 0)) for c in pathops.op(splitting._polygon(p), cloth, cut).contours
+                               if c.bounds[0] < NECK[0] < c.bounds[2] and c.bounds[3] < 170) for p in (up + low, low))
+        out[it["id"]] = [clear, skin if x0 < a - 0.5 or x1 > b + 0.5 else ""]
+    return out
+
+
 def bellies_v2():
     """{"top/<setup>": markup}: a suit's round belly, wider than a body between its arms may be (the converter gave what was
     past the arm's line to the sleeves): whole on the torso, over it and the hips, under the arms"""
@@ -157,6 +197,7 @@ def main(page_only=False):
                    .replace("/*ITEM_RULES*/null", ITEM_RULES.read_text() if ITEM_RULES.exists() else "{}")
                    .replace("/*SHOES_V2*/null", json.dumps(shoes_v2()))
                    .replace("/*SOCKS_V2*/null", json.dumps(socks_v2()))
+                   .replace("/*NECKS_V2*/null", json.dumps(necks_v2()))
                    .replace("/*BELLIES_V2*/null", json.dumps(bellies_v2()))
                    .replace("/*SPITEMS_V2*/null", json.dumps(spitems_v2()))
                    .replace("/*TOP_FITS*/null", TOP_FITS.read_text() if TOP_FITS.exists() else "{}")

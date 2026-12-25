@@ -1274,7 +1274,12 @@ function rigSvg(st) {
         half = `<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-1000 -1000H2000V2000H-1000Z${round.trim.join("")}"/></clipPath></defs><g clip-path="url(#${id})">${half}</g>`;
       }
       const anchored = v2["anchor:" + b] ? at(b, v2["anchor:" + b]) : "";  // (under the sleeve: v2Placed, SLEEVE_OFF_ARM)
-      const whole = `<g data-v2="${b}">${b === "torso" ? ((body) => behind ? `<g id="v2-body">${body}</g>` : body)(outlined(edged(v2Torso(st, W, v2.torso)) + flareOn()) + (belly ? at(b, belly) : "")) : line + anchored + fill + half + behindLine(b)}</g>`;
+      // (a lifted arm's round shoulder: not over the neck's hole)
+      const neck = b.startsWith("upper") && (NECKS_V2 || {})[$("outfitV2").value], nid = neck && `v2-neck-${b}-${++clipCount}`;
+      // (0.4 on under the cloth: no line between them)
+      const neckSkin = () => { const d = ((NECKS_V2 || {})[$("outfitV2").value] || [])[1]; return d ? at(b, `<path d="${d}" fill="#F39F8D" stroke="#F39F8D" stroke-width="0.8"/>`) : ""; };
+      const past = (arm) => neck ? `<defs><clipPath id="${nid}"><path clip-rule="evenodd" transform="matrix(${W.torso.map(f6).join(" ")})" d="M-1000 -1000H2000V2000H-1000Z${neck[0]}"/></clipPath></defs><g clip-path="url(#${nid})">${arm}</g>` : arm;
+      const whole = `<g data-v2="${b}">${b === "torso" ? ((body) => behind ? `<g id="v2-body">${body}</g>` : body)(outlined(neckSkin() + edged(v2Torso(st, W, v2.torso)) + flareOn()) + (belly ? at(b, belly) : "")) : past(line + anchored + fill + half + behindLine(b))}</g>`;
       return skin + (b === "torso" ? without(pastSide(), whole) : whole);
     }
     // the skin forearm under a sleeve down past the elbow a little in from its edges (on them it showed as a hairline, top013)
@@ -3076,6 +3081,7 @@ const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "bas
 // the shoes drawn anew from the front (shoes_v2/, build.py), worn in place of the sample's (「신발」 at the top)
 const SHOES_V2 = /*SHOES_V2*/null;
 const SPITEMS_V2 = /*SPITEMS_V2*/null;
+const NECKS_V2 = /*NECKS_V2*/null;  // {"top/<item>": [the hole its neck is, on the torso, its skin]} (build.py necks_v2)
 const BELLIES_V2 = /*BELLIES_V2*/null;  // {"top/<setup>": markup}: a suit's round belly, whole on the torso
 const SOCKS_V2 = /*SOCKS_V2*/null;  // the socks drawn anew likewise (socks_v2/)
 const SOCK_OVER = 0.8, SOCK_UNDER = 1.5, SOCK_SKIN = 4, SOCK_SHIN = [5, 17], SOCK_EASE = 4, SOCK_SIDE = [6, 0.6], SKIN_FILL = /fill="#F39F8D"/g;  // px: a long sock's leg drawn this much wider than the bare one, both sides together; and from this much over the hem, under the trousers; the skin on under its top, a slit there in 양반다리; turning to the shin's own line this far under the knee; a short sock's sides eased to the leg's over this much, and moved in and out by these at most (in the fold the leg's side runs on up the thigh, and pulled the sock with it)

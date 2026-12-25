@@ -488,6 +488,18 @@ def test_an_off_shoulder_band_lies_with_the_torso_while_the_arms_hang():
     assert np.abs(laid("베이직", "L") - laid("베이직", "R")).max() > 5
 
 
+def test_no_sleeve_lies_in_a_tops_neck():
+    """The hole of a top's neck (build.py necks_v2): there for a round neck, a V and an open collar, reaching the cloth's
+    lowest point in the middle; none for a neck closed up, and skin painted only in one wider than the lab's neck."""
+    sys.path.insert(0, str(ROOT / "tools" / "pose_rig_lab"))
+    import build
+    necks = build.necks_v2()
+    assert {"top/top001", "top/top022", "top/top027", "top/setup002", "top/setup052"} <= set(necks)
+    assert not {"top/top006", "top/top012", "top/top033", "top/setup038"} & set(necks)
+    low = lambda d: max(float(y) for y in re.findall(r"[ ,](-?[\d.]+)(?=[A-Z]|$| )", d) if float(y) < 170)  # noqa: E731
+    assert low(necks["top/top027"][0]) > 150 and necks["top/top015"][1] and not necks["top/top001"][1]
+
+
 def test_the_animal_suits_are_one_body():
     """setup036-041 differ in color, marks and cuffs only (036 and 037 were drawn with a narrower belly)."""
     drawn = [(ROOT / f"tools/pose_rig_lab/setups_v2/setup{n:03d}.svg").read_text() for n in range(36, 42)]
