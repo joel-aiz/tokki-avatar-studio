@@ -52,7 +52,9 @@ THICK = 0.4     # lab
 LONG = 2.8      # lab
 CRUMB = 1.0     # lab: a piece apart from the rest of its garment, this long
 STEP = 0.75    # lab: the side in by this over half a lab unit, its line going on over and under it
-DRAWN_STEPS = {"top/top013", "top/top014", "top/top016", "top/top034", "bottom/bottom003", "bottom/bottom008", "bottom/bottom020", "bottom/bottom023"}  # drawn with one (a hem drawn in, a pocket): not read
+DRAWN_STEPS = {"top/top013", "top/top014", "top/top016", "top/top034", "bottom/bottom003", "bottom/bottom008", "bottom/bottom020", "bottom/bottom023",
+               # (a garland's fringe, a tiered skirt, a belt in from its jacket, a cape's and a jacket's hem)
+               *(f"setup/setup{n}" for n in ("010", "011", "012", "013", "014", "029", "057", "058", "060"))}  # drawn with one (a hem drawn in, a pocket): not read
 SPOT = 8.0      # lab: an arm's spot is one no longer than this
 ANKLES = ((87.7, 226.4), (112.3, 226.4))  # lab, as drawn: a shoe's gap is one near its own leg's end...
 ANKLE_NEAR = 7  # lab: ...within this (a folded leg's shoe lies by the other thigh)
@@ -71,6 +73,11 @@ def items(page=PAGE):
     ids = sorted(set(re.findall(r'"((?:top/top|bottom/bottom|shoes/shoes)\d+)"', Path(page).read_text())))
     tops, bottoms, shoes = ([i for i in ids if i.startswith(k)] for k in ("top/", "bottom/", "shoes/"))
     return tops, bottoms, sorted({*shoes, SAMPLE_SHOES})
+
+
+def setup_items(page=PAGE):
+    """The one-piece outfits the page has, each worn whole: with its own bottom and shoes only."""
+    return [f"setup/{i}" for i in sorted(set(re.findall(r'"bottom/(setup\d+)"', Path(page).read_text())))]
 
 
 def labels(im):
@@ -222,10 +229,11 @@ def check_item(item, bottoms, page=PAGE, poses=POSES):
         else:
             kept[r["key"]] = kept.pop(r["key"])  # (the last seen last: the oldest go first)
         # (a top's run wears the sample's shoes, a pair of shoes' the sample's shirt: each is read for its own)
-        shoes = item.startswith("shoes/")
+        # (a one-piece outfit's wears its own: read for both)
+        shoes, whole = item.startswith("shoes/"), item.startswith("setup/")
         ankles = [[m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]] for m, (x, y) in zip((r["W"]["calfL"], r["W"]["calfR"]), ANKLES)]
         found += [{"bottom": r["bottom"], "pose": r["pose"], **f} for f in map(dict, kept[r["key"]])
-                  if f.pop("of", "") not in {i.split("/")[0] for i in (item, r["bottom"]) if i in DRAWN_STEPS} and (f["kind"] in ("belly_out", "side_step") or r["pose"] != BELLY_POSE) and shoes == (f["kind"].startswith("shoe") or min(math.dist(f["at"], a) for a in ankles) < ANKLE_NEAR)
+                  if f.pop("of", "") not in ({"top", "bottom"} if whole and item in DRAWN_STEPS else {i.split("/")[0] for i in (item, r["bottom"]) if i in DRAWN_STEPS}) and (f["kind"] in ("belly_out", "side_step") or r["pose"] != BELLY_POSE) and (whole or shoes == (f["kind"].startswith("shoe") or min(math.dist(f["at"], a) for a in ankles) < ANKLE_NEAR))
                   and (f["kind"] != "shoe_gap" or min(math.dist(f["at"], a) for a in ankles) < ANKLE_NEAR)]
     if p.wait():
         raise RuntimeError(f"{item}: combo_poses.js failed")
@@ -255,9 +263,9 @@ def main():
     ap.add_argument("--out", type=Path, help="the findings as JSON")
     args = ap.parse_args()
     tops, bottoms, shoes = items(args.page)
-    todo = args.items or tops + shoes
+    todo = args.items or tops + shoes + setup_items(args.page)
     with ThreadPoolExecutor(args.workers) as pool:
-        found = dict(zip(todo, pool.map(lambda i: check_item(i, args.bottoms or bottoms, args.page.resolve()), todo)))
+        found = dict(zip(todo, pool.map(lambda i: check_item(i, [i.replace("setup/", "bottom/")] if i.startswith("setup/") else args.bottoms or bottoms, args.page.resolve()), todo)))
     if args.out:
         args.out.write_text(json.dumps(found, ensure_ascii=False))
     for item, fs in found.items():

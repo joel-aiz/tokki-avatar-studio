@@ -184,12 +184,12 @@
     else if (type === "joint-lab:height" && e.data.height > 0) $("lab-frame").style.height = `${Math.ceil(e.data.height)}px`;
     else if (type === "rig-test:add-set") addSetFromLab(e.data);
   });
-  // 모아보기 (파츠 v2)'s 크게 보기 → 「세트에 추가」: the avatar 편집 has on with that cell's top or bottom put on (a set worn
+  // 모아보기 (파츠 v2)'s 크게 보기 → 「세트에 추가」: the avatar 편집 has on with that cell's top, bottom or one-piece outfit put on (a set worn
   // taken off first: the top or bottom shows), named as asked, kept as 세트's 저장 keeps one. The page is told how it went
   async function addSetFromLab(data) {
     const reply = (msg) => $("lab-frame").contentWindow?.postMessage({ type: "rig-test:set-added", ...msg }, location.origin);
     const slot = data?.slot, item = data?.item;
-    if (!["top", "bottom"].includes(slot) || typeof item !== "string" || !findItem(slot, item)) return reply({ error: "카탈로그에 없는 옷입니다" });
+    if (!["top", "bottom", "setup"].includes(slot) || typeof item !== "string" || !findItem(slot, item)) return reply({ error: "카탈로그에 없는 옷입니다" });
     let sel = effectiveSelection(selection);
     if (slots.setup && sel.setup && sel.setup !== slots.setup.defaultItemId) sel = applySelection(sel, "setup", slots.setup.defaultItemId ?? null);
     sel = effectiveSelection(applySelection(sel, slot, item));

@@ -88,6 +88,17 @@ def test_no_notch_under_the_corner_of_a_sloping_hem():
 
 
 @pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_a_one_piece_outfit_is_worn_whole():
+    """Each in the page's list, worn with its own bottom and its own shoes: both its waist and its ankles are read."""
+    setups = cc.setup_items()
+    assert "setup/setup045" in setups and len(setups) == len(set(setups)) and not set(setups) & set(sum(cc.items(), []))
+    (svg,) = cc.drawn("setup/setup045", {("bottom/setup045", "베이직")}).values()
+    (sample,) = cc.drawn("top/top001", {("", "베이직")}).values()
+    assert svg != sample
+    assert cc.check_item("setup/setup045", ["bottom/setup045"], poses=["베이직"]) == []
+    assert cc.check_item("setup/setup029", ["bottom/setup029"], poses=["베이직"]) == []  # (its tiers' steps, as drawn)
+
+
 def test_no_step_down_a_side():
     """The hip's corner over a thigh gone in behind its lifted calf; a top cut level by the knee; a hip
     wider than its cut beside a hem."""

@@ -19,9 +19,10 @@ groups (in the 점검 tab's rows: 공통, then 파츠 v1's, then 파츠 v2's)
   outline  (v2) the outfits worn as parts v2 x the 리깅 테스트 poses (tools/pose_rig_lab/outline_check.py: kinks,
            steps, gaps, specks and curves drawn as polygons in the outline, as a person tracing it with a pen finds
            them; and at rest a paint of the asset the outfit lost much of, 무늬 빠짐)
-  combo    (v2, 조합) every top and every pair of shoes worn with every bottom in those poses, where the two meet
+  combo    (v2, 조합) every top and every pair of shoes worn with every bottom in those poses, where the two meet, and
+           every one-piece outfit worn whole
            (tools/pose_rig_lab/combo_check.py: the backdrop through the waist or over a shoe, slivers of a garment past the other)
-  same     (v2, 확인된 그림) the same outfits and poses against the pictures of them looked at and kept (check_base/, git
+  same     (v2, 확인된 그림) the same outfits (and the one-piece ones) and poses against the pictures of them looked at and kept (check_base/, git
            ignores it; approve): whatever changed since, in any way. One with none kept is listed too, never passed by itself
 Each group is of a parts system (PARTS): v1's are of the items as the pipeline rigs them, v2's of the outfits converted
 for the 리깅 테스트 (a v1 item is not checked in v2's poses); the common ones look at what any parts system draws (a
@@ -516,6 +517,12 @@ def v2_outfits():
     return list(mod.V2_ITEMS)
 
 
+def v2_setups():
+    """The one-piece outfits worn as parts v2, whole (조합, 확인된 그림). Not in 외곽선 (--items setup/setup045 does
+    one): 3 to 5 minutes an outfit, and nearly all it finds is corners the outfit is drawn with (2026-12-25)."""
+    return sorted(f"setup/{f.stem}" for f in (ROOT / "tools" / "pose_rig_lab" / "setups_v2").glob("*.svg"))
+
+
 def outline_message(f):
     """A finding of outline_check in words (lengths in the asset's units)."""
     return {"꺾임": lambda: f"선이 {f.get('deg')}° 꺾임 (매끄러운 선에서 {f.get('off')} 벗어남)",
@@ -618,9 +625,10 @@ def run_combo(run, quick, workers, progress):
         todo = {i: bottoms if i in picked else mine for i in tops + shoes if i in picked or mine}
     else:
         todo = {i: bottoms for i in (QUICK_COMBO if quick else tops + shoes)}
+    todo.update({i: [i.replace("setup/", "bottom/")] for i in v2_setups() if (i in picked if picked else not quick)})
     if not todo:
         return 0
-    progress(0, len(todo), f"조합: 상의·신발 {len(todo)}개 × 하의")
+    progress(0, len(todo), f"조합: 상의·신발·일체형 {len(todo)}개 × 하의")
     found = []
     with ProcessPoolExecutor(min(workers, len(todo))) as pool:
         jobs = {pool.submit(_combo_job, item, wear): item for item, wear in todo.items()}
@@ -628,8 +636,8 @@ def run_combo(run, quick, workers, progress):
             item = jobs[job]
             progress(done, len(todo), f"조합 {item}")
             try:
-                found += [{"group": "combo", "target": f"{item} · {f['bottom']}", "kind": f["kind"], "mode": "pose", "pose": f["pose"],
-                           "at": f["at"], "items": [item, f["bottom"]],
+                found += [{"group": "combo", "target": item if item.startswith("setup/") else f"{item} · {f['bottom']}", "kind": f["kind"], "mode": "pose", "pose": f["pose"],
+                           "at": f["at"], "items": [item] if item.startswith("setup/") else [item, f["bottom"]], "bottom": f["bottom"],
                            "message": f"{COMBO_WORDS[f['kind']]} (길이 {f['length']}, 폭 {f['thick']})"} for f in job.result()]
             except Exception as e:  # noqa: BLE001
                 run.summary["failed"].append({"group": "combo", "target": item, "error": str(e)[:300]})
@@ -639,7 +647,7 @@ def run_combo(run, quick, workers, progress):
             if not any(_same(s, issue) for s in shown):
                 shown.append(issue)
                 by_item.setdefault(issue["items"][0], []).append(issue)
-        shots = {item: pool.submit(_combo_pictures, item, [(i["items"][1], i["pose"], i["at"]) for i in mine]) for item, mine in by_item.items()}
+        shots = {item: pool.submit(_combo_pictures, item, [(i["bottom"], i["pose"], i["at"]) for i in mine]) for item, mine in by_item.items()}
         images = {id(i): png for item, mine in by_item.items() for i, png in zip(mine, shots[item].result())}
     for issue in found:
         run.add(issue, images.get(id(issue)))
@@ -694,7 +702,7 @@ def _same_job(item, base):
 
 def run_same(run, workers, progress):
     """확인된 그림: every v2 outfit (the quick check's too: a change to one is found on it alone)."""
-    todo = run.summary.get("items") or v2_outfits()
+    todo = run.summary.get("items") or v2_outfits() + v2_setups()
     progress(0, len(todo), f"확인된 그림: v2 옷 {len(todo)}벌 × 리깅 테스트 포즈")
     (run.dir / "now").mkdir(exist_ok=True)
     with ProcessPoolExecutor(min(workers, len(todo))) as pool:

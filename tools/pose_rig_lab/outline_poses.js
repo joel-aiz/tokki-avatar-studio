@@ -27,9 +27,11 @@ async function main() {
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('file://' + file);
     const out = await page.evaluate(async (outfit, SHAPES, BONE_GREY) => {
-      const sel = document.getElementById(outfit.startsWith('bottom/') ? 'outfitV2Bottom' : 'outfitV2');
-      if (![...sel.options].some((o) => o.value === outfit)) throw new Error('no such outfit: ' + outfit);
-      sel.value = outfit;
+      const setup = outfit.startsWith('setup/');  // (a one-piece outfit: its top, bottom, shoes and socks all on)
+      const sel = document.getElementById(setup ? 'outfitSetup' : outfit.startsWith('bottom/') ? 'outfitV2Bottom' : 'outfitV2');
+      const value = setup ? outfit.slice(6) : outfit;
+      if (![...sel.options].some((o) => o.value === value)) throw new Error('no such outfit: ' + outfit);
+      sel.value = value;
       sel.dispatchEvent(new Event('input'));
       const rig = document.getElementById('rig');
       const NS = 'http://www.w3.org/2000/svg';

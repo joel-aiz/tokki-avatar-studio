@@ -112,7 +112,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // none; what 편집 has on, one without v2 said
     { const was = [sampleOn, editAvatar], four = () => ['outfitV2', 'outfitV2Bottom', 'outfitShoes', 'outfitSocks'].map(val);
       const shown = (id) => [...document.getElementById(id).options].filter((o) => !o.hidden && o.value.includes('/setup')).length;
-      set('outfitSetup', 'setup045'); r.setup = { on: four(), listed: ['outfitV2', 'outfitV2Bottom', 'outfitShoes', 'outfitSocks'].map(shown), grid: gridOutfits.some((o) => isSetup(o.id)) };
+      set('outfitSetup', 'setup045'); r.setup = { on: four(), listed: ['outfitV2', 'outfitV2Bottom', 'outfitShoes', 'outfitSocks'].map(shown), grid: gridOutfits.filter((o) => o.id === 'setup/setup045').map((o) => { const was = four(); gridCell(o, '베이직'); return [o.name, Object.values(o.worn), four().join() === was.join()]; }) };
       set('outfitShoes', 'shoes/shoes001'); r.setup.alone = val('outfitSetup');
       set('outfitSetup', 'setup024'); set('outfitSetup', ''); r.setup.off = four();
       sampleOn = false; r.setup.worn = [{ setup: 'setup028' }, { setup: 'setup099' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitSetup'), ...four(), wornNotes.length]; });

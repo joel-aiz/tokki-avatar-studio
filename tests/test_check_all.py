@@ -279,6 +279,7 @@ def test_an_outfit_changed_from_its_kept_pictures_is_found_and_one_with_none_is_
     """No kept pictures: listed. Kept: nothing. A thin line drawn on one pose's kept picture: that pose, at the line."""
     import cv2
     monkeypatch.setattr(check_all, "v2_outfits", lambda: ["top/top018"])
+    monkeypatch.setattr(check_all, "v2_setups", list)
 
     def check(run_id):
         run = check_all.Run(["same"], quick=False)
@@ -314,6 +315,8 @@ def test_each_parts_system_has_its_own_checks():
     assert sys.path == path  # (pipeline/build.py is still the `build` the checklist reads its names from)
     assert outfits and all(o.split("/")[0] in ("top", "bottom") for o in outfits)
     assert set(check_all.QUICK_OUTLINE) <= set(outfits)
+    setups = check_all.v2_setups()
+    assert "setup/setup045" in setups and not set(setups) & set(outfits)
     assert all(check_all.ALL_KINDS[k] == v for v, k in check_all.OUTLINE_KINDS.items())
 
 

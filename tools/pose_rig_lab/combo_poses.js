@@ -18,7 +18,8 @@ async function main() {
     await page.evaluate((item, PAINT, k, from, known, drawn) => {
       const set = (id, v) => { const s = document.getElementById(id); if (![...s.options].some((o) => o.value === v)) throw new Error('no such outfit: ' + v);
         s.value = v; s.dispatchEvent(new Event('input')); };
-      set(item.startsWith('shoes/') ? 'outfitShoes' : 'outfitV2', item === 'shoes/' ? '' : item);
+      if (item.startsWith('setup/')) set('outfitSetup', item.slice(6));  // (a one-piece outfit: its shoes and socks on too)
+      else set(item.startsWith('shoes/') ? 'outfitShoes' : 'outfitV2', item === 'shoes/' ? '' : item);
       const kinds = JSON.stringify([SHOE_SIDE, SAMPLE_PANTS, SAMPLE_SHIRT, BONE_OF]), canvas = document.createElement('canvas');
       canvas.width = 200 * k; canvas.height = (280 - from) * k;
       const ctx = canvas.getContext('2d', { willReadFrequently: true }), had = new Set(known);

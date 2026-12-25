@@ -363,7 +363,7 @@ def test_the_worn_top_fits_the_bottom():
     assert c["shoes"] == {"n": 25, "over": True, "gone": True, "under": 2, "ankle": [], "back": True}, c["shoes"]
     assert c["socks"] == {"n": 27, "none": True, "long": 2, "knee": [True, True, True], "short": True, "back": True, "uneven": ["", "R", "LR"], "alone": [False, True, False, False], "under": True, "toes": ["#FEFFEC", "#F39F8D"],
                           "worn": [["none", "socks/socks003"], ["shoes/shoes001", "socks/socks003"], ["", ""]]}, c["socks"]
-    assert c["setup"] == {"on": ["top/setup045", "bottom/setup045", "shoes/setup045", "socks/setup045"], "listed": [0, 0, 0, 0], "grid": False, "alone": "", "off": ["", "", "", ""],
+    assert c["setup"] == {"on": ["top/setup045", "bottom/setup045", "shoes/setup045", "socks/setup045"], "listed": [0, 0, 0, 0], "grid": [["일체형", ["top/setup045", "bottom/setup045", "shoes/setup045", "socks/setup045"], True]], "alone": "", "off": ["", "", "", ""],
                           "worn": [["setup028", "top/setup028", "bottom/setup028", "shoes/setup028", "socks/setup028", 0], ["", "", "", "", "", 1]], "special": [True, False, "", False], "belly": [["torso", 2], ["torso", 0]]}, c["setup"]
     assert c["dress"] == {"long": [0, 0, -70], "posed": [4, 1.5, -30.2], "hips": ["orig", "orig", "half", "half"], "short": [0, 0, -64], "lifts": [3.4, 14.1], "jump": 3.1, "floor": [True] * 3}, c["dress"]  # (3.4: the skirt down over the feet, LONG_DIP; floor: they stay on it)
     assert c["belt"]["n"] > 2000 and not c["belt"]["bad"], c["belt"]
