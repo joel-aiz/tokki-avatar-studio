@@ -187,7 +187,7 @@ def combine(a, b, kind, must=True):
         if tidy:
             a, b = simple(a), simple(b)
         area_a, area_b = abs(a.area), abs(b.area)
-        for move, z in ((0, 1), (0, 100), (0, 37.3), (0, 11.7), (1e-3, 53.1), (-1.7e-3, 1), (4e-3, 11.7), (-6e-3, 1)):
+        for move, z in ((0, 1), (0, 100), (0, 37.3), (0, 11.7), (1e-3, 53.1), (-1.7e-3, 1), (4e-3, 11.7), (-6e-3, 1), (0.02, 1)):
             x = a.transform(z, 0, 0, z, 0, 0)
             y = b.transform(z, 0, 0, z, move * z, move * 0.7 * z)
             try:
