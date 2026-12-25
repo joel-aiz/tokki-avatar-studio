@@ -182,19 +182,25 @@ def combine(a, b, kind, must=True):
     size, then with b moved a hair. None (must: ValueError) when no try is right."""
     if not list(a) or not list(b):
         return {PathOp.UNION: a if list(a) else b, PathOp.INTERSECTION: pathops.Path(), PathOp.DIFFERENCE: a}[kind]
-    area_a, area_b = abs(a.area), abs(b.area)
-    for move, z in ((0, 1), (0, 100), (0, 37.3), (0, 11.7), (1e-3, 53.1), (-1.7e-3, 1), (4e-3, 11.7), (-6e-3, 1)):
-        x = a.transform(z, 0, 0, z, 0, 0)
-        y = b.transform(z, 0, 0, z, move * z, move * 0.7 * z)
-        try:
-            got = pathops.op(x, y, kind)
-            other = pathops.op(x, y, PathOp.DIFFERENCE if kind == PathOp.INTERSECTION else PathOp.INTERSECTION)
-        except pathops.PathOpsError:
-            continue
-        rest = abs(other.area) / z / z
-        expected = area_a + area_b - rest if kind == PathOp.UNION else area_a - rest
-        if abs(expected - abs(got.area) / z / z) <= 0.02 + 0.002 * min(area_a, area_b):
-            return got.transform(1 / z, 0, 0, 1 / z, 0, 0)
+    # (tidy, once every plain try has failed: a union can come back lying over itself, its area counted twice there)
+    for tidy in (False, True) if must else (False,):
+        if tidy:
+            a, b = simple(a), simple(b)
+        area_a, area_b = abs(a.area), abs(b.area)
+        for move, z in ((0, 1), (0, 100), (0, 37.3), (0, 11.7), (1e-3, 53.1), (-1.7e-3, 1), (4e-3, 11.7), (-6e-3, 1)):
+            x = a.transform(z, 0, 0, z, 0, 0)
+            y = b.transform(z, 0, 0, z, move * z, move * 0.7 * z)
+            try:
+                got = pathops.op(x, y, kind)
+                other = pathops.op(x, y, PathOp.DIFFERENCE if kind == PathOp.INTERSECTION else PathOp.INTERSECTION)
+                if tidy:
+                    got = simple(got)
+            except pathops.PathOpsError:
+                continue
+            rest = abs(other.area) / z / z
+            expected = area_a + area_b - rest if kind == PathOp.UNION else area_a - rest
+            if abs(expected - abs(got.area) / z / z) <= 0.02 + 0.002 * min(area_a, area_b):
+                return got.transform(1 / z, 0, 0, 1 / z, 0, 0)
     if must:
         raise ValueError(f"{NOT_READ}: 도형을 자르는 계산이 맞지 않습니다")
     return None

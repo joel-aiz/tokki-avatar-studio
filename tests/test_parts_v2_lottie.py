@@ -171,3 +171,11 @@ def test_an_eased_key_keeps_every_frame_within_its_tolerance():
     how = v2.eased(x, 0, 40, 0.5)
     assert how and how != (0, 0, 1, 1)
     assert v2.eased(np.stack([100 * np.sin(6 * t), t], 1), 0, 40, 0.5) is None
+
+
+def test_a_union_lying_over_itself_is_put_right():
+    """setup037's stripes: a clip came back with one stripe in it twice, and every cut of it was refused."""
+    twice = v2.to_path("M0 0H30V30H0ZM5 5H15V7H5Z", v2.IDENTITY)
+    assert abs(twice.area) == 920 and v2.area(twice) == 900
+    got = v2.combine(twice, v2.to_path("M20 20H40V40H20Z", v2.IDENTITY), v2.PathOp.UNION)
+    assert abs(got.area) == pytest.approx(1200, abs=0.5)
