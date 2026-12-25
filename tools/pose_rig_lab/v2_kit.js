@@ -41,7 +41,7 @@ function told() {
   const kit = { format: 'avatar-v2-kit', version: 1, fps: 30,
     rig: { bones: Object.fromEntries(BONES.map((b) => [b, { parent: RIG.bones[b].parent }])), boneOf: BONE_OF, pivots: RIG.pivots, root_pivot: RIG.root_pivot,
       elements: RIG.elements.map((e) => ({ id: e.id, markup: live(e) ? '' : e.markup })) },
-    rest: { angles: down.angles, offsets: down.offsets, root: down.root, order: down.order }, rules: rulesSaved,
+    rest: { angles: down.angles, offsets: down.offsets, root: down.root, order: down.order }, rules: rulesSaved, gripLeft: GRIP_LEFT,
     xform: STUDIO_FACE.xform, eyes: [(EYES[0].c[0] + EYES[1].c[0]) / 2, EYES[0].c[1]], motions,
     body: top('base/body'), legs: Object.fromEntries(PARTS_V2.filter((it) => it.id.split('#')[0] === 'base/legs').map((it) => [it.id.slice(9), legs(it.id)])) };
   return { kit, items };

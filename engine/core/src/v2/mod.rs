@@ -22,7 +22,7 @@ pub const V2_FORMAT: u32 = 1;
 const DRESS_LONG: f64 = 210.0;
 
 #[derive(Deserialize)]
-struct KitFile { format: String, version: u32, fps: f64, #[serde(flatten)] rig: RigFile, body: TopJson, legs: HashMap<String, LegsJson> }
+struct KitFile { format: String, version: u32, fps: f64, #[serde(default, rename = "gripLeft")] grip_left: Vec<String>, #[serde(flatten)] rig: RigFile, body: TopJson, legs: HashMap<String, LegsJson> }
 #[derive(Deserialize)]
 struct ItemFile { format: String, version: u32, id: String, parts: Parts }
 #[derive(Deserialize, Default)]
@@ -38,7 +38,7 @@ struct ShoeJson {
 struct SpecialJson { feet: String, tail: String, body: String, foot: f64, #[serde(default)] over: bool, pivot: Option<P> }
 
 /// What every outfit of parts v2 is put on.
-pub struct Kit { rig: Rig, arms: [Arm; 2], joints: [Joints; 2], skin: Placed, legs: HashMap<String, LegsJson>, sample_calf: [Markup; 2], sample_span: [P; 2], pub(crate) fps: f64 }
+pub struct Kit { rig: Rig, arms: [Arm; 2], joints: [Joints; 2], skin: Placed, legs: HashMap<String, LegsJson>, sample_calf: [Markup; 2], sample_span: [P; 2], pub(crate) fps: f64, /** what both hands hold that is open where the left one is */ pub(crate) grip_left: Vec<String> }
 
 struct Legs { bottom: Leg, skin: Leg }
 #[derive(Clone)]
@@ -125,7 +125,7 @@ impl Kit {
         let calf = |s: usize| { let mut paths = vec![]; all_paths(&rig.elements[rig.sample_calf[s]].nodes, &ID, &mut |p, m| paths.push(Path { m: *m, ..p.clone() })); Markup::of(paths) };
         let span = |s: usize| rig.sample_shoe[s].iter().map(|i| across(&rig.elements[*i].nodes)).fold([f64::INFINITY, f64::NEG_INFINITY], |a, b| [a[0].min(b[0]), a[1].max(b[1])]);
         let [Some(l), Some(r)] = f.body.joints.both() else { return Err(bad("the body's joints")) };
-        Ok(Kit { arms, joints: [l, r], skin, legs: f.legs, sample_calf: [calf(0), calf(1)], sample_span: [span(0), span(1)], rig, fps: f.fps })
+        Ok(Kit { arms, joints: [l, r], skin, legs: f.legs, sample_calf: [calf(0), calf(1)], sample_span: [span(0), span(1)], rig, fps: f.fps, grip_left: f.grip_left })
     }
     /// heldPlace: from the studio's drawing of what a hand holds to the forearm's space
     fn held(&self, s: usize) -> M {
@@ -133,11 +133,12 @@ impl Kit {
         let (h, c) = (ap(&r, self.arms[s].hand), ap(&r, self.rig.pivots[fore(s)]));
         mul(&inv(&r), &mul(&tr(h[0], h[1]), &mul(&rot_at(angle(c, h) - angle(j.elbow, j.hand), [0.0; 2]), &tr(-j.hand[0], -j.hand[1]))))
     }
-    /// bothPlace: what both hold goes with the middle of the hands and leans as the line between them does
-    fn held_by_both(&self, w: &[M; 11]) -> M {
+    /// bothPlace: what both hold goes with the middle of the hands and leans as the line between them does (`left`: with the left hand)
+    fn held_by_both(&self, w: &[M; 11], left: bool) -> M {
         let hands = |w: &[M; 11]| [0, 1].map(|s| ap(&w[fore(s)], self.arms[s].hand));
         let (now, rest) = (hands(w), hands(&self.rig.rest_w));
-        let (to, from) = (mix(now[0], now[1], 0.5), mix(self.joints[0].hand, self.joints[1].hand, 0.5));
+        let k = if left { 0.0 } else { 0.5 };
+        let (to, from) = (mix(now[0], now[1], k), mix(self.joints[0].hand, self.joints[1].hand, k));
         mul(&tr(to[0], to[1]), &mul(&rot_at(angle(now[0], now[1]) - angle(rest[0], rest[1]), [0.0; 2]), &tr(-from[0], -from[1])))
     }
     pub(crate) fn motions(&self) -> impl Iterator<Item = (&String, usize, &Option<(String, f64)>)> { self.rig.motions.iter().map(|(n, m)| (n, m.frames, &m.face)) }
@@ -146,12 +147,12 @@ impl Kit {
 
 /// A frame of the clothes worn: what lies under the engine's back hair, under the rest it draws, and over them; and
 /// where the head, what turns with the face and what goes with the chest are put.
-/// (`at`, then the torso, each hand and both: what is carried there), and how much of what the left hand, the right and both hold shows.
-pub(crate) struct Frame { pub(crate) runs: [Vec<flat::Leaf>; 3], pub(crate) at: [M; 7], pub(crate) held: [f64; 3] }
+/// (`at`, then the torso, each hand, both and both with the left's grip: what is carried there), and how much of what the left hand, the right and both hold shows.
+pub(crate) struct Frame { pub(crate) runs: [Vec<flat::Leaf>; 3], pub(crate) at: [M; 8], pub(crate) held: [f64; 3] }
 pub(crate) use flat::{subs, Leaf};
 
 /// An avatar's items of parts v2, put on.
-pub(crate) struct Wearing { kit: Arc<Kit>, outfit: Outfit }
+pub(crate) struct Wearing { pub(crate) kit: Arc<Kit>, outfit: Outfit }
 
 impl Wearing {
     pub(crate) fn of(kit: &Arc<Kit>, items: &[&[u8]]) -> Result<Wearing, EngineError> {
@@ -174,12 +175,12 @@ impl Wearing {
     }
 
     /// A motion at a frame (at rest: a name the kit has not).
-    fn drawn(&self, motion: &str, frame: f64) -> (draw::Drawn, [M; 7]) {
+    fn drawn(&self, motion: &str, frame: f64) -> (draw::Drawn, [M; 8]) {
         let st = self.kit.rig.motions.get(motion).map_or_else(|| self.kit.rig.rest.clone(), |m| self.kit.rig.state(m, frame));
         let (d, w) = draw::draw(&self.kit, &self.outfit, &st);
         let ([a, b, c], x) = (self.kit.rig.places(&st, &w), self.kit.rig.xform);
         let hand = |s: usize| mul(&w[fore(s)], &mul(&self.kit.held(s), &x));
-        (d, [a, b, c, mul(&w[TORSO], &x), hand(0), hand(1), mul(&self.kit.held_by_both(&w), &x)])
+        (d, [a, b, c, mul(&w[TORSO], &x), hand(0), hand(1), mul(&self.kit.held_by_both(&w, false), &x), mul(&self.kit.held_by_both(&w, true), &x)])
     }
     pub(crate) fn frame(&self, motion: &str, frame: f64) -> Frame {
         let (d, at) = self.drawn(motion, frame);
@@ -272,6 +273,18 @@ mod test {
             to.0 += 1;
             to.2 = to.2.max(worst);
             if let Some(e) = off { to.1.entry(p.items.join(",")).or_insert((0, format!("{} {}: {e}", p.motion, p.frame))).0 += 1 }
+        }
+    }
+
+    #[test]
+    fn what_is_open_at_the_left_hand_stays_in_it() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/out/worn/v2");
+        let kit = Kit::from_json(&std::fs::read(dir.join("kit.json")).expect("no fixtures: run engine/scripts/fixtures.sh")).unwrap();
+        assert!(!kit.grip_left.is_empty());
+        for (_, m) in &kit.rig.motions {
+            let w = kit.rig.worlds(&kit.rig.state(m, 20.0));
+            let (at, hand) = (ap(&kit.held_by_both(&w, true), kit.joints[0].hand), ap(&w[fore(0)], kit.arms[0].hand));
+            assert!((at[0] - hand[0]).hypot(at[1] - hand[1]) < 1e-9);
         }
     }
 

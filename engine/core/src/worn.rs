@@ -77,7 +77,7 @@ struct BodyMotion {
 }
 
 /// A frame of clothes the engine bent: its shapes under the engine's back hair, under the rest it draws, and over them.
-struct Bent { runs: [Vec<Bit>; 3], at: [Mat; 7], held: [f32; 3] }
+struct Bent { runs: [Vec<Bit>; 3], at: [Mat; 8], held: [f32; 3] }
 /// A shape, or where what an avatar carries comes: its place, whether over that bone's shapes, and how much of it shows.
 enum Bit { Piece(Piece), Item(Place, bool, f32) }
 /// Clothes the engine bends itself, and the frame bent last with its motion and number: a screen shows each more than once.
@@ -316,7 +316,7 @@ impl Rigged {
 
 /// Where a layer of the scene is drawn on a worn body.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Place { Head, Face, Chest, /** carried: on the back, in a hand, in both */ Torso, Left, Right, Both }
+pub(crate) enum Place { Head, Face, Chest, /** carried: on the back, in a hand, in both */ Torso, Left, Right, Both, /** in both, by the left hand's grip */ BothLeft }
 
 /// What the engine draws of a scene when a body is worn: a place for every layer (None: the body has it), and how many
 /// of the layers, from the back, lie behind the body.
@@ -332,7 +332,8 @@ impl Live {
             let item = &scene.items[l.item_index];
             if CARRIED_SLOTS.contains(&item.slot.as_str()) {
                 // (a baked body has them drawn; an arm's front copies are the body's to make)
-                if body.rigged.is_none() || l.spec.name.contains("~arm") { return None }
+                if l.spec.name.contains("~arm") { return None }
+                let grip = &body.rigged.as_ref()?.on.kit.grip_left;
                 let alias = l.spec.alias.as_deref();
                 let held = if alias.is_some() && (alias == Some(&held.lr) || alias == held.all.as_deref()) { Some(2) }
                     else if alias == Some(&held.r) { Some(1) } else if alias.is_some() && alias == held.l.as_deref() { Some(0) } else { None };
@@ -343,7 +344,7 @@ impl Live {
                     bone = item.bones.get(b).and_then(|b| b.parent.as_ref());
                 }
                 carried.insert(n, Carried { held, over: l.spec.band >= BODY_BAND, by });
-                return Some(if held == Some(2) { Place::Both } else { on });
+                return Some(if held != Some(2) { on } else if grip.contains(&item.item) { Place::BothLeft } else { Place::Both });
             }
             let mut bone = Some(if l.spec.skinned { l.spec.skin_bones.first().unwrap_or(&l.spec.bone) } else { &l.spec.bone });
             let mut on_head = false;
@@ -419,7 +420,7 @@ pub(crate) fn compose<'a>(worn: &Worn<'a>, live: Vec<(usize, Place, Shape<'a>)>,
             for (layer, place, mut s) in live {
                 s.transform = mul(&places[place as usize], &s.transform);
                 match worn.live.carried.get(&(worn.live.places.len() - 1 - layer)) {
-                    Some(c) => carried.push((place, c.over, s)),
+                    Some(c) => carried.push((if place == Place::BothLeft { Place::Both } else { place }, c.over, s)),
                     None if layer < worn.live.behind => back.push(s),
                     None => front.push(s),
                 }

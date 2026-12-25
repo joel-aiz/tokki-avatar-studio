@@ -752,13 +752,15 @@ const heldPlace = (sd) => {
   return mul(inv(R), mul(tr(...h), mul(rotAt(a(c, h) - a(j.elbow, j.hand), [0, 0]), tr(-j.hand[0], -j.hand[1]))));
 };
 // what both hands hold (a barbell): one piece going with the two hands, its middle at theirs, leaning as the line between
-// them has turned from the hanging arms'
-const bothPlace = (W) => {
+// them has turned from the hanging arms'. One drawn open where the left hand is (an arrow's shaft) goes with that hand,
+// which covers the opening
+const GRIP_LEFT = ["item046"];
+const bothPlace = (W, item) => {
   const j = PARTS_V2.find((q) => q.id === "base/body").joints;
   const hands = (w) => ["L", "R"].map((sd) => apply(w["fore" + sd], armAxis(SKIN_FORE[sd], [RIG.pivots["fore" + sd][0] - RIG.pivots["upper" + sd][0], 0]).hand));
   const mid = ([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], lean = ([a, b]) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
-  const now = hands(W), rest = hands(worlds(down, true)), from = mid([j.L.hand, j.R.hand]);
-  return mul(tr(...mid(now)), mul(rotAt(lean(now) - lean(rest), [0, 0]), tr(-from[0], -from[1])));
+  const now = hands(W), rest = hands(worlds(down, true)), at = GRIP_LEFT.includes(item) ? (h) => h[0] : mid, from = at([j.L.hand, j.R.hand]);
+  return mul(tr(...at(now)), mul(rotAt(lean(now) - lean(rest), [0, 0]), tr(-from[0], -from[1])));
 };
 // what a hand holds (a layer's `held`: L, R or LR) is gone while a motion moves that arm, from the first frame it leaves
 // its hanging to the last, 4 frames of fading on each side (the studio's), so it does not come back as the arm passes by
@@ -782,7 +784,7 @@ function avatarLayers(av, W, st, bone, over) {
   return av.layers.filter((l) => l.bone === bone && (l.band >= BODY_BAND) === over && (!bodyOnly || BODY_SLOTS.includes(l.slot))).map((l) => {
     const shown = l.held ? st.held?.[l.held] ?? (armsOff(st, l.held) ? 0 : 1) : 1;
     if (!shown) return "";
-    const m = both ? mul(bothPlace(W), STUDIO_FACE.xform) :
+    const m = both ? mul(bothPlace(W, l.item), STUDIO_FACE.xform) :
       mul(W[bone], mul(bone === "head" ? (l.turn ? turn : whole) : bone === "torso" ? [1, 0, 0, 1, 0, 0] : heldPlace(bone[4]), STUDIO_FACE.xform));
     return `<g data-worn="${l.slot}"${shown < 1 ? ` opacity="${f6(shown)}"` : ""} transform="matrix(${m.map(f6).join(" ")})" fill="none">${l.template.replace(/\{\{(\d+)\}\}/g, (_, i) => l.values[i].u[l.values[i].k[av.f]])}</g>`;
   }).join("");
