@@ -291,6 +291,14 @@ def test_a_short_sleeves_trim_leaves_the_gloves(made, item):
     assert abs(left - right) / right < 0.01, (left, right)
 
 
+@pytest.mark.parametrize("item", [f"top/setup{n:03d}" for n in range(19, 24)])
+def test_an_overalls_gloves_cover_the_hand(made, item):
+    """The gloves of setup019~023, as wide as drawn (10.5), let the hand's skin show along their outer edge."""
+    for sd in "LR":
+        glove = max((shape(p["d"]).bounds for p in made(item)["pieces"] if p["bone"] == "fore" + sd), key=lambda b: b[3])
+        assert glove[2] - glove[0] > 11, (sd, glove)
+
+
 def test_a_sleeveless_tops_edge_past_its_side_is_not_put_on_the_arm(made):
     """top029 (sleeveless): nothing on the arms (its edge past the side's line, a sliver, stood up off the shoulder
     turning with the arm); top026's sleeves, drawn on the torso, go with the arms still."""
