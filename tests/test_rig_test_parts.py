@@ -314,7 +314,7 @@ def test_reflect_names_what_is_to_be_made_again(server, tmp_path, monkeypatch): 
     page.write_text('const HIP_WIDTHS = {"bottom/bottom024": "orig"}\n;\nconst PART_OVERRIDES = {}\n;\nconst JOINT_RULES_V2 = null;')
     for name, value in (("ROOT", root), ("ENGINE_SOURCES", sources), ("HIP_WIDTHS", hips), ("PART_OVERRIDES", parts),
                         ("JOINT_RULES_V2", rules), ("RIG_TEST_PAGE", page),
-                        ("TOP_FITS", tmp_path / "top_fits.json")):  # (none saved: the git file's left out of this page)
+                        ("TOP_FITS", tmp_path / "top_fits.json"), ("ITEM_RULES_V2", tmp_path / "item_rules.json")):  # (none saved: the git files' left out of this page)
         monkeypatch.setattr(studio_server, name, value)
     assert _raw(server, "GET", "/api/rig/reflect") == (200, {
         "engine": {"checked": True, "changed": ["changed.txt", "gone.txt"]}, "rigTest": {"stale": ["joint_rules_v2.json"]}})

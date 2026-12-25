@@ -407,7 +407,27 @@ let rulesSaved = cleanRules(JOINT_RULES_V2), rules = rulesSaved && structuredClo
 // ---- 다리 허용 범위 (the 의상 조정's, a skirt's own): under a skirt (all on the pelvis) the legs turn only so far that
 // they stay under it, how far only seen on the rig: a default for every skirt (SKIRT_RULES), each skirt's own as the
 // designer sets it (tools/pose_rig_lab/item_rules.json, the studio's PUT /api/rig-test/item-rules), within the joints'
-const ITEM_RULES = {};
+const ITEM_RULES = {
+ "bottom/setup044": {
+  "thighL": [
+   -10,
+   10
+  ],
+  "calfL": [
+   -10,
+   10
+  ],
+  "thighR": [
+   -10,
+   10
+  ],
+  "calfR": [
+   -10,
+   10
+  ]
+ }
+}
+;
 const ITEM_RULE_BONES = ["thighL", "calfL", "thighR", "calfR"];
 const SKIRT_RULES = { thighL: [-5, 5], calfL: [-15, 15], thighR: [-5, 5], calfR: [-15, 15] };  // degrees from rest (thighL + opens it outward, thighR -)
 function cleanItemRules(r) {
@@ -437,11 +457,11 @@ const isLong = (id) => { if (special()) return true;
   if (!dressHems.has(id)) dressHems.set(id, Math.max(...PARTS_V2.find((it) => it.id === id).pieces.map((p) => lowestY(p.d))));
   return dressHems.get(id) >= DRESS_LONG; };
 const skirtRules = (id) => isLong(id) ? LONG_RULES : SKIRT_RULES;
-// the worn bottom's own ranges (a skirt's: saved, or the default), or null
+// the worn bottom's own ranges (a skirt's: saved, or the default; trousers under a coat: saved), or null
 function wornItemRules() {
   const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
   if (special()) return { ...LONG_LEAN, ...LONG_RULES };
-  return isSkirt(id) ? { ...(isLong(id) ? LONG_LEAN : {}), ...(itemRules[id] || skirtRules(id)) } : null;
+  return isSkirt(id) ? { ...(isLong(id) ? LONG_LEAN : {}), ...(itemRules[id] || skirtRules(id)) } : itemRules[id] || null;
 }
 // a special item covering the whole body (일체형: spitem001~003), or undefined: drawn whole as the catalog's, no arms or
 // legs of the avatar's. It stands on the feet's place and reaches to the neck as posed: leaning about where it stands, a
@@ -476,6 +496,7 @@ function ruled(st) {
   for (const r of [rules, own]) if (r)
     for (const [b, [lo, hi]] of Object.entries(r)) if (b in angles) angles[b] = (REST_ANG[b] || 0) + Math.max(lo, Math.min(hi, fromRest(b, angles[b])));
   if (!own) return { ...st, angles };
+  if (!special() && !isSkirt($("outfitV2Bottom").value)) return onFloor({ ...st, angles }, st);
   const long = isLong($("outfitV2Bottom").value), out = underSkirt({ ...st, angles: long ? hung(angles) : angles });
   return long && !special() ? onFloor(out, st) : out;
 }

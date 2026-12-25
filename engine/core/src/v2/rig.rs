@@ -249,18 +249,20 @@ impl Rig {
     /// The state an outfit lets the body take.
     pub fn ruled(&self, st: &State, hold: &Hold) -> State {
         let mut out = st.clone();
+        let saved = hold.rules.as_ref().map(|r| r.iter().filter_map(|(b, v)| Some((bone(b)?, *v))).collect::<Vec<(usize, [f64; 2])>>());
         let own: Vec<(usize, [f64; 2])> = if hold.special {
             LONG_RULES.iter().map(|(b, d)| (*b, [-d, *d])).chain([(TORSO, [-LONG_LEAN, LONG_LEAN])]).collect()
         } else if hold.skirt {
-            let mut r: Vec<(usize, [f64; 2])> = match &hold.rules {
-                Some(r) => r.iter().filter_map(|(b, v)| Some((bone(b)?, *v))).collect(),
+            let mut r = match saved {
+                Some(r) => r,
                 None => if hold.long { LONG_RULES } else { SKIRT_RULES }.iter().map(|(b, d)| (*b, [-d, *d])).collect(),
             };
             if hold.long && !r.iter().any(|(b, _)| *b == TORSO) { r.push((TORSO, [-LONG_LEAN, LONG_LEAN])) }
             r
-        } else { vec![] };
+        } else { saved.unwrap_or_default() };
         for (b, [lo, hi]) in self.rules.iter().chain(&own) { out.angles[*b] = norm_ang(out.angles[*b]).min(*hi).max(*lo) }
         if own.is_empty() { return out }
+        if !hold.skirt && !hold.special { return self.on_floor(out, st) }
         let long = hold.long || hold.special;
         if long {
             for s in 0..2 {

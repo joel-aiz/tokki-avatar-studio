@@ -437,11 +437,11 @@ const isLong = (id) => { if (special()) return true;
   if (!dressHems.has(id)) dressHems.set(id, Math.max(...PARTS_V2.find((it) => it.id === id).pieces.map((p) => lowestY(p.d))));
   return dressHems.get(id) >= DRESS_LONG; };
 const skirtRules = (id) => isLong(id) ? LONG_RULES : SKIRT_RULES;
-// the worn bottom's own ranges (a skirt's: saved, or the default), or null
+// the worn bottom's own ranges (a skirt's: saved, or the default; trousers under a coat: saved), or null
 function wornItemRules() {
   const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
   if (special()) return { ...LONG_LEAN, ...LONG_RULES };
-  return isSkirt(id) ? { ...(isLong(id) ? LONG_LEAN : {}), ...(itemRules[id] || skirtRules(id)) } : null;
+  return isSkirt(id) ? { ...(isLong(id) ? LONG_LEAN : {}), ...(itemRules[id] || skirtRules(id)) } : itemRules[id] || null;
 }
 // a special item covering the whole body (일체형: spitem001~003), or undefined: drawn whole as the catalog's, no arms or
 // legs of the avatar's. It stands on the feet's place and reaches to the neck as posed: leaning about where it stands, a
@@ -476,6 +476,7 @@ function ruled(st) {
   for (const r of [rules, own]) if (r)
     for (const [b, [lo, hi]] of Object.entries(r)) if (b in angles) angles[b] = (REST_ANG[b] || 0) + Math.max(lo, Math.min(hi, fromRest(b, angles[b])));
   if (!own) return { ...st, angles };
+  if (!special() && !isSkirt($("outfitV2Bottom").value)) return onFloor({ ...st, angles }, st);
   const long = isLong($("outfitV2Bottom").value), out = underSkirt({ ...st, angles: long ? hung(angles) : angles });
   return long && !special() ? onFloor(out, st) : out;
 }

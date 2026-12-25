@@ -210,7 +210,7 @@ impl Outfit {
         };
         let special = match &p.special { None => None, Some(s) => Some(Special { feet: nodes_or_none(&s.feet)?, tail: nodes_or_none(&s.tail)?, body: nodes_or_none(&s.body)?, foot: s.foot, over: s.over, pivot: s.pivot.unwrap_or_default() }) };
         let skirt = legs.as_ref().map(|l| &l.bottom).filter(|l| l.skirt);
-        let hold = Hold { skirt: skirt.is_some(), long: skirt.is_some_and(|l| l.dress && l.skirt_hem >= DRESS_LONG), special: special.is_some(), rules: skirt.and_then(|l| l.rules.clone()), skirt_low: skirt.map_or(0.0, |l| l.skirt_hem) };
+        let hold = Hold { skirt: skirt.is_some(), long: skirt.is_some_and(|l| l.dress && l.skirt_hem >= DRESS_LONG), special: special.is_some(), rules: legs.as_ref().and_then(|l| l.bottom.rules.clone()), skirt_low: skirt.map_or(0.0, |l| l.skirt_hem) };
         let top = match &p.top { None => None, Some(t) => Some(put_on(rig, &kit.arms, t, legs.as_mut().map(|l| &mut l.bottom))?) };
         let socks = match &p.socks { None => None, Some(s) => Some(Shoe::of(s)?) };
         let own = match &p.shoes { None => None, Some(s) => Some(Shoe::of(s)?) };

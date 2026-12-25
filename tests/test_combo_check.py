@@ -216,6 +216,12 @@ def test_no_hip_stands_out_beside_a_long_jacket(setup):
 
 
 @pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_a_coat_over_trousers_keeps_its_hem_as_the_legs_part():
+    """setup044's legs turn 10 degrees at most (item_rules.json): further, the coat's hem was cut in steps beside them."""
+    assert cc.check_item("setup/setup044", ["bottom/setup044"], poses=["동작03", "춤 이어 추기@24", "동작 이어 보기@56", "사이드 런지@40"]) == []
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
 @pytest.mark.parametrize("top", ["top/top011", "top/top013", "top/top034"])
 def test_a_tops_side_runs_straight_down_to_a_lifted_knee(top, monkeypatch):
     """동작01: the side over the lifted knee goes in behind it from the armpit; turned in just over it, it bent there
