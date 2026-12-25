@@ -1298,7 +1298,11 @@ function rigSvg(st) {
       // (0.4 on under the cloth: no line between them)
       const neckSkin = () => { const d = ((NECKS_V2 || {})[$("outfitV2").value] || [])[1]; return d ? at(b, `<path d="${d}" fill="#F39F8D" stroke="#F39F8D" stroke-width="0.8"/>`) : ""; };
       const past = (arm) => neck ? `<defs><clipPath id="${nid}"><path clip-rule="evenodd" transform="matrix(${W.torso.map(f6).join(" ")})" d="M-1000 -1000H2000V2000H-1000Z${neck[0]}"/></clipPath></defs><g clip-path="url(#${nid})">${arm}</g>` : arm;
-      const whole = `<g data-v2="${b}">${b === "torso" ? ((body) => behind ? `<g id="v2-body">${body}</g>` : body)(outlined(neckSkin() + edged(v2Torso(st, W, v2.torso)) + flareOn()) + (belly ? at(b, belly) : "")) : past(line + anchored + fill + half + behindLine(b))}</g>`;
+      // (both legs folded in front, 양반다리: a round belly, the thigh and the ankle met short of each other, the backdrop
+      // between. Not in the other poses: it stood out under the belly)
+      const lap = () => ["L", "R"].every((s) => W["thigh" + s][0] * W["calf" + s][0] + W["thigh" + s][1] * W["calf" + s][1] < Math.cos(KNEE_FOLD[1] * Math.PI / 180))
+        ? `<path fill="${belly.match(/fill="(#[^"]+)"/)[1]}" d="M86.8 191.5L89 190L93 193.5L91.3 194.9L88.7 193.7L86.8 193ZM113.2 191.5L111 190L107 193.5L108.7 194.9L111.3 193.7L113.2 193Z"/>` : "";
+      const whole = `<g data-v2="${b}">${b === "torso" ? ((body) => behind ? `<g id="v2-body">${body}</g>` : body)(outlined(neckSkin() + edged(v2Torso(st, W, v2.torso)) + flareOn()) + (belly ? at(b, belly + lap()) : "")) : past(line + anchored + fill + half + behindLine(b))}</g>`;
       return skin + (b === "torso" ? without(pastSide(), whole) : whole);
     }
     // the skin forearm under a sleeve down past the elbow a little in from its edges (on them it showed as a hairline, top013)

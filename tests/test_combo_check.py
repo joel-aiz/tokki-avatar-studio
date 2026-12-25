@@ -99,6 +99,13 @@ def test_a_one_piece_outfit_is_worn_whole():
     assert cc.check_item("setup/setup029", ["bottom/setup029"], poses=["베이직"]) == []  # (its tiers' steps, as drawn)
 
 
+def test_no_gap_by_a_round_belly_with_the_legs_folded(monkeypatch):
+    """양반다리 in an animal suit: its belly, a thigh and the ankle met short of each other, the backdrop between."""
+    monkeypatch.setenv("AVATAR_CHECK_CACHE", "off")
+    for i in ("setup036", "setup040"):
+        assert cc.check_item(f"setup/{i}", [f"bottom/{i}"], poses=["양반다리"]) == []
+
+
 def test_no_step_down_a_side():
     """The hip's corner over a thigh gone in behind its lifted calf; a top cut level by the knee; a hip
     wider than its cut beside a hem."""

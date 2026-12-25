@@ -939,6 +939,8 @@ AVATAR_CATALOG_DIR=tests/fixtures/catalog .venv/bin/python tools/pose_rig_lab/ou
 - 폭이 1.2보다 넓게 나온 옷은 원래 옷의 모양과 구분할 수 없어 찾지 못한다. 상의는 샘플 신발로, 신발은 샘플 상의로만 본다(상의 × 하의 × 신발을 모두 곱하지 않는다).
 - 같은 자세의 같은 자리에 나온 것은 옷이 달라도 한 문제로 묶는다(페이지의 규칙 하나가 만든 것이라서).
 - 지난번과 똑같이 그려진 그림은 다시 그리거나 분석하지 않고 그때 찾은 것을 쓴다(`build/combo_cache/`, 상의·신발마다 최근 5,000장). 점검 코드나 Chrome이 바뀌면 모두 다시 본다. `AVATAR_CHECK_CACHE=off`로 끈다.
+- 일체형을 처음 보았을 때(2026-12-25) 동물 옷 036~041의 「양반다리」에서 배·허벅지·발목 사이로 바탕이 비쳤다. 다리를 앞으로 접은 자세에서만 배와 같은 색으로 메운다
+  (`page.html`의 `lap`). 배 그림에 조각을 더하는 방법은 동작02·04·05에서 배 아래로 모서리가 나와 뺐다.
 - 일부만: `.venv/bin/python tools/pose_rig_lab/combo_check.py --items top/top028 --bottoms bottom/bottom013`. 시험은 `tests/test_combo_check.py`(고친 조합을 모든 자세로 다시 본다).
 
 2026-12-24에 처음 돌려 746조합의 1,720건을 0건으로 만들었다. 이때 넣은 공통 규칙(`page.html`):
