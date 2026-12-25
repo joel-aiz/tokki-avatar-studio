@@ -683,6 +683,25 @@ function elbowFillet(W, edges) {
       trim.push(`M${P(tu)}L${P(ou)}L${P(ox)}L${P(of)}L${P(tf)}A${f6(r)} ${f6(r)} 0 0 ${1 - sweep} ${P(tu)}Z`);
     }
   }
+  // and folded past a right angle, each half's corner in the crook, out past the other half's outer edge (a sleeve
+  // widening to the elbow: a tooth on each side of it, top013·top034 동작04): cut off along that edge
+  const cutEnds = {};  // (the cut's end moved in with it: "u"/"f" and the line's number -> the point)
+  if (!edges.up && edges.lines.length === 2) {
+    const ends = edges.lines.map((e) => ({ u0: apply(U, e.u0), f0: apply(F, e.f0), u: unit(sub(apply(U, e.u1), apply(U, e.u0))), f: unit(sub(apply(F, e.f1), apply(F, e.f0))) }));
+    for (const [i, me] of ends.entries()) {
+      const o = ends[1 - i];  // (me: the crook's side; o: the outer)
+      const away = (p, d, q) => { const n = [-d[1], d[0]]; return dot(sub(p, q), n) > 0 ? n : [-n[0], -n[1]]; };
+      if (dot(o.u, o.f) <= 0 || dot(o.f, away(o.u0, o.u, me.u0)) >= 0) continue;
+      for (const [p0, p1, dir, q, d] of [[me.f0, o.f0, me.f, o.u0, o.u], [me.u0, o.u0, me.u, o.f0, o.f]]) {
+        const n = away(q, d, p0 === me.f0 ? me.u0 : me.f0), far = dot(sub(p0, q), n), cut = unit(sub(p1, p0));
+        const s = -far / dot(cut, n), t = -far / dot(dir, n);  // (to that edge along its cut, and along its own edge)
+        if (!(far > ELBOW_INSIDE && s > 0 && t > 0 && t < ELBOW_TOOTH)) continue;
+        const a = at(p0, cut, s), b = at(p0, dir, t), a0 = at(a, dir, -2 * ELBOW_SEAM);
+        cutEnds[(p0 === me.f0 ? "f" : "u") + i] = a;
+        trim.push(`M${[a0, b, at(b, n, far + 1), at(a0, n, far + 1)].map((z) => `${f6(z[0])} ${f6(z[1])}`).join("L")}Z`);
+      }
+    }
+  }
   // and inside, the skin arm's round at the elbow covered (past each half's cut it showed through, a wedge or a half
   // disc of skin), no wider than the skin arm: the sleeve reaches SLEEVE_OVER past it, so the outline is the sleeve's
   // and short of each half's edges: the lines' middle lies a little off the skin arm's (0.2, top001), and a round as
@@ -694,7 +713,7 @@ function elbowFillet(W, edges) {
   // and the cut itself, from edge to edge: the halves only meet there, and past the round (a sleeve wider than the skin
   // arm: top034, top016) the backdrop showed between them as a hairline
   if (edges.lines.length === 2) for (const [w, key] of [[U, "u"], [F, "f"]]) {
-    const [p, q] = edges.lines.map((e) => apply(w, e[key + "0"])), t = unit(sub(q, p)), v = [-t[1] * ELBOW_SEAM, t[0] * ELBOW_SEAM];
+    const [p, q] = edges.lines.map((e, i) => cutEnds[key + i] || apply(w, e[key + "0"])), t = unit(sub(q, p)), v = [-t[1] * ELBOW_SEAM, t[0] * ELBOW_SEAM];
     const a = at(p, t, ELBOW_INSIDE), b = at(q, t, -ELBOW_INSIDE);
     d.push(`M${[sub(a, v), sub(b, v), at(b, v, 1), at(a, v, 1)].map((z) => `${f6(z[0])} ${f6(z[1])}`).join("L")}Z`);
   }
@@ -1807,6 +1826,7 @@ const SIDE_LINE_OUT = 44, SIDE_LINE_DOWN = 56;  // degrees an upper arm is turne
 const ELBOW_SEAM = 0.1;  // px each way of the elbow's cut painted under both halves (elbowFillet)
 const ELBOW_INSIDE = 0.05;  // px the elbow's inner round keeps inside the sleeve's edges (elbowFillet)
 const ELBOW_ROUND = 2, ELBOW_ROUND_DEG = 3;  // px along each sleeve edge a bent elbow's outside is rounded at least, bent this many degrees or more (elbowFillet)
+const ELBOW_TOOTH = 12;  // px along its edge a folded elbow's inner corner is cut off at most, out past the other half (elbowFillet)
 const ELBOW_CROOK = 2;  // px along each sleeve edge a bent elbow's crook is rounded from where they cross (elbowFillet)
 const SKIN_FORE = { L: "body", R: "body_2" };  // the base's skin forearms (with the hand)
 // the skin upper arm under a parts v2 top: the designer's drawing has none (the sample's long sleeve covers it), and a

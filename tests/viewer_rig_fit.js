@@ -191,6 +191,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     r.side = { out: clip('동작01'), down: clip('뒷짐') };
     // the elbow's cut painted under both halves, the arm straight too (top034's hairline)
     set('outfitV2', 'top/top034'); { const W = worlds(clone(POSES['베이직']), true); r.seam = ['L', 'R'].map((sd) => elbowFillet(W, outfitV2()['elbow' + sd]).fill.length); }
+    // folded past a right angle, a half's corner past the other's outer edge cut off (and none on sleeves of one width)
+    r.teeth = Object.fromEntries(['top013', 'top034', 'top001'].map((n) => { set('outfitV2', 'top/' + n);
+      const W = worlds(clone(POSES['동작04']), true); return [n, ['L', 'R'].map((sd) => elbowFillet(W, outfitV2()['elbow' + sd]).trim.length)]; }));
     // a raglan's seam (top013): its slant from upright on the screen, in the poses with the arms down, level and raised
     set('outfitV2', 'top/top013'); r.raglan = {};
     for (const pose of ['뒷짐', '동작01', '베이직', '동작03']) {
