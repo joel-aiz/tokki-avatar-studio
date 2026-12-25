@@ -7,6 +7,7 @@ use crate::controls::{arcs_differ, blink_hold, channels_of, controls, cover, eye
 use crate::motion;
 use crate::performance::Performance;
 use crate::pose::{clean_fore, clean_leg, ease, Pose};
+use crate::worn::{Live, Span, Worn, WornBody};
 use crate::EngineError;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -35,6 +36,10 @@ pub struct AvatarEngine {
     faces: Option<Faces>,
     /// the constants of the hair's spring when this avatar has a bending hair (hair.rs; none: its hair stands as drawn)
     hair_rules: Option<Arc<HairRules>>,
+    /// the outfit of parts v2 worn in place of the scene's body, and what of the scene is drawn with it (worn.rs)
+    worn: Option<(Arc<WornBody>, Live)>,
+    /// the bundle's shared data: `shared` is it, or while a body is worn a copy whose gestures leave the body alone
+    bundled: Arc<Shared>,
 }
 
 /// The scene's face items (index, covers the eyes) and the bundle's fade.
@@ -76,6 +81,8 @@ struct Playing {
     swap: Option<Swap>,
     /// the bending hair over this plan or motion, worked out as far as the moment sought (none: no hair bends)
     hair: Option<HairRun>,
+    /// what the worn body does over it (none: no body is worn)
+    body: Vec<Span>,
 }
 
 impl Source {
@@ -83,7 +90,7 @@ impl Source {
     fn frame_at(&self, fps: f64, now: f64) -> (f64, usize) {
         match self {
             Source::Plan { plan, .. } => ((now - plan.origin()) * fps, (plan.duration() * fps).round_ties_even().max(0.0) as usize), // (as Python rounds)
-            Source::Motion { clips, at } => ((now - at) * clips.fps, clips.frames.saturating_sub(1)),
+            Source::Motion { clips, at, .. } => ((now - at) * clips.fps, clips.frames.saturating_sub(1)),
         }
     }
 }
@@ -94,8 +101,8 @@ fn whole(frame: f64, last: usize) -> usize { if frame.is_finite() { (frame.floor
 enum Source {
     /// a performance and its prepared breath
     Plan { plan: Arc<Performance>, breath: Breath },
-    /// a fixed motion (motion.rs) started at `at` of the app's clock
-    Motion { clips: Arc<MotionClips>, at: f64 },
+    /// a fixed motion (motion.rs) started at `at` of the app's clock, over at `end`
+    Motion { clips: Arc<MotionClips>, at: f64, end: f64 },
 }
 
 /// A plan or motion taken over from `old` at the moment `at` of the app's clock, blended in over `len` seconds. `old`
@@ -143,7 +150,7 @@ impl Playing {
                 }
                 c
             }
-            Source::Motion { clips, at } => {
+            Source::Motion { clips, at, .. } => {
                 // (the face items fade in a motion only, not in acting; a blend mixes the fade with the plan's 100)
                 let frame = (now - at) * clips.fps;
                 let mut c = motion::controls_at(clips, motion_type, frame);
@@ -249,7 +256,7 @@ fn advance_hair(p: &mut Playing, shared: &Shared, scene: &Scene, rules: Option<&
                 Some(std::array::from_fn(|k| a[k] + (z[k] - a[k]) * u))
             });
         }
-        Source::Motion { clips, at } => {
+        Source::Motion { clips, at, .. } => {
             let clip = motion::clip(clips, mt);
             let (start, cfps) = (*at, clips.fps);
             let swap = p.swap.as_ref().map(|s| (s.at, s.len, &s.old));
@@ -287,10 +294,33 @@ impl AvatarEngine {
         let hair_rules = if scene.hair.is_empty() { None } else { bundle.manifest.hair_rules.clone().map(Arc::new) };
         Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene, target: Pose::default(), pose: Pose::default(),
                           follow: 0.06, pixmap: None, transparent: false, playing: None,
-                          motions: bundle.motions.clone(), accessories, clock: 0.0, faces, hair_rules })
+                          motions: bundle.motions.clone(), accessories, clock: 0.0, faces, hair_rules,
+                          worn: None, bundled: Arc::clone(&bundle.shared) })
     }
 
-    /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
+    /// Wears an outfit of parts v2 (`WornBody`) in place of the selection's own clothes and body, or takes it off (None).
+    /// The face, the hair, the hats and the glasses stay the selection's and act as before; a plan's gestures move the
+    /// body by the outfit's motions, and the fixed motions (`play_motion`, `motion_names`) are the outfit's. What played
+    /// is stopped. The arm and leg dials do not move a worn body.
+    pub fn wear(&mut self, body: Option<Arc<WornBody>>) {
+        self.stop();
+        self.shared = body.as_ref().map_or_else(|| Arc::clone(&self.bundled), |b| Arc::new(b.shared(&self.bundled)));
+        self.worn = body.map(|b| (b, Live::of(&self.scene)));
+    }
+
+    /// What the worn body shows at a moment (None: at rest, or none is worn).
+    fn body_at(&self, now: f64) -> Option<(&str, f64)> {
+        let (body, _) = self.worn.as_ref()?;
+        body.at(&self.playing.as_ref()?.body, now)
+    }
+
+    /// The worn body at the moment shown, for the drawing.
+    fn worn_now(&self) -> Option<Worn<'_>> {
+        let (body, live) = self.worn.as_ref()?;
+        Some(Worn { body, live, shown: self.playing.as_ref().and_then(|p| body.at(&p.body, p.now)) })
+    }
+
+    /// The bundle's shared data this engine reads (the Arc of the bundle it was made from; a copy while a body is worn).
     pub fn shared(&self) -> &Arc<Shared> { &self.shared }
 
     /// The items of the selection the bundle lacks (drawn without them).
@@ -350,7 +380,9 @@ impl AvatarEngine {
         let now = performance.origin();
         let what = Source::Plan { plan: performance, breath };
         let hair = self.hair_run(&what, now, None);
-        self.playing = Some(Playing { what, now, swap: None, hair });
+        self.playing = None; // (nothing of what played goes on into this one)
+        let body = self.body_over(&what, now);
+        self.playing = Some(Playing { what, now, swap: None, hair, body });
         self.advance_hair();
         Ok(())
     }
@@ -359,7 +391,9 @@ impl AvatarEngine {
     /// clip of this avatar's motion type, frame by frame, at rest on its last frame after its end. It stops a plan or
     /// motion playing; with a `blend` above 0 the avatar goes from what was shown at `at` to the motion over that many
     /// seconds, as `play_blended` mixes. A name the bundle has not, a moment that is no time, or a blend `play_blended`
-    /// refuses is an error, and what was playing (or not) stays as it was.
+    /// refuses is an error, and what was playing (or not) stays as it was. On a worn body it is one of the outfit's
+    /// motions with its face; a gesture the body is in the middle of is let go of first (up to 20 frames, no `blend`: at
+    /// once), and the motion begins after that.
     pub fn play_motion(&mut self, name: &str, at: f64, blend: f64) -> Result<(), EngineError> {
         if !(0.0..=MAX_BLEND).contains(&blend) {
             return Err(EngineError::Input(format!("a blend is 0 to {MAX_BLEND} seconds")));
@@ -367,9 +401,19 @@ impl AvatarEngine {
         if !at.is_finite() {
             return Err(EngineError::Input("a motion starts at a moment of the clock".into()));
         }
-        let clips = self.motions.get(name).cloned()
-            .ok_or_else(|| EngineError::Input(format!("no motion {name:?} in the bundle")))?;
-        let what = Source::Motion { clips, at };
+        let none = || EngineError::Input(format!("no motion {name:?} in the bundle"));
+        let (what, body) = match &self.worn {
+            None => {
+                let clips = self.motions.get(name).cloned().ok_or_else(none)?;
+                let end = at + motion::duration(&clips);
+                (Source::Motion { clips, at, end }, Vec::new())
+            }
+            Some((worn, _)) => {
+                let clips = Arc::new(worn.face_of(name, &self.motions).ok_or_else(none)?);
+                let (spans, start) = worn.one(name, at, self.body_at(at).filter(|_| blend > 0.0));
+                (Source::Motion { clips, at: start, end: start + worn.duration(name).unwrap_or(0.0) }, spans)
+            }
+        };
         let hair = self.hair_run(&what, at, self.playing.as_ref().filter(|_| blend > 0.0));
         let swap = match self.playing.take() {
             Some(mut old) if blend > 0.0 => {
@@ -379,7 +423,7 @@ impl AvatarEngine {
             }
             _ => None,
         };
-        let mut new = Playing { what, now: at, swap, hair };
+        let mut new = Playing { what, now: at, swap, hair, body };
         new.cap(MAX_DEPTH);
         self.cover_eyes(&mut new);
         self.playing = Some(new);
@@ -387,15 +431,20 @@ impl AvatarEngine {
         Ok(())
     }
 
-    /// The names of the fixed motions this engine can play (its bundle's), sorted.
+    /// The names of the fixed motions this engine can play (its bundle's, or the worn body's), sorted.
     pub fn motion_names(&self) -> Vec<String> {
+        if let Some((worn, _)) = &self.worn {
+            return worn.motion_names();
+        }
         let mut names: Vec<String> = self.motions.keys().cloned().collect();
         names.sort();
         names
     }
 
     /// A fixed motion's length in seconds (its last frame's moment), or None for a name the bundle has not.
-    pub fn motion_duration(&self, name: &str) -> Option<f64> { self.motions.get(name).map(|m| motion::duration(m)) }
+    pub fn motion_duration(&self, name: &str) -> Option<f64> {
+        match &self.worn { Some((worn, _)) => worn.duration(name), None => self.motions.get(name).map(|m| motion::duration(m)) }
+    }
 
     /// Takes up a new plan at the moment being played (the plan's own time at that moment of the app's clock, through
     /// its origin), and shows the avatar going from the old plan's controls to the new one's over `blend` seconds of the
@@ -411,18 +460,27 @@ impl AvatarEngine {
             return self.play(performance);
         }
         let breath = self.prepared(&performance)?;
+        let what = Source::Plan { plan: performance, breath };
+        let body = self.body_over(&what, self.playing.as_ref().map_or(0.0, |p| p.now));
         if let Some(mut old) = self.playing.take() {
             let now = old.now;
             old.settle(now); // (blends over by the last moment sought are let go of first)
-            let what = Source::Plan { plan: performance, breath };
             let hair = self.hair_run(&what, now, Some(&old));
-            let mut new = Playing { what, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend, cover: false, hold: None, arcs: false }), hair };
+            let mut new = Playing { what, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend, cover: false, hold: None, arcs: false }), hair, body };
             new.cap(MAX_DEPTH);
             self.cover_eyes(&mut new);
             self.playing = Some(new);
         }
         self.advance_hair();
         Ok(())
+    }
+
+    /// What the worn body does over a plan taken up at the moment `now` (nothing: no body is worn).
+    fn body_over(&self, what: &Source, now: f64) -> Vec<Span> {
+        match (&self.worn, what) {
+            (Some((worn, _)), Source::Plan { plan, .. }) => worn.spans(plan, self.body_at(now).map(|(m, f)| (now, m, f))),
+            _ => Vec::new(),
+        }
     }
 
     /// Marks the blend a plan or motion just taken up plays from as covered by a blink when the eyes change shape.
@@ -489,7 +547,7 @@ impl AvatarEngine {
         match &self.playing {
             None => false,
             Some(Playing { what: Source::Plan { .. }, .. }) => true,
-            Some(p @ Playing { what: Source::Motion { clips, at }, .. }) => p.now - at < motion::duration(clips),
+            Some(Playing { what: Source::Motion { end, .. }, now, .. }) => now < end,
         }
     }
 
@@ -537,15 +595,15 @@ impl AvatarEngine {
         }
         let c = self.controls();
         // None only for a size tiny-skia refuses (an allocation failure aborts, which MAX_PIXELS keeps far away).
-        let Some(pixmap) = self.pixmap.as_mut() else { return &[] };
-        crate::draw::render(&self.scene, &c, &mut pixmap.as_mut(), self.transparent);
-        pixmap.data()
+        let Some(mut pixmap) = self.pixmap.take() else { return &[] };
+        crate::draw::render(&self.scene, &c, &mut pixmap.as_mut(), self.transparent, self.worn_now().as_ref());
+        self.pixmap.insert(pixmap).data()
     }
 
     /// The shown pose as shapes for a width x height canvas, back to front, for a rasteriser of the app's (the GPU's):
     /// what `render` and `render_into` draw on the CPU.
     pub fn shapes(&self, width: u32, height: u32) -> crate::Frame<'_> {
-        crate::draw::frame(&self.scene, &self.controls(), width as f32, height as f32, self.transparent)
+        crate::draw::frame(&self.scene, &self.controls(), width as f32, height as f32, self.transparent, self.worn_now().as_ref())
     }
 
     /// The shown pose drawn straight into the caller's buffer: width x height RGBA, opaque unless `set_transparent`, as `render` gives. No copy,
@@ -557,7 +615,7 @@ impl AvatarEngine {
             return false;
         }
         let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(buf, width, height) else { return false };
-        crate::draw::render(&self.scene, &self.controls(), &mut pixmap, self.transparent);
+        crate::draw::render(&self.scene, &self.controls(), &mut pixmap, self.transparent, self.worn_now().as_ref());
         true
     }
 }

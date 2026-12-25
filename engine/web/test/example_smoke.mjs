@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, '../../fixtures/out');
 const wasm = await import(path.join(here, '../pkg-node/avatar_web.js'));
-const { BundleBuilder, AvatarEngine, Chat } = wasm.default ?? wasm;
+const { BundleBuilder, AvatarEngine, Chat, WornBody } = wasm.default ?? wasm;
 const { ChatSession, Autodemo, PlanError, COMBOS, DEMO_GAP, DEMO_WAIT, isRefused, inputOutcome } = await import(path.join(here, '../session.js'));
 const fail = (m) => { console.error('FAIL: ' + m); process.exit(1); };
 const check = (ok, m) => { if (!ok) fail(m); };
@@ -446,6 +446,35 @@ const draw = (engines, t) => {
   check(unknown && isRefused(unknown) && session.fixed === null, 'an unknown motion changed the session');
   session.dispose();
   console.log(`fixed motion ok: smile ${len.toFixed(2)} s, then waiting`);
+}
+
+// an outfit of parts v2 worn: the chat acts on it, its motions are the fixed ones, and its own clothes come back
+{
+  const engines = newEngines();
+  const session = new ChatSession({ makeChat: (atOnce, seed) => Chat.with(bundle, undefined, atOnce, seed), engines });
+  const tick = (dt) => { session.advance(dt); draw(engines, session.now); };
+  session.newChat(true);
+  tick(0.1);
+  const own = Buffer.from(engines.me.frameCopy()), names = session.fixedMotions();
+  let threw = null;
+  try { new WornBody(new TextEncoder().encode('{}')); } catch (e) { threw = e; }
+  check(threw, 'a broken outfit was taken');
+  const body = new WornBody(fs.readFileSync(path.join(out, 'worn/outfits/shirt.json')));
+  session.wear(true, body);
+  body.free();
+  check(session.fixedMotions().includes('st_wave') && !session.fixedMotions(false).includes('st_wave'), 'the outfit\'s motions are not the avatar\'s');
+  draw(engines, session.now);
+  check(!own.equals(Buffer.from(engines.me.frameCopy())), 'the outfit is not drawn');
+  session.say(true, '안녕! 반가워!');
+  for (let i = 0; i < 60; i++) tick(1 / 30);
+  const len = session.playFixed(true, 'auto_think');
+  for (let t = 0; session.fixed && t < len + 1.5; t += 1 / 30) tick(1 / 30);
+  check(session.fixed === null && engines.me.playing(), 'after the outfit\'s motion the avatar is not back on a plan');
+  session.wear(true, null);
+  check(JSON.stringify(session.fixedMotions()) === JSON.stringify(names), 'its own clothes did not come back');
+  tick(1 / 30);
+  session.dispose();
+  console.log('worn outfit ok');
 }
 console.log(`frame time: ${(drawMs / drawn).toFixed(1)} ms mean for seek + render of both avatars (${drawn} frames, ${W}x${H}; printed, never checked)`);
 console.log('ok');

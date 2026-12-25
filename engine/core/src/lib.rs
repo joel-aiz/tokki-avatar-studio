@@ -29,6 +29,7 @@ pub mod pynum;
 pub mod pyrandom;
 pub mod rules;
 pub mod text;
+mod worn;
 
 pub use assemble::{assemble, Scene, SceneHair, SceneItem, SceneLayer};
 pub use bundle::*;
@@ -36,6 +37,7 @@ pub use controls::Controls;
 pub use draw::{Frame, Line, Shape};
 pub use engine::{AvatarEngine, Side, MAX_BLEND};
 pub use pose::Pose;
+pub use worn::{WornBody, BODY_FORMAT};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {

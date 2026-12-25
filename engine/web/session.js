@@ -152,9 +152,20 @@ export class ChatSession {
     return this.chat ? JSON.parse(this.chat.presetsJson(group)) : [];
   }
 
-  // the names of the bundle's fixed motions (the studio's motion tab, played as they are)
-  fixedMotions() {
-    return JSON.parse(this.engines.me.motionNamesJson());
+  // the names of the fixed motions an avatar can play as they are: the bundle's (the studio's motion tab), or its worn outfit's
+  fixedMotions(mine = true) {
+    return JSON.parse(this.engines[mine ? 'me' : 'other'].motionNamesJson());
+  }
+
+  // an avatar (`mine`) wears an outfit of parts v2 (a WornBody), or its own clothes again (null), and goes on with the plan
+  // it had (a fixed motion it played ends: it was the other clothes')
+  wear(mine, body) {
+    const key = mine ? 'me' : 'other';
+    const engine = this.engines[key];
+    if (body) engine.wear(body); else engine.takeOff();
+    if (this.fixed?.key === key) this.fixed = null;
+    if (this.current) engine.playBlended(this.current[key], BLEND); // (nothing plays: from its start, at once)
+    engine.seek(this.now);
   }
 
   // 「모션 그대로」: an avatar (`mine`) plays a fixed motion of the bundle as it is, blended in from what it shows now; when
@@ -188,7 +199,8 @@ export class ChatSession {
   advance(dt) {
     if (!(dt > 0)) return;
     this.now += Math.min(dt, MAX_STEP);
-    if (this.fixed && this.now - this.fixed.at >= this.fixed.len) this.#endFixed();
+    // (a worn outfit's motion begins after the gesture it cut: the engine tells when it is over)
+    if (this.fixed && this.now - this.fixed.at >= this.fixed.len && !this.engines[this.fixed.key].playing()) this.#endFixed();
     if (this.chat && this.now - this.lastPlanAt >= REPLAN_EVERY) {
       this.lastPlanAt = this.now;
       try {

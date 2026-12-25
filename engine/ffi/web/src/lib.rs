@@ -93,6 +93,19 @@ impl Performance {
     }
 }
 
+/// An outfit of parts v2 (the studio's 리깅 테스트, 「데이터 내보내기」), loaded once and worn by several engines.
+#[wasm_bindgen]
+pub struct WornBody { inner: Arc<avatar_engine::WornBody> }
+
+#[wasm_bindgen]
+impl WornBody {
+    /// Throws when the file is broken or of another version.
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: &[u8]) -> Result<WornBody, JsValue> {
+        Ok(WornBody { inner: Arc::new(avatar_engine::WornBody::from_json(bytes).map_err(err)?) })
+    }
+}
+
 /// Both avatars' plans of a chat at a moment: take each once.
 #[wasm_bindgen]
 pub struct ChatPlans { me: Option<Performance>, other: Option<Performance> }
@@ -217,6 +230,11 @@ impl AvatarEngine {
     pub fn set_arm(&mut self, left: bool, fore: f32) { self.inner.set_arm(side(left), fore) }
     #[wasm_bindgen(js_name = setLeg)]
     pub fn set_leg(&mut self, left: bool, thigh: f32, shin: f32) { self.inner.set_leg(side(left), thigh, shin) }
+    /// Wears an outfit of parts v2 in place of the selection's clothes and body. What played is stopped (the page plays the
+    /// plan it had again), and the fixed motions are the outfit's till `takeOff`.
+    pub fn wear(&mut self, body: &WornBody) { self.inner.wear(Some(Arc::clone(&body.inner))) }
+    #[wasm_bindgen(js_name = takeOff)]
+    pub fn take_off(&mut self) { self.inner.wear(None) }
     /// Plays a performance from its start; throws (nothing changes) when the avatar lacks something it names.
     pub fn play(&mut self, performance: &Performance) -> Result<(), JsValue> {
         self.inner.play(performance.inner.clone()).map_err(err)

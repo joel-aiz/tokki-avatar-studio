@@ -1,6 +1,7 @@
 use crate::assemble::Scene;
 use crate::catalog::hex_rgb;
 use crate::controls::Controls;
+use crate::worn::{compose, Worn};
 use crate::geom::{apply, inv, mul, rotate, scale, translate, Mat, IDENTITY};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -86,15 +87,18 @@ impl Frame<'_> {
 }
 
 /// The scene in the pose of the controls, for a canvas of `width` x `height` pixels: the layers back to front, each
-/// bent by its bones (skinned) or its shapes (morphs), tinted and faded as the controls say.
-pub fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32, transparent: bool) -> Frame<'a> {
+/// bent by its bones (skinned) or its shapes (morphs), tinted and faded as the controls say. With a body `worn`, that body
+/// and of the scene only what it has not (the face, the hair, the hats).
+pub(crate) fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32, transparent: bool, worn: Option<&Worn<'a>>) -> Frame<'a> {
     let background = if transparent { None } else { Some(scene.background.unwrap_or([1.0, 1.0, 1.0])) };
     let [cw, ch] = scene.canvas;
     let k = (width / cw).min(height / ch);
     let view = mul(&translate((width - cw * k) / 2.0, (height - ch * k) / 2.0), &scale(k, k));
     let w = worlds(scene, c);
     let mut shapes = Vec::new();
-    for l in scene.layers.iter().rev() {
+    let mut live = Vec::new();
+    for (from_back, l) in scene.layers.iter().rev().enumerate() {
+        let place = match worn { Some(w) => match w.live.places[scene.layers.len() - 1 - from_back] { None => continue, p => p }, None => None };
         let s = &l.spec;
         let op = if s.fixed { s.opacity } else {
             s.alias.as_ref().and_then(|a| c.opacity.get(a)).or_else(|| c.opacity.get(&s.name)).copied().unwrap_or(s.opacity)
@@ -175,16 +179,21 @@ pub fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32, transp
                 (rgb, alpha * p.fill_opacity, p.evenodd)
             });
             let stroke = p.stroke.map(|rgb| (rgb, alpha * p.stroke_opacity, Line { width: p.stroke_width, cap: p.line_cap.clone(), join: p.line_join.clone() }));
-            shapes.push(Shape { subs, transform, fill, stroke });
+            let shape = Shape { subs, transform, fill, stroke };
+            match place { Some(p) => live.push((from_back, p, shape)), None => shapes.push(shape) }
         }
+    }
+    if let Some(worn) = worn {
+        let root = w.first().and_then(|b| b.get("root")).copied().unwrap_or(IDENTITY);
+        shapes = compose(worn, live, &mul(&view, &root));
     }
     Frame { background, shapes }
 }
 
 /// The scene in the pose of the controls, onto the pixmap: its background (or nothing, when `transparent`), then the
 /// layers back to front. A transparent frame is premultiplied RGBA.
-pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut, transparent: bool) {
-    let f = frame(scene, c, pixmap.width() as f32, pixmap.height() as f32, transparent);
+pub(crate) fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut, transparent: bool, worn: Option<&Worn>) {
+    let f = frame(scene, c, pixmap.width() as f32, pixmap.height() as f32, transparent, worn);
     raster(&f, pixmap);
 }
 

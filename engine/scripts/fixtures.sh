@@ -9,4 +9,5 @@ if [[ ! -x "$PY" ]]; then python3 -m venv .venv && .venv/bin/pip install -q -r r
 if [[ ! -d tools/node_modules/puppeteer-core ]]; then npm --prefix tools ci; fi
 "$PY" pipeline/engine_bundle.py --out engine/fixtures/out
 node engine/fixtures/render_reference.js engine/fixtures/out
+"$PY" engine/fixtures/worn_reference.py engine/fixtures/out  # (an outfit of parts v2 worn)
 echo "fixtures: $(ls engine/fixtures/out/refs/*.png | wc -l | tr -d ' ') pictures"

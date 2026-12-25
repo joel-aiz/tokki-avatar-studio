@@ -820,15 +820,13 @@ def export_rig_test(body):
 
 
 def export_rig_test_data(body):
-    """POST /api/rig-test/export-data {"motion", "data"}: the same motion as data (the page's motionData: the worn pieces, the
-    bones, each frame's turns and face), written as v2_<motion>_data.json -> as write_lottie. No engine reads it yet."""
+    """POST /api/rig-test/export-data {"motion", "data"}: the same motion as the engine's worn body (the page's motionData:
+    the body's drawing a frame, where the head goes; parts_v2_body), written as v2_<motion>_data.json -> as write_lottie."""
     motion, data = (body.get("motion"), body.get("data")) if isinstance(body, dict) else (None, None)
     if not isinstance(motion, str) or not MOTION_NAME.fullmatch(f"v2_{motion}_data"):
         raise ValueError("motion: letters, digits, - and _ only (at most 56)")
-    if not isinstance(data, dict) or data.get("format") != "avatar-v2-motion" or not isinstance(data.get("frames"), list) \
-            or not 2 <= len(data["frames"]) <= RIG_TEST_FRAMES:
-        raise ValueError(f"data: 모션 데이터가 아닙니다 (프레임 2~{RIG_TEST_FRAMES}개)")
-    return write_lottie(f"v2_{motion}_data", data)
+    import parts_v2_body
+    return write_lottie(f"v2_{motion}_data", parts_v2_body.build(data))
 
 
 # ---------------------------------------------------------------- 내보내기: a motion saved as a GIF to share

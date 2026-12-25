@@ -1,6 +1,6 @@
 // engine/web/main.js: two avatars act a chat. A typed message is planned in the browser (wasm) and acted by both; a sample
 // starts a new chat with its lines. The chat's clock is the page's (frame steps, clamped); the logic is in session.js.
-import init, { BundleBuilder, AvatarEngine, Chat } from './pkg/avatar_web.js';
+import init, { BundleBuilder, AvatarEngine, Chat, WornBody } from './pkg/avatar_web.js';
 import { ChatSession, Autodemo, COMBOS, inputOutcome } from './session.js';
 
 const $ = (id) => document.getElementById(id);
@@ -196,12 +196,27 @@ try {
   }
   $('playMotion').addEventListener('click', () => direct($('motion').value));
   // 「모션 그대로」: a fixed motion of the bundle played as it is by the avatar chosen, then back to waiting
-  for (const name of session.fixedMotions()) {
-    const o = document.createElement('option');
-    o.value = name;
-    o.textContent = name;
-    $('fixedMotion').appendChild(o);
-  }
+  const listFixed = () => $('fixedMotion').replaceChildren(...session.fixedMotions($('directWho').value === 'me').map((name) => new Option(name, name)));
+  listFixed();
+  $('directWho').addEventListener('change', listFixed);
+  // 「v2 옷」: an outfit of parts v2 for the avatar chosen: one of outfits/ (engine/fixtures/worn_reference.py), or a file the
+  // studio's 「데이터 내보내기」 wrote (its one motion; the chat's other gestures leave the body at rest)
+  const wear = async (bytes) => {
+    try {
+      const mine = $('directWho').value === 'me';
+      const body = bytes ? new WornBody(await bytes()) : null;
+      session.wear(mine, body);
+      if (body) body.free(); // (the engine keeps its own)
+      listFixed();
+      clearError();
+    } catch (e) {
+      showMessage(e);
+    }
+  };
+  const outfits = await getJson('outfits/index.json').catch(() => []); // (none made: the files still open)
+  for (const o of outfits) $('outfit').appendChild(new Option(o.label, o.file));
+  $('wear').addEventListener('click', () => { const file = $('outfit').value; return wear(file && (() => getBytes('outfits/' + file))); });
+  $('outfitFile').addEventListener('change', () => { const [file] = $('outfitFile').files; if (file) wear(async () => new Uint8Array(await file.arrayBuffer())); });
   $('playFixed').addEventListener('click', () => {
     try {
       session.playFixed($('directWho').value === 'me', $('fixedMotion').value);
@@ -211,7 +226,7 @@ try {
     }
   });
   if (new URLSearchParams(location.search).get('autodemo') === '1') demo = new Autodemo(session, samples[0].lines, log);
-  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce', 'directWho', 'release', 'motion', 'playMotion', 'fixedMotion', 'playFixed']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
+  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce', 'directWho', 'release', 'motion', 'playMotion', 'fixedMotion', 'playFixed', 'outfit', 'wear', 'outfitFile']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
   log('ready');
   requestAnimationFrame(loop);
 } catch (e) {

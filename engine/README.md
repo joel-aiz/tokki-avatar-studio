@@ -31,7 +31,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
 
 | 할 일 | 명령 |
 |---|---|
-| 묶음과 기준 | `engine/scripts/fixtures.sh` (약 28초). 기준이 어떤 파이썬 파일들에서 만들어졌는지 해시를 `engine/fixtures/out/sources.json`에 적는다 |
+| 묶음과 기준 | `engine/scripts/fixtures.sh` (약 1분 30초. 그중 약 1분은 파츠 v2 옷의 기준과 예제 옷 3벌). 기준이 어떤 파이썬 파일들에서 만들어졌는지 해시를 `engine/fixtures/out/sources.json`에 적는다 |
 | 시험(맥) | `cd engine && cargo test` (속도는 `cargo test --release`). 파이썬 소스를 고친 뒤 `fixtures.sh`를 안 돌렸으면 `sources` 시험이 바뀐 파일 이름과 돌릴 명령을 알려 주며 실패한다 |
 | 오래 걸리는 시험(`#[ignore]`) | `cd engine && cargo test --release -p avatar-engine --test chat -- --ignored --skip how_long` (약 3분 9초) |
 | 계획·메시지 시간 재기 | `cd engine && cargo test --release -p avatar-engine --test planner_plans -- --ignored --nocapture`, `cargo test --release -p avatar-engine --test chat -- --ignored how_long --nocapture` |
@@ -49,6 +49,24 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
 - 처음 `build-web.sh`는 wasm-pack을 설치하느라 10분 넘게 걸린다.
 - iOS 시뮬레이터는 `OS=17.5`를 적어야 이 맥에서 잡힌다.
 - Android는 `JAVA_HOME`이 필요하다. Android Studio에 든 JDK를 쓴다: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`. compileSdk는 34다.
+
+## 파츠 v2 옷
+파츠 v2 옷은 몸을 프레임마다 미리 그려 둔 데이터(`avatar-v2-body`, 형식은 `docs/parts-v2.md` 「데이터 내보내기」)를 입혀 재생한다(`core/src/worn.rs`). 코어와 웹에만 있고 앱 바인딩(`ffi/mobile`)에는 아직 없다.
+
+| | Rust | 웹(wasm) |
+|---|---|---|
+| 읽기 (깨졌거나 버전이 다르면 오류) | `WornBody::from_json(bytes)` | `new WornBody(bytes)` |
+| 입히기 / 벗기기 | `engine.wear(Some(body))` / `engine.wear(None)` | `engine.wear(body)` / `engine.takeOff()` |
+
+- 입히면 재생 중이던 것이 멈춘다. 앱이 계획을 다시 준다. 그 뒤에는 `play`, `play_blended`, `play_motion`, `seek`, 그리기(CPU · GPU)를 v1과 똑같이 부른다.
+- 몸은 옷 데이터가, 얼굴 · 헤어 · 모자 · 안경과 숨쉬기는 엔진이 움직인다. 계획의 몸짓 `wave`는 옷의 `st_wave`나 `auto_wave`로 재생하고, 옷에 없는 몸짓은 몸이 쉬는 자세로 있다(지금 v2 모션이 없는 몸짓은 `chest` 하나).
+- 몸짓이 끝나기 전에 다음 몸짓이나 다른 계획이 오면, 하던 모션의 가까운 쪽 끝(쉬는 자세)으로 8~20프레임에 돌아간 뒤 다음을 시작한다. 그래서 다음 몸짓은 최대 0.67초 늦고, 그동안 얼굴은 먼저 바뀐다.
+- `motion_names`와 `play_motion`은 입은 옷의 모션이다. 묶음의 모션은 벗기 전에는 재생하지 않는다.
+- 페이지와 다른 점: 색종이와 감사 하트를 v1처럼 맨 앞에 그린다(페이지는 머리 뒤). 몸짓의 세기(`size`)는 몸에 반영하지 않는다. 팔 · 다리 다이얼은 몸을 움직이지 않는다.
+- 헤어는 연기의 고개를 따라 휘고, 옷 모션이 기울인 고개는 따르지 않는다(모션을 그대로 재생할 때는 따른다).
+- 시험: `cargo test --test worn`이 페이지가 그린 같은 아바타와 25프레임을 비교하고(가장 큰 차이 0.34%, 색종이가 있는 프레임 0.64%), 대화 연기 중에 끊었을 때 튀는 프레임이 없는지 본다. 기준은 `engine/fixtures/worn_reference.py`가 만든다.
+  페이지(`page.html`)나 `parts_v2_body.py`를 고치면 `fixtures.sh`를 다시 돌린다. `sources` 시험은 이 파일들을 보지 않는다.
+- 보기: 웹 예제의 「v2 옷」에서 옷을 고르고 「입기」, 또는 스튜디오에서 내보낸 `v2_<모션>_data.json`을 「내보낸 파일 열기」로 연다. 「지시」 옆의 상대 · 나가 입을 아바타다.
 
 ## 연기 재생
 연기 계획은 두 곳에서 온다. 파이썬 파이프라인이 만든 JSON(대본 하나, 아바타 하나에 JSON 하나)을 읽거나, 엔진이 글에서 직접 만든다(`Chat`). 어느 쪽이든 엔진은 앱이 주는 시각의 순간을 그린다. 엔진에는 타이머가 없다. 시계는 앱이 가진다. 같은 시각을 두 엔진에 주면 두 아바타가 맞물리고, 일시정지·되감기는 앱이 넣는 시각만 바꾸면 된다.

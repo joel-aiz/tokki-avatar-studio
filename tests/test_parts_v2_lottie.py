@@ -123,9 +123,13 @@ def test_the_page_exports_the_motion_picked(server, tmp_path, monkeypatch):  # n
     data, file = sorted((tmp_path / "output").rglob("*.*"), key=lambda f: "_data" not in f.name)
     assert data.name == "v2_st_wave_data.json" and out["data"]["note"].startswith("저장함"), out
     told = json.loads(data.read_text())
-    assert len(told["frames"]) == 61 and told["items"]["body"] and told["rig"]["bones"]["foreL"]["parent"] == "upperL"
-    turns = {f["angles"]["upperR"] for f in told["frames"]} | {f["angles"]["upperL"] for f in told["frames"]}
-    assert len(turns) > 5 and all(len(m) == len(told["frames"][0]["matrix"]["head"]) for f in told["frames"] for m in f["matrix"].values())
+    motion = told["motions"]["st_wave"]
+    frames = motion["frames"]
+    assert (told["format"], told["version"], motion["face"], len(frames)) == ("avatar-v2-body", 1, ["wave", 1], 61)
+    assert len({tuple(f["s"]) for f in frames}) > 5 and frames[0]["s"] == frames[-1]["s"]  # (it moves, from its rest to its rest)
+    assert len({tuple(f["at"][0]) for f in frames}) > 5 and all(f["back"] <= f["head"] <= len(f["s"]) for f in frames)
+    assert max(i for f in frames for i in f["s"]) == len(told["shapes"]) - 1 and "skin" in [o["c"] for o in told["outlines"]]
+    assert len(told["outlines"]) < len(told["shapes"]) / 3  # (most of its shapes are one moved)
     assert file.name == "v2_st_wave.json" and f"output/{file.parent.name}/v2_st_wave.json" in out["done"]["note"], out
     assert out["bones"] and not out["done"]["off"], out  # (the page as it was)
     made = json.loads(file.read_text())
@@ -193,11 +197,42 @@ def test_a_motions_data_is_written_beside_the_lottie(server, tmp_path, monkeypat
 
     def send(body, kind="application/json"):
         return _raw(server, "POST", path, json.dumps(body).encode(), {"Content-Type": kind})
-    good = {"motion": "x", "data": {"format": "avatar-v2-motion", "frames": [{}, {}]}}
-    for bad in ({**good, "motion": "../x"}, {**good, "data": {"frames": [{}, {}]}}, {**good, "data": []}, [],
-                {**good, "data": {**good["data"], "frames": [{}]}}, {**good, "data": {**good["data"], "frames": [{}] * 999}}):
+    one = [1, 0, 0, 1, 0, 0]
+    mark = '<path data-v2="live:{}" d="M0 0H1V1Z"/>'.format
+    frame = {"svg": mark("back") + '<path d="M0 0H9V9Z" fill="#F39F8D"/>' + mark("head") + '<path d="M0 0H5V9Z" fill="#fff"/>', "head": one, "face": one, "chest": one}
+    told = lambda frames, **more: {"motion": "x", "data": {"xform": one, "motions": {"x": {"label": "x", "face": None, "frames": frames, **more}}}}  # noqa: E731
+    good = told([frame, frame])
+    for bad in ({**good, "motion": "../x"}, {**good, "data": {"frames": [frame] * 2}}, {**good, "data": []}, [], told([frame]), told([frame] * 999),
+                told([frame, {**frame, "svg": "<path d='M0 0H9V9Z'/>"}]), told([frame, {**frame, "head": [1, 0]}]), told([frame] * 2, face=["wave", -1]),
+                told([frame, {**frame, "svg": mark("head") + mark("back")}])):
         code, said = send(bad)
         assert code == 400, said
     assert send(good, "text/plain")[0] == 415 and not (tmp_path / "output").exists()
     code, said = send(good)
     assert code == 200 and said["path"].endswith("/v2_x_data.json"), said
+    made = json.loads(next((tmp_path / "output").rglob("v2_x_data.json")).read_text())
+    assert [(f["s"], f["back"], f["head"]) for f in made["motions"]["x"]["frames"]] == [([0, 1], 0, 1)] * 2
+    assert [made["outlines"][s[0]]["c"] for s in made["shapes"]] == ["skin", [1, 1, 1]]  # (each shape once; the hand in front of the head after it)
+
+
+def test_a_shape_moved_or_turned_is_written_once_and_lies_where_it_was_drawn():
+    import math
+    import random
+
+    import parts_v2_body
+    rnd = random.Random(1)
+    first = [[round(rnd.uniform(0, 90), 2) for _ in range(6 * n)] for n in (5, 3)]
+    def turned(deg, x, y):
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        return [[round(v, 2) for a, b in zip(q[::2], q[1::2]) for v in (c * a - s * b + x, s * a + c * b + y)] for q in first]
+    drawn = [first, turned(20, 7, -30), turned(-65, 100, 4), [[v + (k == 8) for k, v in enumerate(q)] for q in first]]  # (the last: a corner off)
+    told = parts_v2_body.once({"shapes": [{"p": [[q, True] for q in p], "c": "skin", "o": 1, "w": None, "e": False} for p in drawn]})
+    assert [s[0] for s in told["shapes"]] == [0, 0, 0, 1] and len(told["outlines"]) == 2
+    for p, (outline, a, b, c, d, x, y) in zip(drawn, told["shapes"]):
+        for q, (sub, _) in zip(p, told["outlines"][outline]["p"]):  # (read as the engine reads it)
+            at, got = [0, 0], []
+            for k in range(0, len(sub), 6):
+                at = [at[0] + sub[k], at[1] + sub[k + 1]]
+                for u, v in (at, [at[0] + sub[k + 2], at[1] + sub[k + 3]], [at[0] + sub[k + 4], at[1] + sub[k + 5]]):
+                    got += [(a * u + c * v) / 100 + x, (b * u + d * v) / 100 + y]
+            assert max(abs(m - n) for m, n in zip(got, q)) <= parts_v2_body.NEAR + 1e-9

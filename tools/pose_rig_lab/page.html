@@ -738,6 +738,11 @@ function avatarAt(st) {
   const name = st.studio?.name, own = name && askAvatar(name).got, d = own || askAvatar("idle").got;
   return d ? { ...d, f: own ? Math.max(0, Math.min(d.frames, Math.round(st.studio.t * 30))) : 0 } : null;
 }
+// 데이터 내보내기 (motionData): the body alone is drawn, what goes on it too (BODY_SLOTS); the face, the hair and the hats are
+// the engine's own, drawn at the two marks: the back hair at "back", the rest at "head" (parts_v2_body.py)
+let bodyOnly = false;
+const BODY_SLOTS = ["bditem", "bddeco"];
+const liveMark = (where) => `<path data-v2="live:${where}" d="M0 0H1V1Z"/>`;
 const BODY_BAND = 135;  // the catalog's layerBands: what is under it lies behind the body
 // the studio's hanging forearm (canvas -> lab) onto this body's: elbow to hand the same way, the hands together
 const heldPlace = (sd) => {
@@ -774,7 +779,7 @@ function heldAt(m, f, held) {
 function avatarLayers(av, W, st, bone, over) {
   const both = bone === "both", fc = st.face;
   const turn = studioTurn(fc), whole = tr((fc?.turn || 0) * FACE_K.headPx, (fc?.pitch || 0) * FACE_K.headPx);
-  return av.layers.filter((l) => l.bone === bone && (l.band >= BODY_BAND) === over).map((l) => {
+  return av.layers.filter((l) => l.bone === bone && (l.band >= BODY_BAND) === over && (!bodyOnly || BODY_SLOTS.includes(l.slot))).map((l) => {
     const shown = l.held ? st.held?.[l.held] ?? (armsOff(st, l.held) ? 0 : 1) : 1;
     if (!shown) return "";
     const m = both ? mul(bothPlace(W), STUDIO_FACE.xform) :
@@ -1344,12 +1349,13 @@ function rigSvg(st) {
     if (!av || !["head", "torso", "foreL", "foreR"].includes(b)) return part(id);
     if (b === "head") return id === firstOf[b] ? worn(b, true) : "";
     return (id === firstOf[b] && b !== "torso" ? worn(b, false) : "") + part(id) + (id === lastOf[b] ? worn(b, true) : "") + (id === lastFore ? worn("both", true) : ""); };
-  const sf = !av && st.studio && STUDIO_FACE && STUDIO_FACE.motions[st.studio.name];
+  const sf = !av && !bodyOnly && st.studio && STUDIO_FACE && STUDIO_FACE.motions[st.studio.name];
   const faceLayer = (layer) => sf && sf.layers[layer] ?
     `<g transform="matrix(${mul(W.head, mul(studioTurn(st.face), STUDIO_FACE.xform)).map(f6).join(" ")})" fill="none">${studioFaceAt(sf, layer, st.studio.t)}</g>` : "";
   const sp = special(), body = sp && `<g data-v2="special">${specialSvg(st, W, sp)}</g>`;
   for (const id of st.order) {
     if (sf && STUDIO_FACE_PARTS.includes(id)) continue;
+    if (bodyOnly && BONE_OF[id] === "head") { if (id === firstOf.head) s += liveMark("head") + worn("head", true); continue; }
     if (sp && BONE_OF[id] && BONE_OF[id] !== "head") { if (!sp.over && !done.has("special")) { done.add("special"); s += body; } continue; }
     if (id === "front_hair") s += faceLayer("under");
     // a v2 top: the body's skin torso and shoulders first, under all of the body (BODY_SKIN, data-skin: not the outfit's)
@@ -1360,7 +1366,7 @@ function rigSvg(st) {
     }
     const bodyOn = done.has("torso");
     s += dressed(id);
-    if (id === "-") s += faceLayer("back") + worn("torso", false) + worn("head", false);  // (over the backdrop, under the body)
+    if (id === "-") s += faceLayer("back") + worn("torso", false) + (bodyOnly ? liveMark("back") : "") + worn("head", false);  // (over the backdrop, under the body)
     if (!bodyOn && done.has("torso") && done.has("skirt")) s += tucked();
     if (v2) s += creased();  // (over the later of the body and that arm)
     if (id === "front_hair") s += faceLayer("over");
@@ -1371,10 +1377,10 @@ function rigSvg(st) {
   inFront = true;
   if (st.front && st.front.a > 0.001 && !sp)
     s += `<g opacity="${f3(Math.min(1, st.front.a))}">${st.order.filter((id) => st.front.bones.includes(BONE_OF[id])).map(dressed).join("")}</g>`;
-  if (st.face) s += `<g transform="matrix(${W.head.map(f6).join(" ")})">${faceMarks(st.face)}</g>`;
+  if (st.face && !bodyOnly) s += `<g transform="matrix(${W.head.map(f6).join(" ")})">${faceMarks(st.face)}</g>`;
   if ($("ghost").checked && shownPose && RIG.originals[shownPose]) s += `<g opacity="0.45">${inner(RIG.originals[shownPose])}</g>`;
   if ($("showBones").checked) s += bonesSvg(W);
-  return ownIds(av?.skin ? s.replaceAll("#F39F8D", av.skin) : s);  // (the body's own skin: no outfit is that colour)
+  return ownIds(av?.skin && !bodyOnly ? s.replaceAll("#F39F8D", av.skin) : s);  // (the body's own skin: no outfit is that colour)
 }
 // each drawing's ids its own: rigSvg names its clips, masks and filters (v2-hemline, v2-trim-thighR-3, v2-cap-upperL,
 // …) the same in every drawing, and drawings put together in one page or picture (모아보기's cells, 크게 보기, the poses
@@ -4141,7 +4147,7 @@ $("motionSize").addEventListener("input", () => {
 let exporting = false;
 function exportReady() {
   const file = location.protocol === "file:";
-  for (const [id, how] of [["btnExport", "Lottie 파일 하나로"], ["btnExportData", "데이터(JSON: 옷 조각, 뼈대, 프레임마다의 관절과 얼굴)로"]]) {
+  for (const [id, how] of [["btnExport", "Lottie 파일 하나로"], ["btnExportData", "엔진이 재생하는 몸 데이터(JSON)로"]]) {
     $(id).disabled = !picked || exporting || file;
     $(id).title = file ? "스튜디오에서 열어야 내보낼 수 있습니다" : picked ? `지금 입은 옷과 고른 모션을 ${how} 저장합니다` : "모션을 고르면 내보낼 수 있어요";
   }
@@ -4154,22 +4160,19 @@ function motionFrames(m, of = rigSvg) {
   } finally { state = was; shown.forEach((id) => { $(id).checked = true; }); }
   return out;
 }
-// 데이터 내보내기: what the drawings are made of, for whoever draws them elsewhere (docs/parts-v2.md 「데이터 내보내기」)
+// 데이터 내보내기: the motion's body for the engine (docs/parts-v2.md 「데이터 내보내기」): a frame's drawing of the body alone,
+// where the head, what turns with the face and what goes with the chest are put (the studio's canvas -> here), and
+// which studio motion's face goes with it, at how many of its frames a frame
 function motionData(name) {
-  const m = MOTIONS[name], use = $("useOffsets").checked, id = (el) => $(el).value || null, sp = special(), hip = $("hipMode").value;
-  const part = (v) => (PARTS_V2 || []).find((it) => it.id === v) || null, bottom = id("outfitV2Bottom");
-  const worn = { top: id("outfitV2"), bottom, hip: bottom && hip, shoes: id("outfitShoes"), socks: id("outfitSocks"), special: sp ? id("outfitSetup") : null, topFit: fitOf(id("outfitV2")) };
-  const frames = motionFrames(m, (was) => { const st = ruled(was), W = worlds(st, use);
-    return { root: st.root, angles: Object.fromEntries(BONES.map((b) => [b, st.angles[b] || 0])), offsets: use ? st.offsets : {}, order: st.order, front: st.front || null, face: st.face || null, held: st.held || null,
-      matrix: Object.fromEntries(BONES.map((b) => [b, W[b].map((v) => +f6(v))])) }; });
-  const orders = [], at = new Map();  // (each drawing order once, the frames by its place)
-  for (const f of frames) { const k = f.order.join(); if (!at.has(k)) { at.set(k, orders.length); orders.push(f.order); } f.order = at.get(k); }
-  const av = avatarAt(motionAt(m, 0));
-  return { format: "avatar-v2-motion", version: 1, motion: { name, label: m.label, fps: 30, size: motionSize, loop: !!m.loop }, canvas: [200, 280],
-    worn, selection: sampleOn ? null : editSelection,
-    rig: { bones: Object.fromEntries(BONES.map((b) => [b, { parent: RIG.bones[b].parent, pivot: RIG.pivots[b] || null }])), rootPivot: RIG.root_pivot, layers: BONE_OF },
-    items: { body: MARKUP, top: part(worn.top), belly: (BELLIES_V2 || {})[worn.top] || null, bottom: part(bottom && bottom + (hip ? "#" + hip : "")) || part(bottom), shoes: SHOES_V2?.[worn.shoes] || null, socks: SOCKS_V2?.[worn.socks] || null, special: sp || null },
-    avatar: av && { skin: av.skin, frames: av.frames, layers: av.layers }, orders, frames };
+  const m = MOTIONS[name], use = $("useOffsets").checked, sf = m.studioFace && STUDIO_FACE?.motions[m.studioFace];
+  const put = (...ms) => ms.reduce(mul).map((v) => +f6(v));
+  bodyOnly = true;
+  try {
+    return { xform: STUDIO_FACE.xform, motions: { [name]: { label: m.label, face: sf ? [m.studioFace, m.group === "studio" ? 1 : sf.frames / m.frames] : null,
+      frames: motionFrames(m, (was) => { const W = worlds(ruled(was), use), fc = was.face, X = STUDIO_FACE.xform;
+        return { svg: rigSvg(was), head: put(W.head, tr((fc?.turn || 0) * FACE_K.headPx, (fc?.pitch || 0) * FACE_K.headPx), X),
+          face: put(W.head, studioTurn(fc), X), chest: put(W.torso, X) }; }) } } };
+  } finally { bodyOnly = false; }
 }
 $("btnExport").onclick = () => exportMotion("/api/rig-test/export", (motion, m) => ({ motion, frames: motionFrames(m) }));
 $("btnExportData").onclick = () => exportMotion("/api/rig-test/export-data", (motion) => ({ motion, data: motionData(motion) }));
