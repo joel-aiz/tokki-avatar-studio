@@ -8,6 +8,7 @@ put on the lab), with the studio's arm joints, so the lab page lays each piece o
 
     AVATAR_CATALOG_DIR=tests/fixtures/catalog .venv/bin/python tools/pose_rig_lab/parts_v2.py out.json top/top001 ...
 """
+import dataclasses
 import json
 import re
 import sys
@@ -24,6 +25,7 @@ import splitting  # noqa: E402
 from catalog_model import Catalog, Layer  # noqa: E402
 
 NS = "{http://www.w3.org/2000/svg}"
+BOTTOMS_V2 = Path(__file__).parent / "bottoms_v2"
 SETUPS_V2 = Path(__file__).parent / "setups_v2"
 LAB = (0.3665, 0.1116, 0.0956)  # studio canvas -> lab: scale, x, y (the studio face's xform, studio_motions.py)
 FAR = 400.0                      # canvas px: "off the arm" for the half planes cutting at the elbow
@@ -781,6 +783,7 @@ BAND_TURN = 25.0   # degrees: a sleeve's stripe whose lines lie within this of s
 STRIPE_FULL = 0.9   # of a stripe's span by the strip its own paint: carried on straight between its edges
 BAND_SAMPLES = 9    # points read along each of a pattern's segments, for whether it passes by the strip
 BAND_NEAR = 4.0    # canvas px: its lines read this near the strip
+PATCHED = {"setup037", "setup040"}  # their sleeves' marks are patches, ending where drawn: not carried on to the sleeve's inner edge as a stripe is
 STRIPE_TO_EDGE = 3.0  # canvas px: a long sleeve's stripe carried on over its own paint this near its inner edge
 SWEEP_EDGE = 0.6   # canvas px: the slice of a sleeve's pattern along the strip's edge that is carried across into it
 FRONT_LINE_WIDTH = 0.35  # canvas px: a forearm's outline come in front, as the page's BEHIND_LINE_WIDTH (the studio's copies' 1.4 looked thick, 2026-12-24)
@@ -1381,7 +1384,7 @@ def convert(cat, head_box, slot, item):
             e, ax = sl["e"], sl["axis"]
             upper_cap = op(shape, op(cap, half_plane(e - ax * CAP_OVER, ax, 1), I), I)
             fore_cap = op(shape, op(cap, half_plane(e + ax * CAP_OVER, ax, -1), I), I)
-        if sl["strip"] is not None and cap is not None and not splitting._empty(upper):
+        if sl["strip"] is not None and cap is not None and not splitting._empty(upper) and (is_base or item not in PATCHED):
             # the strip up to the shoulder past where the sleeve is drawn: the pattern carried across the arm into it
             # (a long sleeve's. A short sleeve's strip lies by its drawn edges, under the body but by the cuff: its cuff
             # line carried across there, a dark tab at the cuff's inner corner (top011))
@@ -1871,6 +1874,8 @@ class WithSetups(Catalog):
     outfit's drawing in two at the waist), cut, turned and joined as any other."""
 
     def item_layers(self, slot, item_id):
+        if slot == "bottom" and (BOTTOMS_V2 / f"{item_id}.svg").exists():  # (drawn again with fewer points)
+            return [dataclasses.replace(x, svg=BOTTOMS_V2 / f"{item_id}.svg") for x in super().item_layers(slot, item_id)]
         if slot not in ("top", "bottom") or not item_id.startswith("setup"):
             return super().item_layers(slot, item_id)
         group = re.search(rf'<g id="{slot}">.*?</g>', (SETUPS_V2 / f"{item_id}.svg").read_text(), re.S).group(0)

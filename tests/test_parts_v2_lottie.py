@@ -120,7 +120,12 @@ def test_the_page_exports_the_motion_picked(server, tmp_path, monkeypatch):  # n
     out = got["out"]
     assert got["errors"] == [] and out["start"]["off"] and not out["picked"]["off"], got
     assert out["done"]["note"].startswith("저장함"), out
-    (file,) = (tmp_path / "output").rglob("*.*")
+    data, file = sorted((tmp_path / "output").rglob("*.*"), key=lambda f: "_data" not in f.name)
+    assert data.name == "v2_st_wave_data.json" and out["data"]["note"].startswith("저장함"), out
+    told = json.loads(data.read_text())
+    assert len(told["frames"]) == 61 and told["items"]["body"] and told["rig"]["bones"]["foreL"]["parent"] == "upperL"
+    turns = {f["angles"]["upperR"] for f in told["frames"]} | {f["angles"]["upperL"] for f in told["frames"]}
+    assert len(turns) > 5 and all(len(m) == len(told["frames"][0]["matrix"]["head"]) for f in told["frames"] for m in f["matrix"].values())
     assert file.name == "v2_st_wave.json" and f"output/{file.parent.name}/v2_st_wave.json" in out["done"]["note"], out
     assert out["bones"] and not out["done"]["off"], out  # (the page as it was)
     made = json.loads(file.read_text())
@@ -179,3 +184,20 @@ def test_a_union_lying_over_itself_is_put_right():
     assert abs(twice.area) == 920 and v2.area(twice) == 900
     got = v2.combine(twice, v2.to_path("M20 20H40V40H20Z", v2.IDENTITY), v2.PathOp.UNION)
     assert abs(got.area) == pytest.approx(1200, abs=0.5)
+
+
+def test_a_motions_data_is_written_beside_the_lottie(server, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    path = "/api/rig-test/export-data"
+    assert path in studio_server.MOTION_POSTS
+
+    def send(body, kind="application/json"):
+        return _raw(server, "POST", path, json.dumps(body).encode(), {"Content-Type": kind})
+    good = {"motion": "x", "data": {"format": "avatar-v2-motion", "frames": [{}, {}]}}
+    for bad in ({**good, "motion": "../x"}, {**good, "data": {"frames": [{}, {}]}}, {**good, "data": []}, [],
+                {**good, "data": {**good["data"], "frames": [{}]}}, {**good, "data": {**good["data"], "frames": [{}] * 999}}):
+        code, said = send(bad)
+        assert code == 400, said
+    assert send(good, "text/plain")[0] == 415 and not (tmp_path / "output").exists()
+    code, said = send(good)
+    assert code == 200 and said["path"].endswith("/v2_x_data.json"), said

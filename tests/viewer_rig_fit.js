@@ -115,8 +115,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       set('outfitSetup', 'setup045'); r.setup = { on: four(), listed: ['outfitV2', 'outfitV2Bottom', 'outfitShoes', 'outfitSocks'].map(shown), grid: gridOutfits.some((o) => isSetup(o.id)) };
       set('outfitShoes', 'shoes/shoes001'); r.setup.alone = val('outfitSetup');
       set('outfitSetup', 'setup024'); set('outfitSetup', ''); r.setup.off = four();
-      sampleOn = false; r.setup.worn = [{ setup: 'setup028' }, { setup: 'setup060' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitSetup'), ...four(), wornNotes.length]; });
-      [sampleOn, editAvatar] = was; set('outfitSetup', ''); }
+      sampleOn = false; r.setup.worn = [{ setup: 'setup028' }, { setup: 'setup099' }].map((a) => { editAvatar = a; wearAvatar(); return [val('outfitSetup'), ...four(), wornNotes.length]; });
+      [sampleOn, editAvatar] = was;
+      // 특수 의상: drawn whole over the body, no arm or leg of its own beside it
+      set('outfitSetup', 'spitem001'); const m = rigSvg(clone(POSES['동작01'])); r.setup.special = [!!special(), /data-(sock|shoe)=/.test(m), four().join('')]; set('outfitSetup', ''); r.setup.special.push(!!special()); }
     // 엉덩이 폭 none picked: 2 절반, the top's 밑단 폭 read from it too; replaced pieces leave the width as it is
     { const id = 'bottom/bottom001', kept = hipModes, over = partOverrides; hipModes = {};
       const legs = () => LEGS_PLACED[id + hipSfx(id)] === bottomV2().bottom;
@@ -149,11 +151,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const lifts = (id) => { set('outfitSetup', id); return +Math.max(...each((st) => Math.max(...['calfL', 'calfR'].map((b) => -((st.offsets[b] || [0, 0])[1]))))).toFixed(1); };
       const jump = (id) => { set('outfitSetup', id); return +Math.max(...each((st, was) => was ? Math.abs((st.angles.torso || 0) - (was.angles.torso || 0)) : 0)).toFixed(1); };
       const at = (id, pose) => { set('outfitSetup', id); const a = ruled(clone(POSES[pose])).angles; return ['torso', 'thighL', 'upperL'].map((b) => +fromRest(b, a[b]).toFixed(1)); };
-      r.dress = { long: at('setup016', '대기'), posed: at('setup016', '동작02'), hips: ['bottom/setup016', 'bottom/setup010', 'bottom/setup002', 'bottom/bottom005'].map(hipOf), short: at('setup010', '대기'), lifts: ['setup016', 'setup010'].map(lifts), jump: jump('setup016') }; set('outfitSetup', ''); }
+      r.dress = { long: at('setup016', '대기'), posed: at('setup016', '동작02'), hips: ['bottom/setup016', 'bottom/setup010', 'bottom/setup002', 'bottom/bottom005'].map(hipOf), short: at('setup010', '대기'), lifts: ['setup016', 'setup010'].map(lifts), jump: jump('setup016'),
+        floor: ['squat', 'lunge', 'jump_squat'].map((m) => { set('outfitSetup', 'setup016'); return Math.max(...Array.from({ length: motionEnd(MOTIONS[m]) + 1 }, (_, i) => { const st = motionAt(MOTIONS[m], i); return lowSole(ruled(st)) - Math.max(lowSole(st), lowSole(down)); })) < 0.5; }) }; set('outfitSetup', ''); }
     // tucked in, the skirt's waist is as wide as the top at every height of the belt: where the top's side is (the clip's,
     // its edge less) the skirt is drawn, in every pose
     { const kept = val('outfitV2Bottom'), bad = [], bare = []; let n = 0;
       for (const skirt of PARTS_V2.map((q) => q.id).filter((q) => isSkirt(q) && !q.includes('#'))) for (const { id } of PARTS_V2.filter((q) => q.id.startsWith('top/'))) {
+        if ((isSetup(skirt) || isSetup(id)) && skirt.split('/')[1] !== id.split('/')[1]) continue;  // (a one-piece's half is worn with its other only)
         set('outfitV2Bottom', skirt); set('outfitV2', id);
         if (!tuckedInto()) continue;
         for (const pose of ['대기', '동작01', '동작02', '동작03', '동작06']) {

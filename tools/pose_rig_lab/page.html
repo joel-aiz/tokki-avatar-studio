@@ -300,6 +300,7 @@
           <label class="size-row" id="motionSizeRow"><b>모션 크기</b><input type="range" id="motionSize" min="0.5" max="1.5" step="0.01" value="1">
             <output id="motionSizeOut">1배</output></label></details>
         <p class="export-bar" style="margin:10px 0 0"><button type="button" id="btnExport" disabled>Lottie 내보내기</button>
+          <button type="button" id="btnExportData" disabled>데이터 내보내기</button>
           <button type="button" id="btnMadeEdit" hidden>고치기</button><button type="button" id="btnMadeTrash" hidden>삭제</button>
           <span class="note" id="exportNote" role="status"></span></p>
         <p class="note size-note" style="margin:8px 0 0">모션 크기는 관절이 기본 자세에서 돌아가는 양과 몸이 옮겨 가는 양이고, 관절 허용 범위 안에서 잘립니다. 두 번 누르면 1배로.</p></section>
@@ -431,14 +432,31 @@ const isSkirt = (id) => !!id && !!(PARTS_V2 || []).find((it) => it.id === id && 
 const isDress = (id) => /^bottom\/setup/.test(id || "") && isSkirt(id);
 const DRESS_CURVE = 1.3, DRESS_LONG = 210, LONG_RULES = { thighL: [-1.5, 1.5], calfL: [-3, 3], thighR: [-1.5, 1.5], calfR: [-3, 3] }, LONG_LEAN = { torso: [-4, 4] };  // how round its side goes out; px, a long one's hem is under; degrees from rest
 const dressHems = new Map();
-const isLong = (id) => { if (!isDress(id)) return false;
+const isLong = (id) => { if (special()) return true;
+  if (!isDress(id)) return false;
   if (!dressHems.has(id)) dressHems.set(id, Math.max(...PARTS_V2.find((it) => it.id === id).pieces.map((p) => lowestY(p.d))));
   return dressHems.get(id) >= DRESS_LONG; };
 const skirtRules = (id) => isLong(id) ? LONG_RULES : SKIRT_RULES;
 // the worn bottom's own ranges (a skirt's: saved, or the default), or null
 function wornItemRules() {
   const id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
+  if (special()) return { ...LONG_LEAN, ...LONG_RULES };
   return isSkirt(id) ? { ...(isLong(id) ? LONG_LEAN : {}), ...(itemRules[id] || skirtRules(id)) } : null;
+}
+// a special item covering the whole body (일체형: spitem001~003), or undefined: drawn whole as the catalog's, no arms or
+// legs of the avatar's. It stands on the feet's place and reaches to the neck as posed: leaning about where it stands, a
+// little shorter as the body goes down, off the floor as both feet are
+const special = () => (typeof SPITEMS_V2 !== "undefined" && SPITEMS_V2 || {})[$("outfitSetup")?.value];
+const TAIL_SWAY = 6, TAIL_LEAN = 2, TAIL_EVERY = 60;  // degrees a tail sways while a motion plays, and for each the body leans; frames
+function specialSvg(st, W, sp) {
+  const rest = worlds(down, true), feet = (w) => ["L", "R"].map((sd) => apply(w["calf" + sd], [RIG.pivots["calf" + sd][0], sp.foot]));
+  const [now, was] = [feet(W), feet(rest)], neck = [100, RIG.pivots.head[1]], C = [100, sp.foot];
+  const B = [100 + (now[0][0] + now[1][0] - was[0][0] - was[1][0]) / 2, sp.foot + Math.min(0, Math.max(now[0][1] - was[0][1], now[1][1] - was[1][1]))];
+  const N = apply(mul(W.torso, inv(rest.torso)), neck), v = [N[0] - B[0], N[1] - B[1]];
+  const lean = Math.atan2(v[0], -v[1]) * 180 / Math.PI, k = Math.hypot(...v) / (sp.foot - neck[1]);
+  const M = mul(tr(...B), mul(rotAt(lean, [0, 0]), mul([1, 0, 0, k, 0, 0], tr(-C[0], -C[1])))), g = (m, inner) => inner && `<g transform="matrix(${m.map(f6).join(" ")})">${inner}</g>`;
+  const t = st.studio ? Math.sin(st.studio.t * 30 / TAIL_EVERY * 2 * Math.PI) * TAIL_SWAY : 0;
+  return g(tr(B[0] - C[0], B[1] - C[1]), sp.feet) + (sp.tail && g(mul(M, rotAt(t - lean * TAIL_LEAN, sp.pivot)), sp.tail)) + g(M, sp.body);
 }
 // a long one's arm hanging down (upper arm by 대기's angle) hangs in by the body as drawn, the sleeve along the skirt:
 // less and less as it is raised, none from HANG[1] on
@@ -457,7 +475,20 @@ function ruled(st) {
   const angles = { ...st.angles };
   for (const r of [rules, own]) if (r)
     for (const [b, [lo, hi]] of Object.entries(r)) if (b in angles) angles[b] = (REST_ANG[b] || 0) + Math.max(lo, Math.min(hi, fromRest(b, angles[b])));
-  return own ? underSkirt({ ...st, angles: isLong($("outfitV2Bottom").value) ? hung(angles) : angles }) : { ...st, angles };
+  if (!own) return { ...st, angles };
+  const long = isLong($("outfitV2Bottom").value), out = underSkirt({ ...st, angles: long ? hung(angles) : angles });
+  return long && !special() ? onFloor(out, st) : out;
+}
+// a long one's legs do not bend, so a body going down (a squat, a lunge) took the feet through the floor (12-21 px): it
+// goes down LONG_DIP at most, the skirt over the feet, which stay where the motion's own lowest foot stands
+const LONG_DIP = 3;  // px
+const lowSole = (st) => { const W = worlds(st, true); return Math.max(...["calfL", "calfR"].map((b) => apply(W[b], [RIG.pivots[b][0], SOLE_Y])[1])); };
+function onFloor(st, posed) {
+  const under = lowSole(st) - Math.max(lowSole(posed), lowSole(down));
+  if (under <= 0) return st;
+  const dip = LONG_DIP * (1 - Math.exp(-under / LONG_DIP)), offsets = { ...st.offsets };
+  for (const b of ["calfL", "calfR"]) { const o = offsets[b] || [0, 0]; offsets[b] = [o[0], o[1] - dip]; }
+  return { ...st, offsets, root: { ...st.root, move: [st.root.move[0], st.root.move[1] - under + dip] } };
 }
 // a knee lifted under a skirt (동작01): the calf and its shoe drawn under the skirt, not over it, and the leg lifted only
 // so far that its shoe shows below the hem: at least SKIRT_LIFT[0] (a long skirt), at most [1] (more, the knee came out
@@ -1285,8 +1316,10 @@ function rigSvg(st) {
   const sf = !av && st.studio && STUDIO_FACE && STUDIO_FACE.motions[st.studio.name];
   const faceLayer = (layer) => sf && sf.layers[layer] ?
     `<g transform="matrix(${mul(W.head, mul(studioTurn(st.face), STUDIO_FACE.xform)).map(f6).join(" ")})" fill="none">${studioFaceAt(sf, layer, st.studio.t)}</g>` : "";
+  const sp = special(), body = sp && `<g data-v2="special">${specialSvg(st, W, sp)}</g>`;
   for (const id of st.order) {
     if (sf && STUDIO_FACE_PARTS.includes(id)) continue;
+    if (sp && BONE_OF[id] && BONE_OF[id] !== "head") { if (!sp.over && !done.has("special")) { done.add("special"); s += body; } continue; }
     if (id === "front_hair") s += faceLayer("under");
     // a v2 top: the body's skin torso and shoulders first, under all of the body (BODY_SKIN, data-skin: not the outfit's)
     if (v2 && BODY_SKIN && !done.has("bodySkin") && BONE_OF[id] && BONE_OF[id] !== "head") {
@@ -1301,10 +1334,11 @@ function rigSvg(st) {
     if (v2) s += creased();  // (over the later of the body and that arm)
     if (id === "front_hair") s += faceLayer("over");
   }
+  if (sp?.over) s += body;
   // a front copy: those bones' parts again on top, faded in (a hand coming in front of the body)
   done.clear();
   inFront = true;
-  if (st.front && st.front.a > 0.001)
+  if (st.front && st.front.a > 0.001 && !sp)
     s += `<g opacity="${f3(Math.min(1, st.front.a))}">${st.order.filter((id) => st.front.bones.includes(BONE_OF[id])).map(dressed).join("")}</g>`;
   if (st.face) s += `<g transform="matrix(${W.head.map(f6).join(" ")})">${faceMarks(st.face)}</g>`;
   if ($("ghost").checked && shownPose && RIG.originals[shownPose]) s += `<g opacity="0.45">${inner(RIG.originals[shownPose])}</g>`;
@@ -3038,6 +3072,7 @@ const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "bas
 // laid on its bone as it is at the rest, and each knee's two edges in the thigh's and the calf's space (elbowFillet)
 // the shoes drawn anew from the front (shoes_v2/, build.py), worn in place of the sample's (「신발」 at the top)
 const SHOES_V2 = /*SHOES_V2*/null;
+const SPITEMS_V2 = /*SPITEMS_V2*/null;
 const SOCKS_V2 = /*SOCKS_V2*/null;  // the socks drawn anew likewise (socks_v2/)
 const SOCK_OVER = 0.8, SOCK_UNDER = 1.5, SOCK_SKIN = 4, SOCK_SHIN = [5, 17], SOCK_EASE = 4, SOCK_SIDE = [6, 0.6], SKIN_FILL = /fill="#F39F8D"/g;  // px: a long sock's leg drawn this much wider than the bare one, both sides together; and from this much over the hem, under the trousers; the skin on under its top, a slit there in 양반다리; turning to the shin's own line this far under the knee; a short sock's sides eased to the leg's over this much, and moved in and out by these at most (in the fold the leg's side runs on up the thigh, and pulled the sock with it)
 const SOCK_IN = 229;  // px: a sock under a shoe goes down to here, inside the shoe's opening
@@ -3389,7 +3424,7 @@ function outfitV2() {
 }
 // a one-piece outfit (setups_v2/): worn as its own top, bottom, shoes and socks -> the four pickers' values ("": none of it)
 const isSetup = (id) => id.includes("/setup");
-const setupWorn = (id) => id ? { top: "top/" + id, bottom: "bottom/" + id, shoes: "shoes/" + id, socks: (SOCKS_V2 || {})["socks/" + id] ? "socks/" + id : "" } : { top: "", bottom: "", shoes: "", socks: "" };
+const setupWorn = (id) => id && !(SPITEMS_V2 || {})[id] ? { top: "top/" + id, bottom: "bottom/" + id, shoes: "shoes/" + id, socks: (SOCKS_V2 || {})["socks/" + id] ? "socks/" + id : "" } : { top: "", bottom: "", shoes: "", socks: "" };
 function wear({ top, bottom, shoes, socks }) {
   $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("outfitSocks").value = socks; $("hipMode").value = hipOf(bottom);
 }
@@ -3397,7 +3432,7 @@ if ($("outfitV2")) {
   // (a one-piece outfit's own top, bottom, shoes and socks are in their pickers, hidden: 일체형 puts them on)
   const pick = (id) => `<option value="${id}"${isSetup(id) ? " hidden" : ""}>${id.replace(/^\w+\//, "")}</option>`;
   $("outfitV2").innerHTML = `<option value="">샘플 셔츠</option>` + (PARTS_V2 || []).filter((it) => !it.kind).map((it) => pick(it.id)).join("");
-  $("outfitSetup").innerHTML = `<option value="">일체형 없음</option>` + (PARTS_V2 || []).filter((it) => !it.kind && isSetup(it.id)).map((it) => `<option>${it.id.replace("top/", "")}</option>`).join("");
+  $("outfitSetup").innerHTML = `<option value="">일체형 없음</option>` + (PARTS_V2 || []).filter((it) => !it.kind && isSetup(it.id)).map((it) => `<option>${it.id.replace("top/", "")}</option>`).join("") + Object.keys(SPITEMS_V2 || {}).map((id) => `<option>${id}</option>`).join("");
   $("outfitSetup").addEventListener("input", () => {
     wear(setupWorn($("outfitSetup").value)); $("avatarNote").hidden = true;
     v2Cache = null; wornText(); drawSkirtRules(); if (!playing) draw();
@@ -4072,18 +4107,39 @@ $("motionSize").addEventListener("input", () => {
 let exporting = false;
 function exportReady() {
   const file = location.protocol === "file:";
-  $("btnExport").disabled = !picked || exporting || file;
-  $("btnExport").title = file ? "스튜디오에서 열어야 내보낼 수 있습니다" : picked ? "지금 입은 옷과 고른 모션을 Lottie 파일 하나로 저장합니다" : "모션을 고르면 내보낼 수 있어요";
+  for (const [id, how] of [["btnExport", "Lottie 파일 하나로"], ["btnExportData", "데이터(JSON: 옷 조각, 뼈대, 프레임마다의 관절과 얼굴)로"]]) {
+    $(id).disabled = !picked || exporting || file;
+    $(id).title = file ? "스튜디오에서 열어야 내보낼 수 있습니다" : picked ? `지금 입은 옷과 고른 모션을 ${how} 저장합니다` : "모션을 고르면 내보낼 수 있어요";
+  }
 }
-function motionFrames(m) {
+function motionFrames(m, of = rigSvg) {
   const shown = ["showBones", "ghost"].filter((id) => $(id).checked), was = state, out = [];
   shown.forEach((id) => { $(id).checked = false; });  // (보기 옵션 are the page's, not the avatar's)
   try {
-    for (let f = 0, end = motionEnd(m); f <= end; f++) { state = sizedState(motionAt(m, f)); out.push(rigSvg(state)); }
+    for (let f = 0, end = motionEnd(m); f <= end; f++) { state = sizedState(motionAt(m, f)); out.push(of(state)); }
   } finally { state = was; shown.forEach((id) => { $(id).checked = true; }); }
   return out;
 }
-$("btnExport").onclick = async () => {
+// 데이터 내보내기: what the drawings are made of, for whoever draws them elsewhere (docs/parts-v2.md 「데이터 내보내기」)
+function motionData(name) {
+  const m = MOTIONS[name], use = $("useOffsets").checked, id = (el) => $(el).value || null, sp = special(), hip = $("hipMode").value;
+  const part = (v) => (PARTS_V2 || []).find((it) => it.id === v) || null, bottom = id("outfitV2Bottom");
+  const worn = { top: id("outfitV2"), bottom, hip: bottom && hip, shoes: id("outfitShoes"), socks: id("outfitSocks"), special: sp ? id("outfitSetup") : null, topFit: fitOf(id("outfitV2")) };
+  const frames = motionFrames(m, (was) => { const st = ruled(was), W = worlds(st, use);
+    return { root: st.root, angles: Object.fromEntries(BONES.map((b) => [b, st.angles[b] || 0])), offsets: use ? st.offsets : {}, order: st.order, front: st.front || null, face: st.face || null, held: st.held || null,
+      matrix: Object.fromEntries(BONES.map((b) => [b, W[b].map((v) => +f6(v))])) }; });
+  const orders = [], at = new Map();  // (each drawing order once, the frames by its place)
+  for (const f of frames) { const k = f.order.join(); if (!at.has(k)) { at.set(k, orders.length); orders.push(f.order); } f.order = at.get(k); }
+  const av = avatarAt(motionAt(m, 0));
+  return { format: "avatar-v2-motion", version: 1, motion: { name, label: m.label, fps: 30, size: motionSize, loop: !!m.loop }, canvas: [200, 280],
+    worn, selection: sampleOn ? null : editSelection,
+    rig: { bones: Object.fromEntries(BONES.map((b) => [b, { parent: RIG.bones[b].parent, pivot: RIG.pivots[b] || null }])), rootPivot: RIG.root_pivot, layers: BONE_OF },
+    items: { body: MARKUP, top: part(worn.top), bottom: part(bottom && bottom + (hip ? "#" + hip : "")) || part(bottom), shoes: SHOES_V2?.[worn.shoes] || null, socks: SOCKS_V2?.[worn.socks] || null, special: sp || null },
+    avatar: av && { skin: av.skin, frames: av.frames, layers: av.layers }, orders, frames };
+}
+$("btnExport").onclick = () => exportMotion("/api/rig-test/export", (motion, m) => ({ motion, frames: motionFrames(m) }));
+$("btnExportData").onclick = () => exportMotion("/api/rig-test/export-data", (motion) => ({ motion, data: motionData(motion) }));
+async function exportMotion(path, body) {
   const motion = picked, m = MOTIONS[motion], note = $("exportNote");
   if (playing) pause();
   exporting = true; exportReady(); note.textContent = `「${m.label}」 내보내는 중… (수십 초까지 걸립니다)`;
@@ -4091,14 +4147,13 @@ $("btnExport").onclick = async () => {
   if (!sampleOn && editSelection) await Promise.all(["idle", ...(m.studioFace ? [m.studioFace] : [])].map(askAvatar));
   await new Promise((r) => setTimeout(r, 30));  // (the words drawn before the frames are: some seconds)
   try {
-    const res = await fetch("/api/rig-test/export", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ motion, frames: motionFrames(m) }) });
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body(motion, m)) });
     const got = await res.json();
     if (!res.ok) throw new Error(got.error);
     note.textContent = `저장함: ${got.path} (${got.bytes >= 1048576 ? `${(got.bytes / 1048576).toFixed(1)}MB` : `${Math.ceil(got.bytes / 1024)}KB`})`;
   } catch (e) { note.textContent = `내보내지 못했습니다: ${e.message}`; }
   exporting = false; exportReady();
-};
+}
 $("motionSize").addEventListener("dblclick", () => { $("motionSize").value = "1"; $("motionSize").dispatchEvent(new Event("input")); });
 // 말로 모션 만들기 (모션's view): the request asked as a job of the studio's AI (POST /api/motion-v2/create), its answer played
 // as a draft (kept in this browser till it is saved: it was paid for), asked again with it on show, saved under a name
@@ -4346,7 +4401,7 @@ const SAMPLE_KEY = "studio.rig.sample";
 let wornNotes = [];
 function avatarNote() {
   const failed = !sampleOn && [...avatarAsk.values()].find((p) => p.error);
-  const sel = (!sampleOn && editSelection) || {}, none = [["socks", "양말"], ["spitem", "특수 의상"]].filter(([k]) => typeof sel[k] === "string" && !(SOCKS_V2 || {})[`${k}/${sel[k]}`]).map(([k, n]) => `${n} ${sel[k]}`);
+  const sel = (!sampleOn && editSelection) || {}, none = [["socks", "양말"], ["spitem", "특수 의상"]].filter(([k]) => typeof sel[k] === "string" && !(SPITEMS_V2 || {})[sel[k]] && !(SOCKS_V2 || {})[`${k}/${sel[k]}`]).map(([k, n]) => `${n} ${sel[k]}`);
   if (typeof sel.shoes === "string" && !(SHOES_V2 || {})["shoes/" + sel.shoes]) none.push(`신발 ${sel.shoes}`);
   const notes = [...wornNotes, ...(none.length ? [`아직 v2가 없어 그리지 않습니다: ${none.join(", ")}.`] : []), ...(failed ? [`얼굴·헤어·액세서리를 불러오지 못해 샘플로 봅니다: ${failed.error}`] : [])];
   $("avatarNote").textContent = notes.join(" "); $("avatarNote").hidden = !notes.length;
@@ -4368,7 +4423,9 @@ function wearAvatar() {
       if (b && LEGS_PLACED[b]) bottom = b; else if (b) notes.push(`하의 ${editAvatar.bottom}는 아직 v2가 없어 샘플 바지로 봅니다.`);
     }
   }
-  wear({ top, bottom, shoes, socks }); $("outfitSetup").value = isSetup(top) ? top.replace("top/", "") : "";
+  const sp = !on && (SPITEMS_V2 || {})[editAvatar.spitem] ? editAvatar.spitem : "";  // (over the whole body: nothing else is seen)
+  if (sp) { top = bottom = shoes = socks = ""; notes.length = 0; }
+  wear({ top, bottom, shoes, socks }); $("outfitSetup").value = sp || (isSetup(top) ? top.replace("top/", "") : "");
   wornNotes = notes; avatarNote();
   v2Cache = null; wornText(); drawSkirtRules();
   if (!playing) draw();
@@ -4413,7 +4470,7 @@ window.addEventListener("message", (e) => {
   const own = e.origin === location.origin || (location.protocol === "file:" && e.origin === "null");
   if (e.source !== parent || !own || e.data?.type !== "rig-test:avatar") return;
   const id = (v) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : null);  // (item ids only: they name keys here)
-  const now = { top: id(e.data.top), bottom: id(e.data.bottom), shoes: id(e.data.shoes), socks: id(e.data.socks), setup: id(e.data.setup) };
+  const now = { top: id(e.data.top), bottom: id(e.data.bottom), shoes: id(e.data.shoes), socks: id(e.data.socks), setup: id(e.data.setup), spitem: id(e.data.selection?.spitem) };
   const sel = e.data.selection && typeof e.data.selection === "object" ? e.data.selection : null;
   if (JSON.stringify(sel) !== JSON.stringify(editSelection)) {
     editSelection = sel; avatarAsk = new Map(); avatarNote();

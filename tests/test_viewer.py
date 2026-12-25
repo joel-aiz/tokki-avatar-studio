@@ -269,7 +269,7 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["making"] == {"ring": True, "layers": 1, "bigger": True}, out["making"]  # (its one layer, not the avatar's)
     # a hair that bends has the 「모션」 badge an accessory that moves has, in 편집 and in 헤어; one too short to bend none
     assert out["editBadges"] == {"hair017": "모션", "hair005": None}, out["editBadges"]
-    assert out["versions"] == {"top001": "v2", "top002": "v2", "bottom002": "v2", "bottom012": "v1"}, out["versions"]  # (every top is v2; bottom012 stays v1: legfix)
+    assert out["versions"] == {"top001": "v2", "top002": "v2", "bottom002": "v2", "bottom012": "v2"}, out["versions"]  # (every top and bottom)
     assert out["hairPrice"]["hair017"] not in ("v1", "v2", None), out["hairPrice"]
     assert out["hairList"] == {"badges": {"hair017": "모션", "hair005": None},
                                "filter": ["전체", "모션 있음", "모션 없음"]}, out["hairList"]
@@ -316,7 +316,7 @@ def every_tab_opens(server):
     sizes = rig["sizes"]
     assert sizes["v1"] == sizes["v2"] and sizes["v1Zoom"][1] == sizes["v2Zoom"][1] == 480, sizes
     assert sizes["player"] == {"play": True, "scrub": True, "bar": True}, sizes
-    assert sizes["told"] == ["bottom", "setup", "shoes", "socks", "top"], sizes
+    assert sizes["told"] == ["bottom", "setup", "shoes", "socks", "spitem", "top"], sizes
     assert sizes["round"]["v1"] == sizes["round"]["v2"] == ["16px", "hidden", "1px"], sizes
     assert rig["v2"]["note"] == "" and rig["frame"] == "rig_test/index.html", rig  # (the rig tab makes no motion)
     got = rig["motionV2"]  # (모션 with v2: its own motions on 편집's avatar, played and exported, none made yet)

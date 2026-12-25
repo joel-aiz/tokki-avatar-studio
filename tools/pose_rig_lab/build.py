@@ -30,6 +30,7 @@ FACE = ROOT / "build" / "rig_test_studio_motions.json"  # the studio's motions a
 PARTS_V2 = ROOT / "build" / "rig_test_parts_v2.json"     # the outfits converted to parts v2 (parts_v2.py), as last made
 HIP_WIDTHS = HERE / "hip_widths.json"  # each bottom's 엉덩이 폭 as chosen on the page (the studio's PUT /api/rig-test/hips)
 V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # the outfits converted, for the studio's 편집 (상의 · 하의: v1 / v2)
+SPITEMS_V2 = HERE / "spitems_v2"  # each special item covering the body (body, feet, tail), its catalog drawing
 SHOES_V2 = HERE / "shoes_v2"  # each shoe drawn from the front as the sample's (shoes_L, shoes_R; data-boot: its top, a boot's; data-over: over long trousers too)
 SOCKS_V2 = HERE / "socks_v2"  # the socks drawn anew from the front (a group a foot, data-top: the height of its top)
 SETUPS_V2 = HERE / "setups_v2"  # the one-piece outfits: top and bottom as drawn, in two at the waist, shoes and socks from the front (one svg each)
@@ -38,11 +39,10 @@ PARTS_EDIT = HERE / "parts_edit.js"            # the 조각 card's script, put i
 JOINT_RULES_V2 = HERE / "joint_rules_v2.json"  # the 각도 룰 saved on the page (PUT /api/rig-test/rules); none: joints free
 ITEM_RULES = HERE / "item_rules.json"  # each outfit's own 다리 허용 범위 (a skirt's; PUT /api/rig-test/item-rules); none: the default
 TOP_FITS = HERE / "top_fits.json"  # each top's own 길이 · 밑단 폭 · 치마와 입을 때 (의상 조정; PUT /api/rig-test/top-fits); none: length as drawn, width by itself, tucked
-# the outfits worn as parts v2: every top and every bottom but bottom012 (too many points: legfix, kept as drawn). A
-# skirt is all on the pelvis, the legs under it within its 다리 허용 범위 (item_rules.json)
-V2_SKIPPED = {"bottom012"}
-V2_ITEMS = [f"top/top{i:03d}" for i in range(1, 38)] + \
-    [f"bottom/bottom{i:03d}" for i in range(1, 35) if f"bottom{i:03d}" not in V2_SKIPPED]
+# the outfits worn as parts v2: every top and every bottom (bottom012, a knit of too many points, from its drawing with
+# the stitches as plain rows: bottoms_v2/). A skirt is all on the pelvis, the legs under it within its 다리 허용 범위
+# (item_rules.json)
+V2_ITEMS = [f"top/top{i:03d}" for i in range(1, 38)] + [f"bottom/bottom{i:03d}" for i in range(1, 35)]
 V2_SETUPS = [f"{slot}/{f.stem}" for f in sorted(SETUPS_V2.glob("*.svg")) for slot in ("top", "bottom")]  # (each one-piece outfit in two at the waist)
 
 
@@ -97,6 +97,19 @@ def socks_v2():
     return out
 
 
+def spitems_v2():
+    """{"<id>": {"feet", "tail", "body": its markup ("": none), "foot": the height it stands on and leans about, "pivot": its
+    tail's, "over": in front of the head}}: the special items covering the whole body, as drawn (the page: special)"""
+    out = {}
+    for f in sorted(SPITEMS_V2.glob("*.svg")):
+        got = {g.group(1): g for g in re.finditer(r'<g id="(\w+)"([^>]*)>(.*?)</g>', f.read_text(), re.S)}
+        body, tail = got["body"].group(2), got.get("tail")
+        out[f.stem] = {k: got[k].group(3).strip() if k in got else "" for k in ("feet", "tail", "body")} | \
+            {"foot": float(re.search(r'data-foot="([\d.]+)"', body).group(1)), "over": "data-over" in body,
+             "pivot": [float(v) for v in re.search(r'data-pivot="([\d. ]+)"', tail.group(2)).group(1).split()] if tail else None}
+    return out
+
+
 def studio_motions():
     with tempfile.TemporaryDirectory() as empty:
         env = {**os.environ, "AVATAR_CATALOG_DIR": str(ROOT / "tests" / "fixtures" / "catalog"),
@@ -137,6 +150,7 @@ def main(page_only=False):
                    .replace("/*ITEM_RULES*/null", ITEM_RULES.read_text() if ITEM_RULES.exists() else "{}")
                    .replace("/*SHOES_V2*/null", json.dumps(shoes_v2()))
                    .replace("/*SOCKS_V2*/null", json.dumps(socks_v2()))
+                   .replace("/*SPITEMS_V2*/null", json.dumps(spitems_v2()))
                    .replace("/*TOP_FITS*/null", TOP_FITS.read_text() if TOP_FITS.exists() else "{}")
                    .replace("/*PARTS_EDIT_JS*/", PARTS_EDIT.read_text()))
     V2_LIST.write_text(json.dumps(V2_ITEMS) + "\n")

@@ -92,6 +92,7 @@ API (JSON)
   POST /api/rig-test/export   {"motion", "frames": [the page's drawing of each, SVG]} -> as /api/export/lottie: the
                               리깅 테스트's motion on the v2 outfits worn there, output/<YYYY-MM-DD_NN>/v2_<motion>.json
                               (export_rig_test; some seconds, up to 512 MB of body; the app has it too)
+  POST /api/rig-test/export-data {"motion", "data"} -> as /api/export/lottie: the motion as data (v2_<motion>_data.json)
   POST /api/rig-test/avatar   {"selection", "motion"} -> {"frames", "skin", "layers"}: the face, hair, hats, glasses and
                               what is on the back and in the hands of 편집's avatar, by that motion, for the page to lay
                               on its bones (parts_v2_avatar; under a second)
@@ -816,6 +817,18 @@ def export_rig_test(body):
     if off:
         raise ValueError("iOS·Android에서 다르게 재생될 부분이 있어 저장하지 않았습니다: " + "; ".join(off))
     return write_lottie(f"v2_{motion}", lottie)
+
+
+def export_rig_test_data(body):
+    """POST /api/rig-test/export-data {"motion", "data"}: the same motion as data (the page's motionData: the worn pieces, the
+    bones, each frame's turns and face), written as v2_<motion>_data.json -> as write_lottie. No engine reads it yet."""
+    motion, data = (body.get("motion"), body.get("data")) if isinstance(body, dict) else (None, None)
+    if not isinstance(motion, str) or not MOTION_NAME.fullmatch(f"v2_{motion}_data"):
+        raise ValueError("motion: letters, digits, - and _ only (at most 56)")
+    if not isinstance(data, dict) or data.get("format") != "avatar-v2-motion" or not isinstance(data.get("frames"), list) \
+            or not 2 <= len(data["frames"]) <= RIG_TEST_FRAMES:
+        raise ValueError(f"data: 모션 데이터가 아닙니다 (프레임 2~{RIG_TEST_FRAMES}개)")
+    return write_lottie(f"v2_{motion}_data", data)
 
 
 # ---------------------------------------------------------------- 내보내기: a motion saved as a GIF to share
@@ -1802,7 +1815,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/export/reveal", "/api/export/work", "/api/catalogs/load", "/api/catalogs/switch",
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
-                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/avatar",
+                "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/export-data", "/api/rig-test/avatar",
                 "/api/motion-v2/create", "/api/motion-v2/save", "/api/motion-v2/trash")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck", "motionv2")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
@@ -5867,7 +5880,7 @@ class Handler(SimpleHTTPRequestHandler):
                                   HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
         limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/motion-plan": CREATE_BODY_MAX,
                  "/api/motion-create/import": CREATE_BODY_MAX,   # (a Lottie is often over 1 MB)
-                 "/api/rig-test/export": RIG_TEST_EXPORT_MAX,
+                 "/api/rig-test/export": RIG_TEST_EXPORT_MAX, "/api/rig-test/export-data": RIG_TEST_EXPORT_MAX,
                  "/api/motion-create/export-gif": MAX_EXPORT,    # (the Lottie the Lottie export takes)
                  "/api/user-motions": USER_MOTION_BODY_MAX,
                  "/api/import/work/check": WORK_IMPORT_BODY_MAX, "/api/import/work": WORK_IMPORT_BODY_MAX,
@@ -5944,7 +5957,8 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
-                       "/api/rig-test/export": export_rig_test, "/api/rig-test/avatar": rig_test_avatar,
+                       "/api/rig-test/export": export_rig_test, "/api/rig-test/export-data": export_rig_test_data,
+                       "/api/rig-test/avatar": rig_test_avatar,
                        "/api/motion-v2/save": save_motion_v2, "/api/motion-v2/trash": trash_motion_v2,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,

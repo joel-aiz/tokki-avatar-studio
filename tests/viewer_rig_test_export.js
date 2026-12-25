@@ -14,6 +14,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await p.evaluate(() => btnExport.click());
     await p.waitForFunction(() => /^(저장함|내보내지)/.test(exportNote.textContent), { timeout: 60000 });
     out.done = await st();
+    await p.evaluate(() => btnExportData.click());
+    await p.waitForFunction(() => /_data\.json|^내보내지/.test(exportNote.textContent), { timeout: 60000 });
+    out.data = await st();
     out.bones = await p.evaluate(() => showBones.checked);
     process.stdout.write(JSON.stringify({ out, errors }));
   } finally { await b.close(); }
