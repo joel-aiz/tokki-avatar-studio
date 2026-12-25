@@ -272,12 +272,13 @@ def test_a_checks_line_along_the_arm_is_not_copied_across_it(made):
                 assert not (x1 - x0 > 2 and y1 - y0 < 0.4), (p["bone"], c.bounds)
 
 
-@pytest.mark.parametrize("item", ["top/top007", "top/top022", "top/top023", "top/top030"])
+@pytest.mark.parametrize("item", ["top/top007", "top/top022", "top/top023", "top/top030", "top/setup030", "top/setup031", "top/setup032"])
 def test_no_hems_corner_is_left_on_a_torsos_side(made, item):
-    """A short sleeve's hem's corner left on the torso by the studio's cut: a step in the side with the arm raised."""
+    """A short sleeve's hem's corner left on the torso by the studio's cut: a step in the side with the arm raised
+    (setup030~032: the drawing's own corner where the sleeve leaves the side)."""
     cloth = union([p for p in made(item)["pieces"] if p["bone"] == "torso" and not p.get("fill-opacity")])
     row = lambda y: pv.op(cloth, splitting._polygon([(60, y - .02), (140, y - .02), (140, y + .02), (60, y + .02)]), pathops.PathOp.INTERSECTION).bounds  # noqa: E731
-    for y in np.arange(158, 166, 0.1):
+    for y in np.arange(158, 172, 0.1):
         (l0, _, r0, _), (l1, _, r1, _), (l2, _, r2, _) = row(y - 0.8), row(y), row(y + 0.8)
         assert (l0 + l2) / 2 - l1 < 0.15 and r1 - (r0 + r2) / 2 < 0.15, (item, round(y, 1))
 
