@@ -305,7 +305,7 @@ impl AvatarEngine {
     pub fn wear(&mut self, body: Option<Arc<WornBody>>) {
         self.stop();
         self.shared = body.as_ref().map_or_else(|| Arc::clone(&self.bundled), |b| Arc::new(b.shared(&self.bundled)));
-        self.worn = body.map(|b| (b, Live::of(&self.scene)));
+        self.worn = body.map(|b| { let live = Live::of(&self.scene, &self.bundled.held, &b); (b, live) });
     }
 
     /// What the worn body shows at a moment (None: at rest, or none is worn).

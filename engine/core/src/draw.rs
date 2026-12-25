@@ -57,6 +57,7 @@ pub struct Line {
 /// One path of a layer, posed and ready to rasterise: its subpaths' points ([x, y, in-handle, out-handle] as the
 /// scene keeps them) in the layer's space, the transform onto the canvas of pixels, and its paint. A rasteriser (the
 /// CPU one here, the GPU one in `gpu`) draws the shapes in order, back to front.
+#[derive(Clone)]
 pub struct Shape<'a> {
     pub subs: Vec<(Cow<'a, [[f32; 6]]>, bool)>,
     pub transform: Mat,
@@ -95,6 +96,7 @@ pub(crate) fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32,
     let k = (width / cw).min(height / ch);
     let view = mul(&translate((width - cw * k) / 2.0, (height - ch * k) / 2.0), &scale(k, k));
     let w = worlds(scene, c);
+    let root = w.first().and_then(|b| b.get("root")).unwrap_or(&IDENTITY);
     let mut shapes = Vec::new();
     let mut live = Vec::new();
     for (from_back, l) in scene.layers.iter().rev().enumerate() {
@@ -108,9 +110,13 @@ pub(crate) fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32,
         let op = c.bone_opacity.get(&s.bone).copied().unwrap_or(op);
         // (a face item fading while a fixed motion's face is on: its opacity in place of both, as the pipeline's)
         let op = c.item_opacity.get(&l.item_index).copied().unwrap_or(op);
+        // (what a worn body carries: shown as its arms let it, moved with its bones and not the scene's)
+        let carried = worn.and_then(|b| b.carried(scene.layers.len() - 1 - from_back, &w[l.item_index], root));
+        let op = carried.and_then(|c| c.0).unwrap_or(op);
         if !(op > 0.5) {
             continue;
         }
+        let view = carried.map_or(view, |c| mul(&view, &c.1));
         let bone = w[l.item_index].get(&s.bone).copied().unwrap_or(IDENTITY);
         let mut pts: Option<Vec<Vec<Vec<[f32; 6]>>>> = None;
         let m = if s.skinned {
@@ -184,8 +190,7 @@ pub(crate) fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32,
         }
     }
     if let Some(worn) = worn {
-        let root = w.first().and_then(|b| b.get("root")).copied().unwrap_or(IDENTITY);
-        shapes = compose(worn, live, &mul(&view, &root));
+        shapes = compose(worn, live, &mul(&view, root));
     }
     Frame { background, shapes }
 }

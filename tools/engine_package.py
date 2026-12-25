@@ -9,7 +9,8 @@ usage: .venv/bin/python tools/engine_package.py [--platforms ios android] [--mod
                            output/ (the base) and output/lora/ (the adapter) (MODEL_PATH, else ../tokki-models; Git LFS there: `git lfs pull` in tokki-models
                            first). --no-model-file leaves them out, for an app that brings its own.
                            The model judges a message only with both: the package that runs it and its files
-       ios/bundle/         the whole catalog's data the engine reads (pipeline/engine_bundle.py --all)
+       ios/bundle/         the whole catalog's data the engine reads (pipeline/engine_bundle.py --all), and in v2/ the
+                           kit and the items of parts v2 (tools/pose_rig_lab/v2_kit.js)
        android/jniLibs/    libavatar_ffi.so of arm64-v8a, armeabi-v7a and x86_64
        android/java/       the Kotlin bindings (uniffi/avatar_ffi/avatar_ffi.kt; they need net.java.dev.jna:jna)
        android/bundle/     the same data
@@ -162,6 +163,8 @@ def run(platforms, model=False, model_file=None, progress=None):
             at = BUNDLE_ITEM.match(line)
             say(line, int(at[1]) / int(at[2]) if at and int(at[2]) else 0.0)
         command([sys.executable, ROOT / "pipeline" / "engine_bundle.py", "--all", "--out", BUNDLE], item)
+        say("파츠 v2 옷", 1.0)
+        command(["node", ROOT / "tools" / "pose_rig_lab" / "v2_kit.js", BUNDLE / "v2"], lambda line: say(line, 1.0))
 
     def collect(say):
         for platform in platforms:

@@ -1,4 +1,4 @@
-use avatar_ffi::{judge_alone_request, judge_read, judge_request, AvatarBundle, AvatarEngine, Chat, JudgeAnswer, JudgeFormat, JudgeToken, MobileError, Performance, SaidBefore, Side, Who};
+use avatar_ffi::{judge_alone_request, judge_read, judge_request, AvatarBundle, AvatarEngine, Chat, JudgeAnswer, JudgeFormat, JudgeToken, MobileError, Performance, SaidBefore, Side, V2Kit, Who, WornBody};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,6 +38,31 @@ fn the_mobile_api_draws_a_pose() {
     assert!(!engine.render_into(0, buf.len() as u64, 100, 140)); // no buffer
     assert!(!engine.render_into(buf.as_mut_ptr() as u64, buf.len() as u64 - 4, 100, 140)); // too short for the size
     assert_eq!(buf, copied);
+}
+
+#[test]
+fn the_mobile_api_wears_clothes_of_parts_v2_and_plays_their_motions() {
+    let v2 = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/out/worn/v2");
+    let read = |f: &str| std::fs::read(v2.join(f)).expect("run engine/scripts/fixtures.sh");
+    let kit = V2Kit::new(read("kit.json")).unwrap();
+    let body = WornBody::new(kit.clone(), vec![read("items/top/top001.json"), read("items/bottom/bottom001.json")]).unwrap();
+    assert!(matches!(WornBody::new(kit, vec![read("items/top/top001.json"), read("items/top/top002.json")]), Err(MobileError::Engine(_))));
+    assert!(matches!(V2Kit::new(b"{}".to_vec()), Err(MobileError::Engine(_))));
+    let sel: HashMap<String, String> = [("faceexpression", "faceexpression001-01"), ("hair", "hair001"), ("top", "top003"), ("bottom", "bottom001")]
+        .into_iter().map(|(a, b)| (a.into(), b.into())).collect();
+    let engine = AvatarEngine::new(AvatarBundle::new(files()).unwrap(), sel).unwrap();
+    let (own, names) = (engine.render(100, 140), engine.motion_names());
+    engine.wear(body);
+    let rest = engine.render(100, 140);
+    assert_ne!(rest, own);
+    assert!(engine.motion_names().contains(&"st_wave".into()) && engine.motion_duration("st_wave".into()) == Some(2.0));
+    engine.play_motion("st_wave".into(), 5.0, 0.0).unwrap();
+    engine.seek(6.0);
+    assert!(engine.playing());
+    assert_ne!(engine.render(100, 140), rest);
+    assert!(matches!(engine.play_motion("nope".into(), 0.0, 0.0), Err(MobileError::Refused(_))));
+    engine.take_off();
+    assert_eq!((engine.render(100, 140), engine.motion_names()), (own, names));
 }
 
 #[test]

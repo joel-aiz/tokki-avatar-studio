@@ -29,6 +29,7 @@ pub mod pynum;
 pub mod pyrandom;
 pub mod rules;
 pub mod text;
+mod v2;
 mod worn;
 
 pub use assemble::{assemble, Scene, SceneHair, SceneItem, SceneLayer};
@@ -37,6 +38,7 @@ pub use controls::Controls;
 pub use draw::{Frame, Line, Shape};
 pub use engine::{AvatarEngine, Side, MAX_BLEND};
 pub use pose::Pose;
+pub use v2::{Kit as V2Kit, V2_FORMAT};
 pub use worn::{WornBody, BODY_FORMAT};
 
 #[derive(Debug, thiserror::Error)]

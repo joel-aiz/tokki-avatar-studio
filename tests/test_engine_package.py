@@ -17,7 +17,7 @@ import engine_package  # noqa: E402
 import studio_server  # noqa: E402
 
 CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-BUILDS = ("engine_bundle.py", "build-ios.sh", "build-llama-apple.sh", "build-android.sh")
+BUILDS = ("engine_bundle.py", "v2_kit.js", "build-ios.sh", "build-llama-apple.sh", "build-android.sh")
 
 
 def write(path, text="x"):
@@ -51,6 +51,8 @@ def built(tmp_path, monkeypatch):
             on_line("  2/2 hair/hair001  0s")
             write(bundle / "manifest.json", json.dumps({"items": {"top/top003": {}, "hair/hair001": {}}}))
             write(bundle / "items" / "top" / "top003.json", "{}")
+        if what == "v2_kit.js":
+            write(bundle / "v2" / "kit.json", "{}")
         if what == "build-ios.sh":
             pkg = engine / "apple" / "AvatarEngine"
             write(pkg / "Package.swift")
@@ -97,7 +99,7 @@ def test_the_models_file_without_the_model_is_refused():
 def test_each_platform_is_collected_with_the_whole_bundle_and_listed(built):
     result = engine_package.run(["ios", "android"])
     out = built["out"]
-    assert built["ran"] == ["engine_bundle.py", "build-ios.sh", "build-android.sh"]
+    assert built["ran"] == ["engine_bundle.py", "v2_kit.js", "build-ios.sh", "build-android.sh"]
     ios = out / "ios" / "AvatarEngine"
     assert (ios / "Package.swift").exists() and (ios / "Sources" / "AvatarEngine" / "avatar_ffi.swift").exists()
     assert (ios / "AvatarFFI.xcframework" / "ios-arm64" / "libavatar_ffi.a").exists()
@@ -108,6 +110,7 @@ def test_each_platform_is_collected_with_the_whole_bundle_and_listed(built):
     assert (out / "android" / "jniLibs" / "arm64-v8a" / "libavatar_ffi.so").exists()
     assert (out / "android" / "java" / "uniffi" / "avatar_ffi" / "avatar_ffi.kt").exists()
     for platform in ("ios", "android"):
+        assert (out / platform / "bundle" / "v2" / "kit.json").exists()
         assert json.loads((out / platform / "bundle" / "manifest.json").read_text())["items"].keys() == {"top/top003", "hair/hair001"}
     # what was made: written beside the package, and what the studio shows
     assert json.loads((out / "package.json").read_text()) == result
@@ -177,7 +180,7 @@ def test_the_acting_model_comes_with_its_runner_and_its_file(built):
     """The model on an iPhone takes both: the Swift package that runs it and the model's own files, the base and the
     acting adapter put on it."""
     result = engine_package.run(["ios"], model=True)
-    assert built["ran"] == ["engine_bundle.py", "build-ios.sh", "build-llama-apple.sh"]
+    assert built["ran"] == ["engine_bundle.py", "v2_kit.js", "build-ios.sh", "build-llama-apple.sh"]
     runner = built["out"] / "ios" / "ActingModel"
     assert (runner / "llama.xcframework" / "Info.plist").exists() and not (runner / ".build").exists()
     assert (built["out"] / "ios" / "models" / "base.gguf").read_text() == "GGUF the base's weights"
@@ -239,7 +242,7 @@ def test_one_platform_made_again_leaves_the_other_as_it_was(built):
     before = engine_package.run(["ios", "android"])
     built["lib"] = "a newer build"
     after = engine_package.run(["android"])
-    assert built["ran"][-2:] == ["engine_bundle.py", "build-android.sh"]
+    assert built["ran"][-3:] == ["engine_bundle.py", "v2_kit.js", "build-android.sh"]
     assert after["platforms"]["ios"] == before["platforms"]["ios"]
     assert (built["out"] / "ios" / "AvatarEngine" / "Package.swift").exists()
     assert (built["out"] / "android" / "jniLibs" / "arm64-v8a" / "libavatar_ffi.so").read_text() == "a newer build"

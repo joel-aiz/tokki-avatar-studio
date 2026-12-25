@@ -1,17 +1,19 @@
 //! An outfit of parts v2 as the engine plays it (pipeline/parts_v2_body.py, docs/parts-v2.md 「데이터 내보내기」): its body's
-//! drawing at every frame of its motions, worked out beforehand by the page that bends it. The engine picks the frame
+//! drawing at every frame of its motions, worked out beforehand by the page that bends it; or its items put on the kit
+//! (v2/, `wearing`), which the engine bends itself, frame by frame. The engine picks the frame
 //! (`Span`s: which motion from which moment) and draws its own face, hair and hats with it (`compose`): they act, turn
 //! and swing as on a body of parts v1.
 use crate::assemble::Scene;
-use crate::bundle::{MotionClip, MotionClips, Shared};
+use crate::bundle::{Held, MotionClip, MotionClips, Shared};
 use crate::draw::{Line, Shape};
 use crate::geom::{inv, mul, Mat};
 use crate::performance::Performance;
+use crate::v2::{Kit, Wearing};
 use crate::EngineError;
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The version of the file this engine reads.
 pub const BODY_FORMAT: u32 = 1;
@@ -22,6 +24,9 @@ const BY_BODY: [&str; 13] = ["root", "body", "neck", "head", "headitem", "uppera
                              "thigh_L", "shin_L", "thigh_R", "shin_R"];
 /// What the engine draws besides the body (parts_v2_avatar.HEAD_SLOTS), and of it what goes with the face as it turns.
 const LIVE_SLOTS: [&str; 7] = ["faceexpression", "hair", "headwear", "headitem", "faceitem", "beard", "facedeco"];
+/// What the avatar carries: on the back and in the hands (parts_v2_avatar.BODY_SLOTS); under this band it lies behind the body.
+const CARRIED_SLOTS: [&str; 2] = ["bditem", "bddeco"];
+const BODY_BAND: f64 = 135.0;
 const TURNING: [&str; 4] = ["faceexpression", "faceitem", "beard", "facedeco"];
 /// Frames a motion let go of midway takes to its rest: this share of the frames it has left, within these.
 const LEAVE: f64 = 0.8;
@@ -65,11 +70,21 @@ struct Pose {
 struct BodyMotion {
     /// the studio motion whose face goes with it, and how many of its frames a frame
     face: Option<(String, f64)>,
+    /// the number of its last frame
+    last: usize,
+    /// (none: the engine bends the clothes itself)
     frames: Vec<Pose>,
 }
 
+/// A frame of clothes the engine bent: its shapes under the engine's back hair, under the rest it draws, and over them.
+struct Bent { runs: [Vec<Bit>; 3], at: [Mat; 7], held: [f32; 3] }
+/// A shape, or where what an avatar carries comes: its place, whether over that bone's shapes, and how much of it shows.
+enum Bit { Piece(Piece), Item(Place, bool, f32) }
+/// Clothes the engine bends itself, and the frame bent last with its motion and number: a screen shows each more than once.
+struct Rigged { on: Wearing, last: Mutex<Option<(String, usize, Arc<Bent>)>> }
+
 /// An outfit's body over its motions. Every motion begins and ends at the same rest.
-pub struct WornBody { fps: f64, to_canvas: Mat, motions: BTreeMap<String, BodyMotion>, outlines: Vec<Piece>, shapes: Vec<(usize, Mat)> }
+pub struct WornBody { fps: f64, to_canvas: Mat, motions: BTreeMap<String, BodyMotion>, outlines: Vec<Piece>, shapes: Vec<(usize, Mat)>, rigged: Option<Rigged> }
 
 /// A stretch of the app's clock in which the body plays a motion: from its first frame at `start`, or (`from`) let go
 /// of at that frame and going on to its nearer end. Outside every span the body is at rest.
@@ -121,15 +136,24 @@ impl WornBody {
                 return Err(bad(&format!("the motion {name:?}")));
             }
             let frames = m.frames.into_iter().map(|p| Pose { shapes: p.s, back: p.back, head: p.head, at: p.at }).collect();
-            motions.insert(name, BodyMotion { face: m.face, frames });
+            motions.insert(name, BodyMotion { face: m.face, last: Vec::len(&frames) - 1, frames });
         }
-        Ok(WornBody { fps: f.fps, to_canvas: inv(&f.xform), motions, outlines, shapes })
+        Ok(WornBody { fps: f.fps, to_canvas: inv(&f.xform), motions, outlines, shapes, rigged: None })
+    }
+
+    /// Items of parts v2 (the bytes of their files: a top, a bottom, shoes, socks; or a one-piece outfit, with shoes or
+    /// socks if it has none; or an item over the whole body) put on the kit: the kit's motions, bent by the engine. Without shoes the
+    /// socks are the feet, without either the studio's sample shoes. Refuses two items of one kind and a file it cannot read.
+    pub fn wearing(kit: &Arc<Kit>, items: &[&[u8]]) -> Result<WornBody, EngineError> {
+        let motions = kit.motions().map(|(n, last, face)| (n.clone(), BodyMotion { face: face.clone(), last, frames: Vec::new() })).collect();
+        Ok(WornBody { fps: kit.fps, to_canvas: inv(&kit.xform().map(|v| v as f32)), motions, outlines: Vec::new(), shapes: Vec::new(),
+                      rigged: Some(Rigged { on: Wearing::of(kit, items)?, last: Mutex::new(None) }) })
     }
 
     pub fn motion_names(&self) -> Vec<String> { self.motions.keys().cloned().collect() }
 
     /// A motion's length in seconds, or None for a name it has not.
-    pub fn duration(&self, name: &str) -> Option<f64> { self.motions.get(name).map(|m| (m.frames.len() - 1) as f64 / self.fps) }
+    pub fn duration(&self, name: &str) -> Option<f64> { self.motions.get(name).map(|m| m.last as f64 / self.fps) }
 
     /// The motion an acting's gesture moves the body by (the studio's motions made v2: `st_` by hand, `auto_` converted).
     fn of_gesture(&self, name: &str) -> Option<String> {
@@ -164,12 +188,12 @@ impl WornBody {
                 c.clips.iter_mut().for_each(|k| k.bones.retain(|b, _| !BY_BODY.contains(&b.as_str())));
                 c
             }
-            None => MotionClips { name: name.into(), fps: self.fps, frames: m.frames.len(), face_span: None,
+            None => MotionClips { name: name.into(), fps: self.fps, frames: m.last + 1, face_span: None,
                                   types: BTreeMap::from([("human".to_string(), 0)]), clips: vec![MotionClip::default()] },
         })
     }
 
-    fn last(&self, motion: &str) -> f64 { self.motions.get(motion).map_or(0.0, |m| (m.frames.len() - 1) as f64) }
+    fn last(&self, motion: &str) -> f64 { self.motions.get(motion).map_or(0.0, |m| m.last as f64) }
 
     pub(crate) fn play(&self, motion: &str, start: f64) -> Span {
         Span { motion: motion.into(), start, end: start + self.last(motion) / self.fps, from: None }
@@ -262,27 +286,65 @@ impl WornBody {
         (out, start)
     }
 
-    fn pose(&self, shown: Option<(&str, f64)>) -> &Pose {
-        let (m, f) = match shown.and_then(|(m, f)| self.motions.get(m).map(|m| (m, f))) {
+    /// The motion and the number of its frame shown (at rest: the first of any).
+    fn frame(&self, shown: Option<(&str, f64)>) -> (&String, &BodyMotion, usize) {
+        let (name, m, f) = match shown.and_then(|(n, f)| self.motions.get_key_value(n).map(|(n, m)| (n, m, f))) {
             Some(s) => s,
-            None => (self.motions.values().next().expect("from_json refuses a body without motions"), 0.0),
+            None => self.motions.iter().next().map(|(n, m)| (n, m, 0.0)).expect("no body is made without motions"),
         };
-        &m.frames[(f.round() as usize).min(m.frames.len() - 1)]
+        (name, m, (f.round() as usize).min(m.last))
+    }
+}
+
+impl Rigged {
+    fn bent(&self, motion: &str, frame: usize) -> Arc<Bent> {
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, _, b)) = last.as_ref().filter(|(m, f, _)| m == motion && *f == frame) {
+            return b.clone();
+        }
+        let f = self.on.frame(motion, frame as f64);
+        let piece = |l: &crate::v2::Leaf| Piece { subs: crate::v2::subs(&l.shape), rgb: l.rgb(), alpha: l.alpha as f32, line: l.line.map(|w| w as f32), evenodd: l.evenodd() };
+        let bit = |l: &crate::v2::Leaf| match l.item() {
+            Some((on, over)) => Some(Bit::Item([Place::Torso, Place::Left, Place::Right, Place::Both][on.min(3)], over, l.alpha as f32)),
+            None => Some(piece(l)).filter(|p| !p.subs.is_empty()).map(Bit::Piece),
+        };
+        let b = Arc::new(Bent { runs: f.runs.map(|r| r.iter().filter_map(bit).collect()), at: f.at.map(|m| m.map(|v| v as f32)), held: f.held.map(|v| v as f32) });
+        *last = Some((motion.into(), frame, b.clone()));
+        b
     }
 }
 
 /// Where a layer of the scene is drawn on a worn body.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Place { Head, Face, Chest }
+pub(crate) enum Place { Head, Face, Chest, /** carried: on the back, in a hand, in both */ Torso, Left, Right, Both }
 
 /// What the engine draws of a scene when a body is worn: a place for every layer (None: the body has it), and how many
 /// of the layers, from the back, lie behind the body.
-pub(crate) struct Live { pub(crate) places: Vec<Option<Place>>, behind: usize, skin: [f32; 3] }
+pub(crate) struct Live { pub(crate) places: Vec<Option<Place>>, behind: usize, skin: [f32; 3], carried: HashMap<usize, Carried> }
+/// What the avatar carries, a layer of it (its number, front to back): whose arms' moving hides it (Bent::held), whether it is over its
+/// bone's parts, and the bone whose moves the body makes itself.
+pub(crate) struct Carried { held: Option<usize>, over: bool, by: Option<String> }
 
 impl Live {
-    pub(crate) fn of(scene: &Scene) -> Live {
-        let places: Vec<Option<Place>> = scene.layers.iter().map(|l| {
+    pub(crate) fn of(scene: &Scene, held: &Held, body: &WornBody) -> Live {
+        let mut carried = HashMap::new();
+        let places: Vec<Option<Place>> = scene.layers.iter().enumerate().map(|(n, l)| {
             let item = &scene.items[l.item_index];
+            if CARRIED_SLOTS.contains(&item.slot.as_str()) {
+                // (a baked body has them drawn; an arm's front copies are the body's to make)
+                if body.rigged.is_none() || l.spec.name.contains("~arm") { return None }
+                let alias = l.spec.alias.as_deref();
+                let held = if alias.is_some() && (alias == Some(&held.lr) || alias == held.all.as_deref()) { Some(2) }
+                    else if alias == Some(&held.r) { Some(1) } else if alias.is_some() && alias == held.l.as_deref() { Some(0) } else { None };
+                let (mut bone, mut by, mut on) = (Some(&l.spec.bone), None, Place::Torso);
+                while let Some(b) = bone {
+                    if by.is_none() && (BY_BODY.contains(&b.as_str()) || held == Some(2) && b.starts_with("prop")) { by = Some(b.clone()) }
+                    if on == Place::Torso { on = match b.as_str() { "forearm_L" | "upperarm_L" => Place::Left, "forearm_R" | "upperarm_R" => Place::Right, _ => on } }
+                    bone = item.bones.get(b).and_then(|b| b.parent.as_ref());
+                }
+                carried.insert(n, Carried { held, over: l.spec.band >= BODY_BAND, by });
+                return Some(if held == Some(2) { Place::Both } else { on });
+            }
             let mut bone = Some(if l.spec.skinned { l.spec.skin_bones.first().unwrap_or(&l.spec.bone) } else { &l.spec.bone });
             let mut on_head = false;
             while let Some(b) = bone {
@@ -299,22 +361,29 @@ impl Live {
         let base = scene.layers.iter().rposition(|l| scene.items[l.item_index].slot == "base" && l.spec.name == "body");
         let skin = base.and_then(|i| scene.layers[i].spec.paths.iter().find_map(|p| p.fill)).unwrap_or([1.0; 3]);
         // (the layers are front to back)
-        Live { behind: base.map_or(0, |i| places.len() - 1 - i), places, skin }
+        Live { behind: base.map_or(0, |i| places.len() - 1 - i), places, skin, carried }
     }
 }
 
 /// A body worn at a moment, to draw.
 pub(crate) struct Worn<'a> { pub(crate) body: &'a WornBody, pub(crate) live: &'a Live, pub(crate) shown: Option<(&'a str, f64)> }
 
+impl Worn<'_> {
+    /// Of a layer the avatar carries: how much of it shows (none: as the layer says), and its bones' moves to be undone.
+    pub(crate) fn carried(&self, layer: usize, bones: &HashMap<String, Mat>, root: &Mat) -> Option<(Option<f32>, Mat)> {
+        let c = self.live.carried.get(&layer)?;
+        let shows = c.held.and_then(|h| { let (name, _, f) = self.body.frame(self.shown); Some(self.body.rigged.as_ref()?.bent(name, f).held[h] * 100.0) });
+        Some((shows, mul(root, &inv(c.by.as_ref().and_then(|b| bones.get(b)).unwrap_or(&crate::geom::IDENTITY)))))
+    }
+}
+
 /// The body's shapes with the engine's own (`live`: each with its layer's number from the back and its place) among
 /// them. `on`: the studio's canvas, moved as the acting moves the whole avatar (the breath, a lean), onto the pixels.
 pub(crate) fn compose<'a>(worn: &Worn<'a>, live: Vec<(usize, Place, Shape<'a>)>, on: &Mat) -> Vec<Shape<'a>> {
-    let (body, pose) = (worn.body, worn.body.pose(worn.shown));
-    let (lab, off) = (mul(on, &body.to_canvas), inv(on));
-    let places = pose.at.map(|m| mul(&mul(&lab, &m), &off));
-    let own = |i: &usize| {
-        let (outline, m) = &body.shapes[*i];
-        let p = &body.outlines[*outline];
+    let body = worn.body;
+    let (name, motion, frame) = body.frame(worn.shown);
+    let lab = mul(on, &body.to_canvas);
+    let put = |p: &Piece, m: &Mat| {
         // (the points alone: a line keeps its width)
         let put = |v: &[f32; 6]| std::array::from_fn(|k| { let (x, y, o) = (v[k & !1], v[k | 1], k & 1); m[o] * x + m[2 + o] * y + m[4 + o] });
         let rgb = p.rgb.unwrap_or(worn.live.skin);
@@ -325,15 +394,52 @@ pub(crate) fn compose<'a>(worn: &Worn<'a>, live: Vec<(usize, Place, Shape<'a>)>,
             stroke: p.line.map(|width| (rgb, p.alpha, Line { width, cap: "butt".into(), join: "round".into() })),
         }
     };
-    let mut out: Vec<Shape> = pose.shapes[..pose.back].iter().map(own).collect();
-    let mut front = Vec::new();
-    for (layer, place, mut s) in live {
-        s.transform = mul(&places[place as usize], &s.transform);
-        if layer < worn.live.behind { out.push(s) } else { front.push(s) }
+    let off = inv(on);
+    let mut out;
+    match &body.rigged {
+        None => {
+            let pose = &motion.frames[frame];
+            let own = |i: &usize| { let (outline, m) = &body.shapes[*i]; put(&body.outlines[*outline], m) };
+            let places = pose.at.map(|m| mul(&mul(&lab, &m), &off));
+            out = pose.shapes[..pose.back].iter().map(own).collect::<Vec<_>>();
+            let mut front = Vec::new();
+            for (layer, place, mut s) in live {
+                let Some(m) = places.get(place as usize) else { continue };
+                s.transform = mul(m, &s.transform);
+                if layer < worn.live.behind { out.push(s) } else { front.push(s) }
+            }
+            out.extend(pose.shapes[pose.back..pose.head].iter().map(own));
+            out.extend(front);
+            out.extend(pose.shapes[pose.head..].iter().map(own));
+        }
+        Some(r) => {
+            let b = r.bent(name, frame);
+            let places = b.at.map(|m| mul(&mul(&lab, &m), &off));
+            let (mut back, mut front, mut carried) = (Vec::new(), Vec::new(), Vec::new());
+            for (layer, place, mut s) in live {
+                s.transform = mul(&places[place as usize], &s.transform);
+                match worn.live.carried.get(&(worn.live.places.len() - 1 - layer)) {
+                    Some(c) => carried.push((place, c.over, s)),
+                    None if layer < worn.live.behind => back.push(s),
+                    None => front.push(s),
+                }
+            }
+            let bits = |run: &[Bit]| run.iter().flat_map(|x| match x {
+                Bit::Piece(p) => vec![put(p, &crate::geom::IDENTITY)],
+                Bit::Item(on, over, shows) => carried.iter().filter(|c| (c.0, c.1) == (*on, *over)).map(|(_, _, s)| {
+                    let mut s = s.clone();
+                    if let Some(f) = &mut s.fill { f.1 *= shows }
+                    if let Some(l) = &mut s.stroke { l.1 *= shows }
+                    s
+                }).collect(),
+            }).collect::<Vec<_>>();
+            out = bits(&b.runs[0]);
+            out.extend(back);
+            out.extend(bits(&b.runs[1]));
+            out.extend(front);
+            out.extend(bits(&b.runs[2]));
+        }
     }
-    out.extend(pose.shapes[pose.back..pose.head].iter().map(own));
-    out.extend(front);
-    out.extend(pose.shapes[pose.head..].iter().map(own));
     out
 }
 

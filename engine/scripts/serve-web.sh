@@ -13,6 +13,7 @@ fi
 ln -sfn ../fixtures/out/bundle bundle
 ln -sfn ../fixtures/out/planner/chat_samples.json chat_samples.json
 ln -sfn ../fixtures/out/worn/outfits outfits  # (parts v2: engine/fixtures/worn_reference.py)
+ln -sfn ../fixtures/out/worn/v2 v2  # (their kit and items, for the engine to bend)
 # the old link to the sample plans: the example reads chat_samples.json now (a real folder is not ours to delete)
 if [ -L performances ]; then
   rm performances

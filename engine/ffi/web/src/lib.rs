@@ -104,6 +104,25 @@ impl WornBody {
     pub fn new(bytes: &[u8]) -> Result<WornBody, JsValue> {
         Ok(WornBody { inner: Arc::new(avatar_engine::WornBody::from_json(bytes).map_err(err)?) })
     }
+    /// Items of parts v2 (the texts of their files) put on the kit, bent by the engine as they move: a top, a bottom,
+    /// shoes, socks; or a one-piece outfit, or an item over the whole body. Throws for two of a kind or a broken file.
+    pub fn wearing(kit: &V2Kit, items: Vec<String>) -> Result<WornBody, JsValue> {
+        let items: Vec<&[u8]> = items.iter().map(|i| i.as_bytes()).collect();
+        Ok(WornBody { inner: Arc::new(avatar_engine::WornBody::wearing(&kit.inner, &items).map_err(err)?) })
+    }
+}
+
+/// What every item of parts v2 is put on (tools/pose_rig_lab/v2_kit.js, kit.json): the body, its bones, the motions.
+/// Loaded once for every avatar.
+#[wasm_bindgen]
+pub struct V2Kit { inner: Arc<avatar_engine::V2Kit> }
+
+#[wasm_bindgen]
+impl V2Kit {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: &[u8]) -> Result<V2Kit, JsValue> {
+        Ok(V2Kit { inner: Arc::new(avatar_engine::V2Kit::from_json(bytes).map_err(err)?) })
+    }
 }
 
 /// Both avatars' plans of a chat at a moment: take each once.

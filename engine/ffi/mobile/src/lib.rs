@@ -412,6 +412,40 @@ impl AvatarBundle {
     }
 }
 
+/// What every item of parts v2 is put on (`kit.json`): the body, its bones and the motions. Loaded once and shared by
+/// every avatar.
+#[derive(uniffi::Object)]
+pub struct V2Kit {
+    inner: Arc<avatar_engine::V2Kit>,
+}
+
+#[uniffi::export]
+impl V2Kit {
+    /// Throws `Engine` for a file that is broken or of another version.
+    #[uniffi::constructor]
+    pub fn new(file: Vec<u8>) -> Result<Arc<Self>, MobileError> {
+        Ok(Arc::new(V2Kit { inner: Arc::new(avatar_engine::V2Kit::from_json(&file)?) }))
+    }
+}
+
+/// Clothes of parts v2 put on, for `AvatarEngine.wear`. Avatars that wear the same may share one.
+#[derive(uniffi::Object)]
+pub struct WornBody {
+    inner: Arc<avatar_engine::WornBody>,
+}
+
+#[uniffi::export]
+impl WornBody {
+    /// The items' files (`items/<id>.json`) put on the kit: a top, a bottom, shoes, socks; or a one-piece outfit, with
+    /// shoes or socks if it has none; or an item over the whole body. Throws `Engine` for two of a kind, a broken file or
+    /// one of another version.
+    #[uniffi::constructor]
+    pub fn new(kit: Arc<V2Kit>, items: Vec<Vec<u8>>) -> Result<Arc<Self>, MobileError> {
+        let items: Vec<&[u8]> = items.iter().map(Vec::as_slice).collect();
+        Ok(Arc::new(WornBody { inner: Arc::new(avatar_engine::WornBody::wearing(&kit.inner, &items)?) }))
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct AvatarEngine {
     inner: Mutex<avatar_engine::AvatarEngine>,
@@ -473,6 +507,22 @@ impl AvatarEngine {
     /// Shows the moment `seconds` (the app's clock; the plan is read at `seconds` minus its origin) of the playing performance (kept inside it; nothing when none plays).
     pub fn seek(&self, seconds: f64) { self.engine().seek(seconds) }
     pub fn stop(&self) { self.engine().stop() }
+    /// Wears clothes of parts v2 in place of the selection's clothes and body; the face, the hair, the hats and what the
+    /// avatar carries stay the selection's. What played is stopped: play the plan it had again. The arm and leg dials do
+    /// not move it.
+    pub fn wear(&self, body: Arc<WornBody>) { self.engine().wear(Some(body.inner.clone())) }
+    /// The selection's own clothes again. What played is stopped.
+    pub fn take_off(&self) { self.engine().wear(None) }
+    /// Plays a fixed motion (of the bundle; while clothes of parts v2 are worn, theirs) from the moment `at` of the app's
+    /// clock, blended in over `blend` seconds, and holds its last frame after its end (`playing` is false then). `Refused`
+    /// (nothing changes) for a name it has not, an `at` that is no time or a `blend` out of range.
+    pub fn play_motion(&self, name: String, at: f64, blend: f64) -> Result<(), MobileError> {
+        Ok(self.engine().play_motion(&name, at, blend)?)
+    }
+    /// The names of the fixed motions `playMotion` takes now, sorted.
+    pub fn motion_names(&self) -> Vec<String> { self.engine().motion_names() }
+    /// A fixed motion's length in seconds, nil for a name it has not.
+    pub fn motion_duration(&self, name: String) -> Option<f64> { self.engine().motion_duration(&name) }
     pub fn playing(&self) -> bool { self.engine().playing() }
     pub fn missing(&self) -> Vec<String> { self.engine().missing().to_vec() }
 

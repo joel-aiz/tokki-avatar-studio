@@ -34,5 +34,27 @@ const puppeteer = require('../../tools/node_modules/puppeteer-core');
       }
       await one.close();
     }
+    // pages.jsonl: every item, among others, in a motion or two: {items, motion, frame, svg, at}
+    const count = await page.evaluate(() => {
+      sampleOn = true; editSelection = null; bodyOnly = true;
+      const of = (o, k) => o.filter((id) => id.startsWith(k) && !id.includes('#')), ids = PARTS_V2.map((it) => it.id);
+      const T = of(ids, 'top/top'), B = of(ids, 'bottom/bottom'), S = of(Object.keys(SHOES_V2), 'shoes/shoes'), K = of(Object.keys(SOCKS_V2), 'socks/socks');
+      const n = Math.max(T.length, B.length, S.length, K.length);
+      const list = [...of(ids, 'top/setup').map((id) => [[id.slice(4)], setupWorn(id.slice(4))]), ...Object.keys(SPITEMS_V2).map((id) => [[id], id]),
+        ...Array.from({ length: 2 * n }, (_, i) => {  // (once with shoes, once with socks, now and then with both)
+          const w = { top: T[i % T.length], bottom: B[(i * 3 + 1) % B.length], shoes: i < n || i % 3 === 0 ? S[i % S.length] : 'none', socks: i >= n ? K[i % K.length] : '' };
+          return [Object.values(w).filter((v) => v && v !== 'none'), w]; })];
+      const names = Object.keys(MOTIONS).filter((k) => MOTIONS[k].tracks && MOTIONS[k].group !== 'made'), put = (...ms) => ms.reduce(mul), X = STUDIO_FACE.xform;
+      window.pages = list.flatMap(([items, w], i) => [0, 1].map((k) => () => {
+        if (typeof w === 'string') { wear({ top: '', bottom: '', shoes: '', socks: '' }); $('outfitSetup').value = w; } else { $('outfitSetup').value = ''; wear(w); }
+        const motion = names[(i * 2 + k) % names.length], m = MOTIONS[motion], frame = Math.round(motionEnd(m) * (0.15 + 0.7 * ((i * 7 + k * 3) % 11) / 11));
+        const st = motionAt(m, frame), W = worlds(ruled(st), true), fc = st.face;
+        return { items, motion, frame, svg: rigSvg(st), at: [put(W.head, tr((fc?.turn || 0) * FACE_K.headPx, (fc?.pitch || 0) * FACE_K.headPx), X), put(W.head, studioTurn(fc), X), put(W.torso, X)] };
+      }));
+      return pages.length;
+    });
+    const out = fs.openSync(path.join(folder, 'pages.jsonl'), 'w');
+    for (let i = 0; i < count; i += 20) fs.writeSync(out, await page.evaluate((i) => pages.slice(i, i + 20).map((p) => JSON.stringify(p()) + '\n').join(''), i));
+    fs.closeSync(out);
   } finally { await browser.close(); server.close(); }
 })().catch((e) => { console.error(e); process.exit(1); });

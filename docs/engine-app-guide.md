@@ -23,7 +23,7 @@
 | `ios/AvatarEngine/` | Swift 패키지(엔진). iOS 15 이상 | Xcode에서 로컬 패키지로 추가 |
 | `ios/ActingModel/` | Swift 패키지(연기 모델 실행기, llama.cpp). iOS 16.4 이상. 패키지를 만들 때 「iOS에서 연기 모델 사용」을 켰을 때만 있다 | 메시지를 모델로 판정할 때만 추가 |
 | `ios/models/gemma4-e2b-Q6_K-p4-v82k.gguf`, `ios/models/acting-gemma-c3e2-f16.gguf` | 연기 모델 파일 두 개: Gemma 4 베이스(2.09 GB)와 그 위에 얹는 연기 어댑터(48 MB). 「모델 파일 포함」을 켰을 때만 있다 | 앱에 넣거나 앱이 따로 내려받는다. 둘 다 있어야 돈다 |
-| `ios/bundle/`, `android/bundle/` | 엔진이 읽는 데이터(아이템 그림·뼈·연기 규칙). 두 폴더의 내용은 같다 | 앱 자원으로 넣는다 |
+| `ios/bundle/`, `android/bundle/` | 엔진이 읽는 데이터(아이템 그림·뼈·연기 규칙). `v2/`에는 파츠 v2의 공용 파일과 아이템 파일. 두 폴더의 내용은 같다 | 앱 자원으로 넣는다 |
 | `android/jniLibs/` | `libavatar_ffi.so` (arm64-v8a, armeabi-v7a, x86_64) | `app/src/main/jniLibs/` |
 | `android/java/uniffi/avatar_ffi/avatar_ffi.kt` | Kotlin 바인딩 | 소스 폴더에 복사 |
 | `package.json` | 만든 시각, 커밋, 아이템 수, 파일 크기 | 어떤 버전을 받았는지 확인 |
@@ -242,6 +242,20 @@ engine.snap()                                    // 넣은 값으로 바로. 부
 엔진의 조합은 만들 때 정해지고 바꾸는 함수는 없다. **새 `AvatarEngine`을 만들어 바꿔 끼운다.** 조립은 맥에서 아바타 하나에 1 ms 안쪽이었다.
 대화 중이었다면 새 엔진에 `chat.plans(now:)`로 받은 계획을 `play`하고 `seek(seconds: now)`를 한다(예제 앱에는 없는 흐름이라 직접 돌려 보지는
 않았다).
+
+**파츠 v2 옷 입히기.** v2 옷은 `selection`에 넣지 않고 엔진에 입힌다. 얼굴 · 헤어 · 모자 · 안경 · 등과 손의 아이템은 `selection`의 것을 그대로 쓰고, 옷과 몸만 바뀐다.
+
+```swift
+let kit = try V2Kit(file: Data(contentsOf: bundleURL.appendingPathComponent("v2/kit.json")))   // 앱을 켤 때 한 번. 모든 아바타가 함께 쓴다
+let body = try WornBody(kit: kit, items: [topFile, bottomFile, shoesFile])                      // 옷을 바꿀 때마다. 파일은 v2/items/<아이템>.json
+engine.wear(body: body)                                                                       // 재생 중이던 것은 멈춘다: playBlended로 계획을 다시 준다
+engine.takeOff()                                                                              // selection의 v1 옷으로 돌아간다
+```
+
+- 주는 것: 상의 · 하의 · 신발 · 양말을 하나씩, 또는 일체형(`setup…`) 하나, 또는 특수 의상(`spitem…`) 하나. 순서는 상관없다. 같은 종류를 둘 주거나 파일이 깨졌으면 `Engine` 오류이고 입은 옷은 그대로다.
+- 서버는 아이템 파일을 하나씩 내려 줄 수 있다. 새 옷은 그 파일만 받으면 된다. `kit.json`과 아이템은 같은 때 만든 것을 함께 쓴다.
+- 같은 옷을 입은 아바타는 `WornBody` 하나를 함께 써도 된다.
+- 입은 동안 `playMotion`(정해진 모션 하나 재생) · `motionNames` · `motionDuration`은 v2의 모션이고, 대화의 몸짓도 v2의 모션으로 움직인다.
 
 ### 3.4 채팅방에 들어갈 때
 
@@ -614,7 +628,6 @@ try otherEngine.playBlended(performance: others, blend: 0.2)
 | Android의 모델 판정 | | 모델 실행기가 없다. 단어 규칙으로 연기한다 |
 | Android의 GPU 그리기 | | CPU(`renderInto`)로 그린다. Vulkan 1.1 이상 기기에서 GPU로 그리는 것이 다음 단계다 |
 | 글자가 들어오는 대로 연기, 목소리에 입 맞추기 | | 없다 |
-| 파츠 v2 옷 | 리깅 테스트의 「데이터 내보내기」가 만든 몸 데이터를 웹 예제에서 입혀 재생한다(`engine/README.md` 「파츠 v2 옷」) | iOS · Android 바인딩에 입히는 함수가 없다. v1 옷으로 그린다 |
 | 헤어 끝 휘기(따라 출렁 · 바람 살랑) | 모든 헤어의 끝이 고개를 따라 출렁인다(`pipeline/hair_motion.py`, 「헤어」 탭) | 없다. 헤어는 머리에 붙어 그대로 움직인다 |
 
 
@@ -624,6 +637,7 @@ try otherEngine.playBlended(performance: others, blend: 0.2)
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
+| 2026-12-25 · 커밋 전 | **앱에서 파츠 v2 옷을 입힐 수 있다.** 엔진이 옷을 직접 휘어 그린다(`V2Kit`, `WornBody`, `wear`, `takeOff`). 정해진 모션을 재생하는 `playMotion` · `motionNames` · `motionDuration`도 앱에 생겼다. 묶음에 `v2/`(공용 파일 하나와 아이템 파일)가 생겼다 | v2 옷을 쓰려면 3.3절대로 입힌다. 쓰지 않으면 할 일이 없다. 아이폰에서의 속도는 아직 재지 않았으니 두 아바타의 프레임 시간을 확인한다 |
 | 2026-12-24 · `921377d` | **양팔로 드는 상자(`item016`)가 흔들리지 않는다.** 대기 모션에서 상자의 글자가 꼬리처럼 휘던 것을 한 조각으로 고정했다. 묶음의 그 아이템 뼈와 가중치가 바뀌었다 | 묶음을 새로 받는다. 코드는 바꿀 것이 없다 |
 | 2026-11-09 · `8511e26` | **쓴웃음의 한쪽 웃음이 웃음이 나오는 순간에만 짓는다.** 걱정·피곤함·슬픔 같은 얼굴에 웃음(`ㅎㅎ`·`ㅋㅋ`·`하하`)이 붙으면 입이 한쪽으로 웃던 것이 문장 내내 이어져, 위로하는 말("푹 자렴 ㅎㅎ")이 말하는 동안 삐뚤어져 보였다. 이제 웃음 글자가 나오는 순간부터 웃음이 이어지는 동안(최소 0.6초)만 한쪽으로 웃고 놓는다. 묶음의 연기 규칙에 `BITTER_HOLD`가 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못한다). 코드는 그대로다 |
 | 2026-11-09 · `1e39007` | **짧게 스치는 두려움이 파란 그림자를 번쩍이지 않는다.** 놀람·부끄러움을 유지하는 중에 두려움이 잠깐 스치면(`으악!`) 이마·눈 근처의 파란 그림자(무서움 그림자)가 3프레임 만에 40%까지 올랐다가 0.4초 안에 꺼지던 것이 없어졌다. 그림자는 두려움을 실제로 유지할 때만 나온다(피부색과 같은 규칙). 묶음의 얼굴 데이터에 `skinParts`가 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못한다). 코드는 그대로다 |

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, '../../fixtures/out');
 const wasm = await import(path.join(here, '../pkg-node/avatar_web.js'));
-const { BundleBuilder, AvatarEngine, Chat, WornBody } = wasm.default ?? wasm;
+const { BundleBuilder, AvatarEngine, Chat, V2Kit, WornBody } = wasm.default ?? wasm;
 const { ChatSession, Autodemo, PlanError, COMBOS, DEMO_GAP, DEMO_WAIT, isRefused, inputOutcome } = await import(path.join(here, '../session.js'));
 const fail = (m) => { console.error('FAIL: ' + m); process.exit(1); };
 const check = (ok, m) => { if (!ok) fail(m); };
@@ -459,9 +459,19 @@ const draw = (engines, t) => {
   let threw = null;
   try { new WornBody(new TextEncoder().encode('{}')); } catch (e) { threw = e; }
   check(threw, 'a broken outfit was taken');
+  const v2 = (f) => fs.readFileSync(path.join(out, 'worn/v2', f));
+  const live = WornBody.wearing(new V2Kit(v2('kit.json')), ['top/top001', 'bottom/bottom001'].map((i) => v2(`items/${i}.json`).toString()));
   const body = new WornBody(fs.readFileSync(path.join(out, 'worn/outfits/shirt.json')));
+  session.wear(true, live);
+  live.free();
+  draw(engines, session.now);
+  const bent = Buffer.from(engines.me.frameCopy());
   session.wear(true, body);
   body.free();
+  draw(engines, session.now);
+  const baked = engines.me.frameCopy();
+  check(!own.equals(bent), 'the items the engine bends are not drawn');
+  check(bent.reduce((n, v, i) => n + (Math.abs(v - baked[i]) > 24), 0) < bent.length * 0.002, 'the items the engine bends are not as the baked outfit');
   check(session.fixedMotions().includes('st_wave') && !session.fixedMotions(false).includes('st_wave'), 'the outfit\'s motions are not the avatar\'s');
   draw(engines, session.now);
   check(!own.equals(Buffer.from(engines.me.frameCopy())), 'the outfit is not drawn');

@@ -11,6 +11,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tiny-skia = { workspace = true }
+# clips and masks of the clothes of parts v2 worked out as outlines (v2/flat.rs)
+i_overlay = "9.5"
 # the GPU rasteriser (feature "gpu"): Metal and Vulkan only, no GL (a device without them draws on the CPU)
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "wgsl"], optional = true }
 lyon_tessellation = { version = "1", optional = true }
