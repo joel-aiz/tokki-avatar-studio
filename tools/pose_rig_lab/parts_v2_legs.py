@@ -10,9 +10,12 @@ the shirt) to S wide at the crotch, eased so its sides run on into the legs' wit
 Everything is written in the lab's rest coordinates (기본 대기: the legs as in 베이직); the page puts each piece on its
 bone. The skin legs go under a v2 bottom: below shorts they show.
 """
+import contextlib
+import json
 import math
 import sys
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pathops
@@ -20,10 +23,13 @@ import pathops
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import parts_v2 as pv  # noqa: E402
-import splitting  # noqa: E402  (on parts_v2's path)
+import regions  # noqa: E402  (on parts_v2's path)
+import splitting  # noqa: E402
 from solve import solve  # noqa: E402
 
 TORSO, LEG_L, LEG_R, SKIRT = "1", "4", "5", "6"
+ITEM_TYPES = json.loads((Path(__file__).parent / "item_types.json").read_text())
+SKIRTS = {i for t in ITEM_TYPES["bottom"] if t.get("skirt") for i in t["items"]}
 WARP_STEP = 1.0   # lab: a warped outline's pieces at most this long (the warp bends straight lines a little)
 KNEE_OVER = 0.5  # studio px a bottom's thigh and calf reach past the knee's cut, over the other
 EDGE_ROWS = (0.5, 2.5)  # lab from the knee: the rows a leg's two edges are read through, each way (the knee's round;
@@ -367,7 +373,9 @@ def d_of(path):
 def convert(cat, head_box, slot, item, lab, mode=None):
     """A bottom (or the base body's legs: slot "base") as parts v2 on the lab's legs. mode: a key of SPREADS (its id
     then ends #mode)."""
-    _, rig, _, owned = pv.catalog_rig.item_rig(cat, slot, item, head_box)
+    # a skirt by its type (item_types.json): its middle pleat or check line is read as the line between two legs
+    with mock.patch.object(regions, "has_legs", lambda *_: False) if item in SKIRTS else contextlib.nullcontext():
+        _, rig, _, owned = pv.catalog_rig.item_rig(cat, slot, item, head_box)
     geo = rig.geometry
     maps, cs = leg_maps(geo, lab, SPREADS.get(mode))
     if slot == "base":

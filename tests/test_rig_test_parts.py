@@ -494,3 +494,16 @@ def test_the_animal_suits_are_one_body():
     for group, k in (("top", 0), ("top", 1), ("bottom", 0), ("belly", 0)):  # the arms and shoulders, the body, the legs, the belly
         found = {re.findall(r' d="([^"]+)"', re.search(rf'<g id="{group}">(.*?)</g>', svg, re.S)[1])[k] for svg in drawn}
         assert len(found) == 1, (group, k)
+
+
+def test_items_of_one_type_are_made_alike():
+    """item_types.json: an item is of one type, and a type's bottoms are all skirts or all trousers (the middle pleat of
+    bottom004 and the check line of bottom028 were read as the line between two legs)."""
+    types = json.loads((ROOT / "tools/pose_rig_lab/item_types.json").read_text())
+    for slot, ts in types.items():
+        items = [i for t in ts for i in t["items"]]
+        assert len(items) == len(set(items)) and all(re.fullmatch(rf"{slot}\d{{3}}", i) for i in items), slot
+    page = (ROOT / "catalog/rig_test/index.html").read_text()
+    made = {p["id"]: bool(p.get("skirt")) for p in json.loads(re.search(r"^const PARTS_V2 = (.*);", page, re.M)[1])}
+    for t in types["bottom"]:
+        assert {made[f"bottom/{i}"] for i in t["items"]} == {bool(t.get("skirt"))}, t["name"]

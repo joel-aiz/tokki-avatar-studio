@@ -1,0 +1,38 @@
+{
+ "top": [
+  {"name": "긴팔 · 기본 기장", "items": ["top001", "top005", "top008", "top020", "top021", "top031", "top032"]},
+  {"name": "긴팔 · 목까지 덮음", "items": ["top006", "top012"]},
+  {"name": "긴팔 · 조금 긴 기장", "items": ["top035", "top036", "top037"]},
+  {"name": "반팔 · 기본 기장", "items": ["top022", "top023", "top024", "top025", "top030"]},
+  {"name": "반팔 · 짧은 기장", "items": ["top003", "top007"]}
+ ],
+ "bottom": [
+  {"name": "반바지", "items": ["bottom001", "bottom022", "bottom031", "bottom034"]},
+  {"name": "긴바지 · 일자", "items": ["bottom002", "bottom009", "bottom024", "bottom025", "bottom026", "bottom033"]},
+  {"name": "짧은 치마", "skirt": true, "items": ["bottom004", "bottom028", "bottom032"]},
+  {"name": "치마", "skirt": true, "items": ["bottom014", "bottom021", "bottom027"]},
+  {"name": "반바지 · 치마와 같은 외곽", "items": ["bottom018"]}
+ ],
+ "setup": [
+  {"name": "히어로 슈트", "items": ["setup002", "setup003", "setup004", "setup007", "setup008", "setup009"]},
+  {"name": "도복", "items": ["setup005", "setup006"]},
+  {"name": "작업복", "items": ["setup019", "setup020", "setup021", "setup022", "setup023"]},
+  {"name": "점프수트", "items": ["setup024", "setup025", "setup026"]},
+  {"name": "파자마", "items": ["setup030", "setup031", "setup032"]},
+  {"name": "우비", "items": ["setup033", "setup034", "setup035"]},
+  {"name": "동물 옷", "items": ["setup036", "setup037", "setup038", "setup039", "setup040", "setup041"]},
+  {"name": "몸에 붙는 전신복", "apart": 2.0, "why": "048은 부츠를 신어 발목이 좁다", "items": ["setup042", "setup043", "setup048"]},
+  {"name": "반팔 · 장갑 · 부츠", "apart": 1.7, "why": "047의 반바지가 원본에서 1px 짧다", "items": ["setup045", "setup047"]}
+ ],
+ "shoes": [
+  {"name": "운동화", "apart": 2.6, "why": "신발 혀가 있는 것과 없는 것", "items": ["shoes001", "shoes004", "shoes008", "shoes010", "shoes015", "shoes018", "shoes019", "shoes023", "shoes024", "shoes025", "shoes026"]},
+  {"name": "낮은 단화", "items": ["shoes009", "shoes012"]},
+  {"name": "슬리퍼", "items": ["shoes006", "shoes020"]}
+ ],
+ "socks": [
+  {"name": "짧은 양말", "items": ["socks001", "socks009", "socks012", "socks014", "socks021", "socks023"]},
+  {"name": "중간 양말", "items": ["socks002", "socks003", "socks005", "socks011", "socks013", "socks016", "socks017", "socks018", "socks019", "socks022", "socks025", "socks026", "socks027"]},
+  {"name": "긴 양말", "items": ["socks004", "socks006"]},
+  {"name": "조금 긴 양말", "items": ["socks010", "socks020", "socks024"]}
+ ]
+}

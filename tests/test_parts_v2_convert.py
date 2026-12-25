@@ -193,13 +193,13 @@ def test_a_legs_inside_is_read_on_down_under_the_crotch(made):
         assert below and all(r[1] is not None for r in below), (sd, below[:3])
 
 
-def test_a_check_line_down_the_middle_is_kept_in_halves_laid_by_each_leg(made):
-    """bottom028's yellow check line down the middle is not the seam (a dark line, left out): it is kept, in two over
-    the crotch, each half laid by its own leg (side), so with the legs apart it parts with them, not a fan across."""
+def test_a_check_line_down_the_middle_of_a_skirt_is_kept_whole(made):
+    """bottom028's yellow check line down the middle is not the line between two legs: it is a skirt (item_types.json),
+    all of it on the pelvis, the line in one."""
     b = made("bottom/bottom028")
-    halves = {p.get("side") for p in b["pieces"] if p["bone"] == "pelvis" and p.get("fill") == "#FFE735"
-              and shape(p["d"]).bounds[2] - shape(p["d"]).bounds[0] < 1.5}
-    assert {"L", "R"} <= halves, halves
+    assert b.get("skirt") and {p["bone"] for p in b["pieces"]} == {"pelvis"}
+    checks = [shape(p["d"]) for p in b["pieces"] if p.get("fill") == "#FFE735"]
+    assert any(q.contains((pl.lab_legs()["cx"], 185.0)) for q in checks) and not any(p.get("side") for p in b["pieces"])
 
 
 def test_bottom006_ends_in_the_hem_the_designer_drew(made):
