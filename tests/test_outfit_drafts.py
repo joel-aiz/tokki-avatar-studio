@@ -16,6 +16,7 @@ from test_viewer import run_server, store  # noqa: E402, F401
 
 ASSETS = ROOT / "tests" / "fixtures" / "catalog" / "assets"
 DRAWN = next((ASSETS / "top").glob("top001.*.svg")).read_text()
+TROUSERS = next((ASSETS / "bottom").glob("bottom003.*.svg")).read_text()
 
 
 def svg(inside, box='viewBox="0 0 200 280"', head=""):
@@ -38,6 +39,7 @@ def test_every_top_and_bottom_of_the_catalog_is_taken_as_it_is():
         if f.stem.startswith("bottom012."):  # (over 2,000 points: refused, as the pipeline leaves it still)
             continue
         assert od.clean_svg(f.read_text()) == f.read_text(), f.name
+        od._fits(f.parent.name, f.read_text())
     # (a frame's own clip, as Figma exports it: it cuts nothing)
     od.clean_svg(svg(f'<g clip-path="url(#clip0_1_2)">{PATH}</g><defs><clipPath id="clip0_1_2">'
                      '<rect width="200" height="280" fill="white"/></clipPath></defs>'))
@@ -57,6 +59,20 @@ def test_every_top_and_bottom_of_the_catalog_is_taken_as_it_is():
 def test_what_is_not_plain_shapes_is_refused_saying_why(text, why):
     with pytest.raises(ValueError, match=re.escape(why)):
         od.clean_svg(text)
+
+
+@pytest.mark.parametrize("slot,text,why", [
+    ("top", svg(PATH.replace("/>", ' stroke="black"/>')), "Outline stroke"),
+    ("top", svg(f'<g stroke="black" stroke-width="2">{PATH}</g>'), "Outline stroke"),  # (the line its group's)
+    ("top", TROUSERS, "하의 목록"), ("bottom", DRAWN, "상의 목록"),
+    ("top", svg(f'<g transform="translate(12 0)">{PATH}</g>'), "어긋나"), ("top", svg(f'<g transform="translate(0 -30)">{PATH}</g>'), "어긋나"),
+    ("bottom", svg(f'<g transform="translate(0 50)">{PATH}</g>'), "어긋나"),
+    ("top", svg('<path d="M10 L" fill="#112233"/>'), "읽을 수 없"), ("top", svg('<path d="M80 150H120V190Z"/>'), "보이는 모양")])
+def test_a_top_or_a_bottom_that_cannot_be_worn_is_refused_as_it_comes(slot, text, why, drafts):
+    with pytest.raises(ValueError, match=re.escape(why)):
+        od.add({"slot": slot, "name": "a", "svg": text})
+    assert not drafts.exists()
+    od._fits("top", svg(PATH + '<path d="M90 150H110" stroke="black"/><path d="M90 160H110V165Z" fill="#fff" stroke="red" stroke-opacity="0"/>'))
 
 
 def test_a_draft_its_versions_and_the_trash(drafts):
@@ -81,7 +97,7 @@ def test_a_draft_its_versions_and_the_trash(drafts):
 
 
 def test_a_making_that_fails_says_why_and_can_be_done_again(drafts):
-    key, v = od.add({"slot": "bottom", "name": "바지", "svg": DRAWN})
+    key, v = od.add({"slot": "bottom", "name": "바지", "svg": TROUSERS})
 
     class Proc:
         def __init__(self, cmd, **_):

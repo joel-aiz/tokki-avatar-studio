@@ -33,6 +33,8 @@ V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # (build.py: those th
 MAX_SVG = 1 << 20
 MAX_NAME = 40
 MAX_MEMO = 1000
+# where a top or a bottom is on the canvas: the catalog's tops begin at y 131-156, its bottoms at 171-182, all round x 100
+MIDDLE, OFF, WAIST, HIGHEST, LOWEST = 100, 5, 165, 125, 190
 WORN = re.compile(r"(top|bottom|shoes)/[a-z]+\d{3}|")
 NS = "{http://www.w3.org/2000/svg}"
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"}
@@ -194,11 +196,36 @@ def _versions(path):
 
 
 def _fits(slot, svg):
-    """Shoes or socks that cannot be worn refused as they come: ValueError."""
+    """A drawing that cannot be worn refused as it comes: ValueError saying what to do."""
     if slot in FEET:
         sys.path.insert(0, str(ROOT / "tools" / "pose_rig_lab"))
         import foot_drafts
         foot_drafts.feet(slot, svg)
+        return
+    import splitting
+    from svg_flatten import flatten
+    boxes, both = [], False
+    try:
+        for p in flatten(svg)[0]:
+            fill, line = (p[k] != "none" and float(p[f"{k}-opacity"]) * float(p["opacity"]) > 0 for k in ("fill", "stroke"))
+            line = line and float(p["stroke-width"]) > 0
+            both = both or (fill and line)
+            if fill or line:
+                boxes.append(splitting._to_pathops(p["d"], None, (0, 0)).bounds)
+    except Exception:  # noqa: BLE001 - path data clean_svg let through (it looks at its characters alone)
+        raise ValueError("SVG의 모양을 읽을 수 없습니다. Figma에서 다시 내보내 주세요") from None
+    if both:  # (not cut at the arms, and its line lost: splitting.split_part, parts_v2.drawn_paths)
+        raise ValueError("면에 외곽선(stroke)이 함께 있는 모양은 팔 · 다리로 나눌 수 없습니다. "
+                         "Figma에서 그 외곽선을 Outline stroke로 바꾸거나 지우고 다시 올려 주세요")
+    if not boxes:
+        raise ValueError("SVG에 보이는 모양이 없습니다")
+    left, top, right = min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes)
+    if (top >= WAIST) != (slot == "bottom"):
+        other = "하의" if slot == "top" else "상의"
+        raise ValueError(f"{SLOTS[slot]} 자리에 그려져 있지 않습니다. {other}라면 {other} 목록에서 올리고, "
+                         f"{SLOTS[slot]}라면 「기본 대기」 자세의 몸에 맞춰 다시 올려 주세요")
+    if abs((left + right) / 2 - MIDDLE) > OFF or not HIGHEST <= top <= LOWEST:
+        raise ValueError("옷의 자리가 몸과 어긋나 있습니다. 200 × 280 프레임에서 「기본 대기」 자세의 몸에 맞춰 놓고 다시 올려 주세요")
 
 
 def add(body):
