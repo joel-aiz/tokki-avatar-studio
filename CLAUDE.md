@@ -29,7 +29,7 @@
     (`pipeline/catalog_art.py`), 새 아이템은 「신규」, 그림이 바뀌었는데 설정이 있는 아이템은 「다시 맞춰야 함」으로 표시한다.
     시험·엔진 기준 파일은 `tests/fixtures/catalog/`(0.52.5)로만 돈다(`AVATAR_CATALOG_DIR`, `tests/conftest.py`).
   - 스튜디오 메뉴(2026-12-26): 아이템 [아이템 · 움직임 · 세트], 모션 [모션 · 작업 기록], 연기, 출시 [모아보기 · 점검 · 릴리즈], 리깅. 탭을 더하면
-    `catalog/viewer.html`의 `#modes`(메뉴는 `data-menu`)와 `main.js`의 `TAB_NOTES`(탭 옆 한 줄 설명)에 함께 넣고, 시험은 `tests/open_tab.js`로 탭을 연다.
+    `catalog/viewer.html`의 `#modes`(메뉴는 `data-menu`)와 `main.js`의 `TAB_NOTES`(탭에 마우스를 올리면 나오는 한 줄 설명)에 함께 넣고, 시험은 `tests/open_tab.js`로 탭을 연다.
   - 감정 모션 전체 보기: `./run.sh --open` → `output/index.html`
   - 스튜디오 **점검**: 모션 탭(이 아바타의 모든 모션)과 연기 탭 「대본」(지금 대본)의 `점검` 버튼. 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔·입 떨림을 찾는다(`pipeline/checks.py`). 모션·액팅을 고친 뒤 한 번 누른다.
   - 스튜디오 **점검 탭**: 공통의 모션(대표 조합 `catalog/check_combos.json`)·액팅(전체 감정 보기 × 인상 1~4, 기본 꺼짐: v2를 파이프라인으로 옮기기 전까지 v1 조합으로 본다),

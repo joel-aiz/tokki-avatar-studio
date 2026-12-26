@@ -24,6 +24,11 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.opened = await page.evaluate(() => ({ tabs: [...document.querySelectorAll('#modes button')].filter((b) => b.checkVisibility()).map((b) => b.dataset.mode),
       menu: document.querySelector('#menus [aria-current="true"]')?.dataset.menu, note: !!document.getElementById('tab-note').textContent }));
     await tab('tabs', '의상');
+    // the kinds down the side, those under the one open right after it; the items start by the top of the page
+    out.kinds = await page.evaluate(() => { const at = document.getElementById('grid').getBoundingClientRect(), side = document.getElementById('tabs').getBoundingClientRect();
+      return { after: document.getElementById('subtabs').previousElementSibling.textContent, under: [...document.querySelectorAll('#subtabs button')].map((b) => b.textContent),
+        count: +document.querySelector('#subtabs [aria-pressed="true"]').dataset.count > 30, beside: side.right <= at.left && at.top < 130,
+        across: getComputedStyle(document.querySelector('#grid .grid')).gridTemplateColumns.split(' ').length }; });
     // a tab left before its answers come: the next one's list stays
     out.quick = await page.evaluate(async () => {
       const press = (row, t) => [...document.querySelectorAll(`#${row} button`)].find((b) => b.textContent === t).click();

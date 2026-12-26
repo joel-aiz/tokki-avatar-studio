@@ -38,10 +38,16 @@
   };
   const menuTab = {};  // menu -> its tab used last
   const tabOf = (m) => Object.keys(TAB_VIEWS).find((t) => TAB_VIEWS[t].includes(m)) || m;
+  // the line of the tab open is read aloud (#tab-note) and is each tab's tooltip, a menu's with one tab; seen only when it warns
   function renderTabNote() {
-    const key = TAB_NOTES[mode] ? mode : tabOf(mode);
-    $("tab-note").textContent = ["create", "itemedit", "draft"].includes(mode) ? ""
-      : TAB_NOTES[key] + (key === "acting" && partsSystem === "v2" ? " 아직 파츠 v1으로 보입니다." : "");
+    const key = TAB_NOTES[mode] ? mode : tabOf(mode), warns = tabOf(mode) === "acting" && partsSystem === "v2";
+    $("tab-note").textContent = ["create", "itemedit", "draft"].includes(mode) ? "" : TAB_NOTES[key] + (warns ? " 아직 파츠 v1으로 보입니다." : "");
+    $("tab-note").classList.toggle("warns", warns);
+    document.querySelectorAll("#modes .mode-group").forEach((g) => {
+      const tabs = [...g.querySelectorAll("button")];
+      tabs.forEach((b) => { b.title = b.dataset.mode === tabOf(mode) && TAB_NOTES[mode] || TAB_NOTES[b.dataset.mode]; });
+      document.querySelector(`#menus button[data-menu="${g.dataset.menu}"]`).title = tabs.length === 1 ? tabs[0].title : "";
+    });
   }
   // the header's pick: kept in this browser; the 리깅 tab shows the parts' own view, the tabs that make motions open or
   // shut their makes (their bars and cards drawn again)

@@ -51,7 +51,7 @@
            padding: 5px 24px 5px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
   select, button.dd { background-image: var(--dd-arrow); background-repeat: no-repeat; background-position: right 10px center; background-size: 8px 5px; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
-  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 2px; align-items: center; flex-wrap: wrap; }
+  header { padding: 6px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 2px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0 8px 0 0; }
   header span { color: var(--muted); font-size: 13px; }
   .layout { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; padding: 20px; max-width: 1400px; margin: 0 auto; }
@@ -95,10 +95,11 @@
   pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 11.5px; background: var(--chip); border-radius: 6px; padding: 8px; }
 
   .editor { min-width: 0; }
-  /* the menu, the page wide under the header; a menu's tabs as pills in the row under it with what the tab open is for */
-  .menus { background: var(--panel); border-bottom: 1px solid var(--line); }
-  .menus > div { display: flex; gap: 4px; max-width: 1400px; margin: 0 auto; padding: 0 20px; box-sizing: border-box; }
-  .menus button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 11px 16px 9px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  /* the menu, in the header's row; a menu's tabs as pills in the row under it (what a tab is for: its tooltip) */
+  .menus > div { display: flex; gap: 2px; margin-right: 10px; }
+  #meta { margin-right: 6px; }
+  @media (max-width: 1100px) { #meta { display: none; } }
+  .menus button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 9px 13px 7px; font-size: 15px; font-weight: 600; color: var(--muted); }
   .menus button:hover { color: var(--fg); }
   .menus button[aria-current="true"] { color: var(--fg); border-bottom-color: var(--accent); }
   .menu-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: -6px 0; min-height: 32px; }
@@ -107,14 +108,33 @@
   .modes button[aria-pressed="true"] { color: var(--bg); background: var(--fg); }
   .mode-group { display: flex; align-items: center; gap: 4px; }
   .mode-group[hidden], .modes:not(:has(.mode-group:not([hidden]))) { display: none; }
+  .menu-row:not(:has(.mode-group:not([hidden]))):not(:has(.tab-note.warns)) { display: none; }  /* (a menu of one tab) */
   .tab-note { margin: 0; font-size: 13px; color: var(--muted); }
+  .tab-note:not(.warns) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* (read aloud; seen as the tab's tooltip) */
   .panel[hidden] { display: none; }
   /* what is picked among a few looks alike everywhere: a grey chip, blue once picked */
-  .tabs, .subtabs, .groups, .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+  .subtabs, .groups, .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
   .chips { flex-wrap: wrap; overflow: visible; }
-  .tabs button { font-weight: 600; white-space: nowrap; }
-  .tabs button, .subtabs button, .groups button, .chips button, .check-sum button { font-size: 13px; background: var(--chip); border-color: transparent; white-space: nowrap; }
-  :is(.tabs, .subtabs, .groups, .chips, .check-sum) button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  .groups:empty { display: none; }
+  .slot-items .groups { margin-bottom: 8px; }
+  .slots { display: flex; gap: 14px; align-items: flex-start; }
+  .slot-items { flex: 1; min-width: 0; }
+  .slot-nav { position: sticky; top: 16px; flex: none; width: 116px; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-width: thin; }
+  .slot-nav, .slot-nav > div { display: flex; flex-direction: column; gap: 2px; }
+  .slot-nav > div:empty { display: none; }
+  .slot-nav button { border: 0; border-radius: 8px; background: none; padding: 7px 12px; font-size: 13.5px; font-weight: 600; text-align: left; white-space: nowrap; }
+  .slot-nav > div button { padding-left: 26px; font-weight: 500; color: var(--muted); }
+  .slot-nav button:hover { background: var(--chip); }
+  .slot-nav button[aria-pressed="true"]:not([aria-expanded]) { background: var(--accent-soft); color: var(--accent); }
+  .slot-nav button[data-count]::after { content: attr(data-count); margin-left: 6px; font-size: 11.5px; font-weight: 400; }
+  @media (max-width: 760px) {
+    .slots { flex-direction: column; align-items: stretch; }
+    .slot-nav { position: static; width: auto; }
+    .slot-nav, .slot-nav > div { flex-direction: row; overflow-x: auto; flex: none; }
+    .slot-nav > div button { padding-left: 12px; }
+  }
+  .subtabs button, .groups button, .chips button, .check-sum button { font-size: 13px; background: var(--chip); border-color: transparent; white-space: nowrap; }
+  :is(.subtabs, .groups, .chips, .check-sum) button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
   .groups img { width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; border-radius: 4px; }
   .note { color: var(--muted); font-size: 12.5px; margin: 6px 0 10px; }
   /* a tab's information or log line: a capsule with a dot, like the 모션 tab's item chips */
@@ -939,7 +959,16 @@
 </style>
 </head>
 <body>
-<header><h1>Avatar Studio</h1><span id="meta"></span>
+<header><h1>Avatar Studio</h1>
+  <!-- the menu (main.js MENUS): what is worked on; its tabs under it (#modes), a menu of one tab showing none -->
+  <nav class="menus" id="menus" aria-label="메뉴"><div>
+  <button type="button" data-menu="items" aria-current="true">아이템</button>
+  <button type="button" data-menu="motions">모션</button>
+  <button type="button" data-menu="acting">연기</button>
+  <button type="button" data-menu="release">출시</button>
+  <button type="button" data-menu="rig">리깅</button>
+</div></nav>
+  <span id="meta"></span>
   <div class="catalog-menu" id="catalog-menu"></div>
   <!-- 파츠 ▾ (avatar.js partsSystem, main.js setParts): the parts the motions are made and kept with, one checked -->
   <!-- 파츠 ▾ (avatar.js partsSystem, main.js setParts): the parts the motions are made and kept with, one checked -->
@@ -966,14 +995,6 @@
       <input type="file" id="reimport-file" accept=".json,application/json" hidden>
     </div>
     <button type="button" id="btn-settings" title="모션 만들기가 AI를 부르는 방식(API 키 / 이 맥의 Claude Code), 모델, 최대 토큰">설정</button></div></header>
-<!-- the menu (main.js MENUS): what is worked on; its tabs under it (#modes), a menu of one tab showing none -->
-<nav class="menus" id="menus" aria-label="메뉴"><div>
-  <button type="button" data-menu="items" aria-current="true">아이템</button>
-  <button type="button" data-menu="motions">모션</button>
-  <button type="button" data-menu="acting">연기</button>
-  <button type="button" data-menu="release">출시</button>
-  <button type="button" data-menu="rig">리깅</button>
-</div></nav>
 <main class="layout">
   <!-- the tabs over both columns: each tab's preview and panel under them -->
   <div class="menu-row">
@@ -1048,11 +1069,11 @@
   <section class="editor">
     <div class="panel" id="panel-edit">
       <div class="warn need-note" id="edit-fail" hidden><span class="need-text"></span></div>
-      <nav class="tabs" id="tabs"></nav>
-      <nav class="subtabs" id="subtabs"></nav>
-      <nav class="groups" id="groups"></nav>
-      <div class="note info" id="slotinfo"></div>
-      <div id="grid"></div>
+      <!-- the kinds of items down the side, those under the one open between them; its items beside -->
+      <div class="slots">
+        <nav class="slot-nav" id="tabs" aria-label="아이템 종류"><div id="subtabs"></div></nav>
+        <div class="slot-items"><nav class="groups" id="groups"></nav><div id="grid"></div></div>
+      </div>
     </div>
 
     <div class="panel" id="panel-motion" hidden>

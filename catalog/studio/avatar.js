@@ -354,11 +354,14 @@
     const tabs = visibleTabs();
     const tab = tabs.find((t) => t.key === tabKey) || tabs[0];
     tabKey = tab.key;
-    $("tabs").replaceChildren(...tabs.map((t) =>
-      button(t.label, t.key === tabKey, () => { tabKey = t.key; leafKey = null; groupFilter = null; renderEdit(); })));
-    const leaves = leafTabs(tab);
+    const leaves = leafTabs(tab), under = $("subtabs");  // (between the kinds, under the one open)
+    $("tabs").replaceChildren(...tabs.flatMap((t) => {
+      const b = button(t.label, t.key === tabKey, () => { tabKey = t.key; leafKey = null; groupFilter = null; renderEdit(); });
+      if (t.children.length) b.setAttribute("aria-expanded", String(t === tab));
+      return t === tab ? [b, under] : [b];
+    }));
     if (!leaves.some((l) => l.key === leafKey)) leafKey = leaves[0].key;
-    $("subtabs").replaceChildren(...(tab.children.length ? leaves.map((l) =>
+    under.replaceChildren(...(tab.children.length ? leaves.map((l) =>
       button(l.label, l.key === leafKey, () => { leafKey = l.key; groupFilter = null; renderEdit(); })) : []));
     renderGrid(leaves.find((l) => l.key === leafKey));
   }
@@ -387,8 +390,9 @@
       ...slot.itemGroups.map((g) => button(g.label, groupFilter === g.id, () => { groupFilter = g.id; renderGrid(leaf); },
                                            g.thumb ? `<img src="${esc(g.thumb)}" alt="">` : "")),
     ] : []));
-    $("slotinfo").textContent = `${slot.items.length}개` + (slot.required ? " · 하나는 꼭 고릅니다" : "");
-    $("slotinfo").title = `${slot.key} · ${slot.kind === "palette" ? `팔레트 ${slot.paletteSchema || "single"}` : `layerKeys ${slot.layerKeys.join(" ")}`}` +
+    const on = $("subtabs").querySelector('[aria-pressed="true"]') || $("tabs").querySelector('[aria-pressed="true"]');
+    on.dataset.count = slot.items.length;
+    on.title = `아이템 ${slot.items.length}개${slot.required ? " · 하나는 꼭 고릅니다" : ""}\n${slot.key} · ${slot.kind === "palette" ? `팔레트 ${slot.paletteSchema || "single"}` : `layerKeys ${slot.layerKeys.join(" ")}`}` +
       (slot.required ? ` · 기본 ${slot.defaultItemId}` : "");
 
     const current = selectedItemId(slot.key, selection) ?? null;

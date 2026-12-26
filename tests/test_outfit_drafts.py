@@ -245,6 +245,7 @@ def test_a_catalogs_outfit_is_looked_at_and_given_memos_too(store, drafts):  # n
     out = json.loads(done.stdout)
     assert out["errors"] == [], out
     assert out["quick"] is True
+    assert out["kinds"] == {"after": "의상", "under": ["상의", "하의", "양말", "신발"], "count": True, "beside": True, "across": 7}, out["kinds"]
     assert out["opened"] == {"tabs": ["edit", "itemmoves", "saved"], "menu": "items", "note": True}, out["opened"]
     for key, name, fix in (("top001", "상의", {"item": "top/top001", "top": "top/top001", "shoes": ""}),
                            ("shoes001", "신발", {"shoes": "shoes/shoes001", "socks": "", "pieces": False}),
