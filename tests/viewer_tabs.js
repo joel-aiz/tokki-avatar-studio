@@ -102,12 +102,16 @@ const openTab = require('./open_tab');
       hidden: ['.rig-target', '.lab-nav'].every((s) => getComputedStyle(document.querySelector(s)).display === 'none') }))) };
     // 헤어 · 악세사리 · 바디템 with v2: made and changed as with v1, nothing said of v1
     const itemsV2 = {};
-    await openTab(page, 'itemmoves');
-    for (const [slot, item] of [['헤어', 'hair017'], ['헤드웨어', 'headwear029'], ['백아이템', 'backitem004']]) {
-      await page.evaluate((slot) => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === slot).click(), slot);
-      await page.evaluate((item) => [...document.querySelectorAll('#items-grid > *')].find((c) => c.textContent.includes(item)).click(), item);
-      await page.waitForFunction(() => !document.querySelector('#btn-items-edit').disabled, { timeout: 15000 });
-      itemsV2[slot] = await page.$eval('#btn-items-delete', (b) => b.disabled);
+    await openTab(page, 'edit');
+    for (const [slot, item, tab] of [['헤어', 'hair017', '헤어'], ['헤드웨어', 'headwear029', '악세사리'], ['백아이템', 'backitem004', '바디템']]) {
+      for (const [nav, text] of [['tabs', tab], ['subtabs', slot]]) {
+        await page.evaluate((nav, text) => [...document.querySelectorAll(`#${nav} button`)].find((b) => b.textContent === text)?.click(), nav, text);
+      }
+      await page.evaluate((item) => [...document.querySelectorAll('#grid .cell')].find((c) => c.querySelector('.name').textContent === item).click(), item);
+      await page.click('#grid .cell.selected .cell-open');
+      await page.waitForFunction(() => document.querySelector('#btn-itemedit-delete').checkVisibility(), { timeout: 15000 });
+      itemsV2[slot] = await page.$eval('#btn-itemedit-delete', (b) => b.disabled);
+      await page.click('#itemedit-back');
     }
     // 모아보기 with v2: the 리깅 테스트's grid, the v2 outfits in its poses
     await openTab(page, 'lab');

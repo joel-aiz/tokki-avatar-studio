@@ -170,12 +170,12 @@ def test_opening_a_work_puts_its_drafts_in_the_history_and_plays_the_one_picked(
 def test_the_history_tab_comes_after_the_motions():
     html = (ROOT / "catalog" / "viewer.html").read_text()
     modes = re.findall(r'<button type="button" data-mode="(\w+)"', html)
-    assert modes == ["edit", "itemmoves", "saved", "motion", "history", "acting", "lab", "check", "package", "rig"], modes  # (연기: 대본 · 대화 in one tab; 리깅: 파츠 v1 · v2 by the header's pick)
+    assert modes == ["edit", "saved", "motion", "history", "acting", "lab", "check", "package", "rig"], modes  # (연기: 대본 · 대화 in one tab; 리깅: 파츠 v1 · v2 by the header's pick)
     assert '<button type="button" data-mode="history" aria-pressed="false">작업 기록</button>' in html
     assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
     boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()  # (the scripts' order: boot.js puts them in)
     assert boot.index('"studio/brief.js"') < boot.index('"studio/history.js"') < boot.index('"studio/main.js"')
-    for mode, label in (("motion", "모션"), ("itemmoves", "움직임")):
+    for mode, label in (("motion", "모션"),):
         assert f'<button type="button" data-mode="{mode}" aria-pressed="false">{label}</button>' in html
 
 
@@ -1322,111 +1322,34 @@ def test_a_failed_preview_stops_the_draft_shown_before():
 
 
 # ---------------------------------------------------------------- 헤어 (items.js, itemedit.js for a hair)
-def test_the_hair_tab_lists_hairs_and_its_bar_says_what_moves():
-    """헤어 is the first of the slots on top. A hair picked asks the server once what it does (every hair bends by default) and
-    the bar says it per part; 수정 waits for it, and a hair too short to bend has it shut. A hair a designer changed
-    reads 「고침 · 」 first."""
-    out = run("hair-list")
-    assert out["chips"] is False, out  # (the slots stay on top, 헤어 among them)
-    assert out["loading"] == {"hidden": False, "name": "헤어 · hair017", "state": "불러오는 중…", "button": "수정",
-                              "disabled": True}, out["loading"]
-    assert out["long"] == {"hidden": False, "name": "헤어 · hair017", "state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통",
-                           "button": "수정", "disabled": False, "asked": 1}, out["long"]
-    assert out["again"] == 1, out  # (asked once a hair)
-    assert out["short"]["state"] == "짧아서 움직이지 않음" and out["short"]["disabled"] is True, out["short"]
-    assert out["saved"] == "고침 · 앞머리 움직이지 않음 · 뒷머리 따라 출렁 세게, 바람 약하게", out["saved"]
-
-
-def test_a_hair_the_server_did_not_tell_is_asked_again():
-    """The server did not answer for a hair: the bar says so and 수정 stays open (the editor asks again); picked again,
-    the hair is asked again and the bar says what it does (a failure is not kept as the answer)."""
-    out = run("hair-retry")
-    assert out["failed"] == {"state": "불러오지 못했습니다: 서버가 응답하지 않습니다", "disabled": False, "asked": 1}, out
-    assert out["retrying"] == "불러오는 중…", out
-    assert out["again"] == {"state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통", "disabled": False, "asked": 2}, out
-
-
 def test_the_hair_editor_previews_a_motion_and_picks_no_place():
     """The editor on a hair: 「아바타에 입혀 보기」 by default (a hair alone is hard to read), a box of the studio's motions
     to preview it in (the server's pick first), the card's parts moving whole (no boxes to pick, no side), a strength
     picked sent with the save. An accessory opened after it is alone again, with no motion box."""
     out = run("hair-editor")
     o = out["opened"]
-    assert o["tab"] == "itemmoves" and o["hidden"] is False and o["value"] == "tease", o
+    assert o["tab"] == "hair" and o["hidden"] is False and o["value"] == "tease", o
     assert o["options"] == [["tease", "놀리기"], ["hop", "폴짝"]] and o["alone"] is False and o["motion"] == "tease", o
     assert "앞머리 따라 출렁 보통" in o["item"], o
     assert out["card"] == {"whole": True, "pick": False, "side": False}, out["card"]
     assert out["hop"] == "hop", out
     assert out["saved"] == {"item": "hair017", "strength": "strong"}, out["saved"]
-    assert out["accessory"] == {"hidden": True, "alone": True, "motion": False, "tab": "itemmoves"}, out["accessory"]
+    assert out["accessory"] == {"hidden": True, "alone": True, "motion": False, "tab": "bditem"}, out["accessory"]
 
 
 # ---------------------------------------------------------------- 악세사리 · 바디템 (items.js)
 def test_an_accessory_with_no_motion_is_recommended_one():
-    """「자동 추천」 is on the bar of an accessory with no motion (not one that moves, not a hair): pressed, the item editor
-    opens on it, the request box gets the recommend request and a plan is asked with it; the card comes as Claude's and
-    nothing is saved."""
+    """「자동 추천」 is in the editor of an accessory with no motion (not one that moves, not a hair): pressed, the request
+    box gets the recommend request (a request written there is thrown away only once agreed to) and a plan is asked with
+    it; the card comes as Claude's and nothing is saved."""
     out = run("item-recommend")
     assert out["shut"] == {"hidden": False, "disabled": True, "title": "API 키가 없습니다. 「연결 설정」에서 넣어 주세요"}, out
-    assert out["still"] == {"hidden": False, "disabled": False} and out["moving"]["hidden"] is True, out  # (drawn again)
-    assert out["mode"] == "itemedit" and out["request"] == out["recommend"], out
+    assert out["still"] == {"hidden": False, "disabled": False} and out["moving"] is True, out  # (drawn again)
+    assert out["kept"] == {"request": "내가 쓴 글", "plans": 0} and out["request"] == out["recommend"], out
     assert out["body"] == {"item": "backitem004", "request": out["recommend"]}, out["body"]
     assert "느리고 잔잔하게" in out["recommend"] and "1~2곳" in out["recommend"], out["recommend"]
     assert out["came"] == {"fromAi": True, "request": out["recommend"], "saves": 0}, out["came"]
     assert out["hair"] is True, out
-
-
-def test_the_item_tabs_list_their_items_and_a_bar_opens_on_the_one_picked():
-    """An item picked opens the bar at the bottom, as the 아바타 tab's: the slot and the item, whether it moves, 생성 or
-    수정; ✕ closes it; another tab lets the pick go. With nothing picked the list's preview is 편집's avatar whole as a grey
-    silhouette, no item on it (its left column shows the item picked: test_the_item_lists_preview_the_item_picked); the
-    item picked is asked of the server once, for its preview."""
-    out = run("item-list")
-    assert out["first"]["hidden"] is True, out["first"]  # (nothing picked: no bar, not an empty one)
-    assert out["previewed"] == 1 and out["ghost"] == {"item": False, "box": None, "only": None}, out  # (the silhouette)
-    assert out["still"] == {"hidden": False, "name": "백아이템 · backitem004", "state": "모션 없음", "button": "생성",
-                            "picked": "backitem004", "infos": 1}, out["still"]
-    assert out["moving"] == {"hidden": False, "name": "백아이템 · backitem004", "state": "모션 있음 · 날개 파닥임",
-                             "button": "수정"}, out["moving"]
-    assert out["closed"] is True and out["otherTab"] == {"picked": None, "hidden": True}, out
-
-
-def test_the_item_lists_preview_the_item_picked():
-    """헤어 · 악세사리 · 바디템's list has the preview column: a hint till an item is picked, then the item picked moving as
-    it is saved, as the editor opens it (an accessory alone, a hair on 편집's avatar in the motion the server picks),
-    the player under it; the one shown is not asked again. Whether it moves is its saved settings' (an effect alone,
-    bubbles, is no part on its card but moves); one with no motion, or a hair too short to bend, is drawn all the same
-    with a line saying so."""
-    out = run("list-preview")
-    assert out["before"] == {"hint": "아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다", "player": False, "previews": 0}, out
-    assert out["picked"] == {"hint": "", "player": True, "previews": 1, "item": "backitem004", "alone": True,
-                             "motion": False, "parts": 2}, out["picked"]
-    assert out["again"] == 1, out
-    assert out["effect"] == {"hint": "", "player": True, "previews": 2}, out["effect"]
-    assert out["none"] == {"hint": "이 아이템은 모션이 없습니다. 「생성」으로 만듭니다", "player": True, "previews": 3}, out["none"]
-    assert out["otherTab"]["hint"].startswith("아이템을 고르면") and out["otherTab"]["player"] is False, out["otherTab"]
-    assert out["hair"] == {"hint": "", "player": True, "previews": 4, "item": "hair017", "alone": False,
-                           "motion": "tease"}, out["hair"]
-    assert out["short"] == {"hint": "이 헤어는 짧아서 휘지 않습니다(고개와 함께만 움직입니다)", "player": True,
-                            "previews": 5}, out["short"]
-
-
-def test_an_item_lists_preview_is_a_still_with_a_ring_while_it_is_made():
-    """While the item picked is asked and its preview made, the list's preview is its still picture with the ring over
-    it: an accessory alone cut to its area (white till the area is told), a hair on 편집's face and hair; the ring goes
-    when it plays, or when it fails (said)."""
-    out = run("list-still")
-    assert out["asking"] == {"busy": True, "stills": 0, "hint": True}, out["asking"]
-    face = {"faceexpression": "faceexpression001-01"}
-    assert out["making"] == {"busy": True, "player": False, "still": {
-        "sel": {**face, "hair": "hair001", "bditem": "backitem004"}, "box": [30, 30, 510, 370], "only": True}}, out["making"]
-    assert out["keeps"] == [True, False], out  # (the item's parts alone)
-    assert out["shown"] == {"busy": False, "played": 1, "player": True}, out["shown"]
-    on_avatar = {"sel": {**face, "hair": "hair017"}, "box": None, "only": False}
-    assert out["hairAsking"] == {"busy": True, "still": on_avatar}, out["hairAsking"]
-    assert out["hairMaking"] == {"busy": True, "still": on_avatar}, out["hairMaking"]
-    assert out["hairPlayed"] is False, out
-    assert out["failed"]["busy"] is False and out["failed"]["hint"].startswith("프리뷰를 만들지 못했습니다"), out["failed"]
 
 
 def test_the_item_editors_preview_is_a_still_with_a_ring_while_it_is_made():
@@ -1441,32 +1364,39 @@ def test_the_item_editors_preview_is_a_still_with_a_ring_while_it_is_made():
     assert out["avatarPlayed"] is False, out
 
 
-def test_the_item_bars_delete_takes_the_items_motion_out_once_agreed():
-    """An item that moves has a red 「삭제」 by 수정. It asks first (no: nothing sent); yes saves no settings for the item
-    (an accessory: rules {}, out of accessory_parts.json; a hair: both parts off) and asks the item anew. An item that
-    does not move (no settings, a hair with both parts off) has 생성 and no 「삭제」; a hair too short to bend neither."""
+def test_the_item_editors_delete_takes_the_items_motion_out_once_agreed():
+    """An item that moves (an effect alone too) has a red 「삭제」. It asks first (no: nothing sent); yes saves no settings
+    for the item (an accessory: rules {}, out of accessory_parts.json; a hair: both parts off) and asks the item anew, the
+    card changed thrown away. One that does not move has none; a hair too short to bend asks no plan either."""
     out = run("item-delete")
-    assert out["moving"] == {"del": True, "button": "수정"}, out["moving"]
+    assert out["moving"] is True and out["effect"] is True and out["hair"] is True, out
     assert out["cancelled"] == {"asked": 1, "saves": 0}, out["cancelled"]
-    assert out["deleted"]["save"] == {"item": "backitem004", "rules": {}}, out["deleted"]
-    assert out["deleted"]["askedAgain"] == 1 and "삭제" in out["deleted"]["toast"], out["deleted"]
-    assert out["none"] == {"del": False, "button": "생성"}, out["none"]
-    assert out["hair"] == {"del": True, "button": "수정"}, out["hair"]
+    deleted = out["deleted"]
+    assert deleted["save"] == {"item": "backitem004", "rules": {}} and deleted["askedAgain"] == 1 and "삭제" in deleted["toast"], deleted
+    assert [deleted[k] for k in ("del", "parts", "changed", "saving")] == [False, 0, False, False], deleted
     off = {"follow": "off", "wind": None}
-    assert out["hairDeleted"] == {"asked": 1, "save": {"item": "hair017", "settings": {"front": off, "back": off}}}, out
-    assert out["hairOff"] == {"del": False, "button": "생성"}, out["hairOff"]
-    assert out["short"] == {"del": False, "button": "수정"}, out["short"]
+    assert out["hairDeleted"] == {"asked": 1, "save": {"item": "hair017", "settings": {"front": off, "back": off}}, "del": False}, out
+    short = out["short"]
+    assert short["del"] is False and short["ask"] is True and short["title"] == "이 헤어는 짧아서 휘는 곳이 없습니다", short
+    assert "짧아서 움직이지 않음" in short["item"], short
 
 
-def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
-    """The slots are 헤어 · 헤드웨어 · 헤드템 · 페이스템 · 아이템 · 백아이템, the one shown pressed; an item picked opens its saved motion as a plan
+def test_the_item_grids_filter_and_badges():
+    out = run("item-filter")
+    assert out["kept"] == {"all": ["backitem004", "backitem009", "hair017", "hair005"], "moving": ["backitem004", "hair017"],
+                           "still": ["backitem009", "hair005"], "new": ["backitem009"]}, out["kept"]
+    assert out["badges"] == ['<span class="badge realign" title="&lt;b&gt;그림&lt;/b&gt;">다시 맞춰야 함</span>',
+                             '<span class="badge new">신규</span>'], out["badges"]
+    three = [["전체", False], ["모션 있음", False], ["모션 없음", False]]
+    assert out["filters"] == [*three, ["신규", True]] and out["none"] == [["전체", True], *three[1:]], out
+
+
+def test_the_editor_shows_an_items_saved_motion_as_a_plan():
+    """An item opens with its saved motion as a plan
     card: each part in a sentence, 「지금 있는 움직임」, its one choice 「지금 그대로」 (the server's sentence not said twice).
     The AI's card marks 핵심, says each choice's move in the server's words, and its words are escaped; the button
-    reads 「다시 연출안 생성하기」 over it. Another slot: the item goes."""
+    reads 「다시 연출안 생성하기」 over it."""
     out = run("item-card")
-    names = ["헤어", "헤드웨어", "헤드템", "페이스템", "아이템", "백아이템"]
-    assert out["acc"] == [[n, n == "헤드웨어"] for n in names], out["acc"]
-    assert out["body"] == [[n, n == "아이템"] for n in names], out["body"]
     assert out["title"] == "백아이템 · backitem004" and out["button"] == "연출안 받기", out
     saved = out["saved"]
     left = plan_item(saved, "p1")
@@ -1484,7 +1414,6 @@ def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
         assert raw not in ai, raw
     assert "그대로는 만들 수 없는 요청: 「&lt;script&gt;x&lt;/script&gt;」" in ai and 'name="item-ask-0"' in ai, ai
     assert out["aiButton"] == "다시 연출안 생성하기", out
-    assert out["otherTab"] == {"info": None, "card": None}, out["otherTab"]
 
 
 def test_the_item_cards_choices_preview_at_once_and_stop_a_save_as_the_server_would():
@@ -1536,12 +1465,12 @@ def test_asking_for_an_items_plan_and_refining_it():
 
 
 def test_the_item_editor_opens_on_the_item_alone():
-    """생성 / 수정 opens the editor (its tab kept pressed), the item's saved motion as the card, the preview of the item
+    """「움직임」 opens the editor (the grid going back to its slot), the item's saved motion as the card, the preview of the item
     alone (its area the overlay's viewBox, so the boxes sit on it); 「아바타에 입혀 보기」 asks for the whole canvas; a
     face of no motion shuts it and draws the item alone; 「모션 재생」 plays it from the start."""
     out = run("itemedit-open")
     opened = out["opened"]
-    assert opened["mode"] == "itemedit" and opened["tab"] == "itemmoves" and opened["infos"] == [{"item": "backitem004"}], opened
+    assert opened["mode"] == "itemedit" and opened["tab"] == "bditem" and opened["infos"] == [{"item": "backitem004"}], opened
     assert opened["title"] == "백아이템 · backitem004" and "백아이템 · backitem004" in opened["item"], opened
     assert "지금 있는 움직임" in opened["card"] and opened["alone"] is True, opened
     assert out["overlayAlone"] == "7 281 533 260", out
@@ -1554,7 +1483,7 @@ def test_leaving_the_item_editor_with_the_card_changed_asks_first():
     out = run("itemedit-leave")
     assert out["untouched"] == {"ok": True, "asked": 0}, out
     assert out["cancelled"] == {"ok": False, "asked": 1} and out["stayed"] == "itemedit", out
-    assert out["agreed"] is True and out["back"] == {"mode": "itemmoves", "picked": "backitem004"}, out
+    assert out["agreed"] is True and out["back"] == {"mode": "edit", "tab": ["bditem", "bditem"]}, out
 
 
 def test_saving_in_the_item_editor_keeps_the_card():
@@ -1635,7 +1564,7 @@ def test_the_history_tab_lists_the_items_works_beside_the_motions():
     motions = out["motionsFailed"]
     assert "backitem004" in motions["html"] and motions["status"] == "모션 작업 기록을 불러오지 못했습니다: 연결이 끊겼습니다", motions
     opened = out["opened"]
-    assert opened["mode"] == "itemedit" and opened["tab"] == "itemmoves" and opened["asked"] == ["k1", "k2", "k3"], opened
+    assert opened["mode"] == "itemedit" and opened["tab"] == "bditem" and opened["asked"] == ["k1", "k2", "k3"], opened
     assert opened["versions"] == [[1, "k2", "plan", "요청 k2"], [2, "k3", "save", "요청 k3"]], opened
     assert opened["shown"] == 1 and opened["read"] == "버전 k2의 연출안", opened  # (v2 pressed: k2, the first of those read)
     assert opened["toast"].endswith("은 더 읽을 수 없어 뺐습니다") and "시안(날개)" in opened["toast"], opened

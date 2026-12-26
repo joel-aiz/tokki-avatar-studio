@@ -321,7 +321,7 @@
     try { await refreshManifest(); } catch { /* the lists show it next time */ }
     if (mode === "motion") renderMotion();
     if (got.added.motion) $("motionv2-frame").contentWindow?.refreshMade?.();  // (the 파츠 v2 list, when it was opened)
-    if (itemsMode()) renderItemsList();
+    if (mode === "edit") renderEdit();
     if (mode === "history") renderHistoryTab();
     if (got.job) pollJob(got.job.id);  // (the items whose settings came in, made again: its progress and its end toasted)
     if (got.deleteJob) pollJob(got.deleteJob.id);  // (the pieces of the motions replaced, deleted)

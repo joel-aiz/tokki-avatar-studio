@@ -202,7 +202,7 @@ def test_lottie_frames_draws_a_lottie_from_outside_without_its_expressions_or_ou
 
 
 def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
-    """바디템: the slots of the tab, the list with no preview and the bar of the item picked, 수정 opening the item editor
+    """The 아이템 grid's filter and badges, 「움직임」 on the item picked (and on one locked) opening the item editor
     (its tab pressed, the preview moved into it, the item alone), an item's saved motion as a plan card, a title row folding its part, a comment kept
     past Tab, a side picked with the focus kept (and previewed), the preview's boxes picking where it moves (none left
     stops 저장), 연출안 받기 with the fake connection and 「다시 연출안 생성하기」 asking first (tests/viewer_items.js)."""
@@ -213,21 +213,15 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
         assert done.returncode == 0, done.stderr[-3000:]
         out = json.loads(done.stdout)
     assert out["errors"] == [], out["errors"]
-    assert out["slots"] == ["헤어", "헤드웨어", "헤드템", "페이스템", "아이템", "백아이템"], out["slots"]
-    # (nothing picked: a grey silhouette of 편집's avatar, not a white box; gone once an item is picked)
-    assert out["empty"] == {"ghost": True, "layers": True, "flat": True,
-                            "hint": "아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다"}, out["empty"]
-    # (헤어's with nothing picked is 바디템's: 편집's avatar whole, its hair not taken off)
+    # (the grid: the filter at the row's right end, 「움직임」 on the item worn; an outfit's grid has neither)
     assert out["hairWorn"] == "hair017", out["hairWorn"]
-    assert out["emptyHair"] == {**out["empty"], "sameAsBody": True}, out["emptyHair"]
-    assert out["ghostAfterPick"] is False, out
-    assert out["filterRight"] == {"slots": True, "hair": True}, out["filterRight"]  # (the filter at the row's right end)
-    # (the list: the item picked playing alone in the preview column, the bar of the item picked, the grid all shown)
-    assert out["list"] == {"preview": "flex", "player": True, "name": "백아이템 · backitem004", "button": "수정",
-                           "previews": 1, "alone": True, "grid": "none", "ring": False,  # (the ring gone)
-                           "del": {"shown": True, "text": "삭제", "afterEdit": True, "red": True}}, out["list"]
-    assert out["editor"] == {"panel": True, "list": False, "pressed": "itemmoves", "stage": True, "player": True,
-                             "title": "백아이템 · backitem004"}, out["editor"]
+    assert out["hairList"] == {"badges": {"hair017": "모션", "hair005": None}, "filter": ["전체*", "모션 있음", "모션 없음"],
+                               "opens": ["hair017:움직임"], "right": True}, out["hairList"]
+    assert out["hairStill"] == ["hair005"] and out["outfit"] == {"filter": [], "row": False}, out
+    assert out["bodyOpens"] == ["backitem004:움직임"], out["bodyOpens"]
+    assert out["locked"] == {"all": True, "unseen": True, "over": True}, out["locked"]
+    assert out["editor"] == {"panel": True, "list": False, "pressed": "edit", "stage": True, "player": True,
+                             "title": "백아이템 · backitem004", "recommend": False, "del": [True, "삭제", True]}, out["editor"]
     assert out["alone"] is True, out  # (the item alone by default)
     opened = out["opened"]
     assert opened["titles"] == ["왼쪽 날개", "오른쪽 날개"] and opened["ask"] == "연출안 받기", opened
@@ -247,35 +241,30 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["askedSaved"] == "연출안을 받을까요?", out  # (the saved card had been changed)
     assert out["came"]["ask"] == "다시 연출안 생성하기" and out["came"]["titles"] == ["왼쪽 날개", "오른쪽 날개"], out["came"]
     assert out["asked"] == {"shown": True, "title": "연출안을 다시 생성할까요?"} and out["cancelled"] is True, out
-    assert out["stayed"] is True and out["left"] == {"list": True, "stage": False, "bar": True}, out
+    assert out["stayed"] is True and out["left"] == {"list": True, "stage": False, "slot": "백아이템"}, out
     assert out["dialogs"] == ["backitem004의 저장하지 않은 연출안을 버릴까요?"] * 2, out["dialogs"]
     # the catalog version (manifest.catalog): with no previous version nothing shows; an item it added is badged 신규 and
     # filtered by the 신규 button (shown only when something is new, 전체 when nothing is left), an item to realign
-    # 다시 맞춰야 함 (the reason in the badge's title, led in its bar: a hair's too)
+    # 다시 맞춰야 함 (the reason in the badge's title, and in its editor)
     reason = "그림이 바뀌었습니다. 움직임을 확인해 주세요"
-    assert out["catalogNone"] == {"cells": 0, "filter": ["전체*", "모션 있음", "모션 없음"],
-                                  "state": "모션 있음 · 날개 파닥임"}, out["catalogNone"]
+    assert out["catalogNone"] == {"cells": 0, "filter": ["전체*", "모션 있음", "모션 없음"]}, out["catalogNone"]
     listed = out["catalogList"]
     assert listed["news"] == [f"{listed['first']}:신규"], listed
     assert listed["realigns"] == [f"backitem004:다시 맞춰야 함:{reason}"], listed
     assert listed["filter"] == ["전체*", "모션 있음", "모션 없음", "신규"], listed
-    assert listed["state"].startswith(f"다시 맞춰야 함 · {reason} · 모션 있음"), listed
     assert out["catalogFilter"] == {"cells": [listed["first"]], "filter": ["전체", "모션 있음", "모션 없음", "신규*"]}, out["catalogFilter"]
     assert out["catalogGone"] == {"cells": listed["all"], "filter": ["전체*", "모션 있음", "모션 없음"]}, out["catalogGone"]
     assert out["catalogBack"] == out["catalogNone"], out["catalogBack"]
-    assert out["hairRealign"] == {"state": f"다시 맞춰야 함 · {reason} · 앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통",
-                                  "badge": "다시 맞춰야 함"}, out["hairRealign"]
-    # while the list's preview is made: the item's still alone (its layers, the canvas scaled up to its area), the ring
+    # while the editor's preview is made: the item's still alone (its layers, the canvas scaled up to its area), the ring
     assert out["making"] == {"ring": True, "layers": 1, "bigger": True}, out["making"]  # (its one layer, not the avatar's)
     # a hair that bends has the 「모션」 badge an accessory that moves has, in 편집 and in 헤어; one too short to bend none
     assert out["editBadges"] == {"hair017": "모션", "hair005": None}, out["editBadges"]
     assert out["versions"] == {"top001": "v2", "top002": "v2", "bottom002": "v2", "bottom012": "v2"}, out["versions"]  # (every top and bottom)
     assert out["hairPrice"]["hair017"] not in ("v1", "v2", None), out["hairPrice"]
-    assert out["hairList"] == {"badges": {"hair017": "모션", "hair005": None},
-                               "filter": ["전체", "모션 있음", "모션 없음"]}, out["hairList"]
-    # 헤어: a hair picked, its bar saying what it does, 수정 opening it on the avatar with a motion to preview it in
-    assert out["hair"] == {"state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통", "button": "수정", "disabled": False,
-                           "pressed": "itemmoves", "motionBox": True, "motion": "tease", "alone": False,
+    # 헤어: its editor on the avatar with a motion to preview it in, what it does and why it is to realign
+    assert out["hair"] == {"item": "헤어 · hair017저장된 움직임: 앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통"
+                                   f"다시 맞춰야 함 {reason}", "del": True,
+                           "pressed": "edit", "motionBox": True, "motion": "tease", "alone": False,
                            "titles": ["앞머리 · 따라 출렁", "뒷머리 · 따라 출렁"]}, out["hair"]
 
 
@@ -296,11 +285,10 @@ def every_tab_opens(server):
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["errors"] == []
-    assert shown["modes"] == ["edit", "itemmoves", "saved", "motion", "history", "acting", "lab", "check", "package", "rig"]
+    assert shown["modes"] == ["edit", "saved", "motion", "history", "acting", "lab", "check", "package", "rig"]
     assert shown["menus"] == [["아이템", "edit"], ["모션", "motion"], ["연기", "acting"], ["출시", "lab"], ["리깅", "rig"]], shown["menus"]
     assert shown["again"] == "saved" and all(shown["notes"].values()), shown  # (a menu opens its tab used last; a line for each tab)
-    panel = {"itemmoves": "panel-items"}
-    assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in shown["tabs"].items()), shown["tabs"]
+    assert all(panels == [f"panel-{m}"] for m, panels in shown["tabs"].items()), shown["tabs"]
     # 연기: one tab, 대본 (the acting) or 대화 (the chat) picked on top; the one used last opened again
     acting = shown["acting"]
     assert acting["script"] == {"panels": ["panel-acting"], "tab": "acting", "view": ["acting"]}, acting
@@ -356,11 +344,10 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
         out = json.loads(done.stdout)
     assert out["errors"] == [] and out["notFound"] == [], out
     assert out["app"] == {"version": "20261124-abc1234"}, out["app"]
-    assert out["modes"] == ["edit", "itemmoves", "saved", "motion", "history", "package", "rig"], out["modes"]
+    assert out["modes"] == ["edit", "saved", "motion", "history", "package", "rig"], out["modes"]
     # (no 「연기」; 「출시」 with 릴리즈 alone, its 엔진 빌드 hidden; 리깅's 파츠 v2 (the 리깅 테스트) is in the app)
     assert out["groups"] == ["아이템", "모션", "출시", "리깅"], out["groups"]
-    panel = {"itemmoves": "panel-items"}
-    assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in out["tabs"].items()), out["tabs"]
+    assert all(panels == [f"panel-{m}"] for m, panels in out["tabs"].items()), out["tabs"]
     assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "lab")}, out["sent"]
     assert out["lab"] is None, out  # (the 모아보기 page is never asked for)
     motion = out["motion"]

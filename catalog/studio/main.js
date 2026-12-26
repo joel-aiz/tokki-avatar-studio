@@ -24,8 +24,7 @@
   const tabView = { acting: "acting", rig: partsSystem === "v2" ? "rigtest" : "rig" };
   // what each tab is for, a line beside the tabs (none in the maker and the item editor: their own titles say it)
   const TAB_NOTES = {
-    edit: "아이템을 골라 아바타에 입혀 봅니다. 여기서 만든 아바타를 다른 탭에서도 씁니다.",
-    itemmoves: "헤어 · 악세사리 · 바디템이 스스로 움직이는 모양을 만듭니다. 파츠 v1과 v2에 함께 쓰입니다.",
+    edit: "아이템을 골라 아바타에 입혀 보고, 헤어 · 악세사리 · 바디템의 움직임을 만듭니다. 여기서 만든 아바타를 다른 탭에서도 씁니다.",
     saved: "지금 아바타의 조합을 저장하고 다시 불러옵니다.",
     motion: "모션을 보고, 말로 부탁해 새로 만들고, 내보냅니다.",
     motionv2: "모션을 보고 새로 만듭니다. 파츠 v2의 모션은 v1과 따로 저장하고, 릴리즈에는 아직 들어가지 않습니다.",
@@ -84,10 +83,10 @@
     mode = next;
     if (tabOf(mode) === "acting") tabView.acting = mode;
     document.querySelectorAll(".tab-view button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === mode)));
-    // 모션 만들기 ("create", the '+' card's) is the 아바타 tab's, the item editor ("itemedit") its list's: their buttons stay
+    // 모션 만들기 ("create", the '+' card's) is the 아바타 tab's, the item editor ("itemedit") 아이템's: their buttons stay
     // pressed. Leaving the item editor drops its state (itemedit.js asked first: the tab buttons below)
     if (mode !== "itemedit" && was === "itemedit") dropItem();
-    const tab = mode === "create" ? "motion" : mode === "itemedit" ? "itemmoves" : mode === "draft" ? "edit" : tabOf(mode);
+    const tab = mode === "create" ? "motion" : ["itemedit", "draft"].includes(mode) ? "edit" : tabOf(mode);
     document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === tab)));
     const menu = document.querySelector(`#modes button[data-mode="${tab}"]`).parentElement.dataset.menu;
     menuTab[menu] = tab;
@@ -105,7 +104,6 @@
     $("panel-lab").hidden = mode !== "lab";
     $("panel-rigtest").hidden = mode !== "rigtest";
     $("panel-history").hidden = mode !== "history";
-    $("panel-items").hidden = !itemsMode();  // (악세사리 and 바디템: one panel, each tab its own slots)
     $("panel-itemedit").hidden = mode !== "itemedit";
     itemEditPlaceStage(mode === "itemedit");  // the preview and its player in the item editor's left column, or back
     if (mode !== "itemedit") leaveItems();
@@ -114,14 +112,13 @@
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";
     renderTabNote();
-    // (헤어 · 악세사리 · 바디템's list: shown by items.js once the item picked plays)
     $("player").hidden = !["motion", "acting", "rig", "create", "itemedit"].includes(mode);
     $("motion-perf").hidden = mode !== "motion";
-    $("toolbar").hidden = ["motion", "motionv2", "acting", "rig", "chat", "create", "itemedit", "rigtest", "draft"].includes(mode) || itemsMode();  // these tabs play the avatar, not the editor
+    $("toolbar").hidden = ["motion", "motionv2", "acting", "rig", "chat", "create", "itemedit", "rigtest", "draft"].includes(mode);  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
-    // the maker and the item editor have the preview in their left column; the items' lists show the item picked)
+    // the maker and the item editor have the preview in their left column)
     showRigZoom();
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create", "history",
                                                                      "itemedit", "rigtest", "motionv2", "draft"].includes(mode));
@@ -141,7 +138,6 @@
     if (mode === "rigtest" && !$("rigtest-frame").getAttribute("src")) $("rigtest-frame").src = "rig_test/index.html";
     if (mode === "motionv2" && !$("motionv2-frame").getAttribute("src")) $("motionv2-frame").src = "rig_test/index.html?view=motions";
     if (mode === "history") renderHistoryTab();  // (read anew each time: the maker keeps drafts meanwhile)
-    if (itemsMode()) openItems();
     renderPreview();
   }
   // (out of the item editor only with its card's changes given up: itemedit.js's itemEditLeaveOk)

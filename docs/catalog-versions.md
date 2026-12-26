@@ -210,7 +210,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
   `catalogs/`가 없으므로 `AVATAR_CATALOG_DIR=tests/fixtures/catalog`를 준다.
 - 2단계 시험: `tests/test_catalog_art.py`(해시 · 비교 · 조각 가져오기), `test_catalog_store.py`(불러오기의 `art.json` · `diff` · 가져오기, `reviewed.json`),
   `test_catalog_server.py` · `test_item_motion_server.py`(요약 개수, manifest의 `catalog`, 저장이 `reviewed.json`에 적힘, 이력의 `catalogVersion`),
-  `test_viewer.py`(전환 확인 · 배지 · 거르기 · 하단 바), `test_sets_viewer.py`(세트 카드). 모두 시험 고정본의 복사본으로 돈다.
+  `test_viewer.py`(전환 확인 · 배지 · 거르기), `test_sets_viewer.py`(세트 카드). 모두 시험 고정본의 복사본으로 돈다.
 - git에 들어가는 기준 파일을 만드는 도구는 `AVATAR_CATALOG_DIR`가 없으면 고정본을 쓴다(`tools/motion_graphics_reference.py`, `engine/scripts/fixtures.sh`).
   시험이 고정본으로 비교하기 때문이다. `tools/motion_layers.py`는 카탈로그를 읽지 않는다.
 
@@ -231,7 +231,7 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 
 ## 9. 2단계: 이전 버전의 작업을 이어받고 바뀐 것을 보인다
 
-새 버전을 불러올 때 장면이 이전 버전과 같으면 그림이 같은 아이템의 모션 조각을 가져오고, 무엇이 바뀌었는지 아이템 목록 · 하단 바 · 이력 · 세트 카드에 보인다. 해시 · 비교 · 복사는
+새 버전을 불러올 때 장면이 이전 버전과 같으면 그림이 같은 아이템의 모션 조각을 가져오고, 무엇이 바뀌었는지 아이템 목록 · 편집 화면 · 이력 · 세트 카드에 보인다. 해시 · 비교 · 복사는
 `pipeline/catalog_art.py`, 부르는 곳은 `catalog_store.load_master`, 서버는 `tools/studio_server.py`의 `loaded_diff` · `catalog_diff_info`, 화면은 `catalogs.js` ·
 `items.js` · `itemedit.js` · `avatar.js`다.
 
@@ -279,8 +279,8 @@ catalogs/                      (git 제외, .gitignore의 `catalogs/`)
 - 설정을 저장하면(`item_motion_save`, `hair_motion_save`, 「삭제」로 설정을 비우는 것 포함) `catalog_store.mark_reviewed`가 그 아이템을 `reviewed.json`에 적고, 그 아이템은 `realign`에서 빠진다.
   `reviewed.json`은 버전 폴더 안에 있어 다른 버전에는 영향이 없다. 표시를 쓰지 못해도(디스크 오류) 설정 저장과 다시 생성은 그대로 끝나고, 오류는 서버 로그에만 남는다
   (`mark_item_reviewed`). 그 아이템은 다음 저장까지 「다시 맞춰야 함」으로 남는다.
-- 악세사리 · 바디템 · 헤어 탭 목록(`items.js`)의 카드에 「신규」(`added`)와 「다시 맞춰야 함」(`realign`, 이유는 배지의 title) 배지가 붙는다. 신규가 하나라도 있으면 거르기에 「신규」 단추가 생긴다.
-  아이템을 고르면 하단 바의 상태 앞에 「다시 맞춰야 함 · {이유} · 」가 붙는다.
+- 아이템 탭의 헤어 · 악세사리 · 바디템 칸(`avatar.js`, `items.js`의 `itemsBadges`)에 「신규」(`added`)와 「다시 맞춰야 함」(`realign`, 이유는 배지의 title) 배지가 붙는다. 신규가 하나라도 있으면 거르기에 「신규」 단추가 생긴다.
+  편집 화면을 열면 오른쪽 단의 아이템 아래에 「다시 맞춰야 함」과 이유가 나온다.
 
 ### 아이템 편집 이력 (`itemedit.js`)
 

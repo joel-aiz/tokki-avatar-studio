@@ -1,12 +1,12 @@
-// Avatar Studio: the item editor (mode "itemedit", #panel-itemedit), opened from the 움직임 list's bar.
+// Avatar Studio: the item editor (mode "itemedit", #panel-itemedit), opened by 「움직임」 on an item in the 아이템 tab's grid.
 // One of the studio's scripts (catalog/viewer.html loads them in order): they share one scope, so what one
 // declares at its top level the others use (it is loaded after items.js: the card, the preview, pickItem).
 // Three columns as 모션 만들기's: the preview (the item alone, cut to its area, or on 편집's avatar) with the player and
 // 「모션 재생」; the request and the plan card; the item, 저장 · 되돌리기 and the reason 저장 cannot go, the exports (the
 // preview's Lottie as a Lottie or a GIF) and 이력 (the versions the server kept of this opening: each plan asked or
 // refined and each save, api/item-drafts; a version pressed opens its plan; one made in another catalog version than the
-// one in use (its catalogVersion against manifest.catalog.name) says so at the end of its row and as it opens). The tab
-// of the item stays pressed and takes back to the list; leaving with the card changed since it came asks first (its
+// one in use (its catalogVersion against manifest.catalog.name) says so at the end of its row and as it opens). The 아이템
+// tab stays pressed and takes back to the grid; leaving with the card changed since it came asks first (its
 // state is dropped on leaving).
 "use strict";
 
@@ -16,12 +16,14 @@
   let itemVersions = [], itemVersionShown = 0;
   let itemsExporting = "";  // the export going ("lottie" | "gif"), "" none
 
-  // 생성 / 수정 (the list's bar): the editor opened on that item, its saved settings as the card, the item alone on the
+  // 「움직임」 (the grid's): the editor opened on that item, its saved settings as the card, the item alone on the
   // preview. Asked first when the editor is open on another card changed since it came
   async function openItemEditor(id) {
     if (mode === "itemedit" && !itemEditLeaveOk()) return false;
     const slot = ITEM_SLOTS.find((k) => slots[k]?.items.some((i) => i.id === id));
-    itemsSlot = slot;  // (the list goes back to its slot)
+    // (the grid goes back to the item's slot: one opened from 작업 기록 too)
+    const tab = visibleTabs().find((t) => leafTabs(t).some((l) => l.slotKey === slot));
+    if (tab) { tabKey = tab.key; leafKey = leafTabs(tab).find((l) => l.slotKey === slot).key; }
     dropItem();
     itemsAlone = !isHair(slot);  // (a hair alone is hard to read: on the avatar by default)
     itemsHairMotion = null;
@@ -33,6 +35,7 @@
     setMode("itemedit");
     renderItemVersions();
     renderItemExports();
+    if (!aiSettings) loadAiSettings().then(renderItemsAsk).catch(renderItemsAsk);
     await pickItem(id);
     return true;
   }
@@ -41,7 +44,7 @@
     if (!itemsInfo || !itemsChangedSince()) return true;
     return confirm(`${itemsInfo.item}의 저장하지 않은 연출안을 버릴까요?`);
   }
-  $("itemedit-back").onclick = () => { if (itemEditLeaveOk()) setMode("itemmoves"); };
+  $("itemedit-back").onclick = () => { if (itemEditLeaveOk()) setMode("edit"); };
 
   // the preview's switch: the item alone (the default) or on 편집's avatar; 「모션 재생」 plays it from the start
   $("btn-itemedit-alone").onclick = () => { itemsAlone = true; renderItemsPreview(); };

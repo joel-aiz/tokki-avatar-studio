@@ -1,38 +1,31 @@
-# 움직임 탭(헤어 · 악세사리 · 바디템): 아이템 하나의 보조 모션 만들기
+# 아이템의 움직임(헤어 · 악세사리 · 바디템): 아이템 하나의 보조 모션 만들기
 
 작성일: 2026-11-13. 「아이템」 탭을 움직임 묶음의 「악세사리」 · 「바디템」 두 탭으로 나누고, 지시서 카드를 아바타 모션과 같은 연출안 카드로
 바꾼 것을 2026-11-17에 반영했다.
 
-스튜디오의 「아이템 → 움직임」 탭(2026-12-26에 헤어 · 악세사리 · 바디템 탭을 하나로 합침)에서 위쪽의 헤어 · 헤드웨어 · 헤드템 · 페이스템 · 아이템 · 백아이템 가운데 하나를 골라 아이템 하나의 보조 모션을
-아바타·감정 모션과 상관없이 만들거나 고친다. 두 탭은 아이템 탭이 아이템을 묶는 방식을 따르고, 같은 화면(`#panel-items`)에 탭마다 자기 슬롯만
-보인다(`items.js`의 `ITEM_TABS`). 다른 탭의 아이템을 열어 둔 채 탭을 바꾸면 그 아이템은 닫힌다. 결과는 지금 쓰는 카탈로그 버전 폴더의
+스튜디오의 아이템 탭에서 헤어 · 헤드웨어 · 헤드템 · 페이스템 · 아이템 · 백아이템(`items.js`의 `ITEM_SLOTS`)의 아이템을 고르고 그 칸의 「움직임」을 눌러,
+아이템 하나의 보조 모션을 아바타·감정 모션과 상관없이 만들거나 고친다(2026-12-26에 따로 있던 「움직임」 탭을 없애고 아이템 탭으로 합쳤다). 결과는 지금 쓰는 카탈로그 버전 폴더의
 `accessory_parts.json`(`catalogs/<버전>/`)에 쓰이고, 릴리즈 탭의 엔진 빌드로 앱까지 간다. git의 `catalog/accessory_parts.json` · `catalog/hair_motion.json`은
 시험의 설정, 맥에서 처음 카탈로그를 불러올 때 복사하는 시작 설정이다(`accessory_parts.json`은 엔진 기준 파일 `engine/scripts/fixtures.sh`의 설정이기도
 하다). git 파일을 고치면
 시험과 앞으로의 첫 불러오기가 바뀌고, 스튜디오가 지금 쓰는 버전은 바뀌지 않는다(스튜디오가 쓰는 설정은 버전 폴더의 파일을 고치거나 탭에서 저장한다). 보조 모션의 원칙(느리고 잔잔하게, 했다가 쉼, 회전은 살짝)은 `docs/accessory-motion-guide.md`를 따른다. 이 문서는
-탭의 사용법과 구조, 고칠 때 지킬 것이다. 「헤어」 탭은 6절(2026-11-18). 의상은 아직 부분을 따로 움직이는 장치가 없어 탭이 없다(5절).
+화면의 사용법과 구조, 고칠 때 지킬 것이다. 헤어는 6절(2026-11-18). 의상은 아직 부분을 따로 움직이는 장치가 없어 없다(5절).
 
 ## 1. 사용법
 
 아바타 모션 만들기처럼 **요청을 쓰고 연출안 카드를 고르고 코멘트를 다는** 방식이다. 요소 이름(`Union`, `Vector` 등)은 화면에 나오지 않는다.
 
-1. 목록 화면은 아이템을 모두 펼쳐 보인다(그리드에 높이 제한이 없고 페이지가 내려간다). 왼쪽 프리뷰 칸은 고른 아이템의 **저장된 모션**을 편집 화면이
-   여는 방식 그대로 재생한다(악세사리 · 바디템은 아이템만, 헤어는 아이템 탭 아바타에 입혀 서버가 고른 모션으로. 전환 단추와 모션 칸은 편집 화면에만).
-   모션이 없는 아이템과 짧아서 휘지 않는 헤어도 그려 보이고 그 아래에 이유를 한 줄로 적는다(모션이 있는지는 저장된 설정으로 본다: 비눗방울 · 꼬리 살랑처럼
-   효과만 있는 아이템은 카드에 부분이 없어도 움직인다). 아무것도 고르지 않았으면 안내 한 줄만 보인다. 고른 아이템은 서버에 한 번 묻고(`api/item-motion/item`),
-   「생성」 · 「수정」으로 연 편집 화면은 그 답을 다시 쓴다(묻는 중이면 기다린다. 저장 뒤에는 새로 묻는다).
-   슬롯과 「모션 있음 / 없음」으로 목록을 거르고 아이템을 누르면 아래에 메뉴바가 뜬다
-   (모션 탭의 바와 같은 모양: 「백아이템 · backitem004」, 「모션 있음 · 날개 파닥임」 또는 「모션 없음」, ✕). 모션이 없으면 「생성」, 있으면
-   「수정」을 누르면 **아이템 편집 화면**(모드 `itemedit`, `itemedit.js`)이 열린다. 모션이 없는 악세사리 · 바디템은 「생성」 앞에 「자동 추천」이 있다
-   (헤어는 없다: 기본으로 휜다). 누르면 「생성」처럼 편집 화면을 열고, 요청 칸에 추천 요청(`items.js`의 `ITEM_RECOMMEND`: 그림을 보고 움직일 만한
-   부분 1~2곳만, 느리고 잔잔하게 했다가 쉬고, 회전은 살짝, 단단한 물건은 까딱 · 둥실, 짝인 부분은 거울처럼)을 넣어 「연출안 받기」를 누른다(3단계와 같다:
-   AI를 한 번 부르고, 연출안 카드와 프리뷰가 나온다). 저장하지 않는다: 디자이너가 보고 고른 뒤 「저장」한다. 요청 칸에 그 문장이 남으므로 고쳐서
-   다시 받을 수 있다. AI 연결이 막혔거나 다른 연출안 · 모션을 만드는 중이면 단추가 막힌다. 모션이 있으면 「수정」 옆에 빨간 「삭제」가 있다
-   (`items.js`의 `deleteItemMotion`): 경고를 한 번 묻고, 예를 누르면 그 아이템의 설정을 비워 저장한다(`api/item-motion/save`에 악세사리는
-   `rules: {}`로 `accessory_parts.json`에서 빼고, 헤어는 앞머리 · 뒷머리를 모두 끈 설정). 저장과 같이 조각을 다시 만드는 생성 작업이 오르고,
-   목록은 그 아이템을 다시 묻는다. 그 뒤에는 「모션 없음」 · 「생성」이다(헤어도: 휘는 곳이 있어도 모두 꺼져 있으면 「생성」). 서버의 매니페스트
-   캐시는 `accessory_parts.json`이 바뀐 것도 보고 다시 읽는다(`studio_server.accessory_parts_mtime`). 탭 줄에서는 그 아이템의 탭이 눌린 채이고, 그 탭이나
-   「← 목록」으로 목록에 돌아간다. 카드를 연 뒤 바꾼 것(코멘트 포함)이 있으면 나가기 전에 묻고(취소하면 남는다), 나가면 편집 화면의 상태는 버린다.
+1. 아이템 탭에서 아이템을 고르면(아바타가 입는다) 그 칸에 「움직임」 단추가 나온다. 입은 다른 아이템 때문에 잠긴 칸은 마우스를 올리면 나온다. 목록 위 오른쪽의
+   「모션 있음 / 모션 없음 / 신규」로 거르고, 움직이는 아이템에는 「모션」 배지(무엇이 움직이는지는 배지의 설명)가 붙는다. 누르면 **아이템 편집 화면**(모드 `itemedit`,
+   `itemedit.js`)이 열리고 서버에 그 아이템을 묻는다(`api/item-motion/item`).
+   - 「자동 추천」(「연출안 받기」 옆, 모션이 없는 악세사리 · 바디템만. 헤어는 기본으로 휘므로 없다): 요청 칸에 추천 요청(`items.js`의 `ITEM_RECOMMEND`: 그림을 보고 움직일 만한
+     부분 1~2곳만, 느리고 잔잔하게 했다가 쉬고, 회전은 살짝, 단단한 물건은 까딱 · 둥실, 짝인 부분은 거울처럼)을 넣고 「연출안 받기」를 누른 것과 같이 AI를 한 번 부른다. 쓴 요청 글이
+     있으면 지울지 먼저 묻는다. 저장하지 않는다: 디자이너가 보고 고른 뒤 「저장」한다. AI 연결이 막혔거나 다른 연출안 · 모션을 만드는 중이면 막힌다.
+   - 빨간 「삭제」(오른쪽 단, 모션이 있을 때만: 비눗방울 · 꼬리 살랑처럼 효과만 있어도 있다. `items.js`의 `deleteItemMotion`): 한 번 묻고 그 아이템의 설정을 비워 저장한다
+     (`api/item-motion/save`에 악세사리는 `rules: {}`로 `accessory_parts.json`에서 빼고, 헤어는 앞머리 · 뒷머리를 모두 끈 설정). 저장과 같이 조각을 다시 만드는 생성 작업이 오르고 편집
+     화면은 그 아이템을 다시 묻는다. 서버의 매니페스트 캐시는 `accessory_parts.json`이 바뀐 것도 보고 다시 읽는다(`studio_server.accessory_parts_mtime`).
+   - 탭 줄에서는 「아이템」이 눌린 채이고, 그 탭이나 「← 목록」으로 그 아이템의 목록에 돌아간다. 카드를 연 뒤 바꾼 것(코멘트 포함)이 있으면 나가기 전에 묻고(취소하면 남는다), 나가면
+     편집 화면의 상태는 버린다.
 2. 편집 화면은 아바타 모션 편집 화면과 같은 3단이다. 왼쪽은 프리뷰와 재생 막대, 「아이템만」(기본) · 「아바타에 입혀 보기」 전환, 「모션 재생」,
    상태 줄. 가운데는 요청 · 「연출안 받기」 · 연출안 카드. 오른쪽은 아이템(썸네일 · 이름 · 저장된 움직임), 저장을 막는 이유, 「저장」 · 「되돌리기」.
    지금 저장된 움직임이 연출안 카드로 열린다(AI를 부르지 않는다: `item_plan.plan_of_rules`). 부분마다 「지금 있는 움직임」 표시와 선택지 하나
@@ -160,7 +153,7 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
 | 연출안 | `pipeline/item_plan.py`: `PLAN_SCHEMA`, `plan_of_rules`, `clean_plan`, `brief_of_plan`, `plan_block`, `keep_uncommented`, `describe`, `build_messages` |
 | 지시서 | `pipeline/item_brief.py`: `item_picture`, `brief_of_rules`, `clean_brief`, `rules_of`, `clash` (연출안을 설정으로 바꾸는 단계) |
 | AI | `motion_ai.ask_item_plan` (`ITEM_PLAN_EFFORT` low, 연결 `fake`는 지금 설정을 연출안으로 옮긴 것을 돌려준다) |
-| 화면 | `catalog/studio/items.js`(탭 `itemmoves`의 목록 · 하단 바, 연출안 카드, 프리뷰), `catalog/studio/itemedit.js`(편집 화면 `itemedit`: 탭 · 나가기 · 프리뷰 전환 · 이력 · 내보내기 · 작업 기록에서 열기), `viewer.html`의 `#panel-items` · `#panel-itemedit`, 프리뷰 위 `#item-overlay` (카드는 모션 만들기의 `.create-plan` 모양, 선택지는 `plan.js`의 `planChoice`) |
+| 화면 | `catalog/studio/items.js`(아이템 목록의 거르기 · 배지, 「삭제」 · 「자동 추천」, 연출안 카드, 프리뷰), `catalog/studio/avatar.js`(목록 `renderGrid`), `catalog/studio/itemedit.js`(편집 화면 `itemedit`: 탭 · 나가기 · 프리뷰 전환 · 이력 · 내보내기 · 작업 기록에서 열기), `viewer.html`의 `#items-filter` · `#panel-itemedit`, 프리뷰 위 `#item-overlay` (카드는 모션 만들기의 `.create-plan` 모양, 선택지는 `plan.js`의 `planChoice`) |
 | 버전 | `build/item_drafts/<id>.json` (`ITEM_DRAFTS_DIR`, 시험은 `AVATAR_ITEM_DRAFTS_DIR`), `GET /api/item-drafts` · `/api/item-drafts/<id>` (`list_item_drafts` · `read_item_draft`, 묶기는 아바타 시안과 같은 `works_of`) |
 | 아이템만 프리뷰 | `POST /api/item-motion/preview`의 `"alone": true` → `catalog_rig.item_preview(alone=True)`, `studio_server.item_box` · `crop_lottie`, 답의 `"box"` |
 | 엔진 | `engine_bundle.accessory_data`가 `accessory_motion`과 `once_kinds()`를 읽으므로 Rust는 그대로다(뼈 이름 `acc_u_…`) |
@@ -181,10 +174,10 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
 - 시험: `tests/test_accessories.py`(움직임), `tests/test_item_plan.py`(연출안: 저장된 58개의 되돌림, 맞추기와 거절, 다듬기, AI에게 보내는 것),
   `tests/test_item_brief.py`(지시서), `tests/test_item_motion_server.py`(엔드포인트: 설정 파일은 시험의 사본에 쓰고 생성 작업은 기록만 한다; 아이템만
   프리뷰의 영역 · 자르기와 휴대폰 재생 검사, 버전의 기록 · 작업 묶기 · 다른 아이템과 섞이지 않음 · 50개 · Origin 403),
-  `tests/test_motion_create_page.py`(node `item-list` · `item-recommend` · `item-card` · `item-acts` · `item-ask` · `itemedit-open` · `itemedit-leave` · `itemedit-save` ·
-  `itemedit-versions` · `itemedit-export` · `history-items`: 목록과 하단 바, 카드, 고르기 · 빼기 · 박스 고르기의 프리뷰, 저장 막기, 연출안 받기 · 다시 연출안
+  `tests/test_motion_create_page.py`(node `item-filter` · `item-delete` · `item-recommend` · `item-card` · `item-acts` · `item-ask` · `itemedit-open` · `itemedit-leave` · `itemedit-save` ·
+  `itemedit-versions` · `itemedit-export` · `history-items`: 거르기와 배지, 삭제, 추천, 카드, 고르기 · 빼기 · 박스 고르기의 프리뷰, 저장 막기, 연출안 받기 · 다시 연출안
   생성하기 · 다시 다듬기, 편집 화면 열기 · 나가기 · 저장 뒤 카드, 이력, 내보내기, 작업 기록), `tests/test_viewer.py`(실제 Chrome `tests/viewer_items.js`:
-  목록 → 바 → 편집 화면, 카드 조작, 나가기 확인).
+  목록 → 「움직임」 → 편집 화면, 카드 조작, 나가기 확인).
 
 ## 5. 알려진 한계
 
@@ -235,15 +228,15 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
   매니페스트 캐시는 `hair_motion.json`이 바뀌면 다시 읽는다(`studio_server.hair_settings_mtime`).
 - 시험의 통째 내보내기 기준(`tests/legacy_compose.py`)도 같은 규칙으로 헤어를 휜다.
 
-### 6.3 「헤어」 탭
+### 6.3 헤어의 화면
 
-- 움직임 탭의 첫 슬롯. 목록 · 하단 바 · 편집 화면 · 이력 · 작업 기록 · 내보내기는 악세사리와 같다(`items.js` · `itemedit.js`, 엔드포인트도 같은
+- 목록 · 편집 화면 · 이력 · 작업 기록 · 내보내기는 악세사리와 같다(`items.js` · `itemedit.js`, 엔드포인트도 같은
   `/api/item-motion/*`를 서버가 슬롯으로 나눈다). 다른 점:
-  - 목록: 슬롯 칩이 없다. 거르기와 「모션」 표시는 악세사리와 같고, 움직이는 헤어(휘는 곳이 있고 설정이 다 꺼지지 않은 것)에 붙는다. 서버가
-    매니페스트의 `hairMotion`(`hair_motion.moving_hairs`: 헤어 → 움직이는 부분과 설정)으로 알려 주고, 아이템 탭의 헤어 목록도 같은 표시를 쓴다
-    (`items.js`의 `itemMotionText`). 디자이너가 고친 헤어는 칸의 설명(마우스를 올리면 보이는 글)이 「고침 · 」으로 시작한다.
-  - 하단 바: 헤어를 누르면 서버에 한 번 물어(헤어마다 한 번, 저장 뒤 다시) 「앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 세게, 바람 약하게」처럼 말한다.
-    단추는 늘 「수정」이고, 휘는 곳이 없는 헤어는 「짧아서 움직이지 않음」으로 막는다.
+  - 목록: 거르기와 「모션」 표시는 악세사리와 같고, 움직이는 헤어(휘는 곳이 있고 설정이 다 꺼지지 않은 것)에 붙는다. 서버가
+    매니페스트의 `hairMotion`(`hair_motion.moving_hairs`: 헤어 → 움직이는 부분과 설정)으로 알려 준다
+    (`items.js`의 `itemMotionText`). 디자이너가 고친 헤어는 배지의 설명(마우스를 올리면 보이는 글)이 「고침 · 」으로 시작한다.
+  - 편집 화면의 오른쪽 단은 「앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 세게, 바람 약하게」처럼 말한다.
+    휘는 곳이 없는 헤어는 「짧아서 움직이지 않음」이고 「연출안 받기」가 막힌다(AI를 부르지 않는다).
   - 편집 화면: 기본이 「아바타에 입혀 보기」이고, 프리뷰를 재생할 모션을 고르는 칸(`#itemedit-motion`, 기본 `tease`)이 있다. 고른 모션으로 그 헤어만
     새 설정으로 굽고 나머지는 저장된 조각으로 합친다.
 - 카드(`hair_plan`): 항목은 앞머리 · 뒷머리 × 따라 출렁 · 바람 살랑, 최대 4개. 제목과 「움직이는 곳: 앞머리 전체」는 서버가 쓴다(박스로 고르지 않는다).

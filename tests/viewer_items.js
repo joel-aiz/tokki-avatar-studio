@@ -1,10 +1,11 @@
-// Open the studio's 바디템 tab, pick backitem004 (its bar at the bottom, no preview on the list), open it in the item
-// editor (생성 / 수정) and use its plan card in Chrome: the slots, the saved motion's parts, a title row folding its part, a comment typed and kept past Tab, a side picked with the focus kept, 「프리뷰에서 고르기」
+// Open the studio's 아이템 tab: the filter and the badges of the grid's hairs, accessories and body items, 「움직임」 on the item
+// picked (and on one locked), then the item
+// editor and use its plan card in Chrome: the slots, the saved motion's parts, a title row folding its part, a comment typed and kept past Tab, a side picked with the focus kept, 「프리뷰에서 고르기」
 // and a box pressed on the preview, what stops 저장, 연출안 받기 (the server's fake connection) and 「다시 연출안
 // 생성하기」 asking first, then leaving the editor with the card changed: 「← 목록」 dismissed stays, a tab button agreed
-// to goes back to the list. The preview's POST is stood in for in the page (recorded, a Lottie of no layer back, the
+// to goes back to the grid. The preview's POST is stood in for in the page (recorded, a Lottie of no layer back, the
 // item's area for the item alone): the item is not rigged here. The page's manifest.catalog is set (an item new in this
-// catalog version, one to realign) to see the list's 신규 badge and filter, its 다시 맞춰야 함 badge and the bar's prefix.
+// catalog version, one to realign) to see the grid's 신규 badge and filter, and its 다시 맞춰야 함 badge.
 // usage: node tests/viewer_items.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 const openTab = require('./open_tab');
@@ -66,37 +67,38 @@ const openTab = require('./open_tab');
     await page.evaluate(() => [...document.querySelectorAll('#grid .cell')]
       .find((c) => c.querySelector('.name')?.textContent === 'hair017').click());
     out.hairWorn = await page.evaluate(() => selectedItemId('hair', selection));
-    await openTab(page, 'itemmoves');
-    await page.waitForSelector('#items-slots button');
-    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '아이템').click());
-    await page.waitForSelector('#items-slots button');
-    out.slots = await page.$$eval('#items-slots button', (bs) => bs.map((b) => b.textContent));
-    // nothing picked yet: 편집's avatar as a grey silhouette in the preview (not a white box), the line under it
-    const emptyPreview = () => page.evaluate(() => {
-      const frame = document.getElementById('frame'), hint = document.getElementById('items-list-hint');
-      const layer = frame.querySelector(':scope > .layer');
-      return { ghost: frame.classList.contains('ghost'), layers: frame.querySelectorAll(':scope > .layer').length > 0,
-               flat: layer ? getComputedStyle(layer).filter.includes('contrast(0)') : false,
-               hint: hint.hidden ? null : hint.textContent };
+    const press = (nav, text) => page.evaluate((nav, text) => [...document.querySelectorAll(`#${nav} button`)].find((b) => b.textContent === text).click(), nav, text);
+    const cellOf = (id) => page.evaluateHandle((id) => [...document.querySelectorAll('#grid .cell')].find((c) => c.querySelector('.name')?.textContent === id), id);
+    const opens = () => page.evaluate(() => [...document.querySelectorAll('#grid .cell')].filter((c) => c.querySelector('.cell-open'))
+      .map((c) => `${c.querySelector('.name').textContent}:${c.querySelector('.cell-open').textContent}`));
+    const filterState = () => page.evaluate(() => [...document.querySelectorAll('#items-filter button')].map((b) =>
+      b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')));
+    // the hair worn has 「움직임」, no other; the filter at the row's right end; an outfit's grid has neither
+    out.hairList = { badges: await badges('#grid', ['hair017', 'hair005']), filter: await filterState(), opens: await opens(), right: await filterAtRight() };
+    await press('items-filter', '모션 없음');
+    out.hairStill = await page.evaluate(() => [...document.querySelectorAll('#grid .name')].map((n) => n.textContent)
+      .filter((n) => ['hair017', 'hair005', '없음'].includes(n)));
+    await press('items-filter', '전체');
+    await press('tabs', '의상');
+    out.outfit = { filter: await filterState(), row: await page.evaluate(() => document.querySelector('.slot-items .filter-row').checkVisibility()) };
+    await press('tabs', '바디템');
+    await press('subtabs', '백아이템');
+    await (await cellOf('backitem004')).click();
+    out.bodyOpens = await opens();
+    // one locked (a hat with a tag that shuts it): its 「움직임」 at hand all the same, seen as it is pointed at
+    out.locked = await page.evaluate(() => {
+      const real = disableState;
+      disableState = () => ({ lockedSlots: new Set(['bditem']), lockedItems: new Map() });
+      renderEdit();
+      const cells = [...document.querySelectorAll('#grid .cell.locked')], b = cells[1].querySelector('.cell-open');
+      const got = { all: cells.every((c) => c.querySelector('.cell-open') || c.querySelector('.name').textContent === '없음'),
+                    unseen: getComputedStyle(b).opacity === '0', over: (b.scrollIntoView({ block: 'center' }), (() => {
+                      const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b; })()) };
+      disableState = real; renderEdit();
+      return got;
     });
-    out.empty = await emptyPreview();
-    // 헤어 with nothing picked: the same silhouette (편집's avatar whole, its hair too) as 바디템's
-    // (what is drawn once the silhouette settles, as the size of its markup: drawAvatar fills its layers as their parts come)
-    const drawn = async () => { await new Promise((r) => setTimeout(r, 1500));
-                                return page.evaluate(() => document.getElementById('frame').innerHTML.length); };
-    const bodyDrawn = await drawn();
-    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '헤어').click());
-    await page.waitForFunction(() => document.getElementById('frame').classList.contains('ghost'));
-    const hairDrawn = await drawn();
-    out.emptyHair = { ...(await emptyPreview()), sameAsBody: hairDrawn === bodyDrawn && hairDrawn > 0 };
-    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '아이템').click());
-    await page.waitForSelector('#items-slots button');
-    out.filterRight = { slots: await filterAtRight() };
-    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '백아이템').click());
-    await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'backitem004'));
     await page.evaluate(() => { window.__gate = new Promise((r) => { window.__open = r; }); });
-    await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]
-      .find((c) => c.querySelector('.name')?.textContent === 'backitem004').click());
+    await (await (await cellOf('backitem004')).$('.cell-open')).click();
     // while its preview is made: the item's still alone, cut to its area, the ring over it
     await page.waitForFunction(() => window.__previews.length > 0);
     out.making = await page.evaluate(() => {
@@ -106,28 +108,14 @@ const openTab = require('./open_tab');
                bigger: crop ? crop.getBoundingClientRect().width > frame.width : false };
     });
     await page.evaluate(() => { window.__gate = null; window.__open(); });
-    // the list: the preview column with the item picked playing alone, its player; the bar of the item picked; the
-    // grid all shown (no height of its own to scroll in)
-    await page.waitForFunction(() => !document.getElementById('items-actions').hidden);
-    await page.waitForFunction(() => window.__previews.length > 0 && !document.getElementById('player').hidden);
-    out.ghostAfterPick = await page.evaluate(() => document.getElementById('frame').classList.contains('ghost'));
-    out.list = await page.evaluate(() => ({
-      preview: getComputedStyle(document.querySelector('.preview-col')).display, player: !document.getElementById('player').hidden,
-      name: document.getElementById('items-actions-name').textContent, button: document.getElementById('btn-items-edit').textContent,
-      previews: window.__previews.length, alone: window.__previews.at(-1).alone,
-      grid: getComputedStyle(document.getElementById('items-grid')).maxHeight,
-      ring: getComputedStyle(document.getElementById('frame-busy')).display !== 'none',
-      del: (() => { const d = document.getElementById('btn-items-delete'), e = document.getElementById('btn-items-edit');
-        return { shown: getComputedStyle(d).display !== 'none', text: d.textContent, afterEdit: e.nextElementSibling === d,
-                 red: getComputedStyle(d).color === getComputedStyle(document.documentElement).getPropertyValue('--danger').trim()
-                   || d.classList.contains('danger') }; })() }));
-    await page.click('#btn-items-edit');
     await page.waitForSelector('#items-card .plan-item');
     out.editor = await page.evaluate(() => ({
-      panel: !document.getElementById('panel-itemedit').hidden, list: !document.getElementById('panel-items').hidden,
+      panel: !document.getElementById('panel-itemedit').hidden, list: !document.getElementById('panel-edit').hidden,
       pressed: document.querySelector('#modes button[aria-pressed="true"]').dataset.mode,
       stage: document.getElementById('frame').closest('#itemedit-stage') !== null, player: !document.getElementById('player').hidden,
-      title: document.getElementById('itemedit-title').textContent }));
+      title: document.getElementById('itemedit-title').textContent,
+      recommend: !document.getElementById('btn-items-recommend').hidden,
+      del: (() => { const d = document.getElementById('btn-itemedit-delete'); return [d.checkVisibility(), d.textContent, d.classList.contains('danger')]; })() }));
     await page.waitForFunction(() => window.__previews.length > 0);
     out.alone = await page.evaluate(() => window.__previews.at(-1).alone);
     const card = () => page.evaluate(() => ({
@@ -186,78 +174,56 @@ const openTab = require('./open_tab');
     await new Promise((r) => setTimeout(r, 300));
     out.stayed = await page.evaluate(() => !document.getElementById('panel-itemedit').hidden);
     page.once('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
-    await openTab(page, 'itemmoves');
-    await page.waitForFunction(() => !document.getElementById('panel-items').hidden);
-    out.left = await page.evaluate(() => ({ list: !document.getElementById('panel-items').hidden,
-      stage: document.getElementById('frame').closest('#itemedit-stage') !== null, bar: !document.getElementById('items-actions').hidden }));
+    await openTab(page, 'edit');
+    await page.waitForFunction(() => !document.getElementById('panel-edit').hidden);
+    out.left = await page.evaluate(() => ({ list: !document.getElementById('panel-edit').hidden,
+      stage: document.getElementById('frame').closest('#itemedit-stage') !== null, slot: document.querySelector('#subtabs [aria-pressed="true"]').textContent }));
     out.dialogs = dialogs;
     // the catalog version: what it added is badged 신규 and filtered by 신규, an item to realign (its settings may not fit its
-    // new drawing) badged 다시 맞춰야 함 with the reason, and its bar's state led by it. The version had no previous one
+    // new drawing) badged 다시 맞춰야 함 with the reason, said in its editor too. The version had no previous one
     // (manifest.catalog empty): none of it shows. Put back as it was after each
     const REASON = '그림이 바뀌었습니다. 움직임을 확인해 주세요';
-    const catalogCells = () => page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')].map((c) => ({
+    const catalogCells = () => page.evaluate(() => [...document.querySelectorAll('#grid .cell')].filter((c) => c.querySelector('.name').textContent !== '없음').map((c) => ({
       name: c.querySelector('.name').textContent,
       isNew: c.querySelector('.badge.new')?.textContent ?? null,
       realign: c.querySelector('.badge.realign')?.textContent ?? null,
       reason: c.querySelector('.badge.realign')?.title ?? null })));
-    const filterState = () => page.evaluate(() => [...document.querySelectorAll('#items-filter button')].map((b) =>
-      b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')));
     out.catalogNone = { cells: (await catalogCells()).filter((c) => c.isNew || c.realign).length,
-                        filter: await filterState(), state: await page.$eval('#items-actions-state', (e) => e.textContent) };
+                        filter: await filterState() };
     const firstNew = await page.evaluate((reason) => {
       window.__catalog = manifest.catalog;
       const id = slots.bditem.items[0].id;
       manifest.catalog = { name: '0.53.0', from: '0.52.5', added: [`bditem/${id}`], changed: ['bditem/backitem004'],
                            realign: { 'bditem/backitem004': reason } };
-      renderItemsList(); renderItemsActions();
+      renderEdit();
       return id;
     }, REASON);
     const cells = await catalogCells();
     out.catalogList = {
       first: firstNew, news: cells.filter((c) => c.isNew).map((c) => `${c.name}:${c.isNew}`),
       realigns: cells.filter((c) => c.realign).map((c) => `${c.name}:${c.realign}:${c.reason}`),
-      filter: await filterState(),
-      state: await page.$eval('#items-actions-state', (e) => e.textContent), all: cells.length };
+      filter: await filterState(), all: cells.length };
     // 신규 pressed: its item alone; 신규 pressed with nothing new left (the filter is 전체 then)
     await page.evaluate(() => [...document.querySelectorAll('#items-filter button')].find((b) => b.textContent === '신규').click());
     out.catalogFilter = { cells: (await catalogCells()).map((c) => c.name), filter: await filterState() };
-    await page.evaluate(() => { manifest.catalog = { ...manifest.catalog, added: [] }; renderItemsList(); });
+    await page.evaluate(() => { manifest.catalog = { ...manifest.catalog, added: [] }; renderEdit(); });
     out.catalogGone = { cells: (await catalogCells()).length, filter: await filterState() };
-    await page.evaluate(() => { manifest.catalog = window.__catalog; renderItemsList(); renderItemsActions(); });
-    out.catalogBack = { cells: (await catalogCells()).filter((c) => c.isNew || c.realign).length, filter: await filterState(),
-                        state: await page.$eval('#items-actions-state', (e) => e.textContent) };
-    // 헤어: hair017 picked (the server tells what it does), 수정: the editor on the avatar, a motion box to preview it in
-    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '헤어').click());
-    await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'hair017'));
-    out.filterRight.hair = await filterAtRight();  // (the slots left, the filter right)
-    out.hairList = { badges: await badges('#items-grid', ['hair017', 'hair005']),
-                     filter: await page.$$eval('#items-filter button', (bs) => bs.map((b) => b.textContent)) };
-    await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]
-      .find((c) => c.querySelector('.name')?.textContent === 'hair017').click());
-    await page.waitForFunction(() => document.getElementById('items-actions-state').textContent !== '불러오는 중…');
-    const hairBar = await page.evaluate(() => ({ state: document.getElementById('items-actions-state').textContent,
-      button: document.getElementById('btn-items-edit').textContent, disabled: document.getElementById('btn-items-edit').disabled }));
-    // (a hair to realign: its bar says so as an accessory's does, the badge on its cell)
-    out.hairRealign = await page.evaluate((reason) => {
-      window.__catalog = manifest.catalog;
-      manifest.catalog = { name: '0.53.0', from: '0.52.5', added: [], changed: ['hair/hair017'], realign: { 'hair/hair017': reason } };
-      renderItemsList(); renderItemsActions();
-      const cell = [...document.querySelectorAll('#items-grid .cell')].find((c) => c.querySelector('.name')?.textContent === 'hair017');
-      const got = { state: document.getElementById('items-actions-state').textContent,
-                    badge: cell.querySelector('.badge.realign')?.textContent ?? null };
-      manifest.catalog = window.__catalog;
-      renderItemsList(); renderItemsActions();
-      return got;
-    }, REASON);
+    await page.evaluate(() => { manifest.catalog = window.__catalog; renderEdit(); });
+    out.catalogBack = { cells: (await catalogCells()).filter((c) => c.isNew || c.realign).length, filter: await filterState() };
+    // 헤어: 「움직임」 on hair017 (to realign, said in the editor's item column): on the avatar, a motion box to preview it in
+    await press('tabs', '헤어');
+    await page.evaluate((reason) => { manifest.catalog = { name: '0.53.0', from: '0.52.5', added: [], changed: ['hair/hair017'],
+      realign: { 'hair/hair017': reason } }; renderEdit(); }, REASON);
     const seenPreviews = await page.evaluate(() => window.__previews.length);
-    await page.click('#btn-items-edit');
+    await (await (await cellOf('hair017')).$('.cell-open')).click();
     await page.waitForFunction(() => [...document.querySelectorAll('#items-card .plan-item-head > b')].some((b) => b.textContent.startsWith('앞머리')));
     await page.waitForFunction((n) => window.__previews.length > n, {}, seenPreviews);
-    out.hair = { ...hairBar, ...(await page.evaluate(() => ({
+    out.hair = await page.evaluate(() => ({
+      item: document.getElementById('itemedit-item').textContent, del: document.getElementById('btn-itemedit-delete').checkVisibility(),
       pressed: document.querySelector('#modes button[aria-pressed="true"]').dataset.mode,
       motionBox: !document.getElementById('itemedit-motion').hidden, motion: window.__previews.at(-1).motion,
       alone: window.__previews.at(-1).alone,
-      titles: [...document.querySelectorAll('#items-card .plan-item-head > b')].map((b) => b.textContent) }))) };
+      titles: [...document.querySelectorAll('#items-card .plan-item-head > b')].map((b) => b.textContent) }));
     process.stdout.write(JSON.stringify(out));
   } finally {
     await browser.close();

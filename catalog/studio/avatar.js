@@ -87,7 +87,6 @@
     (frame._anims || []).forEach((a) => a.destroy());
     frame._anims = [];
     frame.innerHTML = "";
-    frame.classList.remove("ghost");  // (an item tab's nothing-picked place: items.js sayListPreview)
     if (frame.id === "frame") $("acting-now").hidden = true;  // (the acting shows it again as it plays)
   }
   // the ring turning over the preview (#frame-busy, in .frame-holder) while what it is to play is being made: a generate
@@ -327,7 +326,7 @@
     if (mode === "rig") { renderRig(); return; }
     if (mode === "chat") { renderChat(); return; }
     if (mode === "create") { renderCreate(); return; }
-    if (itemsMode() || mode === "itemedit") { renderItemsPreview(); return; }  // (the list draws none: items.js)
+    if (mode === "itemedit") { renderItemsPreview(); return; }
     const r = drawAvatar($("frame"), selection, { animate: motion, emoji: showEmoji });
     showPartMotions(r);  // the items that move on their own play (async, once their fragments load)
     $("layers").innerHTML = r.parts.map((p) =>
@@ -390,6 +389,9 @@
       ...slot.itemGroups.map((g) => button(g.label, groupFilter === g.id, () => { groupFilter = g.id; renderGrid(leaf); },
                                            g.thumb ? `<img src="${esc(g.thumb)}" alt="">` : "")),
     ] : []));
+    const moves = SERVER && ITEM_SLOTS.includes(slot.key);  // (its items may move on their own: items.js)
+    $("items-filter").replaceChildren(...(moves ? itemsFilters(() => renderGrid(leaf)) : []));
+    const listed = moves ? slot.items.filter((i) => itemsKept(slot.key, i.id)) : slot.items;
     const on = $("subtabs").querySelector('[aria-pressed="true"]') || $("tabs").querySelector('[aria-pressed="true"]');
     on.dataset.count = slot.items.length;
     on.title = `아이템 ${slot.items.length}개${slot.required ? " · 하나는 꼭 고릅니다" : ""}\n${slot.key} · ${slot.kind === "palette" ? `팔레트 ${slot.paletteSchema || "single"}` : `layerKeys ${slot.layerKeys.join(" ")}`}` +
@@ -423,15 +425,21 @@
         const thumb = THUMBS[`${slot.key}/${item.id}`];
         visual = thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`;
       }
-      const moves = itemMotionText(slot.key, item.id);  // parts that move on their own (accessories.py, hair_motion.py)
-      const motionBadge = moves ? `<span class="badge motion" title="${esc(moves)}">모션</span>` : "";
+      const said = itemMotionText(slot.key, item.id);  // parts that move on their own (accessories.py, hair_motion.py)
+      const motionBadge = said ? `<span class="badge motion" title="${esc(isHair(slot.key) && manifest?.hairSettings?.[item.id] ? "고침 · " : "")}${esc(said)}">모션</span>` : "";
       const own = V2_SLOTS.includes(slot.key) && adjusted[`${slot.key}/${item.id}`];
       const ownBadge = !own ? "" : (own.fit.length ? `<span class="badge own" title="${esc("의상 조정 · " + own.fit.join(" · "))}">조정</span>` : "") +
         (own.pieces ? `<span class="badge own" title="조각 ${own.pieces}개를 고친 옷 (파츠 v2 → 조각 수정)">조각 수정</span>` : "");
       const id = `${slot.key}/${item.id}`, opens = DRAFTS_ON && POSE_SLOTS[slot.key] && v2Items.has(id), memos = opens && itemMemos[id];
       const memoBadge = memos ? `<span class="badge draft" title="개발자에게 남긴 메모">메모 ${+memos}</span>` : "";
-      const c = cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(badgeClass)}" title="${badgeClass === "v2" ? "파츠 v2로 변환한 옷: 리깅 테스트에서 v2로 입습니다" : badgeClass === "v1" ? "파츠 v1 옷: 리깅 테스트에서는 샘플 의상으로 봅니다" : ""}">${esc(badge)}</span>${ownBadge}${motionBadge}${memoBadge}`,
-                  isDisabled(locks, slot.key, item.id));
+      const locked = isDisabled(locks, slot.key, item.id);
+      const c = cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(badgeClass)}" title="${badgeClass === "v2" ? "파츠 v2로 변환한 옷: 리깅 테스트에서 v2로 입습니다" : badgeClass === "v1" ? "파츠 v1 옷: 리깅 테스트에서는 샘플 의상으로 봅니다" : ""}">${esc(badge)}</span>${ownBadge}${motionBadge}${moves ? itemsBadges(slot.key, item.id) : ""}${memoBadge}`,
+                  locked);
+      if (moves && (current === item.id || locked)) {  // (one locked cannot be worn now but moves all the same: shown as it is pointed at)
+        const open = button("움직임", null, (e) => { e.stopPropagation(); openItemEditor(item.id); });
+        open.title = said ? `${said}: 고치거나 지웁니다` : "이 아이템이 스스로 움직이게 만듭니다";
+        open.classList.add("cell-open"); c.append(open);
+      }
       if (opens && current === item.id) {  // (the one picked: in every pose, its memos and its pieces: drafts.js)
         const open = button("포즈별 보기 · 메모", null, (e) => { e.stopPropagation(); openDraft(item.id, null, "poses"); });
         open.classList.add("cell-open"); c.append(open);
@@ -444,16 +452,16 @@
       g.replaceChildren(...cells);
       return g;
     };
-    const noneCell = slot.required ? [] : [cell(null, `<div class="none">없음</div><div class="name">없음</div>`, false)];
+    const noneCell = slot.required || listed.length < slot.items.length ? [] : [cell(null, `<div class="none">없음</div><div class="name">없음</div>`, false)];
 
     // "전체" of a slot with item groups (e.g. the faces: 인상 1/2/3): one row per group
     if (slot.itemGroups.length && groupFilter === null) {
       const sections = [];
       if (noneCell.length) sections.push(gridOf(noneCell));
       const groupIds = new Set(slot.itemGroups.map((g) => g.id));
-      const others = slot.items.filter((i) => !groupIds.has(i.group));
+      const others = listed.filter((i) => !groupIds.has(i.group));
       for (const g of [...slot.itemGroups, ...(others.length ? [{ id: null, label: "기타" }] : [])]) {
-        const members = g.id === null ? others : slot.items.filter((i) => i.group === g.id);
+        const members = g.id === null ? others : listed.filter((i) => i.group === g.id);
         if (!members.length) continue;
         const section = document.createElement("section");
         section.className = "group-section";
@@ -463,10 +471,11 @@
         sections.push(section);
       }
       $("grid").replaceChildren(...sections);
+      if (!sections.length) $("grid").innerHTML = `<p class="empty">아이템이 없습니다.</p>`;
       return;
     }
 
-    const items = slot.items.filter((i) => !groupFilter || i.group === groupFilter);
+    const items = listed.filter((i) => !groupFilter || i.group === groupFilter);
     $("grid").replaceChildren(gridOf([...draftCells(slot.key), ...noneCell, ...items.map(itemCell)]));
     if (!items.length) $("grid").innerHTML = `<p class="empty">아이템이 없습니다.</p>`;
   }
