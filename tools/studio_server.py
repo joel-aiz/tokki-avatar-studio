@@ -4068,6 +4068,8 @@ def item_motion_save(body):
             config.pop(item, None)
         write_accessory_parts(config)
         mark_item_reviewed(f"{slot}/{item}")  # (settings saved, or taken out: looked at in this version)
+    with rig_test_lock:
+        rig_test_state["rigs"].pop((slot, item), None)  # (파츠 v2's: rigged with the settings before; a hair's are read a call)
     job = new_job([(slot, item)], None, True, f"아이템 모션 저장: {item}")
     draft_id = keep_item_draft(item, slot, plan, request=request.strip(), kind="save", from_id=from_id) \
         if plan is not None else None

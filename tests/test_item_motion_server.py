@@ -120,6 +120,26 @@ def test_a_save_writes_the_settings_an_item_a_line_and_rigs_the_item_again(serve
     assert "backitem004" not in json.loads(path.read_text())
 
 
+def test_a_save_shows_on_the_parts_v2_avatar_at_once(server, parts, tmp_path, monkeypatch):  # noqa: F811
+    """(파츠 v2 draws the item with the settings v1 keeps: its rig, kept between calls, was the one before the save)"""
+    monkeypatch.setattr(hair_motion, "HAIR_MOTION", tmp_path / "hair_motion.json")
+    monkeypatch.setattr(studio_server, "rig_test_state", {"rigs": {}, "head_box": None})
+
+    def moving(slot, item):
+        got = server.post("/api/rig-test/avatar", {"selection": {slot: item}, "motion": "idle"})
+        return any(len(v["u"]) > 1 for l in got["layers"] if l["slot"] == slot for v in l["values"])
+    assert not moving("headitem", "headitem001")
+    server.post("/api/item-motion/save", {"item": "headitem001", "rules": {
+        "u_headitem001_1": {"ids": ["Union"], "move": {"type": "float"}}}})
+    assert moving("headitem", "headitem001")
+    server.post("/api/item-motion/save", {"item": "headitem001", "rules": {}})
+    assert not moving("headitem", "headitem001")
+    off = {"follow": "off", "wind": None}
+    assert moving("hair", "hair017")
+    server.post("/api/item-motion/save", {"item": "hair017", "settings": {"front": off, "back": off}})
+    assert not moving("hair", "hair017")
+
+
 def test_the_card_asks_the_ai_once_and_previews_and_saves_its_plan(server, parts, monkeypatch):  # noqa: F811
     """연출안 받기 is a job of the makers' queue (the fake connection answers the settings there are as a plan); the
     preview and the save take the plan and turn it into settings with no AI (item_plan.brief_of_plan, rules_of); a
