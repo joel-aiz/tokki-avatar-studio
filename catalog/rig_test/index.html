@@ -236,6 +236,11 @@
   body.draft-view #gridZoom :is(.zoom-set, .zoom-memo) { grid-column: 2; align-content: start; }
   #draftView figcaption .fine, #draftView figcaption .memo { color: var(--muted); }
   #gridZoom .zoom-set button { margin: 0; color: var(--fg); flex: none; }
+  #gridZoomSpots { display: flex; flex-wrap: wrap; gap: 6px; }
+  #gridZoomSpots:empty { display: none; }
+  body.draft-view #gridZoom .zoom-set:not([hidden]) { flex-wrap: wrap; }
+  body.draft-view #gridZoomSetNote { flex: 1 0 100%; }
+  #gridZoomSvg.near > circle { stroke-width: .3; }
   /* 시안 (?view=draft): a designer's outfit in every pose, the places to look at first (the studio's drafts.js) */
   body.draft-view #grid > :is(.picks, .note, .rows) { display: none; }
   /* (움직여 보기 · 고치기: one outfit's 의상 조정 and 조각 수정, no rules of every outfit, no other avatar; 리깅 has the rest) */
@@ -405,7 +410,7 @@ document.querySelectorAll("#labNav button[data-pane]").forEach((b) => b.onclick 
       <button type="button" id="gridZoomClose" aria-label="닫기">✕</button></div>
     <svg viewBox="0 0 200 280" id="gridZoomSvg"></svg>
     <div class="zoom-set" id="gridZoomSet" hidden><button type="button" id="gridZoomAdd">세트에 추가</button>
-      <span id="gridZoomSetNote"></span></div>
+      <span id="gridZoomSetNote"></span><span id="gridZoomSpots" role="group" aria-label="그림 확대"></span></div>
     <div class="zoom-memo" id="draftNote" hidden><div><button type="button" id="draftOk"></button> <button type="button" id="draftFix" title="이 포즈를 입힌 채 조각의 점과 색을 고칩니다">여기서 고치기</button>
         <button type="button" id="draftAi" title="Claude가 문제 위치의 조각을 보고 고칠 방법을 제안합니다(비용이 듭니다). 반영은 직접 누릅니다">AI에게 맡기기</button></div>
       <label for="draftMemo">개발자에게 메모</label><textarea id="draftMemo" rows="3" maxlength="1000" placeholder="예: 팔을 들면 소매 끝 줄무늬가 어긋나 보여요"></textarea>
@@ -5606,6 +5611,14 @@ function drawDraft() {
     gridHeight();
   };
   let at = -1;
+  // the picture whole (n < 0) or its nth place alone, SPOT px of the canvas across (whole: 200)
+  const SPOT = 40;
+  const spot = (n) => {
+    const [x, y] = cells[at].at?.[n] || [];
+    $("gridZoomSvg").setAttribute("viewBox", n < 0 ? "0 0 200 280" : `${x - SPOT / 2} ${y - SPOT * .7} ${SPOT} ${SPOT * 1.4}`);
+    $("gridZoomSvg").classList.toggle("near", n >= 0);
+    [...$("gridZoomSpots").children].forEach((b, i) => b.setAttribute("aria-pressed", i === n + 1));
+  };
   const large = (i) => {
     at = (i + cells.length) % cells.length;
     const c = cells[at];
@@ -5613,6 +5626,9 @@ function drawDraft() {
     $("gridZoomSvg").innerHTML = markup(c);
     $("gridZoomSet").hidden = !c.says?.length; $("gridZoomAdd").hidden = true;
     $("gridZoomSetNote").textContent = (c.says || []).join(" · ");
+    $("gridZoomSpots").innerHTML = c.at?.length ? ["전체", ...c.at.map((_, n) => (c.at.length > 1 ? `확대 ${n + 1}` : "확대"))].map((t) => `<button type="button">${t}</button>`).join("") : "";
+    [...$("gridZoomSpots").children].forEach((b, n) => { b.onclick = () => spot(n - 1); });
+    spot(-1);
     $("draftNote").hidden = false; $("draftOk").hidden = !c.says || !!DRAFT.confirmed;  // (확정: memos alone)
     $("draftFix").hidden = parent === window || !!DRAFT.confirmed || DRAFT_WHOLE; $("draftAi").hidden = $("draftFix").hidden || !c.at?.length || !!noteOf(c).ok;
     $("draftOk").textContent = noteOf(c).ok ? "다시 볼 곳으로" : "이대로 괜찮음";

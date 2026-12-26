@@ -22,7 +22,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       drawn: [...document.querySelectorAll('#draftView figure svg')].filter((s) => s.querySelector('[data-v2]')).length })));
     await frame.click('[data-cell="0"]');
     const large = await frame.evaluate(() => ({ open: !document.getElementById('gridZoom').hidden, name: document.getElementById('gridZoomName').textContent }));
+    // a place alone, large, and the whole again on the next picture
+    const zoomed = () => frame.evaluate(() => [document.getElementById('gridZoomSvg').getAttribute('viewBox'), [...document.querySelectorAll('#gridZoomSpots button')].map((b) => b.textContent + (b.ariaPressed === 'true' ? '*' : ''))]);
+    large.whole = await zoomed();
+    await frame.click('#gridZoomSpots button:nth-child(2)');
+    large.near = await zoomed();
     await frame.click('#gridZoomNext');
+    large.then = await zoomed();
     large.next = await frame.$eval('#gridZoomName', (e) => e.textContent);
     await page.keyboard.press('Escape');
     large.closed = await frame.$eval('#gridZoom', (e) => e.hidden);
