@@ -236,9 +236,9 @@
   #gridZoom .zoom-set button { margin: 0; color: var(--fg); flex: none; }
   /* 시안 (?view=draft): a designer's outfit in every pose, the places to look at first (the studio's drafts.js) */
   body.draft-view #grid > :is(.picks, .note, .rows) { display: none; }
-  /* (움직여 보기: no rules of every outfit, no other avatar) */
-  body.draft-feet .lab-nav > [data-pane="parts"] { display: none; }
-  body.draft-moves :is(.lab-nav > :nth-child(n + 5):not([data-pane="parts"]), .rig-target > .seg, .rig-target > .rig-target-label:first-child) { display: none; }
+  /* (움직여 보기 · 고치기: one outfit's 의상 조정 and 조각 수정, no rules of every outfit, no other avatar; 리깅 has the rest) */
+  :is(body:not(.draft-moves), .draft-feet) .lab-nav > .own { display: none; }
+  body.draft-moves :is(.lab-nav > :nth-child(n + 5):not(.own), .rig-target > .seg, .rig-target > .rig-target-label:first-child) { display: none; }
   #draftView h3 { margin: 18px 0 8px; font-size: 14px; }
   #draftView h3 span { color: var(--muted); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
   #draftView .draft-wear:not([hidden]) { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
@@ -308,9 +308,9 @@
       <button type="button" data-pane="look" aria-pressed="false">얼굴</button>
       <div class="group">공통 규칙</div>
       <button type="button" data-pane="rules" aria-pressed="false">관절 허용 범위</button>
-      <div class="group">세부 조정</div>
-      <button type="button" data-pane="outfit" aria-pressed="false">의상 조정</button>
-      <button type="button" data-pane="parts" aria-pressed="false">조각 수정</button>
+      <div class="group own">세부 조정</div>
+      <button type="button" class="own" data-pane="outfit" aria-pressed="false">의상 조정</button>
+      <button type="button" class="own" data-pane="parts" aria-pressed="false">조각 수정</button>
       <div class="group">점검·적용</div>
       <button type="button" data-pane="gaps" aria-pressed="false">관절 어긋남</button>
       <button type="button" data-pane="reflect" aria-pressed="false">업데이트 필요</button>
@@ -346,7 +346,7 @@
       <section data-pane="rules" hidden><h3>관절 허용 범위</h3><div id="rulesPane"></div></section>
       <section data-pane="outfit" hidden><h3>의상 조정</h3>
         <p class="note" id="wornNow" style="margin:0 0 8px"></p>
-        <h4 class="fit-of">상의 <button type="button" id="topDefault" title="이 상의의 길이 · 밑단 폭 · 치마와 입을 때를 모두 기본값으로 돌리고 저장합니다">기본값으로</button> <span class="saved" id="fitSaved"></span></h4>
+        <div data-of="top"><h4 class="fit-of">상의 <button type="button" id="topDefault" title="이 상의의 길이 · 밑단 폭 · 치마와 입을 때를 모두 기본값으로 돌리고 저장합니다">기본값으로</button> <span class="saved" id="fitSaved"></span></h4>
         <label class="c fit">색 <select id="outfitColor"><option value="">그린 색</option><option value="#3B6FD8">파랑</option>
           <option value="#E0483E">빨강</option><option value="#3E9E5A">초록</option><option value="#F2C230">노랑</option>
           <option value="#2E2E2E">검정</option></select></label>
@@ -356,11 +356,11 @@
           <option value="drawn">1 그린 그대로</option><option value="bottom">2 하의 폭에 맞춤</option></select></label>
         <label class="c fit" title="치마를 입었을 때만 걸립니다. 넣어 입기: 치마 허리선이 상의 위로 보입니다. 밖으로: 상의 밑단이 치마 위로 나옵니다(재킷처럼)">치마와 입을 때 <select id="topSkirt"><option value="">넣어 입기</option>
           <option value="out">밖으로</option></select></label>
-        <p class="note" id="fitNote" style="margin:4px 0 0"></p>
-        <h4 class="fit-of">하의 <button type="button" id="hipDefault" title="이 하의의 엉덩이 폭을 기본값(2 넓어지는 양 절반)으로 돌리고 저장합니다">기본값으로</button> <span class="saved" id="hipSaved"></span></h4>
+        <p class="note" id="fitNote" style="margin:4px 0 0"></p></div>
+        <div data-of="bottom"><h4 class="fit-of">하의 <button type="button" id="hipDefault" title="이 하의의 엉덩이 폭을 기본값(2 넓어지는 양 절반)으로 돌리고 저장합니다">기본값으로</button> <span class="saved" id="hipSaved"></span></h4>
         <label class="c fit">엉덩이 폭 <select id="hipMode"><option value="now">지금</option><option value="match">1 상의 밑단과 맞닿는 곳 맞춤</option>
           <option value="half">2 넓어지는 양 절반</option><option value="orig">3 원본 폭</option></select></label>
-        <div id="skirtRules" hidden></div></section>
+        <div id="skirtRules" hidden></div></div></section>
       <section data-pane="parts" id="paneParts" hidden></section>
       <section data-pane="reflect" hidden><h3>업데이트 필요</h3><div id="reflectPane"></div></section>
       <section data-pane="gaps" hidden><h3>동작별 관절 어긋남 (오프셋 크기, px)</h3><div id="gaps"></div></section>
@@ -487,6 +487,7 @@ function cleanItemRules(r) {
   }
   return out;
 }
+const savedReads = [];  // (the outfits' saved values being asked of the server: 포즈별 보기 is drawn again with them)
 let itemRulesSaved = cleanItemRules(ITEM_RULES), itemRules = structuredClone(itemRulesSaved), itemRulesCanSave = false;
 const isSkirt = (id) => !!id && !!(PARTS_V2 || []).find((it) => it.id === id && it.skirt);
 // a one-piece outfit's skirt (a dress, a robe, a long coat: 일체형, in two at the waist): the drawing's own line from the
@@ -651,11 +652,11 @@ function drawSkirtRules() {
   };
 }
 if (location.protocol !== "file:") {
-  fetch("/api/rig-test/item-rules").then((r) => r.ok ? r.json() : Promise.reject()).then((got) => {
+  savedReads.push(fetch("/api/rig-test/item-rules").then((r) => r.ok ? r.json() : Promise.reject()).then((got) => {
     itemRulesCanSave = !!got.canSave;
     itemRulesSaved = cleanItemRules(got.saved); itemRules = structuredClone(itemRulesSaved);
     drawSkirtRules(); if (typeof playing !== "undefined" && !playing) draw();
-  }).catch(() => {});
+  }).catch(() => {}));
 }
 
 // ---- 2D affine matrices [a b c d e f]: x' = a x + c y + e, y' = b x + d y + f ----
@@ -3603,7 +3604,7 @@ if ($("outfitV2")) {
   };
   $("hipMode").addEventListener("input", () => { if ($("outfitV2Bottom").value) saveHip($("outfitV2Bottom").value, $("hipMode").value); });
   $("hipDefault").onclick = () => { const id = $("outfitV2Bottom").value; saveHip(id, ""); $("hipMode").value = hipOf(id); wornText(); if (!playing) draw(); };
-  fetch("/api/rig-test/hips").then((r) => r.ok ? r.json() : Promise.reject())
+  savedReads.push(fetch("/api/rig-test/hips").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       hipModes = got.saved || {}; hipSaving = !!got.canSave;
       if (!hipSaving) $("hipSaved").textContent = "보기만(앱에서는 저장하지 않음)";
@@ -3611,7 +3612,7 @@ if ($("outfitV2")) {
       wornText();
       if (!playing) draw();
     })
-    .catch(() => { $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
+    .catch(() => { $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)"; }));
   for (const id of ["outfitV2", "outfitColor", "outfitV2Bottom", "hipMode"]) $(id).addEventListener("input", () => { wornText(); if (!playing) draw(); });
   for (const id of ["outfitV2", "outfitV2Bottom"]) $(id).addEventListener("input", () => { $("avatarNote").hidden = true; });  // (it told of 편집's outfit)
   // the top's own fit, saved for it as it is picked (shown for the top worn: wornText)
@@ -3632,14 +3633,14 @@ if ($("outfitV2")) {
   });
   $("topDefault").onclick = () => saveFit($("outfitV2").value, {});
   markAdjusted();
-  fetch("/api/rig-test/top-fits").then((r) => r.ok ? r.json() : Promise.reject())
+  savedReads.push(fetch("/api/rig-test/top-fits").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       topFits = got.saved || {}; topFitSaving = !!got.canSave;
       $("fitSaved").textContent = topFitSaving ? "" : "보기만(앱에서는 저장하지 않음)";
       wornText();
       if (!playing) draw();
     })
-    .catch(() => { $("fitSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
+    .catch(() => { $("fitSaved").textContent = "보기만(스튜디오에서 열면 저장)"; }));
 }
 // poses made with the rig (no designer file): the rest every motion starts in (기본 대기's first frame)
 POSES["대기"] = withAngles(down, {}, { gaps: {} });
@@ -4591,7 +4592,7 @@ function wornText() {
   if (!$("wornNow")) return;
   const t = $("outfitV2").value, b = $("outfitV2Bottom").value;
   $("wornNow").textContent = `상의 ${t ? t.replace(/^top\//, "") + " (v2)" : "샘플 셔츠"} · 하의 ${b ? b.replace(/^bottom\//, "") + " (v2)" : "샘플 바지"}. ` +
-    "옷은 위의 「상의」·「하의」에서 바꿉니다(이 화면에서만). 「지금 아바타」를 누르면 아이템 탭에서 입은 옷으로 돌아갑니다.";
+    (DRAFT ? "같이 입을 옷은 위에서 바꿉니다(이 화면에서만)." : "옷은 위의 「상의」·「하의」에서 바꿉니다(이 화면에서만). 「지금 아바타」를 누르면 아이템 탭에서 입은 옷으로 돌아갑니다.");
   // (here, not on the pickers' input: the studio's 편집 wears an outfit with no such event)
   const w = topWarp(), f = fitOf(t), on = f.width === "bottom" || f.length;
   $("topLength").value = f.length; $("topHemWidth").value = f.width; $("topSkirt").value = f.skirt; $("topSkirt").disabled = $("topLength").disabled = $("topHemWidth").disabled = !t;
@@ -4640,6 +4641,10 @@ if (DRAFT && new URLSearchParams(location.search).get("view") !== "draft") {  //
   document.querySelector('#labNav button[data-pane="motion"]').click();
   document.body.classList.add("draft-moves");
   document.body.classList.toggle("draft-feet", DRAFT_FEET);
+  // (no slot: draft.py's checks, which wear what they like. Its own 의상 조정 alone; a 시안 has none until it is an item of the catalog. The outfit itself stays on)
+  document.querySelector('#labNav button[data-pane="outfit"]').hidden = !DRAFT.catalog;
+  document.querySelectorAll("#labPane [data-of]").forEach((el) => { el.hidden = !["setup", el.dataset.of].includes(DRAFT.slot); });
+  for (const id of ["outfitSetup", ...{ top: ["outfitV2"], bottom: ["outfitV2Bottom"], setup: ["outfitV2", "outfitV2Bottom"], shoes: ["outfitShoes"], socks: ["outfitSocks"] }[DRAFT.slot] || []]) $(id).disabled = true;
   play("st_idle");
   let fix = null; try { fix = JSON.parse(new URLSearchParams(location.search).get("fix")); } catch { /* (none) */ }
   if (fix) window.addEventListener("load", () => {  // (여기서 고치기 · AI에게 맡기기: in that pose, the piece by the place picked)
@@ -5366,14 +5371,14 @@ if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.o
   $("peApart").oninput = (e) => { apart = +e.target.value; drawAll(); };
   window.addEventListener("beforeunload", (e) => { if (Object.keys(edits).length) { e.preventDefault(); e.returnValue = ""; } });
   // the saved ones as the studio has them now (the page was built from the file as it was then)
-  fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
+  savedReads.push(fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       canSave = !!got.canSave && !DRAFT?.confirmed; partOverrides = { ...got.saved, ...DRAFT?.parts };
       for (const it of PARTS_V2) replacePieces(it.id);
       if (!canSave) $("peSaved").textContent = OWN ? "확정한 시안: 보기만" : "보기만(앱에서는 저장하지 않음)";
       if (!playing) draw(); drawAll(); drawTools(); drawHistory();
     })
-    .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
+    .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; }));
   drawAll();
   window.partsEdit = { mend, picked: () => picked, svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { const s = /^(bottom\/|base\/legs)/.test(id) ? "peBottom" : "peTop"; $(s).value = id; choose(s); }, item: () => item, flow: () => flow,
                        edits: () => edits, overrides: () => partOverrides };
@@ -5634,7 +5639,7 @@ if (DRAFT && new URLSearchParams(location.search).get("view") === "draft") {
   document.body.classList.add("grid-view", "draft-view");
   $("draftView").hidden = false;
   drawDraft();
-  window.addEventListener("load", () => $("draftWith").onchange());
+  window.addEventListener("load", () => Promise.all(savedReads).then(() => $("draftWith").onchange()));
 } else if (new URLSearchParams(location.search).get("view") !== "grid") loadMade();
 else {
   document.body.classList.add("grid-view");

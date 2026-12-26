@@ -51,7 +51,30 @@ const openTab = require('./open_tab');
                filterRow: [...document.querySelectorAll('.filter-row button')].map((b) => b.id).filter(Boolean) };
     });
     const lab = await page.evaluate(() => document.getElementById('lab-frame').getAttribute('src'));
-    process.stdout.write(JSON.stringify({ app, modes, groups, tabs, sent, motion, lab, notFound, errors }));
+    // an outfit of the catalog in every pose with its memos, its 의상 조정 and 조각 수정 to look at; no upload
+    await openTab(page, 'edit');
+    await page.evaluate(() => [...document.querySelectorAll('#tabs button')].find((b) => b.textContent === '의상').click());
+    const top = () => [...document.querySelectorAll('#grid .cell')].find((c) => c.querySelector('.name')?.textContent === 'top001');
+    await page.waitForFunction(`(${top})()`);
+    await page.evaluate(`(${top})().click()`);
+    await page.waitForFunction(`(${top})().querySelector('.cell-open')`);
+    const poses = { upload: !!(await page.$('#grid .cell.upload')) };
+    await page.evaluate(`(${top})().querySelector('.cell-open').click()`);
+    const inFrame = async (ready) => {
+      await page.waitForFunction((ready) => { try { return document.querySelector('#draft-frame').contentWindow.eval(ready); } catch { return false; } }, { timeout: 30000 }, ready);
+      return (await page.$('#draft-frame')).contentFrame();
+    };
+    let frame = await inFrame("document.querySelectorAll('#draftView figure').length === 11");
+    await frame.click('[data-cell="0"]');
+    await frame.type('#draftMemo', '앱에서 쓴 메모');
+    await frame.click('#draftMemoSave');
+    await page.waitForFunction(() => !document.getElementById('btn-draft-memos').hidden);
+    poses.memos = await page.$eval('#btn-draft-memos', (b) => b.textContent);
+    await page.evaluate(() => document.querySelectorAll('#draft-view button')[1].click());
+    frame = await inFrame(`document.body.classList.contains('draft-moves') && !!document.getElementById('fitSaved').textContent && !!document.getElementById('peSaved').textContent`);
+    poses.own = await frame.$$eval('#labNav button.own', (bs) => bs.map((b) => b.checkVisibility()));
+    poses.saved = await frame.evaluate(() => ['fitSaved', 'peSaved'].map((i) => document.getElementById(i).textContent));
+    process.stdout.write(JSON.stringify({ poses, app, modes, groups, tabs, sent, motion, lab, notFound, errors }));
   } finally {
     await browser.close();
   }

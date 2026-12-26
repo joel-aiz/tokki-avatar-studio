@@ -134,7 +134,7 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 
 ## 파츠 v2 조각 고치기
 
-리깅 테스트(상단 파츠 v2 → 리깅 탭, 메뉴 「세부 조정 → 조각 수정」)의 「조각 수정」 카드에서 v2 옷의 조각을 점 편집하거나 디자이너 SVG로 바꾼다(`tools/pose_rig_lab/parts_edit.js`,
+옷 화면(아이템 탭에서 옷 고르기 → 「포즈별 보기 · 메모」 → 「움직여 보기 · 고치기」)의 「조각 수정」 카드에서 v2 옷의 조각을 점 편집하거나 디자이너 SVG로 바꾼다(`tools/pose_rig_lab/parts_edit.js`,
 저장은 `tools/pose_rig_lab/part_overrides.json`, `PUT /api/rig-test/parts`). 고치기 전에 `docs/parts-v2.md`의 「조각 고치기」를 읽는다.
 `page.html`이나 `parts_edit.js`를 고치면 `tools/pose_rig_lab/build.py --page-only`로 페이지를 다시 만든다.
 페이지의 그림에 새 태그나 필터를 쓰면 「Lottie 내보내기」(`pipeline/parts_v2_lottie.py`)도 읽게 한다. 모르는 것은 거절한다(`docs/parts-v2.md` 「Lottie 내보내기」).

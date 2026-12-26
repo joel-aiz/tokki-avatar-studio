@@ -85,7 +85,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.evaluate(() => document.querySelectorAll('#draft-view button')[1].click());
     await page.waitForFunction(() => { const f = document.querySelector('#draft-frame'); return !f.src.includes('view=draft') && f.contentDocument?.body?.classList.contains('draft-moves'); }, { timeout: 30000 });
     out.moves = await (await (await page.$('#draft-frame')).contentFrame()).evaluate(() => ({ worn: document.getElementById('outfitV2').value, name: document.getElementById('outfitV2').selectedOptions[0].textContent,
-      playing: document.querySelector('#motionBtns button[aria-pressed="true"]')?.dataset.m, rules: document.querySelector('#labNav [data-pane="rules"]').offsetParent !== null }));
+      playing: document.querySelector('#motionBtns button[aria-pressed="true"]')?.dataset.m, rules: document.querySelector('#labNav [data-pane="rules"]').offsetParent !== null,
+      own: [...document.querySelectorAll('#labNav button.own')].map((b) => b.checkVisibility()) }));  // (의상 조정, 조각 수정)
     const [chooser] = await Promise.all([page.waitForFileChooser(), page.click('#btn-draft-upload')]);
     await chooser.accept([bad]);
     await page.waitForFunction(() => document.querySelector('.toast').textContent.includes('올리지 못했습니다'));

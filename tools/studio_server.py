@@ -1841,6 +1841,8 @@ ENGINE_BUILD_OFF = "엔진 빌드가 꺼져 있습니다. ./studio.sh --engine-b
 APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<git short hash>`; none from a checkout)
 APP_LEFT_OUT = ("/api/outfit-drafts", "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig/reflect", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
                 "/api/check-ignores", "/api/check-base", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
+# (of the 시안's, the app keeps what looks at an outfit of the catalog and its memos: pipeline/outfit_drafts.py ITEM)
+APP_KEPT = re.compile(r"/api/outfit-drafts/(items|memos|note|(top|bottom|setup|shoes|socks)[0-8]\d\d)")
 APP_LEFT_OUT_ACTIONS = ("check", "checkall", "package")  # the jobs of the 점검 and 패키지 tabs (new_job's action)
 APP_REFUSAL = {"error": "앱에 없는 기능입니다"}
 
@@ -5685,12 +5687,12 @@ def served_inside(base, rel):
 
 def app_blocked(method, path):
     """Whether the app (APP_MODE) leaves this request out: its path is one of a left-out feature's (APP_LEFT_OUT, the
-    path alone or what is under it; the query is not read). The method does not matter: a feature is left out whole.
+    path alone or what is under it, APP_KEPT aside; the query is not read). The method does not matter: a feature is left out whole.
     Never outside the app."""
     if not APP_MODE:
         return False
     clean = path.split("?", 1)[0].split("#", 1)[0]
-    return any(clean == left or clean.startswith(left + "/") for left in APP_LEFT_OUT)
+    return not APP_KEPT.fullmatch(clean) and any(clean == left or clean.startswith(left + "/") for left in APP_LEFT_OUT)
 
 
 def app_blocked_job(body):
@@ -5811,7 +5813,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def get(self):
         path = self.path.split("?", 1)[0]
-        if path == "/rig_test/index.html" and "draft=" in self.path and not APP_MODE:  # (the page with a 시안 in it)
+        if path == "/rig_test/index.html" and "draft=" in self.path:  # (the page with a 시안 in it)
             asked = parse_qs(self.path.partition("?")[2])
             try:
                 body = outfit_drafts.page(asked["draft"][0], int(asked["v"][0]) if "v" in asked else None).encode()

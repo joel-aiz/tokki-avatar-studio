@@ -714,14 +714,14 @@
   $("peApart").oninput = (e) => { apart = +e.target.value; drawAll(); };
   window.addEventListener("beforeunload", (e) => { if (Object.keys(edits).length) { e.preventDefault(); e.returnValue = ""; } });
   // the saved ones as the studio has them now (the page was built from the file as it was then)
-  fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
+  savedReads.push(fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       canSave = !!got.canSave && !DRAFT?.confirmed; partOverrides = { ...got.saved, ...DRAFT?.parts };
       for (const it of PARTS_V2) replacePieces(it.id);
       if (!canSave) $("peSaved").textContent = OWN ? "확정한 시안: 보기만" : "보기만(앱에서는 저장하지 않음)";
       if (!playing) draw(); drawAll(); drawTools(); drawHistory();
     })
-    .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
+    .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; }));
   drawAll();
   window.partsEdit = { mend, picked: () => picked, svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { const s = /^(bottom\/|base\/legs)/.test(id) ? "peBottom" : "peTop"; $(s).value = id; choose(s); }, item: () => item, flow: () => flow,
                        edits: () => edits, overrides: () => partOverrides };

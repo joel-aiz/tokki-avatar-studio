@@ -236,6 +236,13 @@ def test_a_draft_confirmed_waits_for_the_catalog_and_becomes_its_item(drafts, tm
     assert od.trash(at) == []
 
 
+# 의상 조정 on an outfit's own page: whether its menu is there, whose values it has, the pickers shut (what is looked at stays on)
+OWN = {"top001": {"shown": True, "of": ["top"], "fixed": ["outfitSetup", "outfitV2"]},
+       "shoes001": {"shown": False, "of": [], "fixed": ["outfitSetup", "outfitShoes"]},
+       "socks001": {"shown": False, "of": [], "fixed": ["outfitSetup", "outfitSocks"]},
+       "setup011": {"shown": True, "of": ["top", "bottom"], "fixed": ["outfitSetup", "outfitV2", "outfitV2Bottom"]}}
+
+
 def test_a_catalogs_outfit_is_looked_at_and_given_memos_too(store, drafts):  # noqa: F811
     """The outfit picked in the list opens in every pose, a one-piece whole; its memo is kept apart from the 시안 and goes
     out as a zip; an outfit with no parts v2 is refused (tests/viewer_item_poses.js)."""
@@ -254,7 +261,8 @@ def test_a_catalogs_outfit_is_looked_at_and_given_memos_too(store, drafts):  # n
         assert out[key] == {"before": {"opens": False, "memo": None}, "after": {"opens": True, "memo": "메모 1"}, "upload": key != "setup011",
                             "head": {"heads": ["포즈 11"], "picker": key != "setup011", "drawn": 11},
                             "bar": {"title": key, "about": f"카탈로그의 {name}", "shown": []},
-                            "large": [True, key[:3] in ("sho", "soc"), True], "fix": fix}, out[key]
+                            "large": [True, key[:3] in ("sho", "soc"), True], "fix": fix, "own": OWN[key]}, out[key]
+    assert out["fitted"] is True
     assert od.item_memos() == {"setup/setup011": 1, "shoes/shoes001": 1, "socks/socks001": 1, "top/top001": 1} and od.saved() == []
     name, data = od.memo_file("top001")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -381,5 +389,5 @@ def test_a_draft_is_looked_at_in_every_pose(store, tmp_path, drafts):  # noqa: F
                              "fix": "scale", "edited": ["top/top901"], "fixed": 0}, out["mended"]
     assert out["confirm"] == {"before": True, "after": False, "says": True, "upload": True, "svg": NEW, "name": "<b>셔츠</b>.svg",
                               "ok": True, "cell": "<b>셔츠</b>시안반영 대기메모 1", "again": True}, out["confirm"]
-    assert out["moves"] == {"worn": "top/top901", "name": "<b>셔츠</b>", "playing": "st_idle", "rules": False}, out["moves"]
+    assert out["moves"] == {"worn": "top/top901", "name": "<b>셔츠</b>", "playing": "st_idle", "rules": False, "own": [False, True]}, out["moves"]
     assert "<script>" in out["refused"] and out["kept"] == 1, out

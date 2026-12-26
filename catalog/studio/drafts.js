@@ -7,8 +7,9 @@
   // 「+ SVG 올리기」 and the drafts come first in the 상의 · 하의 lists (avatar.js renderGrid). One pressed opens here: the
   // 리깅 테스트 page with it in (GET rig_test/index.html?draft=), its poses or its motions. The server makes it parts v2
   // and checks it as a job (pipeline/outfit_drafts.py); its state is asked every DRAFT_POLL ms meanwhile. Names and the
-  // server's words are escaped. Not in the app: the check needs Node and Chrome
-  const DRAFTS_ON = SERVER && !window.AVATAR_APP;
+  // server's words are escaped. The app has the catalog's outfits here (their poses, memos,
+  // 의상 조정 and 조각 수정) but no upload: the check needs Node and Chrome
+  const UPLOADS_ON = SERVER && !window.AVATAR_APP;
   const DRAFT_POLL = 2000;
   const DRAFT_SLOTS = { top: "상의", bottom: "하의", shoes: "신발", socks: "양말" };
   const DRAFT_FEET = ["shoes", "socks"];  // drawn from the front: taken as they are, no pieces to mend
@@ -21,15 +22,15 @@
   let draftToken = 0;
 
   function readDrafts() {
-    if (!DRAFTS_ON) return;
+    if (!SERVER) return;
     const get = (path, was) => fetch(path).then((r) => (r.ok ? r.json() : was));
-    Promise.all([get("api/outfit-drafts", drafts), get("api/outfit-drafts/items", itemMemos)]).then((got) => {
+    Promise.all([UPLOADS_ON ? get("api/outfit-drafts", drafts) : drafts, get("api/outfit-drafts/items", itemMemos)]).then((got) => {
       if (JSON.stringify(got) === JSON.stringify([drafts, itemMemos])) return;
       [drafts, itemMemos] = got; if (mode === "edit") renderEdit();  // (the tab open by now)
     }).catch(() => {});
   }
   function draftCells(slot) {
-    if (!DRAFTS_ON || !DRAFT_SLOTS[slot]) return [];
+    if (!UPLOADS_ON || !DRAFT_SLOTS[slot]) return [];
     const cell = (cls, inner, title, onclick) => {
       const c = document.createElement("button");
       c.type = "button"; c.className = `cell ${cls}`; c.innerHTML = inner; c.title = title; c.onclick = onclick;

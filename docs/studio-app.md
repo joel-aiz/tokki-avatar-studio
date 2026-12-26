@@ -159,7 +159,8 @@ Finder에서 보여 준다. 위치는 `~/Documents/Avatar Studio/Exports/work-<Y
 
 - 연기 메뉴, 출시 메뉴의 모아보기와 점검, 릴리즈 탭의 「엔진 빌드」. 이 기능들은 Node, Chrome, 모델 서버,
   Rust 빌드가 필요해서 앱에 넣지 않았다. 저장소 스튜디오(`./studio.sh`)에는 모두 있다(엔진 빌드는 `--engine-build`로 켰을 때).
-- 리깅 탭 「파츠 v2」(옛 리깅 테스트)의 「엉덩이 폭」 저장. 앱에서는 고른 값을 보기만 한다(저장하는 파일이 git 파일이라 앱 묶음 안에 있다).
+- 아이템 탭의 「+ SVG 올리기」(시안의 변환과 점검에 Node와 Chrome이 필요하다). 카탈로그 옷의 「포즈별 보기 · 메모」는 앱에도 있다.
+- 옷 화면의 「의상 조정」 · 「조각 수정」 저장. 앱에서는 바꿔 보기만 한다(저장하는 파일이 git 파일이라 앱 묶음 안에 있다).
 - 저장소 스튜디오에서 하던 작업을 앱으로 옮기는 기능(저장소 스튜디오에서 「작업 내보내기」를 하고 앱에서 「작업 가져오기…」를 하면 같은 카탈로그 버전의
   설정 · 모션 · 세트는 옮겨진다), 자동 업데이트.
 
@@ -236,7 +237,7 @@ Apple Silicon 맥에서 한다. 명령과 개발 실행(`npm start`)은 `app/REA
   고칠 필요가 없다(릴리즈 보기 페이지가 복사하는 `catalog/vendor/lottie.min.js`도 같다). **이 파일들을 커밋하기 전에 만든 앱에는 없다.** `tools/studio_server.py`가 시작할 때 `lottie_release`를 import하고
   `catalog/studio/boot.js`가 `avatar-core.js`를 불러오므로, 두 파일이 빠진 앱은 서버가 켜지지 않거나 스튜디오 화면이 뜨지 않을 것이다(읽어서 짐작한 것이고 그렇게 만든 앱으로 확인하지는 않았다).
   `--dirty`로 빌드해도 같다(`git ls-files`만 담는다). 이 파일들을 서버 · 화면 변경과 한 번에 커밋한 뒤 빌드한다.
-- 서버가 `tools/` 하위 폴더의 파일을 부르게 되면 `build.sh`의 `keep`에 더해야 한다.
+- 서버가 `tools/` 하위 폴더의 파일을 부르게 되면 `build.sh`의 `keep`에 더해야 한다(지금은 `tools/pose_rig_lab/`의 `draft.py`와 `*.json`).
 - Python과 패키지는 `requirements.txt`를 arm64 휠로만 설치한다. 휠이 없는 패키지가 있으면 빌드가 멈춘다.
 - 앱의 서버가 부를 수 있는 Node · Chrome(puppeteer) · `llama-server` · Rust 엔진은 앱에 없다. 앱에 남는 탭의 흐름은 이것을 부르지 않아야 한다. 창을 그리는
   Electron 안에는 Chromium이 들어 있지만 서버의 도구가 쓸 수 있는 것이 아니다.

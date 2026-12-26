@@ -14,7 +14,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const open = async (id) => {
       await page.goto(url, { waitUntil: 'networkidle0' });
       await page.evaluate((id) => { const b = $("outfitV2Bottom"); b.value = id; b.dispatchEvent(new Event('input')); }, id);
-      await page.click('#labNav button[data-pane="outfit"]');
+      await page.$eval('#labNav button[data-pane="outfit"]', (b) => b.click());  // (hidden in 리깅: an outfit's own page has it)
     };
     // the widest a thigh turns from rest over every pose, as drawn, and what the pane says
     const look = () => page.evaluate(() => ({

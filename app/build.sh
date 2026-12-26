@@ -135,6 +135,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "$PY" -I -B -c \
 #   tools/*.py                 studio_server.py and the tools it imports or runs (check_all, engine_package,
 #                              fetch_catalog, timing_report, ...; all the top-level ones: small, none left out by mistake)
 #   catalog/                   the studio's page and scripts, the settings and the first-load settings
+#   tools/pose_rig_lab/        draft.py (the page with an outfit in it: 포즈별 보기 · 메모) and the outfits' saved values (*.json)
 # Left out: catalog/model_contract, catalog/judge_eval (the acting model's data: its tools only), tools/joint_split
 # (모아보기, not in the app), tools/judgment_sim, tools/*.js and its package files (node), and engine/, tests/, docs/,
 # training/, parts/, reference/, output/, sets/, app/, the scripts and the documents of the repository.
@@ -143,6 +144,7 @@ keep() {
   case "$1" in
     catalog/model_contract/* | catalog/judge_eval/*) return 1 ;;
     pipeline/* | catalog/*) return 0 ;;
+    tools/pose_rig_lab/draft.py | tools/pose_rig_lab/*.json) return 0 ;;
     tools/*/*) return 1 ;;
     tools/*.py) return 0 ;;
   esac

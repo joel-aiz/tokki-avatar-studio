@@ -32,14 +32,16 @@ ALSO_BLOCKED = [("POST", "/api/check-ignores"), ("GET", "/api/models"), ("GET", 
                 ("PUT", "/api/check-runs/2026-11-24_01/keep"), ("DELETE", "/api/check-runs/2026-11-24_01/keep"),
                 ("DELETE", "/api/check-kept"), ("GET", "/check-runs/2026-11-24_01/images/1.png"),
                 ("GET", "/lab/joints"), ("GET", "/lab/joints/?embed"), ("GET", "/api/acting/write"),
-                ("GET", "/api/chat?x=1")]
+                ("GET", "/api/chat?x=1"), ("GET", "/api/outfit-drafts"), ("POST", "/api/outfit-drafts"),
+                ("GET", "/api/outfit-drafts/top901"), ("POST", "/api/outfit-drafts/again"), ("POST", "/api/outfit-drafts/parts"),
+                ("POST", "/api/outfit-drafts/confirm"), ("POST", "/api/outfit-drafts/adopt"), ("POST", "/api/outfit-drafts/trash")]
 # what the tabs that stay call (the page's fetchJson of 편집 · 세트 · 아바타 with 모션 만들기 · 헤어 · 악세사리 · 바디템 with the
 # item editor · 리깅 · 히스토리, the 카탈로그 menu and 설정): GETs answer 200, the POSTs are asked with nothing to do
 # (a refusal of 400 is an answer of the studio, 404 is the app's)
 KEPT_GETS = ["/app-mode.js", "/viewer.html", "/api/catalogs", "/api/manifest", "/api/sets", "/api/motion-types",
              "/api/rig/options", "/api/jobs", "/api/motion-ai/settings", "/api/motion-drafts", "/api/item-drafts",
-             "/api/rig-test/hips"]
-KEPT_POSTS = ["/api/rig", "/api/rig/package", "/api/timing", "/api/export/lottie", "/api/motion-create/preview",
+             "/api/rig-test/hips", "/api/outfit-drafts/items", "/api/outfit-drafts/top001", "/rig_test/index.html?draft=top001"]
+KEPT_POSTS = ["/api/rig", "/api/outfit-drafts/note", "/api/rig/package", "/api/timing", "/api/export/lottie", "/api/motion-create/preview",
               "/api/motion-create/face", "/api/motion-create/base-marks", "/api/motion-create/import",
               "/api/motion-create/revert", "/api/motion-create/export-gif", "/api/user-motions", "/api/export/reveal",
               "/api/export/work", "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/catalogs/load",

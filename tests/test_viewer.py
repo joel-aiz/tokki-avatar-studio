@@ -336,7 +336,7 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
     (tmp_path / "drafts").mkdir()
     (tmp_path / "user_motions").mkdir()
     for server in run_server(store, {"AVATAR_APP": "1", "APP_VERSION": "20261124-abc1234",
-                                     "AVATAR_MOTION_DRAFTS_DIR": str(tmp_path / "drafts"),
+                                     "AVATAR_MOTION_DRAFTS_DIR": str(tmp_path / "drafts"), "AVATAR_OUTFIT_DRAFTS_DIR": str(tmp_path / "outfits"),
                                      "AVATAR_USER_MOTIONS_DIR": str(tmp_path / "user_motions")}):
         done = subprocess.run(["node", str(ROOT / "tests" / "viewer_app_mode.js"), server],
                               capture_output=True, text=True, cwd=ROOT)
@@ -349,6 +349,8 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
     assert out["groups"] == ["아이템", "모션", "출시", "리깅"], out["groups"]
     assert all(panels == [f"panel-{m}"] for m, panels in out["tabs"].items()), out["tabs"]
     assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "lab")}, out["sent"]
+    only = "보기만(앱에서는 저장하지 않음)"
+    assert out["poses"] == {"upload": False, "memos": "메모 1개 내보내기", "own": [True, True], "saved": [only, only]}, out["poses"]
     assert out["lab"] is None, out  # (the 모아보기 page is never asked for)
     motion = out["motion"]
     assert motion["button"] is None and motion["badges"] == 0 and motion["cards"] > 1, motion

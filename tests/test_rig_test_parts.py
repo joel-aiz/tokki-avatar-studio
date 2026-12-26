@@ -403,8 +403,8 @@ def test_the_worn_top_fits_the_bottom():
     assert c["groups"] == ["상의", "색", "길이", "밑단 폭", "치마와 입을 때", "하의", "엉덩이 폭"], c
     assert c["noTop"] == {"note": "", "off": True}, c
     pose = got["pose"]
-    assert pose["menu"] == ["자세", "모션", "얼굴", "관절 허용 범위", "의상 조정", "조각 수정", "관절 어긋남", "업데이트 필요"], pose  # (no 관절 각도, no 뼈대)
-    assert pose["groups"] == ["움직임", "공통 규칙", "세부 조정", "점검·적용"], pose
+    assert pose["menu"] == ["자세", "모션", "얼굴", "관절 허용 범위", "관절 어긋남", "업데이트 필요"], pose  # (no 관절 각도, no 뼈대; 의상 조정 and 조각 수정: an outfit's own page)
+    assert pose["groups"] == ["움직임", "공통 규칙", "점검·적용"], pose
     assert pose["inPose"] and pose["shown"] and pose["set"], pose
     v = got["view"]
     assert v["closed"] and v["open"] == {"shown": True, "inFrame": True, "beside": True, "inRigPane": 0,

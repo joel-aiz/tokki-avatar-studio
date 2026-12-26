@@ -11,7 +11,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   await p.goto(process.argv[2]);
   await p.evaluate(() => localStorage.removeItem('pose-rig-lab.topFit'));
   await p.reload();
-  await p.click('#labNav button[data-pane="outfit"]');
+  await p.$eval('#labNav button[data-pane="outfit"]', (b) => b.click());  // (hidden in 리깅: an outfit's own page has it)
   const out = { errors };
   // the dropdowns' chevron: the one graphic (catalog/studio/icons/dropdown.svg), 8 × 5, loaded
   out.chevron = await p.evaluate(async () => {
@@ -253,8 +253,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const pane = document.querySelector('section[data-pane="pose"]');
     const b = [...document.querySelectorAll('#poseBtns button')].find((x) => x.dataset.p === '동작03'); b.click();
     const want = POSES['동작03'].angles.upperR, s = document.getElementById('s_upperR');
-    return { menu: [...document.querySelectorAll('#labNav button')].map((x) => x.textContent),
-             groups: [...document.querySelectorAll('#labNav .group')].map((x) => x.textContent), inPose: pane.contains(document.getElementById('sliders')),
+    return { menu: [...document.querySelectorAll('#labNav button')].filter((x) => x.checkVisibility()).map((x) => x.textContent),
+             groups: [...document.querySelectorAll('#labNav .group')].filter((x) => x.checkVisibility()).map((x) => x.textContent), inPose: pane.contains(document.getElementById('sliders')),
              shown: !pane.hidden && document.getElementById('sliders').getBoundingClientRect().height > 0,
              set: Math.abs(+s.value - Math.max(+s.min, Math.min(+s.max, want))) < 0.6 };
   });
