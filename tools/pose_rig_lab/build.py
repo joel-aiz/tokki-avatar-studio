@@ -104,7 +104,7 @@ NECK = (99.95, 4.65)  # the lab's neck: its middle and half its width
 NECK_DOWN, SKIN_TOP = 0.35, 142.4  # px under the shoulder's crest the hole starts (along it: a sliver); the body's own shoulders, no skin over them
 
 
-def necks_v2():
+def necks_v2(items=None):
     """{"top/<item>": [clear, skin]}: the hole a top's neck is, on its torso: clear, it and up between the neck's sides, where
     no sleeve lies (a lifted arm's round shoulder came over the neck there: a step in a round one, half of top027's V);
     skin, the hole of one wider than the lab's neck, down a little under the cloth ("": none), painted as skin: with the
@@ -113,7 +113,7 @@ def necks_v2():
     import pathops
     import splitting
     cut, whole, out = pathops.PathOp.DIFFERENCE, pathops.PathOp.UNION, {}
-    for it in json.loads(PARTS_V2.read_text()):
+    for it in json.loads(PARTS_V2.read_text()) if items is None else items:
         cloth = pathops.Path()
         for p in it["pieces"] if it["id"].startswith("top/") else ():
             if p["bone"] == "torso" and p.get("fill") not in (None, "none") and float(p.get("fill-opacity") or 1) * float(p.get("opacity") or 1) == 1:

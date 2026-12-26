@@ -3184,6 +3184,7 @@ const BODY_SKIN = (() => { const it = (PARTS_V2 || []).find((q) => q.id === "bas
 const SHOES_V2 = /*SHOES_V2*/null;
 const SPITEMS_V2 = /*SPITEMS_V2*/null;
 const NECKS_V2 = /*NECKS_V2*/null;  // {"top/<item>": [the hole its neck is, on the torso, its skin]} (build.py necks_v2)
+if (DRAFT) Object.assign(NECKS_V2, DRAFT.necks);  // (a 시안's own: draft.py page_with)
 const BELLIES_V2 = /*BELLIES_V2*/null;  // {"top/<setup>": markup}: a suit's round belly, whole on the torso
 const SOCKS_V2 = /*SOCKS_V2*/null;  // the socks drawn anew likewise (socks_v2/)
 for (const it of DRAFT?.items || []) if (/^(shoes|socks)\//.test(it.id)) (it.id.startsWith("shoes/") ? SHOES_V2 : SOCKS_V2)[it.id] = it;  // (a 시안 of shoes or socks)

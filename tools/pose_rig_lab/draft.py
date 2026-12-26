@@ -22,18 +22,24 @@ FEET_WITH = ["bottom/bottom001", "bottom/bottom002", "bottom/bottom019", "bottom
 BOTTOM_WITH = ["top/top001", "shoes/shoes002"]       # ...a draft bottom with this top and the sample's shoes
 
 
+def lab_build():
+    spec = importlib.util.spec_from_file_location("lab_build", HERE / "build.py")  # (not pipeline/build.py)
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    return build
+
+
 def page_with(draft):
-    """The 리깅 테스트 page with a draft in it, {"id", "name", "items", ...} (its outfit first among the page's)."""
-    data = json.dumps(draft, ensure_ascii=False).replace("<", "\\u003c")
+    """The 리깅 테스트 page with a draft in it, {"id", "name", "items", ...} (its outfit first among the page's), its neck's
+    hole told as the page's own are (a lifted arm's sleeve came over a V without)."""
+    data = json.dumps({**draft, "necks": lab_build().necks_v2(draft["items"])}, ensure_ascii=False).replace("<", "\\u003c")
     return PAGE.read_text().replace(MARK, data, 1)
 
 
 def feet(key, svg):
     """Shoes or socks as the page wears them (build.py), with the drawing to keep as the catalog's item's ("svg")."""
     import foot_drafts
-    spec = importlib.util.spec_from_file_location("lab_build", HERE / "build.py")  # (not pipeline/build.py)
-    build = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(build)
+    build = lab_build()
     slot, item = key.split("/")
     drawn = foot_drafts.feet(slot, svg.read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory() as tmp:

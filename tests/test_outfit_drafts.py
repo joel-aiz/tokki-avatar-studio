@@ -75,6 +75,16 @@ def test_a_top_or_a_bottom_that_cannot_be_worn_is_refused_as_it_comes(slot, text
     od._fits("top", svg(PATH + '<path d="M90 150H110" stroke="black"/><path d="M90 160H110V165Z" fill="#fff" stroke="red" stroke-opacity="0"/>'))
 
 
+def test_a_drafts_neck_is_told_as_the_pages_own_are():
+    """A V neck kept open: the sleeve of a lifted arm came over it in a 시안 alone, once in the catalog it did not."""
+    import draft
+    page = (ROOT / "catalog" / "rig_test" / "index.html").read_text()
+    find = lambda name, text: json.loads(re.search(rf"^const {name} = (.*?);(?:  //.*)?$", text, re.M)[1])  # noqa: E731
+    top = next(i for i in find("PARTS_V2", page) if i["id"] == "top/top022")
+    got = find("DRAFT", draft.page_with({"id": "top/top901", "items": [{**top, "id": "top/top901"}]}))
+    assert got["necks"]["top/top901"] == find("NECKS_V2", page)["top/top022"]
+
+
 def test_a_draft_its_versions_and_the_trash(drafts):
     key, v = od.add({"slot": "top", "name": "  초록  셔츠 ", "svg": DRAWN})
     assert (key, v) == ("top901", 1) and od.read(key)["state"] == "making" and od.read(key)["name"] == "초록 셔츠"
