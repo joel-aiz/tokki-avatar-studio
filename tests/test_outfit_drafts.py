@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -107,6 +108,27 @@ def test_the_places_shown_are_the_ones_big_enough_to_see():
         ("동작02", "", 2, None), ("동작02", "bottom/bottom001", 1, None), ("베이직", "bottom/bottom001", 1, ["대기"])], got
 
 
+def test_what_is_said_of_a_picture_is_kept_and_the_memos_go_to_the_developer(drafts):
+    key = ready(drafts)
+    at = {"key": key, "v": 1, "pose": "동작02", "with": "bottom/bottom001"}
+    assert od.saved()[0]["count"] == 1
+    od.note({**at, "ok": True})
+    od.note({**at, "memo": " 허리가 벌어져요\n# 두 줄 "})
+    got = od.saved()[0]
+    assert (got["count"], got["memos"]) == (0, 1) and od.read(key)["notes"][0]["ok"], got
+    name, data = od.memo_file(key)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        text = z.read("메모.md").decode()
+        assert name == "memo_top901.zip" and z.read("v1.svg") == DRAWN.encode()
+    assert "상의와 하의 사이로 배경이 보입니다 (위치 (100, 180))" in text and "  > 허리가 벌어져요\n  > # 두 줄\n" in text, text
+    assert od.note({**at, "ok": False, "memo": ""}) == {"notes": []}
+    with pytest.raises(ValueError, match="없습니다"):
+        od.memo_file(key)
+    for bad in ({"v": 2}, {"pose": "<b>"}, {"pose": 3}, {"with": "../x"}, {"with": None}, {"key": "../.."}, {"memo": "가" * 1001}, {"memo": 3}, {"ok": "yes"}):
+        with pytest.raises(ValueError):
+            od.note({**at, "memo": "a", **bad})
+
+
 def ready(drafts):
     """A draft made and checked, its pieces the page's own top001's."""
     page = (ROOT / "catalog" / "rig_test" / "index.html").read_text()
@@ -135,5 +157,7 @@ def test_a_draft_is_looked_at_in_every_pose(store, tmp_path, drafts):  # noqa: F
     assert out["heads"] == ["볼 곳 1동그라미 친 곳을 확인해 주세요", "괜찮음 10"] and out["circles"] == 1 and out["drawn"] == 11, out
     assert "상의와 하의 사이로 배경이 보입니다" in out["look"] and "하의 bottom001" in out["look"], out["look"]
     assert out["large"] == {"open": True, "name": "동작02 · 하의 bottom001", "next": "베이직", "closed": True}, out["large"]
+    assert out["memo"] == {"arrow": "동작02 · 하의 bottom001", "caption": True, "link": "메모 1개 내보내기", "zip": "PK", "kept": "<i>허리</i>가 벌어져요"}, out["memo"]
+    assert out["fine"] == {"heads": ["괜찮음 11"], "circles": 0, "cell": True}, out["fine"]
     assert out["moves"] == {"worn": "top/top901", "name": "<b>셔츠</b>", "playing": "st_idle", "rules": False}, out["moves"]
     assert "<script>" in out["refused"] and out["kept"] == 1, out

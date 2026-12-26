@@ -37,7 +37,8 @@
         // (the drawing cut to where a top or a bottom is, as the catalog's thumbnails are)
         const near = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${slot === "top" ? "52 122 96 96" : "58 166 84 84"}">${d.svg.replace(/^[^]*?(?=<svg)/, "")}</svg>`;
         return cell("", `<img class="thumb" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(near)}" alt=""><div class="name">${esc(d.name)}</div>` +
-          `<span class="badge draft">시안</span>` + (state ? `<span class="badge draft">${state}</span>` : d.count ? `<span class="badge look">볼 곳 ${d.count}</span>` : ""),
+          `<span class="badge draft">시안</span>` + (state ? `<span class="badge draft">${state}</span>` : d.count ? `<span class="badge look">볼 곳 ${d.count}</span>` : "") +
+          (d.memos ? `<span class="badge draft">메모 ${d.memos}</span>` : ""),
           `${d.name} v${d.v}`, () => openDraft(d.key));
       })];
   }
@@ -75,6 +76,9 @@
     open.v = d.v;
     $("draft-title").textContent = d.name;
     $("draft-about").textContent = `${DRAFT_SLOTS[d.slot]} 시안 · v${d.v} · ${d.created}`;
+    $("btn-draft-memos").hidden = !d.memos;
+    $("btn-draft-memos").textContent = `메모 ${d.memos}개 내보내기`;
+    $("btn-draft-memos").href = `api/outfit-drafts/memos?key=${open.key}`;
     $("btn-draft-trash").disabled = d.state === "making";
     const says = { making: d.converted ? "모든 포즈에서 이상한 곳을 찾는 중입니다. 1분쯤 걸립니다." : "움직이는 조각으로 바꾸는 중입니다.",
                    failed: d.error, stopped: "점검이 중간에 멈췄습니다." }[d.state];
@@ -97,8 +101,9 @@
     if (d.state === "making") setTimeout(() => { if (token === draftToken && mode === "draft") showDraft(); }, DRAFT_POLL);
   }
   window.addEventListener("message", (e) => {
-    if (e.origin === location.origin && e.source === $("draft-frame").contentWindow && draftOpen?.view === "poses" &&
-        e.data?.type === "joint-lab:height" && e.data.height > 0) $("draft-frame").style.height = `${Math.ceil(e.data.height)}px`;
+    if (e.origin !== location.origin || e.source !== $("draft-frame").contentWindow || draftOpen?.view !== "poses") return;
+    if (e.data?.type === "joint-lab:height" && e.data.height > 0) $("draft-frame").style.height = `${Math.ceil(e.data.height)}px`;
+    else if (e.data?.type === "draft:noted" && mode === "draft") showDraft();
   });
   $("btn-draft-back").onclick = () => setMode("edit");
   $("btn-draft-upload").onclick = () => pickDraft({ key: draftOpen.key });

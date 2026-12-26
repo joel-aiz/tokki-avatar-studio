@@ -2,9 +2,11 @@
 
 outfit_drafts/<slot>9NN/ (not in git; app_paths.data_path) keeps draft.json {"slot", "name"} and a folder a version
 uploaded, v1, v2, ...: drawing.svg (as uploaded, byte for byte: what the admin is given in the end), items.json (it made
-parts v2) and found.json (what the checks found), both by tools/pose_rig_lab/draft.py, or error.txt when it failed.
+parts v2) and found.json (what the checks found), both by tools/pose_rig_lab/draft.py, or error.txt when it failed;
+notes.json is what the designer said of its pictures (note).
 The drawing comes from outside: clean_svg takes only plain shapes in plain paint, and refuses the rest saying why.
 """
+import io
 import json
 import os
 import re
@@ -13,6 +15,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import regions
@@ -24,6 +27,8 @@ FIRST, LAST = 901, 999  # the catalog's own numbers are far under these
 KEY = re.compile(r"(top|bottom)9\d\d")
 MAX_SVG = 1 << 20
 MAX_NAME = 40
+MAX_MEMO = 1000
+WORN = re.compile(r"(top|bottom|shoes)/[a-z]+\d{3}|")
 NS = "{http://www.w3.org/2000/svg}"
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"}
 TAGS = SHAPES | {"svg", "g", "defs", "clipPath", "title", "desc"}
@@ -248,6 +253,77 @@ def places(found):
     return list(out.values())
 
 
+def _notes(at):
+    return json.loads((at / "notes.json").read_text()) if (at / "notes.json").is_file() else []
+
+
+def note(body):
+    """POST /api/outfit-drafts/note {"key", "v", "pose", "with", "ok"?: bool, "memo"?: text ("" takes it away), "worn"?}: what
+    the designer says of one picture (a pose and what its finding was worn with, "" for none): that it is fine as it is, a
+    memo for the developer (worn: the bottom or top on in the picture then) -> {"notes": the version's}."""
+    body = body if isinstance(body, dict) else {}
+    path, v, pose, other, worn = _dir(body.get("key")), body.get("v"), body.get("pose"), body.get("with"), body.get("worn", "")
+    if v not in _versions(path):
+        raise ValueError("그 버전이 없습니다")
+    if not (isinstance(pose, str) and re.fullmatch(r"[^\x00-\x1f<>]{1,60}", pose)):
+        raise ValueError("그 포즈가 없습니다")
+    if not all(isinstance(x, str) and WORN.fullmatch(x) for x in (other, worn)):
+        raise ValueError("같이 입은 옷을 알 수 없습니다")
+    ok, memo = body.get("ok"), body.get("memo")
+    if ok not in (None, True, False) or not (memo is None or isinstance(memo, str)):
+        raise ValueError("저장할 내용이 없습니다")
+    if memo and len(memo.strip()) > MAX_MEMO:
+        raise ValueError(f"메모는 {MAX_MEMO}자까지 쓸 수 있습니다")
+    at = path / f"v{v}"
+    with _lock:
+        notes = _notes(at)
+        one = next((n for n in notes if (n["pose"], n["with"]) == (pose, other)), None)
+        if one is None:
+            one = {"pose": pose, "with": other, "ok": False, "memo": "", "worn": ""}
+            notes.append(one)
+        if ok is not None:
+            one["ok"] = ok
+        if memo is not None:
+            one.update(memo=memo.strip(), worn=worn)
+        notes = [n for n in notes if n["ok"] or n["memo"]]
+        if len(notes) > 200:
+            raise ValueError("메모가 너무 많습니다")
+        (at / "notes.new").write_text(json.dumps(notes, ensure_ascii=False))
+        os.replace(at / "notes.new", at / "notes.json")
+    return {"notes": notes}
+
+
+def _memos(path):
+    """[(version, note)] of the draft's memos, the newest version first."""
+    return [(v, n) for v in reversed(_versions(path)) for n in _notes(path / f"v{v}") if n["memo"]]
+
+
+def memo_file(key):
+    """GET /api/outfit-drafts/memos?key=<key>: (name, zip) for a developer: 메모.md (each memo with its picture, what the
+    checks said there and where) and the drawings of the versions it is about."""
+    path = _dir(key)
+    info, memos = json.loads((path / "draft.json").read_text()), _memos(path)
+    if not memos:
+        raise ValueError("내보낼 메모가 없습니다")
+    out = [f"# 시안 메모: {info['name']} ({SLOTS[info['slot']]})", "",
+           "디자이너가 올린 SVG를 포즈에 입혀 보고 남긴 메모다. 좌표는 200 × 280 캔버스 기준이다.",
+           "같은 그림을 보려면 스튜디오의 아이템 → 의상에서 아래 SVG를 올린다. 설명은 `docs/parts-v2.md`의 「시안」에 있다."]
+    for v, n in memos:
+        found = path / f"v{v}" / "found.json"
+        spot = next((p for p in (places(json.loads(found.read_text())) if found.is_file() else [])
+                     if (p["pose"], p["with"]) == (n["pose"], n["with"])), None)
+        out += ["", f"## v{v} · {n['pose']}", "", f"- 그림: `v{v}.svg`", f"- 같이 입은 것: {n['with'] or n['worn'] or '샘플'}"]
+        if spot:
+            out.append(f"- 점검: {', '.join(spot['says'])} (위치 {', '.join(f'({x:g}, {y:g})' for x, y in spot['at'])})")
+        out += ["- 메모:", "", *(f"  > {line}" for line in n["memo"].splitlines())]
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("메모.md", "\n".join(out) + "\n")
+        for v in {v for v, _ in memos}:
+            z.write(path / f"v{v}" / "drawing.svg", f"v{v}.svg")
+    return f"memo_{path.name}.zip", data.getvalue()
+
+
 def _state(key, at, v):
     """making (this server is at it), failed (why), ready, or stopped (the server was turned off meanwhile)."""
     if (key, v) in _going:
@@ -270,6 +346,7 @@ def read(key, v=None):
             "versions": versions, "state": state, "error": why, "svg": (at / "drawing.svg").read_text(encoding="utf-8"),
             "items": json.loads((at / "items.json").read_text()) if (at / "items.json").is_file() else [],
             "places": places(json.loads((at / "found.json").read_text())) if state == "ready" else [],
+            "notes": _notes(at), "memos": len(_memos(path)),
             "created": time.strftime("%Y-%m-%d %H:%M", time.localtime((at / "drawing.svg").stat().st_mtime))}
 
 
@@ -279,7 +356,9 @@ def saved():
     for path in folder().glob("*9??"):
         try:
             one = read(path.name)
-            out.append({k: x for k, x in one.items() if k not in ("items", "places")} | {"count": len(one["places"])})
+            fine = {(n["pose"], n["with"]) for n in one["notes"] if n["ok"]}
+            out.append({k: x for k, x in one.items() if k not in ("items", "places", "notes")}
+                       | {"count": sum((p["pose"], p["with"]) not in fine for p in one["places"])})
         except (ValueError, OSError, KeyError, IndexError):
             continue  # (not one of ours, or half written)
     return sorted(out, key=lambda d: d["created"], reverse=True)

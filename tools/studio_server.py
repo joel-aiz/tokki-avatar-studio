@@ -100,6 +100,8 @@ API (JSON)
   GET  /api/outfit-drafts/<key>?v=<version>  one version (the newest with no v): its state, its drawing, the places to look at
   POST /api/outfit-drafts     {"slot", "name", "svg"} | {"key", "svg"} (the next version) -> 202 a job with "key", "v": made
                               parts v2 and checked; /again {"key", "v"}: the same for a version cut off; /trash {"key"} -> the list
+                              /note {"key", "v", "pose", "with", "ok"?, "memo"?} -> {"notes"}: a picture fine as it is, a memo on it;
+                              GET /memos?key=<key>: the memos and their drawings, a zip
                               (the app: 404; GET /rig_test/index.html?draft=<key>&v=<version>: the page with it in)
   GET  /api/motion-v2         [the 파츠 v2 motions made by words (motion_v2.saved)]
   POST /api/motion-v2/create  {"request", "previous"?: the motion on show} -> 202 a job (the AI's queue): its "result" is
@@ -1821,7 +1823,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
                 "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/export-data", "/api/rig-test/avatar",
                 "/api/motion-v2/create", "/api/motion-v2/save", "/api/motion-v2/trash",
-                "/api/outfit-drafts", "/api/outfit-drafts/again", "/api/outfit-drafts/trash")
+                "/api/outfit-drafts", "/api/outfit-drafts/again", "/api/outfit-drafts/note", "/api/outfit-drafts/trash")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck", "motionv2")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -5827,6 +5829,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(local_settings.ai_settings())
         if path == "/api/outfit-drafts":
             return self.send_json(outfit_drafts.saved())
+        if path == "/api/outfit-drafts/memos":
+            try:
+                name, data = outfit_drafts.memo_file(parse_qs(self.path.partition("?")[2]).get("key", [""])[0])
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         if path.startswith("/api/outfit-drafts/"):
             asked = parse_qs(self.path.partition("?")[2])
             try:
@@ -5996,7 +6009,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
                        "/api/rig-test/export": export_rig_test, "/api/rig-test/export-data": export_rig_test_data,
                        "/api/rig-test/avatar": rig_test_avatar,
-                       "/api/outfit-drafts/trash": outfit_drafts.trash,
+                       "/api/outfit-drafts/trash": outfit_drafts.trash, "/api/outfit-drafts/note": outfit_drafts.note,
                        "/api/motion-v2/save": save_motion_v2, "/api/motion-v2/trash": trash_motion_v2,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,

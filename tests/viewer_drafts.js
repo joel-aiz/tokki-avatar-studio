@@ -27,6 +27,23 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.keyboard.press('Escape');
     large.closed = await frame.$eval('#gridZoom', (e) => e.hidden);
     out.large = large;
+    // a memo written (its arrows move the caret, not the picture), left by ›, read again; then the place said fine
+    await frame.click('[data-cell="0"]');
+    await frame.type('#draftMemo', '<i>허리</i>가 벌어져요');
+    await page.keyboard.press('ArrowLeft');
+    const memo = { arrow: await frame.$eval('#gridZoomName', (e) => e.textContent) };
+    await frame.click('#gridZoomNext');
+    await page.waitForFunction(() => !document.getElementById('btn-draft-memos').hidden);
+    memo.caption = await frame.$eval('figure.look .memo', (e) => e.textContent.includes('<i>허리</i>'));
+    memo.link = await page.$eval('#btn-draft-memos', (a) => a.textContent);
+    memo.zip = await page.$eval('#btn-draft-memos', (a) => fetch(a.href).then((r) => r.text()).then((t) => t.slice(0, 2)));
+    await frame.click('#gridZoomPrev');
+    memo.kept = await frame.$eval('#draftMemo', (e) => e.value);
+    out.memo = memo;
+    await frame.click('#draftOk');
+    await frame.waitForFunction(() => document.getElementById('gridZoom').hidden);
+    out.fine = await frame.evaluate(() => ({ heads: [...document.querySelectorAll('#draftView h3')].map((h) => h.textContent),
+      circles: document.querySelectorAll('#draftView circle[stroke="#ff00c8"]').length, cell: !!document.querySelector('#draftView .fine') }));
     await page.evaluate(() => document.querySelectorAll('#draft-view button')[1].click());
     await page.waitForFunction(() => { const f = document.querySelector('#draft-frame'); return !f.src.includes('view=draft') && f.contentDocument?.body?.classList.contains('draft-moves'); }, { timeout: 30000 });
     out.moves = await (await (await page.$('#draft-frame')).contentFrame()).evaluate(() => ({ worn: document.getElementById('outfitV2').value, name: document.getElementById('outfitV2').selectedOptions[0].textContent,

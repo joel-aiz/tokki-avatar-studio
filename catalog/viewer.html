@@ -75,7 +75,7 @@
 
   .toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
   .toolbar[hidden] { display: none; }
-  button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button, a.button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; text-decoration: none; }
   button:hover { border-color: var(--accent); }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
@@ -1577,6 +1577,7 @@
         <button type="button" id="btn-draft-back">← 목록</button>
         <h2 id="draft-title"></h2><span class="note" id="draft-about"></span>
         <span class="spacer"></span>
+        <a class="button" id="btn-draft-memos" download hidden></a>
         <button type="button" class="danger" id="btn-draft-trash">지우기</button>
         <button type="button" class="primary" id="btn-draft-upload">SVG 다시 올리기</button>
       </div>
