@@ -75,7 +75,8 @@
     if (token !== draftToken || mode !== "draft") return;
     open.v = d.v;
     $("draft-title").textContent = d.name;
-    $("draft-about").textContent = `${DRAFT_SLOTS[d.slot]} 시안 · v${d.v} · ${d.created}`;
+    open.fixed = d.fixed;
+    $("draft-about").textContent = `${DRAFT_SLOTS[d.slot]} 시안 · v${d.v} · ${d.created}${d.fixed ? ` · 고친 조각 ${d.fixed}개` : ""}`;
     $("btn-draft-memos").hidden = !d.memos;
     $("btn-draft-memos").textContent = `메모 ${d.memos}개 내보내기`;
     $("btn-draft-memos").href = `api/outfit-drafts/memos?key=${open.key}`;
@@ -85,28 +86,32 @@
     $("draft-state").hidden = !says;
     $("draft-state").querySelector(".need-text").textContent = says || "";
     $("btn-draft-again").hidden = d.state === "making";
-    $("draft-view").replaceChildren(...[["poses", "포즈별 보기"], ["moves", "움직여 보기"]].map(([k, text]) =>
-      button(text, k === open.view, () => { open.view = k; showDraft(); })));
+    $("draft-view").replaceChildren(...[["poses", "포즈별 보기"], ["moves", "움직여 보기 · 고치기"]].map(([k, text]) =>
+      button(text, k === open.view, () => { open.view = k; open.fix = null; showDraft(); })));
     $("draft-versions").hidden = d.versions.length < 2;
     $("draft-versions").replaceChildren(...d.versions.map((v) => button(`v${v}`, v === d.v, () => { open.v = v; showDraft(); })));
     // (the frame anew when what it shows changed: another version or view, its pieces made, its check done)
-    const frame = $("draft-frame"), shown = d.converted && d.state !== "failed" ? [d.v, open.view, d.state].join() : "";
+    const frame = $("draft-frame"), shown = d.converted && d.state !== "failed" ? [d.v, open.view, open.view === "poses" ? d.state : JSON.stringify(open.fix || "")].join() : "";
     frame.hidden = !shown;
     if (shown && shown !== open.shown) {
       frame.classList.toggle("rigtest-frame", open.view === "moves");
       frame.style.height = "";
-      frame.src = `rig_test/index.html?draft=${open.key}&v=${d.v}${open.view === "poses" ? "&view=draft" : ""}&at=${Date.now()}`;
+      frame.src = `rig_test/index.html?draft=${open.key}&v=${d.v}${open.view === "poses" ? "&view=draft" : open.fix ? `&fix=${encodeURIComponent(JSON.stringify(open.fix))}` : ""}&at=${Date.now()}`;
     }
     open.shown = shown;
     if (d.state === "making") setTimeout(() => { if (token === draftToken && mode === "draft") showDraft(); }, DRAFT_POLL);
   }
   window.addEventListener("message", (e) => {
-    if (e.origin !== location.origin || e.source !== $("draft-frame").contentWindow || draftOpen?.view !== "poses") return;
-    if (e.data?.type === "joint-lab:height" && e.data.height > 0) $("draft-frame").style.height = `${Math.ceil(e.data.height)}px`;
+    if (e.origin !== location.origin || e.source !== $("draft-frame").contentWindow || !draftOpen) return;
+    if (e.data?.type === "draft:fix") { Object.assign(draftOpen, { view: "moves", fix: e.data.fix }); showDraft(); }
+    else if (e.data?.type === "joint-lab:height" && e.data.height > 0 && draftOpen.view === "poses") $("draft-frame").style.height = `${Math.ceil(e.data.height)}px`;
     else if (e.data?.type === "draft:noted" && mode === "draft") showDraft();
   });
   $("btn-draft-back").onclick = () => setMode("edit");
-  $("btn-draft-upload").onclick = () => pickDraft({ key: draftOpen.key });
+  $("btn-draft-upload").onclick = async () => {
+    if (draftOpen.fixed && !(await askYes("SVG를 다시 올릴까요?", `v${draftOpen.v}에서 고친 조각 ${draftOpen.fixed}개는 새 버전으로 옮겨지지 않습니다.\nv${draftOpen.v}은(는) 그대로 남습니다.`, { ok: "SVG 고르기" }))) return;
+    pickDraft({ key: draftOpen.key });
+  };
   $("btn-draft-again").onclick = async () => {
     try {
       await fetchJson("api/outfit-drafts/again", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: draftOpen.key, v: draftOpen.v }) });

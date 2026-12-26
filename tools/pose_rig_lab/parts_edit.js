@@ -5,7 +5,7 @@
 // (the 200 × 280 drawing), at the studio's rest; a piece exported as SVG is on that whole drawing, the item's other
 // pieces faint behind it (group "ref"), so the designer's file comes back on the same place.
 (() => {
-  const EDIT_ITEMS = (PARTS_V2 || []).filter((it) => !it.id.includes("#")).map((it) => it.id);
+  const EDIT_ITEMS = DRAFT ? [DRAFT.id] : (PARTS_V2 || []).filter((it) => !it.id.includes("#")).map((it) => it.id);  // (a 시안's page edits it alone)
   if (!EDIT_ITEMS.length) return;
   const BONE_ORDER = ["torso", "upperL", "foreL", "upperR", "foreR", "pelvis", "thighL", "calfL", "thighR", "calfR", "head"];
   // which way a bone's pieces go when apart (분리해서 보기), page units per step
@@ -166,6 +166,7 @@
   document.querySelector('#labNav button[data-pane="parts"]')?.addEventListener("click", () => requestAnimationFrame(fitAll));
   for (const [s, label, at, body] of [["peTop", "상의", "top/", "base/body"], ["peBottom", "하의", "bottom/", "base/legs"]]) $(s).innerHTML = [[label, at], ["몸", body]].map(([group, from]) => `<optgroup label="${group}">` +
     EDIT_ITEMS.filter((id) => id.startsWith(from)).map((id) => `<option value="${id}">${id.replace(/^(top|bottom)\//, "")}</option>`).join("") + "</optgroup>").join("");
+  if (DRAFT) card.querySelectorAll(".pe-slot").forEach((s) => { s.style.display = "none"; });
 
   // the item shown on the left with the one edited (a top in 상의, a bottom in 하의)
   function wear(id) {
@@ -390,8 +391,8 @@
         <button id="peExport" title="이 조각을 SVG로 내려받습니다(200×280 프레임, 같은 옷의 다른 조각은 ref 그룹에 흐리게). Figma에서 고친 뒤 프레임 그대로 내보내 「SVG 변경하기」로 바꿉니다">SVG 내려받기</button>
         <label><button id="peImportBtn" type="button" title="Figma에서 고친 SVG로 이 조각을 바꿉니다">SVG 변경하기</button><input id="peImport" type="file" accept=".svg,image/svg+xml" hidden></label></div>
       <div class="pe-group"><span>검사</span>
-        <button id="peCheck" ${current(item, picked) && canSave && !checking ? "" : "disabled"} title="${canSave ? "고친 조각을 Claude가 포즈 그림과 잰 값으로 보고 리포트 카드와 수정 제안을 줍니다(비용이 듭니다)" : "스튜디오 서버에서 열어야 검사합니다"}">${checking ? "검사 중…" : "Claude 검사"}</button>
-        <span class="note" style="margin:0">고친 조각만 검사합니다</span></div>
+        <button id="peCheck" ${(current(item, picked) || problem) && canSave && !checking ? "" : "disabled"} title="${canSave ? "고친 조각을 Claude가 포즈 그림과 잰 값으로 보고 리포트 카드와 수정 제안을 줍니다(비용이 듭니다)" : "스튜디오 서버에서 열어야 검사합니다"}">${checking ? "검사 중…" : "Claude 검사"}</button>
+        <span class="note" style="margin:0">${problem ? "점검이 찾은 곳을 이 조각에서 고칠 방법을 묻습니다" : "고친 조각만 검사합니다"}</span></div>
       <div class="pe-group"><span>되돌리기</span>
         <button id="peRevert" ${current(item, picked) ? "" : "disabled"} title="이 조각을 자동 변환한 그대로 돌립니다(저장해야 파일에서도 빠집니다)">작업 되돌리기</button>
         <button id="peDiscard" ${changed() ? "" : "disabled"} title="이 옷에서 저장하지 않은 고침을 모두 버립니다">작업 초기화</button></div>
@@ -448,7 +449,10 @@
   };
   // all of an item's replaced pieces written at once ({}: every one as converted again); what they were is kept in its history
   async function put(id, pieces) {
-    partOverrides = await api("/api/rig-test/parts", "PUT", { item: id, pieces });
+    if (DRAFT) { draftJob = await api("/api/outfit-drafts/parts", "POST", { key: DRAFT.key, v: DRAFT.v, item: id, pieces });
+      partOverrides = { ...partOverrides, [id]: draftJob.parts[id] || {} };
+      if (parent !== window) parent.postMessage({ type: "draft:noted" }, location.origin); }
+    else partOverrides = await api("/api/rig-test/parts", "PUT", { item: id, pieces });
     delete edits[id]; for (let k = undo.length; k--;) if (undo[k].item === id) undo.splice(k, 1);  // (⌘Z: what is not saved)
     replacePieces(id); if (!playing) draw();
     markAdjusted(); drawHistory();
@@ -465,8 +469,23 @@
     if (done) await reflect(id, before);
   }
   // 저장 → 페이지에 반영 → 이 옷만 점검 (외곽선, 확인된 그림) → 확정 (its pictures kept as right) or 되돌리기 (saved as before)
-  let flow = null;
+  let flow = null, draftJob = null;  // (a 시안 saved: its check going already, in every pose)
+  async function reflectDraft(id, before) {
+    const going = (text) => { flow = { id, before, going: true, text }; drawFlow(); drawTools(); };
+    try {
+      let job = draftJob;
+      going("저장했습니다. 모든 포즈를 다시 점검하는 중…");
+      while (job.state !== "done" && job.state !== "failed") { await new Promise((ok) => setTimeout(ok, 1000)); job = await api(`/api/jobs/${job.id}`); }
+      const d = await api(`/api/outfit-drafts/${DRAFT.key}?v=${DRAFT.v}`);
+      if (d.state !== "ready") throw new Error(d.error || "점검이 멈췄습니다");
+      const left = d.places.filter((p) => !d.notes.some((n) => n.ok && n.pose === p.pose && n.with === p.with));
+      flow = { id, before, text: (left.length ? `볼 곳이 ${left.length}개 남았습니다. ` : "볼 곳이 없습니다. ") + "「포즈별 보기」에서 그림으로 확인하세요." };
+    } catch (err) { flow = { id, before, text: "저장은 했지만 점검을 끝내지 못했습니다: " + err.message }; }
+    if (!before) { $("peSaved").textContent = "저장 전으로 되돌림"; flow = { ...flow, done: true }; }
+    drawFlow(); drawTools();
+  }
   async function reflect(id, before) {
+    if (DRAFT) return reflectDraft(id, before);
     const target = plain(id), say = (text) => { flow = { id, before, going: true, text }; drawFlow(); drawTools(); };
     try {
       say("페이지에 반영하는 중…");
@@ -497,11 +516,11 @@
     if (!flow) { box.innerHTML = ""; return; }
     const shot = (i) => `<figure style="margin:0"><img src="/check-runs/${encodeURIComponent(flow.run)}/${esc(i.image)}" alt="" style="max-width:100%;border-radius:6px"><figcaption class="note" style="margin:2px 0 0">${
       esc(i.pose)}: ${esc(i.message)}</figcaption></figure>`;
-    box.innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><b>${esc(plain(flow.id))} 저장 후 점검</b>
+    box.innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><b>${esc(DRAFT ? DRAFT.name : plain(flow.id))} 저장 후 점검</b>
       ${flow.text ? `<div class="note">${esc(flow.text)}</div>` : `<div>새로 생긴 외곽선 문제 ${flow.bad.length}개 · 기준 그림과 달라진 자세 ${flow.same.length}개</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:8px 0">${[...flow.bad, ...flow.same].map(shot).join("")}</div>`}
       ${flow.going ? "" : `<button id="peKeep" class="primary" ${flow.same?.length ? "" : "hidden"} title="지금 그림을 이 옷의 점검 기준으로 저장합니다">확정 (기준 그림으로 저장)</button>
-        <button id="peBack" title="이번에 저장하기 전의 조각으로 되돌려 저장합니다">이번 저장 되돌리기</button>`}</div>`;
+        <button id="peBack" ${flow.done ? "hidden" : ""} title="이번에 저장하기 전의 조각으로 되돌려 저장합니다">이번 저장 되돌리기</button>`}</div>`;
     if (flow.going) return;
     $("peKeep").onclick = async () => {
       $("peKeep").disabled = $("peBack").disabled = true;
@@ -527,7 +546,7 @@
     const saved = Object.keys(partOverrides[id] || {}).length;
     box.innerHTML = `<div class="pe-group"><span>옷 전체</span>
       <button id="peAllBack" ${saved ? "" : "disabled"} title="저장한 조각 수정을 모두 빼고 자동 변환한 그대로 저장합니다(저장 이력에서 다시 불러올 수 있습니다)">전체 되돌리기${saved ? ` (${saved}개)` : ""}</button>
-      <select id="pePast" aria-label="저장 이력" ${past.length ? "" : "disabled"}><option value="">저장 이력 ${past.length}개</option>${
+      <select id="pePast" ${DRAFT ? 'style="display:none"' : ""} aria-label="저장 이력" ${past.length ? "" : "disabled"}><option value="">저장 이력 ${past.length}개</option>${
         past.map((h, k) => `<option value="${k}">${when(h.at)} 저장하기 전: 고친 조각 ${Object.keys(h.pieces).length}개</option>`).join("")}</select></div>`;
     $("peAllBack").onclick = () => save({});
     $("pePast").onchange = (e) => { if (e.target.value !== "") save(past[+e.target.value].pieces); };
@@ -556,7 +575,30 @@
     return { item, index: picked, bone: p.bone, label: LABEL[p.bone] || p.bone, colorSlot: p["data-color"] || null,
              joint: pv ? pv.map((v) => +v.toFixed(2)) : null, childJoint: child && RIG.pivots[child[0]] ? RIG.pivots[child[0]].map((v) => +v.toFixed(2)) : null,
              before: measure([converted(item)[picked]]), now: measure(pathsOf(item, picked)),
-             others: converted(item).length - 1, poses: posesShot };
+             others: converted(item).length - 1, poses: posesOf(), ...(problem ? { problem: { pose: problem.pose, says: problem.says, at: problem.at, ...shortD() } } : {}) };
+  }
+  // 시안: what its check found (AI에게 맡기기), and the piece as drawn when it is short enough to send
+  let problem = null;
+  const shortD = () => { const d = pathsOf(item, picked).map((q) => q.d).join(" "); return d.length < 3500 ? { d } : {}; };
+  const posesOf = () => (problem ? [problem.pose, ...posesShot.filter((n) => n !== problem.pose).slice(0, 3)] : posesShot);
+  // the piece whose outline, as posed on the left, passes nearest the place: its bone's 바탕 (else its largest)
+  function nearest([x, y]) {
+    const root = $("rig").getScreenCTM().inverse(), bones = new Set(converted(item).map((p) => p.bone));
+    let best = [Infinity, converted(item)[0].bone];
+    for (const g of $("rig").querySelectorAll("[data-v2]")) if (bones.has(g.dataset.v2)) for (const el of g.querySelectorAll("path")) {
+      if (el.closest("defs, clipPath, mask")) continue;
+      const m = root.multiply(el.getScreenCTM()), len = el.getTotalLength();
+      for (let i = 0; i <= 100; i++) { const p = el.getPointAtLength(len * i / 100).matrixTransform(m), far = Math.hypot(p.x - x, p.y - y);
+        if (far < best[0]) best = [far, g.dataset.v2]; }
+    }
+    const mine = converted(item).map((p, i) => ({ i, p })).filter(({ p }) => p.bone === best[1]);
+    return (mine.find(({ p }) => p.base) || mine.sort((a, b) => measure([b.p]).area - measure([a.p]).area)[0]).i;
+  }
+  // (what: {pose, with, at, says, ai}, the pose on show already)
+  function mend(what) {
+    problem = what.ai ? what : null;
+    if (what.at.length) pick(nearest(what.at[0]));
+    if (what.ai) check();
   }
   const posesShot = POSE_NAMES.filter((n) => !/^(팔짱|뒷짐)$/.test(n)).slice(0, 4);
   // an SVG drawn to a PNG (base64), w × h
@@ -574,10 +616,11 @@
     const faint = converted(item).map((_, i) => i).filter((i) => i !== picked).map((i) => pathsOf(item, i).map((q) => `<path d="${q.d}" fill="${q.fill || "#999"}" opacity="0.25"/>`).join("")).join("");
     const one = (paths) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view_.join(" ")}">${faint}${paths.map((q) => `<path d="${q.d}" fill="${q.fill || "#999"}" stroke="#E0483E" stroke-width="${view_[2] / 300}"/>`).join("")}</svg>`;
     wear(item);
-    const cells = posesShot.map((n, k) => `<g transform="translate(${k * 200} 0)">${rigSvg(clone(POSES[n]))}</g>`).join("");
-    const poses = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${posesShot.length * 200} 280">${cells}</svg>`;
+    const shot = posesOf(), rings = (problem?.at || []).map(([x, y]) => `<circle cx="${+x}" cy="${+y}" r="7" fill="none" stroke="#ff00c8" stroke-width="1.2"/>`).join("");
+    const cells = shot.map((n, k) => `<g transform="translate(${k * 200} 0)">${rigSvg(poseNamed(n))}${k ? "" : rings}</g>`).join("");
+    const poses = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${shot.length * 200} 280">${cells}</svg>`;
     // (the side by side drawn in two steps: an <image> of an SVG inside an SVG is drawn only once loaded)
-    return Promise.all([Promise.all([png(one([p]), 512, 512), png(one(pathsOf(item, picked)), 512, 512)]), png(poses, posesShot.length * 300, 420)])
+    return Promise.all([Promise.all([png(one([p]), 512, 512), png(one(pathsOf(item, picked)), 512, 512)]), png(poses, shot.length * 300, 420)])
       .then(async ([[a, b], ps]) => {
         const joined = await new Promise((ok) => { const c = document.createElement("canvas"); c.width = 1024; c.height = 512;
           const g = c.getContext("2d"); let n = 0;
@@ -650,7 +693,7 @@
 
   const show = (id) => { item = keyOf(id); picked = null; report = null; drawReport(); drawAll(); drawEdit(); drawAbout(); drawTools(); drawHistory(); };
   // 상의 and 하의: a picker each; the one whose button is pressed is edited (picking in a list presses its button)
-  let slot = "peTop";
+  let slot = EDIT_ITEMS[0].startsWith("bottom/") ? "peBottom" : "peTop";
   const choose = (s) => {
     slot = s;
     document.querySelectorAll("#partsCard [data-slot]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.slot === s));
@@ -662,7 +705,7 @@
   for (const el of ["outfitV2", "outfitV2Bottom", "hipMode", "hipDefault"]) $(el).addEventListener(el === "hipDefault" ? "click" : "input", () => {
     for (const [s, outfit] of [["peTop", "outfitV2"], ["peBottom", "outfitV2Bottom"]]) {
       const id = $(s).value, worn = s === slot && id.startsWith("base/") ? id : $(outfit).value;
-      if (!worn) continue;
+      if (!worn || !EDIT_ITEMS.includes(worn)) continue;
       $(s).value = worn;
       if (s === slot && (worn !== id || keyOf(worn) !== item)) show(worn);
     }
@@ -672,13 +715,13 @@
   // the saved ones as the studio has them now (the page was built from the file as it was then)
   fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
-      canSave = !!got.canSave; partOverrides = got.saved || {};
+      canSave = !!got.canSave; partOverrides = { ...got.saved, ...DRAFT?.parts };
       for (const it of PARTS_V2) replacePieces(it.id);
       if (!canSave) $("peSaved").textContent = "보기만(앱에서는 저장하지 않음)";
       if (!playing) draw(); drawAll(); drawTools(); drawHistory();
     })
     .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });
   drawAll();
-  window.partsEdit = { svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { const s = /^(bottom\/|base\/legs)/.test(id) ? "peBottom" : "peTop"; $(s).value = id; choose(s); }, item: () => item, flow: () => flow,
+  window.partsEdit = { mend, picked: () => picked, svgPaths, parsePath, writePath, pick, facts: () => facts(), report: () => report, setItem: (id) => { const s = /^(bottom\/|base\/legs)/.test(id) ? "peBottom" : "peTop"; $(s).value = id; choose(s); }, item: () => item, flow: () => flow,
                        edits: () => edits, overrides: () => partOverrides };
 })();

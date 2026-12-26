@@ -3,7 +3,7 @@
 outfit_drafts/<slot>9NN/ (not in git; app_paths.data_path) keeps draft.json {"slot", "name"} and a folder a version
 uploaded, v1, v2, ...: drawing.svg (as uploaded, byte for byte: what the admin is given in the end), items.json (it made
 parts v2) and found.json (what the checks found), both by tools/pose_rig_lab/draft.py, or error.txt when it failed;
-notes.json is what the designer said of its pictures (note).
+notes.json is what the designer said of its pictures (note), parts.json the pieces they changed (set_parts).
 The drawing comes from outside: clean_svg takes only plain shapes in plain paint, and refuses the rest saying why.
 """
 import io
@@ -198,7 +198,11 @@ def again(body):
             raise ValueError("그 버전이 없습니다")
         if (path.name, v) in _going:
             raise ValueError("이미 점검하고 있습니다")
-        (path / f"v{v}" / "error.txt").unlink(missing_ok=True)
+        at = path / f"v{v}"
+        if (at / "error.txt").is_file():  # (made anew; else its pieces stay, so those changed still fit them)
+            (at / "items.json").unlink(missing_ok=True)
+            (at / "error.txt").unlink()
+        (at / "found.json").unlink(missing_ok=True)
         _going.add((path.name, v))
     return path.name, v
 
@@ -253,8 +257,38 @@ def places(found):
     return list(out.values())
 
 
-def _notes(at):
-    return json.loads((at / "notes.json").read_text()) if (at / "notes.json").is_file() else []
+def _kept(at, name, none):
+    return json.loads((at / name).read_text()) if (at / name).is_file() else none
+
+
+def _write(at, name, data):
+    (at / f"{name}.new").write_text(json.dumps(data, ensure_ascii=False))
+    os.replace(at / f"{name}.new", at / name)
+
+
+def _notes(at, spots):
+    """The version's notes; one said fine is so only for what the checks said there then (a piece changed since may have
+    brought something else)."""
+    says = {(p["pose"], p["with"]): set(p["says"]) for p in spots}
+    return [{**n, "ok": n["ok"] and says.get((n["pose"], n["with"]), set()) <= set(n["says"])}
+            for n in _kept(at, "notes.json", [])]
+
+
+def set_parts(key, v, item, pieces):
+    """POST /api/outfit-drafts/parts {"key", "v", "item", "pieces"}: the pieces of a version the designer changed ({index:
+    override}, checked by studio_server.clean_part_override; {}: as converted), to be checked again -> all of them."""
+    path = _dir(key)
+    if not isinstance(item, str) or not re.fullmatch(rf"{key[:-3]}/{key}(#half|#orig)?", item):
+        raise ValueError("이 시안의 조각이 아닙니다")
+    with _lock:
+        if v not in _versions(path):
+            raise ValueError("그 버전이 없습니다")
+        if (key, v) in _going:
+            raise ValueError("점검이 끝난 뒤에 저장할 수 있습니다")
+        parts = {**_kept(path / f"v{v}", "parts.json", {}), item: pieces}
+        parts = {k: p for k, p in parts.items() if p}
+        _write(path / f"v{v}", "parts.json", parts)
+    return parts
 
 
 def note(body):
@@ -276,26 +310,25 @@ def note(body):
         raise ValueError(f"메모는 {MAX_MEMO}자까지 쓸 수 있습니다")
     at = path / f"v{v}"
     with _lock:
-        notes = _notes(at)
+        notes = _kept(at, "notes.json", [])
         one = next((n for n in notes if (n["pose"], n["with"]) == (pose, other)), None)
         if one is None:
-            one = {"pose": pose, "with": other, "ok": False, "memo": "", "worn": ""}
+            one = {"pose": pose, "with": other, "ok": False, "says": [], "memo": "", "worn": ""}
             notes.append(one)
         if ok is not None:
-            one["ok"] = ok
+            one.update(ok=ok, says=[s for p in _spots(at) if (p["pose"], p["with"]) == (pose, other) for s in p["says"]])
         if memo is not None:
             one.update(memo=memo.strip(), worn=worn)
         notes = [n for n in notes if n["ok"] or n["memo"]]
         if len(notes) > 200:
             raise ValueError("메모가 너무 많습니다")
-        (at / "notes.new").write_text(json.dumps(notes, ensure_ascii=False))
-        os.replace(at / "notes.new", at / "notes.json")
-    return {"notes": notes}
+        _write(at, "notes.json", notes)
+    return {"notes": _notes(at, _spots(at))}
 
 
 def _memos(path):
     """[(version, note)] of the draft's memos, the newest version first."""
-    return [(v, n) for v in reversed(_versions(path)) for n in _notes(path / f"v{v}") if n["memo"]]
+    return [(v, n) for v in reversed(_versions(path)) for n in _kept(path / f"v{v}", "notes.json", []) if n["memo"]]
 
 
 def memo_file(key):
@@ -309,10 +342,10 @@ def memo_file(key):
            "디자이너가 올린 SVG를 포즈에 입혀 보고 남긴 메모다. 좌표는 200 × 280 캔버스 기준이다.",
            "같은 그림을 보려면 스튜디오의 아이템 → 의상에서 아래 SVG를 올린다. 설명은 `docs/parts-v2.md`의 「시안」에 있다."]
     for v, n in memos:
-        found = path / f"v{v}" / "found.json"
-        spot = next((p for p in (places(json.loads(found.read_text())) if found.is_file() else [])
-                     if (p["pose"], p["with"]) == (n["pose"], n["with"])), None)
+        spot = next((p for p in _spots(path / f"v{v}") if (p["pose"], p["with"]) == (n["pose"], n["with"])), None)
         out += ["", f"## v{v} · {n['pose']}", "", f"- 그림: `v{v}.svg`", f"- 같이 입은 것: {n['with'] or n['worn'] or '샘플'}"]
+        if _kept(path / f"v{v}", "parts.json", {}):
+            out.append(f"- 디자이너가 고친 조각: `v{v}_parts.json` (`part_overrides.json`과 같은 모양)")
         if spot:
             out.append(f"- 점검: {', '.join(spot['says'])} (위치 {', '.join(f'({x:g}, {y:g})' for x, y in spot['at'])})")
         out += ["- 메모:", "", *(f"  > {line}" for line in n["memo"].splitlines())]
@@ -321,7 +354,13 @@ def memo_file(key):
         z.writestr("메모.md", "\n".join(out) + "\n")
         for v in {v for v, _ in memos}:
             z.write(path / f"v{v}" / "drawing.svg", f"v{v}.svg")
+            if _kept(path / f"v{v}", "parts.json", {}):
+                z.write(path / f"v{v}" / "parts.json", f"v{v}_parts.json")
     return f"memo_{path.name}.zip", data.getvalue()
+
+
+def _spots(at):
+    return places(_kept(at, "found.json", []))
 
 
 def _state(key, at, v):
@@ -342,11 +381,11 @@ def read(key, v=None):
         raise ValueError("그 버전이 없습니다")
     info, at = json.loads((path / "draft.json").read_text()), path / f"v{v}"
     state, why = _state(key, at, v)
+    spots = _spots(at) if state == "ready" else []
     return {"key": key, "id": f"{info['slot']}/{key}", "slot": info["slot"], "name": info["name"], "v": v,
             "versions": versions, "state": state, "error": why, "svg": (at / "drawing.svg").read_text(encoding="utf-8"),
-            "items": json.loads((at / "items.json").read_text()) if (at / "items.json").is_file() else [],
-            "places": places(json.loads((at / "found.json").read_text())) if state == "ready" else [],
-            "notes": _notes(at), "memos": len(_memos(path)),
+            "items": _kept(at, "items.json", []), "places": spots, "parts": _kept(at, "parts.json", {}),
+            "notes": _notes(at, spots), "memos": len(_memos(path)),
             "created": time.strftime("%Y-%m-%d %H:%M", time.localtime((at / "drawing.svg").stat().st_mtime))}
 
 
@@ -357,7 +396,7 @@ def saved():
         try:
             one = read(path.name)
             fine = {(n["pose"], n["with"]) for n in one["notes"] if n["ok"]}
-            out.append({k: x for k, x in one.items() if k not in ("items", "places", "notes")}
+            out.append({k: x for k, x in one.items() if k not in ("items", "places", "notes", "parts")}
                        | {"count": sum((p["pose"], p["with"]) not in fine for p in one["places"])})
         except (ValueError, OSError, KeyError, IndexError):
             continue  # (not one of ours, or half written)

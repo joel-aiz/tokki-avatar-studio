@@ -223,16 +223,21 @@
   #gridZoom .zoom-bar span { color: var(--muted); font-size: 12px; }
   #gridZoom .zoom-set { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 12px; color: var(--muted); max-width: 400px; }
   #gridZoom .zoom-memo { display: grid; gap: 6px; justify-items: start; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
-  #gridZoom .zoom-memo[hidden], #draftOk[hidden] { display: none; }
+  #gridZoom .zoom-memo[hidden], #gridZoom .zoom-memo button[hidden] { display: none; }
   #gridZoom .zoom-memo button { margin: 0; color: var(--fg); }
   #gridZoom .zoom-memo textarea { width: 100%; box-sizing: border-box; font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; resize: vertical; }
   #draftNoteSays { margin-left: 8px; }
+  /* (시안: what is said of the picture beside it, so it all fits a laptop's height) */
+  body.draft-view #gridZoom .zoom-card { display: grid; grid-template-columns: auto 260px; grid-template-rows: auto auto 1fr; column-gap: 14px; }
+  body.draft-view #gridZoom .zoom-bar { grid-column: 1 / -1; }
+  body.draft-view #gridZoom svg { grid-row: 2 / 4; }
+  body.draft-view #gridZoom :is(.zoom-set, .zoom-memo) { grid-column: 2; align-content: start; }
   #draftView figcaption .fine, #draftView figcaption .memo { color: var(--muted); }
   #gridZoom .zoom-set button { margin: 0; color: var(--fg); flex: none; }
   /* 시안 (?view=draft): a designer's outfit in every pose, the places to look at first (the studio's drafts.js) */
   body.draft-view #grid > :is(.picks, .note, .rows) { display: none; }
   /* (움직여 보기: no rules of every outfit, no other avatar) */
-  body.draft-moves :is(.lab-nav > :nth-child(n + 5), .rig-target > .seg, .rig-target > .rig-target-label:first-child) { display: none; }
+  body.draft-moves :is(.lab-nav > :nth-child(n + 5):not([data-pane="parts"]), .rig-target > .seg, .rig-target > .rig-target-label:first-child) { display: none; }
   #draftView h3 { margin: 18px 0 8px; font-size: 14px; }
   #draftView h3 span { color: var(--muted); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
   #draftView .draft-wear { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
@@ -398,7 +403,8 @@ document.querySelectorAll("#labNav button[data-pane]").forEach((b) => b.onclick 
     <svg viewBox="0 0 200 280" id="gridZoomSvg"></svg>
     <div class="zoom-set" id="gridZoomSet" hidden><button type="button" id="gridZoomAdd">세트에 추가</button>
       <span id="gridZoomSetNote"></span></div>
-    <div class="zoom-memo" id="draftNote" hidden><button type="button" id="draftOk"></button>
+    <div class="zoom-memo" id="draftNote" hidden><div><button type="button" id="draftOk"></button> <button type="button" id="draftFix" title="이 포즈를 입힌 채 조각의 점과 색을 고칩니다">여기서 고치기</button>
+        <button type="button" id="draftAi" title="Claude가 문제 위치의 조각을 보고 고칠 방법을 제안합니다(비용이 듭니다). 반영은 직접 누릅니다">AI에게 맡기기</button></div>
       <label for="draftMemo">개발자에게 메모</label><textarea id="draftMemo" rows="3" maxlength="1000" placeholder="예: 팔을 들면 소매 끝 줄무늬가 어긋나 보여요"></textarea>
       <div><button type="button" id="draftMemoSave">메모 저장</button><span id="draftNoteSays" role="status"></span></div></div></div></div>
 </div>
@@ -3132,7 +3138,7 @@ function v2Placed(item, warp = null) {
 // piece keeps its own flags (bone, cap, seam, …); paths: [] takes it out. A piece converted anew since (its hash not
 // `from`) still takes the designer's, said 「변환이 바뀜」.
 const PART_OVERRIDES = /*PART_OVERRIDES*/null;
-let partOverrides = JSON.parse(JSON.stringify(PART_OVERRIDES || {}));
+let partOverrides = JSON.parse(JSON.stringify({ ...PART_OVERRIDES, ...DRAFT?.parts }));
 const PIECES_AS_CONVERTED = Object.fromEntries((PARTS_V2 || []).map((it) => [it.id, JSON.parse(JSON.stringify(it.pieces || []))]));
 const pieceHash = (d) => { let h = 0x811c9dc5; for (let i = 0; i < d.length; i++) { h ^= d.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, "0"); };
@@ -4578,6 +4584,13 @@ if (DRAFT && new URLSearchParams(location.search).get("view") !== "draft") {  //
   document.querySelector('#labNav button[data-pane="motion"]').click();
   document.body.classList.add("draft-moves");
   play("st_idle");
+  let fix = null; try { fix = JSON.parse(new URLSearchParams(location.search).get("fix")); } catch { /* (none) */ }
+  if (fix) window.addEventListener("load", () => {  // (여기서 고치기 · AI에게 맡기기: in that pose, the piece by the place picked)
+    if (/^(top|bottom)\//.test(fix.with)) wear({ top: "", bottom: "", shoes: "", socks: "", [fix.with.split("/")[0]]: fix.with, [DRAFT.slot]: DRAFT.id });
+    stopMotion(); state = poseNamed(fix.pose); shownPose = POSES[fix.pose] ? fix.pose : null; drawPoseBtns(); toSliders(); draw();
+    document.querySelector('#labNav button[data-pane="parts"]').click();
+    window.partsEdit.mend(fix);
+  });
 }
 if (parent !== window) parent.postMessage({ type: "rig-test:ready" }, location.origin === "null" ? "*" : location.origin);
 /*PARTS_EDIT_JS*/
@@ -4743,6 +4756,10 @@ function drawGrid() {
 }
 // ---- 시안 (?view=draft&draft=<key>&v=<version>; DRAFT): the outfit in every pose, with the bottom (or top) picked. A place
 // the checks found (DRAFT.places) comes first, circled, worn with what it was found with; a picture pressed is drawn large
+const poseNamed = (name) => {  // (a check's pose: one of POSES, or "<motion's label>@<frame>")
+  const [label, f] = name.split("@");
+  return clone(f === undefined ? POSES[name] : motionAt(Object.values(MOTIONS).find((m) => m.label === label), +f));
+};
 function drawDraft() {
   const of = DRAFT.slot, other = of === "top" ? "bottom" : "top", picker = $(of === "top" ? "outfitV2Bottom" : "outfitV2");
   const esc_ = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -4753,12 +4770,12 @@ function drawDraft() {
   let cells = [];
   const noteOf = (c) => (DRAFT.notes || []).find((n) => n.pose === c.pose && n.with === (c.with || "")) || {};
   const markup = (c) => {
-    const [label, f] = c.pose.split("@"), was = { top: $("outfitV2").value, bottom: $("outfitV2Bottom").value, shoes: $("outfitShoes").value, socks: $("outfitSocks").value };
+    const was = { top: $("outfitV2").value, bottom: $("outfitV2Bottom").value, shoes: $("outfitShoes").value, socks: $("outfitSocks").value };
     const on = { top: "", bottom: "", shoes: "", socks: "", [other]: $("draftWith").value, [of]: DRAFT.id };
     if (c.with && !c.with.startsWith("shoes/")) on[other] = c.with;
     wear(on);
     try {
-      return rigSvg(clone(f === undefined ? POSES[c.pose] : motionAt(Object.values(MOTIONS).find((m) => m.label === label), +f))) +
+      return rigSvg(poseNamed(c.pose)) +
         (noteOf(c).ok ? [] : c.at || []).map(([x, y]) => `<circle cx="${+x}" cy="${+y}" r="7" fill="none" stroke="#ff00c8" stroke-width="1.2"/>`).join("");
     } finally { wear(was); }
   };
@@ -4782,6 +4799,7 @@ function drawDraft() {
     $("gridZoomSet").hidden = !c.says?.length; $("gridZoomAdd").hidden = true;
     $("gridZoomSetNote").textContent = (c.says || []).join(" · ");
     $("draftNote").hidden = false; $("draftOk").hidden = !c.says;
+    $("draftFix").hidden = parent === window; $("draftAi").hidden = parent === window || !c.at?.length || !!noteOf(c).ok;
     $("draftOk").textContent = noteOf(c).ok ? "다시 볼 곳으로" : "이대로 괜찮음";
     $("draftMemo").value = noteOf(c).memo || ""; $("draftNoteSays").textContent = "";
     $("gridZoom").hidden = false;
@@ -4809,6 +4827,10 @@ function drawDraft() {
     show();
     if (cells[at] === c || cells[at]?.pose === c.pose) $("draftNoteSays").textContent = memo ? "저장했습니다" : "메모를 지웠습니다";
   };
+  // (the studio around opens this page's other view on the piece: 움직여 보기 · 고치기)
+  const fix = (ai) => { const c = cells[at], where = c.with || $("draftWith").value;
+    parent.postMessage({ type: "draft:fix", fix: { pose: c.pose, with: where, at: c.at || [], says: c.says || [], ai } }, location.origin); };
+  $("draftFix").onclick = () => fix(false); $("draftAi").onclick = () => fix(true);
   $("draftMemo").onchange = $("draftMemoSave").onclick = saveMemo;
   $("draftOk").onclick = async () => { if (await say({ ok: !noteOf(cells[at]).ok })) { close(); show(); } };
   const close = () => { $("gridZoom").hidden = true; document.querySelector(`[data-cell="${at}"]`)?.focus({ preventScroll: true }); at = -1; };

@@ -129,6 +129,49 @@ def test_what_is_said_of_a_picture_is_kept_and_the_memos_go_to_the_developer(dra
             od.note({**at, "memo": "a", **bad})
 
 
+def test_an_upload_is_made_and_checked_for_real_and_again_with_a_piece_changed(drafts):
+    """tools/pose_rig_lab/draft.py itself (some 15 s a time): a bottom of the catalog as a draft, then a calf's piece taken out."""
+    key, v = od.add({"slot": "bottom", "name": "바지", "svg": next((ASSETS / "bottom").glob("bottom003.*.svg")).read_text()})
+    od.make(key, v, lambda *a: None)
+    first = od.read(key)
+    assert first["state"] == "ready" and {i["id"] for i in first["items"]} >= {f"bottom/{key}", f"bottom/{key}#half"}, first["error"]
+    calf = next(i for i, p in enumerate(next(x for x in first["items"] if x["id"].endswith("#half"))["pieces"]) if p["bone"] == "calfL")
+    od.set_parts(key, v, f"bottom/{key}#half", {str(calf): {"from": "00000000", "paths": []}})
+    od.make(*od.again({"key": key, "v": v}), lambda *a: None)
+    then = od.read(key)
+    assert then["state"] == "ready" and then["items"] == first["items"]
+    assert len(then["places"]) > len(first["places"]), then["places"]  # (the leg's gap is seen: the change is what was checked)
+
+
+def test_the_pieces_changed_are_the_drafts_own_and_checked_again(drafts):
+    import studio_server
+    key = ready(drafts)
+    at, piece = {"key": key, "v": 1, "item": f"top/{key}"}, {"from": "0123abcd", "paths": [{"d": "M0 0L1 1Z", "fill": "#112233"}]}
+    od.note({"key": key, "v": 1, "pose": "동작02", "with": "bottom/bottom001", "ok": True})
+    od.note({"key": key, "v": 1, "pose": "동작02", "with": "bottom/bottom001", "memo": "허리"})
+    before = studio_server.PART_OVERRIDES.read_bytes()
+    assert studio_server.save_draft_parts({**at, "pieces": {"0": piece}}) == {f"top/{key}": {"0": piece}}
+    assert studio_server.PART_OVERRIDES.read_bytes() == before  # (never the catalog's outfits')
+    assert od.again({"key": key, "v": 1}) == (key, 1) and od.read(key)["state"] == "making" and od.read(key)["items"]
+    with pytest.raises(ValueError, match="점검이 끝난"):
+        studio_server.save_draft_parts({**at, "pieces": {}})
+    # the check done: the same finding stays fine, another in its place is to be looked at
+    od._going.clear()
+    found = drafts / key / "v1" / "found.json"
+    one = {"kind": "허리 틈", "at": [100, 180], "pose": "동작02", "bottom": "bottom/bottom001"}
+    found.write_text(json.dumps([one]))
+    assert od.saved()[0]["count"] == 0
+    found.write_text(json.dumps([one, {**one, "kind": "살 조각"}]))
+    assert od.saved()[0]["count"] == 1
+    with zipfile.ZipFile(io.BytesIO(od.memo_file(key)[1])) as z:
+        assert json.loads(z.read("v1_parts.json")) == {f"top/{key}": {"0": piece}} and "v1_parts.json" in z.read("메모.md").decode()
+    for bad in ({"item": "top/top001"}, {"item": "base/body"}, {"item": f"top/{key}#x"}, {"v": 2}, {"key": "../x"}, {"pieces": {"a": piece}},
+                {"pieces": {"0": {**piece, "paths": [{"d": '"><script>'}]}}}, {"pieces": None}):
+        with pytest.raises(ValueError):
+            studio_server.save_draft_parts({**at, "pieces": {"0": piece}, **bad})
+    assert studio_server.save_draft_parts({**at, "pieces": {}}) == {}
+
+
 def ready(drafts):
     """A draft made and checked, its pieces the page's own top001's."""
     page = (ROOT / "catalog" / "rig_test" / "index.html").read_text()
@@ -146,7 +189,7 @@ def test_a_draft_is_looked_at_in_every_pose(store, tmp_path, drafts):  # noqa: F
     refused said on the page (tests/viewer_drafts.js)."""
     ready(drafts)
     (tmp_path / "bad.svg").write_text(svg(PATH + "<script>1</script>"))
-    for server in run_server(store, {"AVATAR_OUTFIT_DRAFTS_DIR": str(drafts)}):
+    for server in run_server(store, {"AVATAR_OUTFIT_DRAFTS_DIR": str(drafts), "MOTION_AI": "fake"}):
         done = subprocess.run(["node", str(ROOT / "tests" / "viewer_drafts.js"), server, str(tmp_path / "bad.svg")],
                               capture_output=True, text=True, cwd=ROOT)
         assert done.returncode == 0, done.stderr[-3000:]
@@ -159,5 +202,8 @@ def test_a_draft_is_looked_at_in_every_pose(store, tmp_path, drafts):  # noqa: F
     assert out["large"] == {"open": True, "name": "동작02 · 하의 bottom001", "next": "베이직", "closed": True}, out["large"]
     assert out["memo"] == {"arrow": "동작02 · 하의 bottom001", "caption": True, "link": "메모 1개 내보내기", "zip": "PK", "kept": "<i>허리</i>가 벌어져요"}, out["memo"]
     assert out["fine"] == {"heads": ["괜찮음 11"], "circles": 0, "cell": True}, out["fine"]
+    # AI에게 맡기기: in that pose with that bottom, the piece by the place picked, the answer applied but not saved
+    assert out["mended"] == {"pane": True, "pose": "동작02", "bottom": "bottom/bottom001", "bone": "torso", "slots": 0,
+                             "fix": "scale", "edited": ["top/top901"], "fixed": 0}, out["mended"]
     assert out["moves"] == {"worn": "top/top901", "name": "<b>셔츠</b>", "playing": "st_idle", "rules": False}, out["moves"]
     assert "<script>" in out["refused"] and out["kept"] == 1, out

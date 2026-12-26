@@ -101,6 +101,7 @@ API (JSON)
   POST /api/outfit-drafts     {"slot", "name", "svg"} | {"key", "svg"} (the next version) -> 202 a job with "key", "v": made
                               parts v2 and checked; /again {"key", "v"}: the same for a version cut off; /trash {"key"} -> the list
                               /note {"key", "v", "pose", "with", "ok"?, "memo"?} -> {"notes"}: a picture fine as it is, a memo on it;
+                              /parts {"key", "v", "item", "pieces"} -> 202: its pieces changed (as PUT /api/rig-test/parts), checked again;
                               GET /memos?key=<key>: the memos and their drawings, a zip
                               (the app: 404; GET /rig_test/index.html?draft=<key>&v=<version>: the page with it in)
   GET  /api/motion-v2         [the 파츠 v2 motions made by words (motion_v2.saved)]
@@ -1823,7 +1824,8 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
                 "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/export-data", "/api/rig-test/avatar",
                 "/api/motion-v2/create", "/api/motion-v2/save", "/api/motion-v2/trash",
-                "/api/outfit-drafts", "/api/outfit-drafts/again", "/api/outfit-drafts/note", "/api/outfit-drafts/trash")
+                "/api/outfit-drafts", "/api/outfit-drafts/again", "/api/outfit-drafts/note", "/api/outfit-drafts/parts",
+                "/api/outfit-drafts/trash")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck", "motionv2")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -4873,6 +4875,17 @@ def clean_part_override(o):
     return {"from": o["from"], "paths": out}
 
 
+def save_draft_parts(body):
+    """POST /api/outfit-drafts/parts {"key", "v", "item", "pieces": {index: override}}: a 시안's changed pieces, checked as the
+    catalog's outfits' are and kept with it (outfit_drafts.set_parts) -> all of them."""
+    body = body if isinstance(body, dict) else {}
+    pieces = body.get("pieces")
+    if not isinstance(pieces, dict) or not all(re.fullmatch(r"\d{1,3}", i) for i in pieces):
+        raise ValueError("pieces: {조각 번호: override}")
+    return outfit_drafts.set_parts(body.get("key"), body.get("v"), body.get("item"),
+                                   {str(int(i)): clean_part_override(o) for i, o in pieces.items()})
+
+
 def part_history(item=None):
     """GET /api/rig-test/part-history?item=<item>: [{"at", "pieces"}], newest first: its replaced pieces before each save."""
     try:
@@ -5846,7 +5859,7 @@ class Handler(SimpleHTTPRequestHandler):
                 got = outfit_drafts.read(path.rsplit("/", 1)[1], int(asked["v"][0]) if "v" in asked else None)
             except ValueError as e:
                 return self.send_json({"error": str(e)}, HTTPStatus.NOT_FOUND)
-            return self.send_json({k: v for k, v in got.items() if k != "items"} | {"converted": bool(got["items"])})
+            return self.send_json({k: v for k, v in got.items() if k not in ("items", "parts")} | {"converted": bool(got["items"]), "fixed": sum(map(len, got["parts"].values()))})
         if path == "/api/motion-v2":
             return self.send_json(motion_v2.saved())
         if path == "/api/motion-v2/trash":
@@ -5930,6 +5943,7 @@ class Handler(SimpleHTTPRequestHandler):
                  "/api/user-motions": USER_MOTION_BODY_MAX,
                  "/api/import/work/check": WORK_IMPORT_BODY_MAX, "/api/import/work": WORK_IMPORT_BODY_MAX,
                  "/api/motion-reimport/check": REIMPORT_BODY_MAX, "/api/motion-reimport/save": REIMPORT_BODY_MAX,
+                 "/api/outfit-drafts": PART_BODY, "/api/outfit-drafts/parts": PART_BODY,
                  "/api/catalogs/load": CATALOG_BODY_MAX}.get(self.path, MAX_BODY)  # (a master catalog: 10 MB)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
@@ -5956,11 +5970,12 @@ class Handler(SimpleHTTPRequestHandler):
                 joint_rules.save_rules(rules)
                 self.send_json({"restarting": True, "rules": rules})
                 return restart(self.server)
-            if self.path in ("/api/outfit-drafts", "/api/outfit-drafts/again"):  # (시안: made and checked as a job)
+            if self.path in ("/api/outfit-drafts", "/api/outfit-drafts/again", "/api/outfit-drafts/parts"):  # (시안: made and checked as a job)
+                more = {"parts": save_draft_parts(body)} if self.path.endswith("/parts") else {}
                 key, v = (outfit_drafts.add if self.path == "/api/outfit-drafts" else outfit_drafts.again)(body)
                 job = new_job([], None, False, f"시안: {outfit_drafts.read(key, v)['name']} v{v}", "outfitdraft",
                               inputs={"key": key, "v": v})
-                return self.send_json({**summary(job), "key": key, "v": v}, HTTPStatus.ACCEPTED)
+                return self.send_json({**summary(job), "key": key, "v": v, **more}, HTTPStatus.ACCEPTED)
             if self.path == "/api/rig-test/build":  # (반영: a git file written, the page as build.py makes it)
                 try:
                     return self.send_json(build_rig_test())

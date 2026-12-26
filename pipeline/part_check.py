@@ -50,6 +50,8 @@ piece's points or put an SVG of their own in its place. Coordinates are in the p
 You get what the page measured (before: as converted automatically; now: as the designer has it) and two pictures: the \
 piece before (left) and now (right) with the outfit's other pieces faint, and the outfit worn in a few poses.
 
+When the facts have a "problem", nobody has edited the piece: the designer asks you to mend it. The outfit's check found problem.says at problem.at, in the first pose of the poses picture (circled there; at is in that pose's drawing, not in the piece's own place). Say whether this piece causes it and give the smallest fix of this piece that takes it away and harms no other pose; if this piece cannot mend it, say which bone's piece would, with fix "none". problem.d is the piece's path data now, when it is short.
+
 Look for what breaks the outfit when it moves, not for taste: a gap or a step at a joint in a pose, a cap that is gone \
 or too small, the piece moved off its place or scaled so its edges no longer meet the pieces beside it, a color that is \
 not the outfit's (the catalog recolors faces of the outfit's color), parts outside the drawing, stray specks or slivers, \
@@ -149,6 +151,9 @@ def fake_report(facts):
     applies when there is something to say."""
     now, before = facts.get("now") or {}, facts.get("before") or {}
     issues = []
+    if facts.get("problem"):
+        issues.append({"severity": "mid", "title": "조각을 조금 키우면 덮입니다", "detail": "점검이 찾은 곳입니다.",
+                       "fix": {"op": "scale", "label": "2% 키우기", "dx": 0, "dy": 0, "factor": 1.02, "color": "", "d": ""}})
     if now.get("outside"):
         issues.append({"severity": "high", "title": "그림 밖으로 나간 곳이 있습니다", "detail": "200×280 밖의 점이 있습니다.",
                        "fix": {"op": "move", "label": "안으로 옮기기", "dx": 0, "dy": -2, "factor": 0, "color": "", "d": ""}})

@@ -21,7 +21,7 @@ BOTTOM_WITH = ["top/top001", "shoes/shoes002"]       # ...a draft bottom with th
 
 
 def page_with(draft):
-    """The 리깅 테스트 page with a draft in it, {"id", "items", ...} (its outfit first among the page's)."""
+    """The 리깅 테스트 page with a draft in it, {"id", "name", "items", ...} (its outfit first among the page's)."""
     data = json.dumps(draft, ensure_ascii=False).replace("<", "\\u003c")
     return PAGE.read_text().replace(MARK, data, 1)
 
@@ -75,11 +75,16 @@ def main(key, svg, out):
     import catalog_rig
     with tempfile.TemporaryDirectory() as tmp:
         catalog_rig.WORK = Path(tmp) / "work"  # (never the folder other jobs write)
-        items = convert(key, Path(svg).resolve())
-        (out / "items.json").write_text(json.dumps(items, ensure_ascii=False))
+        if (out / "items.json").exists():  # (checked again, its pieces as the designer changed them: parts.json)
+            items = json.loads((out / "items.json").read_text())
+        else:
+            items = convert(key, Path(svg).resolve())
+            (out / "items.new").write_text(json.dumps(items, ensure_ascii=False))
+            (out / "items.new").replace(out / "items.json")
+        parts = json.loads((out / "parts.json").read_text()) if (out / "parts.json").exists() else {}
         print("converted", flush=True)
         page = Path(tmp) / "index.html"
-        page.write_text(page_with({"id": key, "name": key, "items": items}))
+        page.write_text(page_with({"id": key, "name": key, "items": items, "parts": parts}))
         with ThreadPoolExecutor(2) as pool:
             a, b = pool.submit(outline, key, page), pool.submit(combos, key, page)
             found = a.result() + b.result()
