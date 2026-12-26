@@ -43,6 +43,34 @@
   "note": "",
   "run": "20261002-215519"
  },
+ "parts|setup/setup045|wave|parts|": {
+  "at": 1798270805,
+  "case": "parts|setup/setup045|wave|parts",
+  "message": "몸통에 남는 가는 조각 2, 팔 모션에서 어긋난 픽셀 52 (왼쪽: 손 흔들기 0프레임의 조각, 가운데: 가장 어긋난 팔 프레임, 오른쪽: 다리 벌림)",
+  "note": "팔 가장자리의 1~3px 점 차이. 떨어져 나온 조각 없음",
+  "run": "20261226-155513"
+ },
+ "parts|setup/setup047|wave|parts|": {
+  "at": 1798270806,
+  "case": "parts|setup/setup047|wave|parts",
+  "message": "팔 모션에서 어긋난 픽셀 43 (왼쪽: 손 흔들기 0프레임의 조각, 가운데: 가장 어긋난 팔 프레임, 오른쪽: 다리 벌림)",
+  "note": "팔 가장자리의 1~3px 점 차이. 떨어져 나온 조각 없음",
+  "run": "20261226-155513"
+ },
+ "parts|setup/setup048|wave|parts|": {
+  "at": 1798270806,
+  "case": "parts|setup/setup048|wave|parts",
+  "message": "몸통에 남는 가는 조각 1, 길이 방향으로 잘린 선 1 (왼쪽: 손 흔들기 0프레임의 조각, 가운데: 가장 어긋난 팔 프레임, 오른쪽: 다리 벌림)",
+  "note": "바지 옆 장식선. 모션 그림에 이상 없음",
+  "run": "20261226-155513"
+ },
+ "parts|setup/setup062|wave|parts|": {
+  "at": 1798270806,
+  "case": "parts|setup/setup062|wave|parts",
+  "message": "몸통에 남는 가는 조각 1 (왼쪽: 손 흔들기 0프레임의 조각, 가운데: 가장 어긋난 팔 프레임, 오른쪽: 다리 벌림)",
+  "note": "팔을 움직이지 않는 기모노(armsFixed)라 드러나지 않음",
+  "run": "20261226-155513"
+ },
  "parts|top/top034|wave|parts|": {
   "at": 1790946228,
   "case": "parts|top/top034|wave|parts",

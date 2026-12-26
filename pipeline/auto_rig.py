@@ -267,7 +267,7 @@ ARM_FRONT_LINE_WIDTH = 1.4   # px: the outfits' own lines (0.5 at the assets' sc
 ARM_FRONT_LINE_ALPHA = 0.15  # black over the color, like the outfits' own lines
 ARM_FRONT_LINE_SMOOTH = 3.0  # px: notches and steps narrower than twice this closed under the outline
 ARM_FRONT_LINE_FROM = 0.5   # share of the upper arm down from the shoulder the outline starts at
-ELBOW_OVERLAP = 1.0          # px an opaque forearm piece of a copy reaches back over the upper arm's (forearm_last)
+ELBOW_OVERLAP = 1.0          # px a forearm piece of a copy (not a faint line) reaches back over the upper arm's (forearm_last)
 ARM_FRONT_SLEEVE_SIDE = 8.0 # px beside an outfit's sleeve its other pieces over the skin arm come along (sleeve_side)
 
 
@@ -384,8 +384,9 @@ def split_at_elbow(tree, part, arm):
     """The copy (tree: its SVG) cut at the elbow: (upper arm's tree, forearm's tree), each None when empty. The
     forearm's copy is drawn over every upper arm's (ARM_FRONT_FORE): in one layer the upper arm's seam lines,
     drawn after the fills, showed over the forearm folded up in front of it (the arm looked folded backwards), and
-    across layers a short sleeve's copy covered the skin forearm. An opaque forearm piece reaches ELBOW_OVERLAP
-    back over the upper arm's (no hairline between them); a see-through one (a line) is cut exactly."""
+    across layers a short sleeve's copy covered the skin forearm. A forearm piece reaches ELBOW_OVERLAP back over
+    the upper arm's (no hairline between them; a sleeve a little see-through too, the skin's reached past it:
+    setup056); a faint one (a line) is cut exactly."""
     past = below_shoulder(arm, 1.0)
     reach = np.linalg.norm(np.subtract(arm["elbow"], arm["shoulder"]))
     back = below_shoulder(arm, 1.0 - ELBOW_OVERLAP / reach)
@@ -398,8 +399,8 @@ def split_at_elbow(tree, part, arm):
                 if not (el.tag.endswith("path") and el.get("d")):
                     continue
                 shape = splitting._to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
-                opaque = float(el.get("fill-opacity", 1)) == 1 and float(el.get("opacity", 1)) == 1
-                cut = pathops.op(shape, back if opaque else past, pathops.PathOp.INTERSECTION) if fore else \
+                solid = float(el.get("fill-opacity", 1)) * float(el.get("opacity", 1)) > 0.5
+                cut = pathops.op(shape, back if solid else past, pathops.PathOp.INTERSECTION) if fore else \
                     pathops.op(shape, past, pathops.PathOp.DIFFERENCE)
                 if splitting._empty(cut):
                     parent.remove(el)

@@ -178,6 +178,21 @@ def test_the_arm_copies_look_the_same_as_the_arm_at_rest(item_rigs):
             assert (left[2] - left[0]) * (left[3] - left[1]) < 4, (item, name, left)
 
 
+def test_a_see_through_sleeves_forearm_reaches_over_the_elbow_as_the_skins():
+    """setup056's sleeve (opacity 0.85) was cut exactly at the elbow, the skin 1px past it: a line of skin across
+    the sleeve as the arm's copy came on. A faint seam line is still cut exactly (overlapped, it darkens)."""
+    import re
+    import xml.etree.ElementTree as ET
+    import auto_rig
+    arm = {"shoulder": (5, 0), "elbow": (5, 50), "hand": (5, 100)}
+    tops = []
+    for opacity in ("1", "0.85", "0.15"):
+        svg = ET.ElementTree(ET.fromstring(f'<svg><path d="M0 0H10V100H0Z" opacity="{opacity}"/></svg>'))
+        d = auto_rig.split_at_elbow(svg, {"x": 0, "y": 0}, arm)[1].getroot()[0].get("d")
+        tops.append(min(float(y) for _, y in re.findall(r"(-?[\d.]+)[ ,](-?[\d.]+)", d)))
+    assert tops == pytest.approx([50 - auto_rig.ELBOW_OVERLAP] * 2 + [50], abs=0.01)
+
+
 def test_a_short_sleeve_ends_at_its_cuff(item_rigs):
     """An open shirt's body panel over the arm below the short sleeve stays with the torso."""
     _, rig, _, _ = item_rigs("top", "top011")
