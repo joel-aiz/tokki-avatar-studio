@@ -45,6 +45,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -71,7 +72,7 @@ import user_motions
 ROOT = Path(__file__).resolve().parent.parent
 # env: a separate store (tests); else the version in use keeps its own (a plain folder: catalog/rigged, as before)
 RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or catalog_store.work_path("rigged", ROOT / "catalog" / "rigged"))
-WORK = app_paths.data_path("build", "catalog_items")
+WORK = Path(os.environ.get("AVATAR_CATALOG_ITEMS_DIR") or app_paths.data_path("build", "catalog_items"))
 CANVAS = (545, 763)
 PARTS = "v1"  # the parts system the motions are made with (docs/parts-v2.md): the pipeline reads v1 only, v2 is the 리깅 테스트's
 BAKE_STEP = 2
@@ -365,7 +366,10 @@ def rig_source(shared, slot, item):
 def reference_head_box(catalog):
     """The head box of the avatar.png set: comic marks are placed from it in every scene."""
     from catalog_scene import build_scene
-    rig, _ = build_rig(build_scene(REFERENCE_SELECTION, WORK / "_reference", catalog, bake_colors=False))
+    # a folder of each call's own: the studio, the checks and the tests ask at the same moment, and one that wrote the
+    # scene anew took the files another was reading
+    with tempfile.TemporaryDirectory(prefix="avatar_reference_") as work:
+        rig, _ = build_rig(build_scene(REFERENCE_SELECTION, work, catalog, bake_colors=False))
     return rig.geometry["head_box"]
 
 

@@ -14,6 +14,10 @@ os.environ.pop("AVATAR_CATALOG_PINNED", None)  # (a studio server's own pin, if 
 # nor the rigged fragments this Mac keeps (catalog/rigged or a version's rigged/): an empty store of the tests' own
 _NO_RIGGED = tempfile.TemporaryDirectory(prefix="avatar_rigged_")
 os.environ.setdefault("AVATAR_RIGGED_DIR", _NO_RIGGED.name)
+# nor the scenes the items are rigged from (build/catalog_items): test runs side by side, or a studio at work, write the
+# same item's files over each other's
+_NO_ITEMS = tempfile.TemporaryDirectory(prefix="avatar_catalog_items_")
+os.environ["AVATAR_CATALOG_ITEMS_DIR"] = _NO_ITEMS.name
 # the checks look at every animation in the tests (pipeline/checks.py keeps what it found otherwise: a test that
 # changes a limit or draws on a store of its own must not meet what another run kept)
 os.environ.setdefault("AVATAR_CHECK_CACHE", "off")

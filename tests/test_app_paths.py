@@ -21,6 +21,7 @@ OWN_FOLDERS = {
     "AVATAR_CATALOGS_DIR": "catalogs",
     "AVATAR_SETS_DIR": "sets",
     "AVATAR_USER_MOTIONS_DIR": "user_motions",
+    "AVATAR_CATALOG_ITEMS_DIR": "catalog_items",
     "AVATAR_OUTPUT_DIR": "output",
     "AVATAR_MOTION_DRAFTS_DIR": "motion_drafts",
     "AVATAR_ITEM_DRAFTS_DIR": "item_drafts",
@@ -155,6 +156,7 @@ def test_an_existing_variable_wins_over_the_data_root(tmp_path):
     found = constants_under(tmp_path, tmp_path / "data", own)
     assert found["catalogs"] == own["AVATAR_CATALOGS_DIR"]
     assert found["user_motions"] == own["AVATAR_USER_MOTIONS_DIR"]
+    assert found["catalog_items"] == own["AVATAR_CATALOG_ITEMS_DIR"]
     assert found["usage_path"] == own["AVATAR_MOTION_AI_USAGE"]
     assert found["sets"] == own["AVATAR_SETS_DIR"]
     assert found["output"] == own["AVATAR_OUTPUT_DIR"]

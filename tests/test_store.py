@@ -321,3 +321,11 @@ def test_another_coloring_of_a_rigged_face_needs_no_rigging(store, catalog):
     assert not failures and not (store / "faceexpression" / "faceexpression001-05").exists()
     lottie, missing = catalog_rig.compose(catalog, {"faceexpression": "faceexpression001-05"}, "smile")
     assert lottie is not None and "faceexpression/faceexpression001-05" not in missing
+
+
+def test_the_reference_scene_is_not_written_where_others_write(catalog, head_box, monkeypatch, tmp_path):
+    """The studio, the checks and other tests ask for the head box at the same moment: in one shared folder a call took
+    away the files another was reading."""
+    monkeypatch.setattr(catalog_rig, "WORK", tmp_path)
+    assert catalog_rig.reference_head_box(catalog) == head_box
+    assert not list(tmp_path.iterdir())
