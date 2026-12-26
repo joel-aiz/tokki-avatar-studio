@@ -967,7 +967,7 @@
     <button type="button" id="btn-settings" title="모션 만들기가 AI를 부르는 방식(API 키 / 이 맥의 Claude Code), 모델, 최대 토큰">설정</button></div></header>
 <!-- the menu (main.js MENUS): what is worked on; its tabs under it (#modes), a menu of one tab showing none -->
 <nav class="menus" id="menus" aria-label="메뉴"><div>
-  <button type="button" data-menu="items">아이템</button>
+  <button type="button" data-menu="items" aria-current="true">아이템</button>
   <button type="button" data-menu="motions">모션</button>
   <button type="button" data-menu="acting">연기</button>
   <button type="button" data-menu="release">출시</button>
@@ -981,17 +981,17 @@
       <button type="button" data-mode="edit" aria-pressed="true">아이템</button>
       <button type="button" data-mode="itemmoves" aria-pressed="false">움직임</button>
       <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button></div>
-    <div class="mode-group" data-menu="motions">
+    <div class="mode-group" data-menu="motions" hidden>
       <button type="button" data-mode="motion" aria-pressed="false">모션</button>
       <button type="button" data-mode="history" aria-pressed="false">작업 기록</button></div>
-    <div class="mode-group" data-menu="acting">
+    <div class="mode-group" data-menu="acting" hidden>
       <!-- one tab: 대본 (the 액팅, panel-acting) and 대화 (the 채팅, panel-chat) picked on top of either (.tab-view) -->
       <button type="button" data-mode="acting" aria-pressed="false">연기</button></div>
-    <div class="mode-group" data-menu="release">
+    <div class="mode-group" data-menu="release" hidden>
       <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
       <button type="button" data-mode="check" aria-pressed="false">점검</button>
       <button type="button" data-mode="package" aria-pressed="false">릴리즈</button></div>
-    <div class="mode-group" data-menu="rig">
+    <div class="mode-group" data-menu="rig" hidden>
       <!-- one tab: panel-rig with 파츠 v1, panel-rigtest (the 리깅 테스트) with 파츠 v2 picked in the header (#parts-pick) -->
       <button type="button" data-mode="rig" aria-pressed="false">리깅</button></div>
   </nav>

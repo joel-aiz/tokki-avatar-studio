@@ -148,6 +148,7 @@
   document.querySelectorAll("#menus button").forEach((b) => { b.onclick = () =>
     openTab(menuTab[b.dataset.menu] || document.querySelector(`#modes [data-menu="${b.dataset.menu}"] button`).dataset.mode); });
   document.querySelectorAll(".tab-view button").forEach((b) => { b.onclick = () => setMode(b.dataset.view); });
+  renderTabNote();  // (the studio opens on 아이템 without setMode: the menu's own markup says so)
   // 파츠 ▾: the button names the parts system in use, its list checks it; a pick shuts the list
   function renderPartsMenu() {
     $("btn-parts-menu").textContent = `파츠 ${partsSystem}`;
