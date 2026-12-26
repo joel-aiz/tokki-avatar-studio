@@ -237,6 +237,7 @@
   /* 시안 (?view=draft): a designer's outfit in every pose, the places to look at first (the studio's drafts.js) */
   body.draft-view #grid > :is(.picks, .note, .rows) { display: none; }
   /* (움직여 보기: no rules of every outfit, no other avatar) */
+  body.draft-feet .lab-nav > [data-pane="parts"] { display: none; }
   body.draft-moves :is(.lab-nav > :nth-child(n + 5):not([data-pane="parts"]), .rig-target > .seg, .rig-target > .rig-target-label:first-child) { display: none; }
   #draftView h3 { margin: 18px 0 8px; font-size: 14px; }
   #draftView h3 span { color: var(--muted); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
@@ -1832,7 +1833,7 @@ const down = withAngles(base, { upperL: -REST_ARM, upperR: REST_ARM }, { order: 
 // (DRAFT: a designer's outfit not in the catalog, or with "catalog" one of its own to look at, put in by draft.py page_with; none in the page as built)
 const DRAFT = /*DRAFT*/null;
 const PARTS_V2 = /*PARTS_V2*/null;
-if (DRAFT) PARTS_V2.unshift(...DRAFT.items);
+if (DRAFT) PARTS_V2.unshift(...DRAFT.items.filter((it) => /^(top|bottom)\//.test(it.id)));
 const SAMPLE_SHIRT = ["Union", "Intersect", "Union_2", "Intersect_2", "Intersect_3", "Ellipse 1398", "Subtract"];
 const inv = (m) => { const det = m[0] * m[3] - m[1] * m[2];
   const a = m[3] / det, b = -m[1] / det, c = -m[2] / det, d = m[0] / det;
@@ -3164,6 +3165,7 @@ const SPITEMS_V2 = /*SPITEMS_V2*/null;
 const NECKS_V2 = /*NECKS_V2*/null;  // {"top/<item>": [the hole its neck is, on the torso, its skin]} (build.py necks_v2)
 const BELLIES_V2 = /*BELLIES_V2*/null;  // {"top/<setup>": markup}: a suit's round belly, whole on the torso
 const SOCKS_V2 = /*SOCKS_V2*/null;  // the socks drawn anew likewise (socks_v2/)
+for (const it of DRAFT?.items || []) if (/^(shoes|socks)\//.test(it.id)) (it.id.startsWith("shoes/") ? SHOES_V2 : SOCKS_V2)[it.id] = it;  // (a 시안 of shoes or socks)
 const SOCK_OVER = 0.8, SOCK_UNDER = 1.5, SOCK_SKIN = 4, SOCK_SHIN = [5, 17], SOCK_EASE = 4, SOCK_SIDE = [6, 0.6], SKIN_FILL = /fill="#F39F8D"/g;  // px: a long sock's leg drawn this much wider than the bare one, both sides together; and from this much over the hem, under the trousers; the skin on under its top, a slit there in 양반다리; turning to the shin's own line this far under the knee; a short sock's sides eased to the leg's over this much, and moved in and out by these at most (in the fold the leg's side runs on up the thigh, and pulled the sock with it)
 const SOCK_IN = 229;  // px: a sock under a shoe goes down to here, inside the shoe's opening
 const SHOE_SIDE = { Intersect_5: "L", "Rectangle 43457_2": "L", Intersect_4: "R", "Rectangle 43457": "R" };  // the sample's shoes and soles
@@ -3519,8 +3521,9 @@ function wear({ top, bottom, shoes, socks }) {
   $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("outfitSocks").value = socks; $("hipMode").value = hipOf(bottom);
 }
 // (the outfit of DRAFT, a catalog's one-piece whole, with the bottom or top it is looked at with)
+const DRAFT_FEET = /^(shoes|socks)$/.test(DRAFT?.slot);  // (drawn whole on a foot: no pieces to mend)
 const draftWorn = (other = "") => DRAFT.slot === "setup" ? setupWorn(DRAFT.key)
-  : { top: "", bottom: "", shoes: "", socks: "", ...(/^(top|bottom)\//.test(other) ? { [other.split("/")[0]]: other } : {}), [DRAFT.slot]: DRAFT.id };
+  : { top: "", bottom: "", shoes: DRAFT.slot === "socks" ? "none" : "", socks: "", ...(/^(top|bottom)\//.test(other) ? { [other.split("/")[0]]: other } : {}), [DRAFT.slot]: DRAFT.id };
 if ($("outfitV2")) {
   // (a one-piece outfit's own top, bottom, shoes and socks are in their pickers, hidden: 일체형 puts them on)
   const nameOf = (id) => (id === DRAFT?.id ? DRAFT.name.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`) : id.replace(/^\w+\//, ""));
@@ -4587,6 +4590,7 @@ if (DRAFT && new URLSearchParams(location.search).get("view") !== "draft") {  //
   if (DRAFT.slot === "setup") $("outfitSetup").value = DRAFT.key;
   document.querySelector('#labNav button[data-pane="motion"]').click();
   document.body.classList.add("draft-moves");
+  document.body.classList.toggle("draft-feet", DRAFT_FEET);
   play("st_idle");
   let fix = null; try { fix = JSON.parse(new URLSearchParams(location.search).get("fix")); } catch { /* (none) */ }
   if (fix) window.addEventListener("load", () => {  // (여기서 고치기 · AI에게 맡기기: in that pose, the piece by the place picked)
@@ -4765,10 +4769,10 @@ const poseNamed = (name) => {  // (a check's pose: one of POSES, or "<motion's l
   return clone(f === undefined ? POSES[name] : motionAt(Object.values(MOTIONS).find((m) => m.label === label), +f));
 };
 function drawDraft() {
-  const of = DRAFT.slot, other = of === "top" ? "bottom" : "top", picker = $(of === "top" ? "outfitV2Bottom" : "outfitV2");
+  const of = DRAFT.slot, other = of === "bottom" ? "top" : "bottom", picker = $(of === "bottom" ? "outfitV2" : "outfitV2Bottom");
   const esc_ = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const picks = [...picker.options].filter((o) => !isSetup(o.value) && o.value !== DRAFT.id);
-  $("draftView").innerHTML = `<label class="draft-wear"${of === "setup" ? " hidden" : ""}>같이 입을 ${of === "top" ? "하의" : "상의"} <select id="draftWith">` +
+  $("draftView").innerHTML = `<label class="draft-wear"${of === "setup" ? " hidden" : ""}>같이 입을 ${other === "top" ? "상의" : "하의"} <select id="draftWith">` +
     `${picks.map((o) => `<option value="${esc_(o.value)}">${esc_(o.textContent)}</option>`).join("")}</select></label>` +
     `<div id="draftLook"></div><div id="draftFine"></div>`;
   let cells = [];
@@ -4801,7 +4805,7 @@ function drawDraft() {
     $("gridZoomSet").hidden = !c.says?.length; $("gridZoomAdd").hidden = true;
     $("gridZoomSetNote").textContent = (c.says || []).join(" · ");
     $("draftNote").hidden = false; $("draftOk").hidden = !c.says || !!DRAFT.confirmed;  // (확정: memos alone)
-    $("draftFix").hidden = parent === window || !!DRAFT.confirmed; $("draftAi").hidden = $("draftFix").hidden || !c.at?.length || !!noteOf(c).ok;
+    $("draftFix").hidden = parent === window || !!DRAFT.confirmed || DRAFT_FEET; $("draftAi").hidden = $("draftFix").hidden || !c.at?.length || !!noteOf(c).ok;
     $("draftOk").textContent = noteOf(c).ok ? "다시 볼 곳으로" : "이대로 괜찮음";
     $("draftMemo").value = noteOf(c).memo || ""; $("draftNoteSays").textContent = "";
     $("gridZoom").hidden = false;

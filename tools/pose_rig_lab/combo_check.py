@@ -230,7 +230,7 @@ def check_item(item, bottoms, page=PAGE, poses=POSES):
             kept[r["key"]] = kept.pop(r["key"])  # (the last seen last: the oldest go first)
         # (a top's run wears the sample's shoes, a pair of shoes' the sample's shirt: each is read for its own)
         # (a one-piece outfit's wears its own: read for both)
-        shoes, whole = item.startswith("shoes/"), item.startswith("setup/")
+        shoes, whole = item.startswith(("shoes/", "socks/")), item.startswith("setup/")
         ankles = [[m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]] for m, (x, y) in zip((r["W"]["calfL"], r["W"]["calfR"]), ANKLES)]
         found += [{"bottom": r["bottom"], "pose": r["pose"], **f} for f in map(dict, kept[r["key"]])
                   if f.pop("of", "") not in ({"top", "bottom"} if whole and item in DRAWN_STEPS else {i.split("/")[0] for i in (item, r["bottom"]) if i in DRAWN_STEPS}) and (f["kind"] in ("belly_out", "side_step") or r["pose"] != BELLY_POSE) and (whole or shoes == (f["kind"].startswith("shoe") or min(math.dist(f["at"], a) for a in ankles) < ANKLE_NEAR))

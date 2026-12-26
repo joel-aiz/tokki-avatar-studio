@@ -24,17 +24,25 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.opened = await page.evaluate(() => ({ tabs: [...document.querySelectorAll('#modes button')].filter((b) => b.checkVisibility()).map((b) => b.dataset.mode),
       menu: document.querySelector('#menus [aria-current="true"]')?.dataset.menu, note: !!document.getElementById('tab-note').textContent }));
     await tab('tabs', '의상');
-    for (const [name, id] of [['상의', 'top001'], ['셋업', 'setup011']]) {
+    // a tab left before its answers come: the next one's list stays
+    out.quick = await page.evaluate(async () => {
+      const press = (row, t) => [...document.querySelectorAll(`#${row} button`)].find((b) => b.textContent === t).click();
+      adjusted = { stale: { fit: [], pieces: 0 } }; itemMemos = { stale: 1 };  // (so that the answers draw the list again)
+      press('subtabs', '하의'); press('subtabs', '신발');
+      await new Promise((ok) => setTimeout(ok, 1500));
+      return [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === 'shoes001');
+    });
+    for (const [name, id] of [['상의', 'top001'], ['신발', 'shoes001'], ['양말', 'socks001'], ['셋업', 'setup011']]) {
       await tab(name === '셋업' ? 'tabs' : 'subtabs', name);
       await page.waitForFunction((id) => [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === id), {}, id);
-      const got = out[id] = { before: await cell(id) };
+      const got = out[id] = { before: await cell(id), upload: !!(await page.$('#grid .cell.upload')) };
       await cell(id, 'pick');
       await page.waitForFunction(() => document.querySelector('#grid .cell.selected .cell-open'));
       await shot(`${id}-list`);
       await cell(id, 'open');
       let frame = await posesOf();
       got.head = await frame.evaluate(() => ({ heads: [...document.querySelectorAll('#draftView h3')].map((h) => h.textContent), picker: document.getElementById('draftWith').checkVisibility(),
-        drawn: [...document.querySelectorAll('#draftView figure svg')].filter((s) => s.querySelector('[data-v2]')).length }));
+        drawn: [...document.querySelectorAll('#draftView figure svg')].filter((s) => s.querySelector('[data-v2],[data-shoe],[data-sock]')).length }));
       got.bar = await page.evaluate(() => ({ title: document.getElementById('draft-title').textContent, about: document.getElementById('draft-about').textContent,
         shown: ['btn-draft-trash', 'btn-draft-confirm', 'btn-draft-upload', 'draft-state', 'draft-done', 'draft-versions'].filter((i) => !document.getElementById(i).hidden) }));
       await frame.click('[data-cell="1"]');
@@ -43,12 +51,20 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await frame.click('#draftMemoSave');
       await page.waitForFunction(() => !document.getElementById('btn-draft-memos').hidden);
       await shot(`${id}-large`);
+      if (/^(shoes|socks)/.test(id)) {  // (drawn whole on a foot: worn in the moves, no pieces to mend)
+        await page.evaluate(() => document.querySelectorAll('#draft-view button')[1].click());
+        await page.waitForFunction(() => { try { return document.querySelector('#draft-frame').contentWindow.eval('document.body.classList.contains("draft-feet")'); } catch { return false; } }, { timeout: 30000 });
+        frame = await (await page.$('#draft-frame')).contentFrame();
+        got.fix = await frame.evaluate(() => ({ shoes: document.getElementById('outfitShoes').value, socks: document.getElementById('outfitSocks').value,
+          pieces: document.querySelector('#labNav [data-pane="parts"]').checkVisibility() }));
+      } else {
       // 여기서 고치기: worn whole in the piece editor, which saves as the catalog's outfits' do
       await frame.click('#draftFix');
       await page.waitForFunction(() => { try { return document.querySelector('#draft-frame').contentWindow.eval('!!window.partsEdit && document.body.classList.contains("draft-moves")'); } catch { return false; } }, { timeout: 30000 });
       frame = await (await page.$('#draft-frame')).contentFrame();
       await frame.waitForFunction(() => !document.getElementById('peSaved').textContent.includes('보기만') && document.querySelector('#labNav button[data-pane="parts"]').getAttribute('aria-pressed') !== 'false');
       got.fix = await frame.evaluate(() => ({ item: window.partsEdit.item(), top: document.getElementById('outfitV2').value, shoes: document.getElementById('outfitShoes').value }));
+      }
       await shot(`${id}-fix`);
       await page.click('#btn-draft-back');
       await page.waitForFunction((id) => [...document.querySelectorAll('#grid .cell')].find((c) => c.querySelector('.name')?.textContent === id)?.textContent.includes('메모 1'), {}, id);

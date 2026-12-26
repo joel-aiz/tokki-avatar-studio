@@ -19,6 +19,7 @@ async function main() {
       const set = (id, v) => { const s = document.getElementById(id); if (![...s.options].some((o) => o.value === v)) throw new Error('no such outfit: ' + v);
         s.value = v; s.dispatchEvent(new Event('input')); };
       if (item.startsWith('setup/')) set('outfitSetup', item.slice(6));  // (a one-piece outfit: its shoes and socks on too)
+      else if (item.startsWith('socks/')) { set('outfitShoes', 'none'); set('outfitSocks', item); }  // (alone: they are the feet)
       else set(item.startsWith('shoes/') ? 'outfitShoes' : 'outfitV2', item === 'shoes/' ? '' : item);
       const kinds = JSON.stringify([SHOE_SIDE, SAMPLE_PANTS, SAMPLE_SHIRT, BONE_OF]), canvas = document.createElement('canvas');
       canvas.width = 200 * k; canvas.height = (280 - from) * k;
@@ -28,7 +29,7 @@ async function main() {
         const v2 = el.closest('[data-v2]')?.dataset.v2;
         if (v2) return v2 === 'torso' ? 'torso' : /^(upper|fore)/.test(v2) ? 'arm' : 'bottom';
         if (el.closest('[clip-path*="v2-tuck-"]')) return 'bottom';  // (a skirt again over a top tucked into it)
-        if (el.closest('[data-shoe]')) return 'shoe';
+        if (el.closest(item.startsWith('socks/') ? '[data-sock]' : '[data-shoe]')) return 'shoe';
         const id = el.closest('[id]:not(svg)')?.id.replace(/-[a-z0-9]{7}$/, '') || '';
         if (SHOE_SIDE[id]) return 'shoe';
         if (SAMPLE_PANTS.includes(id)) return 'bottom';

@@ -49,10 +49,10 @@ if V2_ADDED.exists():
 V2_SETUPS = [f"{slot}/{f.stem}" for f in sorted(SETUPS_V2.glob("*.svg")) for slot in ("top", "bottom")]  # (each one-piece outfit in two at the waist)
 
 
-def shoes_v2():
+def shoes_v2(files=None):
     """{"shoes/<id>": {"L", "R": its markup, "boot": the height of a boot's top, or None, "over": over long trousers too}}"""
     out = {}
-    for f in sorted([*SHOES_V2.glob("*.svg"), *SETUPS_V2.glob("*.svg")]):
+    for f in files or sorted([*SHOES_V2.glob("*.svg"), *SETUPS_V2.glob("*.svg")]):
         got = {g.group(1): g for g in re.finditer(r'<g id="shoes_([LR])"([^>]*)>(.*?)</g>', f.read_text(), re.S)}
         boot = re.search(r'data-boot="([\d.]+)"', got["L"].group(2))
         out[f"shoes/{f.stem}"] = {sd: f"<g data-shoe=\"{sd}\"{re.sub(r' data-(boot|over)="[^"]*"', '', g.group(2))}>{g.group(3).strip()}</g>" for sd, g in got.items()} | \
@@ -83,12 +83,12 @@ def as_paths(markup):
     return "".join(out)
 
 
-def socks_v2():
+def socks_v2(files=None):
     """{"socks/<id>": {"L", "R": its markup, "boot": the height of its top (the page draws one as a boot; "bootR": the right one's), "fill": its colour,
     "up": [[y, colour], ...] of one reaching the knee: the bare leg from y down in the colour, each over the last;
     of the others "bend": {"L", "R": its shapes as paths, to be bent with the leg}}}"""
     out = {}
-    for f in sorted([*SOCKS_V2.glob("*.svg"), *SETUPS_V2.glob("*.svg")]):
+    for f in files or sorted([*SOCKS_V2.glob("*.svg"), *SETUPS_V2.glob("*.svg")]):
         got = {g.group(1): g for g in re.finditer(r'<g id="socks_([LR])" data-top="([\d.]+)"(?: data-up="([^"]*)")?([^>]*)>(.*?)</g>', f.read_text(), re.S)}
         if not got:  # (a one-piece outfit without socks)
             continue
@@ -205,7 +205,7 @@ def main(page_only=False):
                    .replace("/*SPITEMS_V2*/null", json.dumps(spitems_v2()))
                    .replace("/*TOP_FITS*/null", TOP_FITS.read_text() if TOP_FITS.exists() else "{}")
                    .replace("/*PARTS_EDIT_JS*/", PARTS_EDIT.read_text()))
-    V2_LIST.write_text(json.dumps([*V2_ITEMS, *(f"setup/{f.stem}" for f in sorted(SETUPS_V2.glob("*.svg")))]) + "\n")
+    V2_LIST.write_text(json.dumps([*V2_ITEMS, *(f"{slot}/{f.stem}" for slot, at in (("setup", SETUPS_V2), ("shoes", SHOES_V2), ("socks", SOCKS_V2)) for f in sorted(at.glob("*.svg")))]) + "\n")
     print(OUT, f"{OUT.stat().st_size // 1024} KB")
     for n, p in rig["poses"].items():
         big = {b: g for b, g in p["gaps"].items() if g > 0.5}

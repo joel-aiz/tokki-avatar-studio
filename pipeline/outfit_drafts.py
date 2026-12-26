@@ -23,10 +23,11 @@ import regions
 from app_paths import data_path
 
 ROOT = Path(__file__).resolve().parent.parent
-SLOTS = {"top": "상의", "bottom": "하의"}
+SLOTS = {"top": "상의", "bottom": "하의", "shoes": "신발", "socks": "양말"}
+FEET = ("shoes", "socks")  # drawn from the front, taken as they are (tools/pose_rig_lab/foot_drafts.py): no pieces to mend
 FIRST, LAST = 901, 999  # the catalog's own numbers are far under these
-KEY = re.compile(r"(top|bottom)9\d\d")
-ITEM = re.compile(r"(top|bottom|setup)[0-8]\d\d")  # an outfit of the catalog: looked at and given memos here as a draft is
+KEY = re.compile(r"(top|bottom|shoes|socks)9\d\d")
+ITEM = re.compile(r"(top|bottom|setup|shoes|socks)[0-8]\d\d")  # an outfit of the catalog: looked at and given memos here as a draft is
 V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # (build.py: those the page has)
 MAX_SVG = 1 << 20
 MAX_NAME = 40
@@ -191,6 +192,14 @@ def _versions(path):
     return sorted(int(p.name[1:]) for p in path.glob("v*") if re.fullmatch(r"v\d+", p.name) and (p / "drawing.svg").is_file())
 
 
+def _fits(slot, svg):
+    """Shoes or socks that cannot be worn refused as they come: ValueError."""
+    if slot in FEET:
+        sys.path.insert(0, str(ROOT / "tools" / "pose_rig_lab"))
+        import foot_drafts
+        foot_drafts.feet(slot, svg)
+
+
 def add(body):
     """POST /api/outfit-drafts {"slot", "name", "svg"} (a new one) or {"key", "svg"} (its next version)
     -> (key, version): to be made by make."""
@@ -200,11 +209,13 @@ def add(body):
         if body.get("key") is not None:
             path = _dir(body["key"])
             _open(path)
+            _fits(_info(path)["slot"], svg)
         else:
             slot = body.get("slot")
             if slot not in SLOTS:
-                raise ValueError("상의나 하의만 올릴 수 있습니다")
+                raise ValueError("상의 · 하의 · 신발 · 양말만 올릴 수 있습니다")
             name = clean_name(body.get("name"))
+            _fits(slot, svg)
             taken = {p.name[:len(slot) + 3] for at in (folder(), folder() / ".trash") if at.is_dir() for p in at.iterdir()}
             free = next((n for n in range(FIRST, LAST + 1) if f"{slot}{n}" not in taken), None)
             if free is None:
@@ -309,7 +320,7 @@ def set_parts(key, v, item, pieces):
     """POST /api/outfit-drafts/parts {"key", "v", "item", "pieces"}: the pieces of a version the designer changed ({index:
     override}, checked by studio_server.clean_part_override; {}: as converted), to be checked again -> all of them."""
     path = _dir(key)
-    if not isinstance(item, str) or not re.fullmatch(rf"{key[:-3]}/{key}(#half|#orig)?", item):
+    if not isinstance(item, str) or key[:-3] in FEET or not re.fullmatch(rf"{key[:-3]}/{key}(#half|#orig)?", item):
         raise ValueError("이 시안의 조각이 아닙니다")
     with _lock:
         _open(path)

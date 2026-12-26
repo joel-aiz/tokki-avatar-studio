@@ -244,14 +244,17 @@ def test_a_catalogs_outfit_is_looked_at_and_given_memos_too(store, drafts):  # n
         assert done.returncode == 0, done.stderr[-3000:]
     out = json.loads(done.stdout)
     assert out["errors"] == [], out
+    assert out["quick"] is True
     assert out["opened"] == {"tabs": ["edit", "itemmoves", "saved"], "menu": "items", "note": True}, out["opened"]
     for key, name, fix in (("top001", "상의", {"item": "top/top001", "top": "top/top001", "shoes": ""}),
+                           ("shoes001", "신발", {"shoes": "shoes/shoes001", "socks": "", "pieces": False}),
+                           ("socks001", "양말", {"shoes": "none", "socks": "socks/socks001", "pieces": False}),
                            ("setup011", "셋업", {"item": "top/setup011", "top": "top/setup011", "shoes": "shoes/setup011"})):
-        assert out[key] == {"before": {"opens": False, "memo": None}, "after": {"opens": True, "memo": "메모 1"},
+        assert out[key] == {"before": {"opens": False, "memo": None}, "after": {"opens": True, "memo": "메모 1"}, "upload": key != "setup011",
                             "head": {"heads": ["포즈 11"], "picker": key != "setup011", "drawn": 11},
                             "bar": {"title": key, "about": f"카탈로그의 {name}", "shown": []},
-                            "large": [True, False, True], "fix": fix}, out[key]
-    assert od.item_memos() == {"setup/setup011": 1, "top/top001": 1} and od.saved() == []
+                            "large": [True, key[:3] in ("sho", "soc"), True], "fix": fix}, out[key]
+    assert od.item_memos() == {"setup/setup011": 1, "shoes/shoes001": 1, "socks/socks001": 1, "top/top001": 1} and od.saved() == []
     name, data = od.memo_file("top001")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         assert name == "memo_top001.zip" and z.namelist() == ["메모.md"] and "  > 소매를 <b>봐 주세요" in z.read("메모.md").decode()
@@ -262,6 +265,75 @@ def test_a_catalogs_outfit_is_looked_at_and_given_memos_too(store, drafts):  # n
                       ({"key": "../top001", "pose": "대기", "with": "", "memo": "a"}, "그 시안이 없습니다")):
         with pytest.raises(ValueError, match=why):
             od.note(body)
+
+
+LAB = ROOT / "tools" / "pose_rig_lab"
+
+
+FLAT = svg('<path d="M79 231H98V238H79Z" fill="#123456"/><path d="M102 231H121V238H102Z" fill="#123456"/>')
+
+
+def plain(slot, name):
+    """A pair of the page's as a designer uploads it: without the heights noted on its groups."""
+    return re.sub(r' data-[a-z]+="[^"]*"', "", (LAB / f"{slot}_v2" / f"{name}.svg").read_text())
+
+
+def knee(more=""):
+    foot = ('<rect x="82.5" y="205" width="12.6" height="4.3" fill="#B06CE1"/><rect x="82.5" y="209.3" width="12.6" height="1.5" fill="white"/>'
+            '<path d="M82.5 210.8V227C79 232 79 237.8 84 237.8H93C98 237.8 98 232 95.1 227V210.8Z" fill="#B06CE1"/>' + more)
+    return svg(f'{foot}<g transform="matrix(-1 0 0 1 199.892 0)">{foot}</g>')
+
+
+def test_shoes_and_socks_from_the_front_are_taken_as_they_are_drawn():
+    """Every pair the page has, its notes taken off, comes out the same picture with the same height of its top; what is
+    not two feet apart in their place is refused as it is uploaded; a long sock's bands are read by their heights."""
+    sys.path.insert(0, str(LAB))
+    import foot_drafts
+    import numpy as np
+    from outline_check import resvg_py
+    from PIL import Image
+
+    def drawn(text):
+        png = resvg_py.svg_to_bytes(svg_string=text.replace('width="200" height="280"', 'width="800" height="1120"', 1))
+        return np.asarray(Image.open(io.BytesIO(bytes(png))).convert("RGBA")).astype(int)
+    for slot, note in (("shoes", "data-boot"), ("socks", "data-top")):
+        for f in sorted((LAB / f"{slot}_v2").glob("*.svg")):
+            was, now = f.read_text(), foot_drafts.feet(slot, od.clean_svg(plain(slot, f.stem)))
+            tops = [float(re.search(rf'{note}="([\d.]+)"', t)[1]) for t in (was, now)]
+            assert abs(tops[0] - tops[1]) < 0.5 and (np.abs(drawn(was) - drawn(now)).max(axis=2) > 40).sum() <= 2, (f.stem, tops)
+    assert re.findall(r'data-[a-z]+="[^"]*"', foot_drafts.feet("socks", knee())) == ['data-top="226"', 'data-up="205 #B06CE1 209.3 #FFFFFF 210.8 #B06CE1"'] * 2
+    left = '<path d="M80 226H97V238H80Z" fill="#123456"/>'
+    for slot, text, why in (("shoes", svg(left), "모두 있어야"), ("shoes", svg(left + '<path d="M97 230H120V238H97Z" fill="#123456"/>'), "붙어 있습니다"),
+                            ("shoes", svg(left + '<path d="M130 226H147V238H130Z" fill="#123456"/>'), "오른발의 자리"),
+                            ("socks", knee('<circle cx="88" cy="216" r="3" fill="white"/>'), "단색이나 가로줄")):
+        with pytest.raises(ValueError, match=why):
+            od.add({"slot": slot, "name": "a", "svg": text})
+
+
+@pytest.mark.parametrize("slot, name", [("shoes", "shoes001"), ("socks", "socks012")])
+def test_a_pair_uploaded_is_worn_checked_and_becomes_the_catalogs(slot, name, drafts, tmp_path, monkeypatch):
+    """Made and checked for real: nothing to look at in one that fits, a gap at the ankle in one too flat to reach it; then 반영 puts
+    its drawing in the page's folder, never over another."""
+    import studio_server
+    made = [od.add({"slot": slot, "name": "a", "svg": text}) for text in (plain(slot, name), FLAT)]
+    for key, v in made:
+        od.make(key, v, lambda *a: None)
+    good, flat = (od.read(key) for key, _ in made)
+    assert (good["state"], good["places"]) == ("ready", []) and [i["id"] for i in good["items"]] == [f"{slot}/{slot}901"]
+    assert any("신발과 다리 사이로 배경이 보입니다" in p["says"] for p in flat["places"]), flat["places"]
+    with pytest.raises(ValueError, match="조각이 아닙니다"):
+        od.set_parts(good["key"], 1, good["id"], {})
+    monkeypatch.setattr(studio_server, "V2_FEET", tmp_path)
+    monkeypatch.setattr(studio_server, "build_rig_test", lambda: None)
+    monkeypatch.setattr(od, "in_catalog", lambda s, text: [f"{slot}099"])
+    (tmp_path / f"{slot}_v2").mkdir()
+    to, at = tmp_path / f"{slot}_v2" / f"{slot}099.svg", {"key": good["key"], "v": 1}
+    od.confirm({**at, "on": True})
+    to.write_text("another")
+    with pytest.raises(ValueError, match="이미 v2 그림이"):
+        studio_server.adopt_draft(at)
+    to.unlink()
+    assert studio_server.adopt_draft(at) == {"item": f"{slot}/{slot}099"} and to.read_text() == good["items"][0]["svg"]
 
 
 def test_a_piece_is_named_as_the_page_names_it():

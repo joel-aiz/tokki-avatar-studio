@@ -1,4 +1,4 @@
-"""An outfit's SVG that is not in the catalog (a designer's draft, pipeline/outfit_drafts.py) made parts v2 and checked.
+"""An outfit's or a pair of shoes' or socks' SVG that is not in the catalog (a designer's draft, pipeline/outfit_drafts.py) made parts v2 and checked.
 
     .venv/bin/python tools/pose_rig_lab/draft.py top/top901 <drawing.svg> <out folder>
 
@@ -6,6 +6,7 @@ writes items.json (the outfit converted as parts_v2.py's main converts one of th
 outline check and the combination check find in the page's poses, [{"kind", "pose", "at": [x, y], "bottom", ...}]. Prints
 "converted" between the two. The page with the draft put in is page_with's.
 """
+import importlib.util
 import json
 import sys
 import tempfile
@@ -17,6 +18,7 @@ ROOT = HERE.parents[1]
 PAGE = ROOT / "catalog" / "rig_test" / "index.html"
 MARK = "/*DRAFT*/null"  # (page.html: the draft shown, none in the page as built)
 TOP_WITH = ["bottom/bottom001", "bottom/bottom005"]  # a draft top is checked with these bottoms...
+FEET_WITH = ["bottom/bottom001", "bottom/bottom002", "bottom/bottom019", "bottom/bottom005"]  # ...shoes and socks with short, long and ankle trousers and a skirt...
 BOTTOM_WITH = ["top/top001", "shoes/shoes002"]       # ...a draft bottom with this top and the sample's shoes
 
 
@@ -26,7 +28,23 @@ def page_with(draft):
     return PAGE.read_text().replace(MARK, data, 1)
 
 
+def feet(key, svg):
+    """Shoes or socks as the page wears them (build.py), with the drawing to keep as the catalog's item's ("svg")."""
+    import foot_drafts
+    spec = importlib.util.spec_from_file_location("lab_build", HERE / "build.py")  # (not pipeline/build.py)
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    slot, item = key.split("/")
+    drawn = foot_drafts.feet(slot, svg.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / f"{item}.svg"
+        f.write_text(drawn)
+        return [{"id": key, "svg": drawn, **(build.shoes_v2 if slot == "shoes" else build.socks_v2)([f])[key]}]
+
+
 def convert(key, svg):
+    if key.startswith(("shoes/", "socks/")):
+        return feet(key, svg)
     import catalog_rig
     import parts_v2
     slot, item = key.split("/")
@@ -54,6 +72,8 @@ def outline_pose(pose, figs, rest, bottom):
 
 
 def outline(key, page):
+    if key.startswith(("shoes/", "socks/")):  # (not bent: nothing of theirs to break)
+        return []
     import outline_check as oc
     poses, bottom = oc.poses_of(page, key), key.startswith("bottom/")
     with ProcessPoolExecutor(5) as pool:  # (a pose takes 10 to 20 s)
@@ -65,6 +85,8 @@ def combos(key, page):
     import combo_check as cc
     if key.startswith("top/"):
         return [{**f, "kind": cc.KINDS[f["kind"]]} for f in cc.check_item(key, TOP_WITH, page)]
+    if key.startswith(("shoes/", "socks/")):
+        return [{**f, "kind": cc.KINDS[f["kind"]]} for f in cc.check_item(key, FEET_WITH, page)]
     return [{**f, "kind": cc.KINDS[f["kind"]], "bottom": key, "with": w} for w in BOTTOM_WITH for f in cc.check_item(w, [key], page)]
 
 

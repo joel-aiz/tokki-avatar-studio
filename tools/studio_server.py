@@ -96,7 +96,7 @@ API (JSON)
   POST /api/rig-test/avatar   {"selection", "motion"} -> {"frames", "skin", "layers"}: the face, hair, hats, glasses and
                               what is on the back and in the hands of 편집's avatar, by that motion, for the page to lay
                               on its bones (parts_v2_avatar; under a second)
-  GET  /api/outfit-drafts     [시안: the tops and bottoms uploaded as SVG (pipeline/outfit_drafts.py saved)]
+  GET  /api/outfit-drafts     [시안: the tops, bottoms, shoes and socks uploaded as SVG (pipeline/outfit_drafts.py saved)]
   GET  /api/outfit-drafts/<key>?v=<version>  one version (the newest with no v): its state, its drawing, the places to look at
                               (a catalog's outfit made parts v2, "top001": its memos; /note, /memos and the page take it too)
   GET  /api/outfit-drafts/items  {"top/top001": how many memos}, the catalog's outfits with one
@@ -4942,6 +4942,7 @@ def save_part_override(body):
     return saved
 
 
+V2_FEET = ROOT / "tools" / "pose_rig_lab"  # shoes_v2/ and socks_v2/: the shoes and socks from the front
 V2_ADDED = ROOT / "tools" / "pose_rig_lab" / "v2_added.json"  # the items made parts v2 besides build.py's own list
 V2_MADE = app_paths.data_path("build", "rig_test_parts_v2.json")  # the outfits converted, as build.py last did
 adopt_lock = threading.Lock()
@@ -4963,6 +4964,15 @@ def adopt_draft(body):
     key = body.get("key") if isinstance(body, dict) else None
     with adopt_lock:
         item, items, parts = outfit_drafts.adoptable(key)
+        if item.startswith(("shoes/", "socks/")):  # (one drawing: the page reads it from its folder)
+            slot, name = item.split("/")
+            to = V2_FEET / f"{slot}_v2" / f"{name}.svg"
+            if to.exists() and to.read_text() != items[0]["svg"]:
+                raise ValueError(f"{item}에 이미 v2 그림이 있어 덮어쓰지 않았습니다. 개발자에게 알려 주세요")
+            to.write_text(items[0]["svg"])
+            build_rig_test()
+            outfit_drafts.adopted(key, item)
+            return {"item": item}
         try:
             made = json.loads(V2_MADE.read_text())
         except (OSError, ValueError):

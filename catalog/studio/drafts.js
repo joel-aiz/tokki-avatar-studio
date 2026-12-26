@@ -10,7 +10,9 @@
   // server's words are escaped. Not in the app: the check needs Node and Chrome
   const DRAFTS_ON = SERVER && !window.AVATAR_APP;
   const DRAFT_POLL = 2000;
-  const DRAFT_SLOTS = { top: "상의", bottom: "하의" };
+  const DRAFT_SLOTS = { top: "상의", bottom: "하의", shoes: "신발", socks: "양말" };
+  const DRAFT_FEET = ["shoes", "socks"];  // drawn from the front: taken as they are, no pieces to mend
+  const DRAFT_NEAR = { top: "52 122 96 96", bottom: "58 166 84 84", shoes: "72 194 56 56", socks: "72 194 56 56" };  // where each is on the canvas
   const POSE_SLOTS = { ...DRAFT_SLOTS, setup: "셋업" };  // the catalog's outfits looked at in every pose as a 시안 is
   let drafts = [];
   let itemMemos = {};         // {"top/top001": how many memos}, the catalog's outfits
@@ -34,12 +36,12 @@
       return c;
     };
     return [cell("upload", `<div class="none">+</div><div class="name">SVG 올리기</div>`,
-                 `「기본 대기」 자세로 그린 ${DRAFT_SLOTS[slot]} SVG(200 × 280)를 올리면 모든 포즈에서 보여 줍니다`, () => pickDraft({ slot })),
+                 `${DRAFT_FEET.includes(slot) ? "정면으로, 두 발을 떨어뜨려" : "「기본 대기」 자세로"} 그린 ${DRAFT_SLOTS[slot]} SVG(200 × 280)를 올리면 모든 포즈에서 보여 줍니다`, () => pickDraft({ slot })),
       ...drafts.filter((d) => d.slot === slot).map((d) => {
         const done = d.adopted ? "반영함" : d.match.length ? "반영할 수 있음" : d.confirmed ? "반영 대기" : "";
         const state = done || { making: "점검 중", failed: "실패", stopped: "점검 전" }[d.state];
         // (the drawing cut to where a top or a bottom is, as the catalog's thumbnails are)
-        const near = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${slot === "top" ? "52 122 96 96" : "58 166 84 84"}">${d.svg.replace(/^[^]*?(?=<svg)/, "")}</svg>`;
+        const near = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${DRAFT_NEAR[slot]}">${d.svg.replace(/^[^]*?(?=<svg)/, "")}</svg>`;
         return cell("", `<img class="thumb" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(near)}" alt=""><div class="name">${esc(d.name)}</div>` +
           `<span class="badge draft">시안</span>` + (state ? `<span class="badge draft">${state}</span>` : d.count ? `<span class="badge look">볼 곳 ${d.count}</span>` : "") +
           (d.memos ? `<span class="badge draft">메모 ${d.memos}</span>` : ""),
@@ -108,7 +110,7 @@
     $("draft-state").hidden = !says;
     $("draft-state").querySelector(".need-text").textContent = says || "";
     $("btn-draft-again").hidden = d.state === "making";
-    $("draft-view").replaceChildren(...[["poses", "포즈별 보기"], ["moves", "움직여 보기 · 고치기"]].map(([k, text]) =>
+    $("draft-view").replaceChildren(...[["poses", "포즈별 보기"], ["moves", DRAFT_FEET.includes(d.slot) ? "움직여 보기" : "움직여 보기 · 고치기"]].map(([k, text]) =>
       button(text, k === open.view, () => { open.view = k; open.fix = null; showDraft(); })));
     $("draft-versions").hidden = d.versions.length < 2;
     $("draft-versions").replaceChildren(...d.versions.map((v) => button(`v${v}`, v === d.v, () => { open.v = v; showDraft(); })));
