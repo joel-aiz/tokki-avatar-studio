@@ -857,6 +857,12 @@
   /* 모아보기: its own page in a frame (tools/joint_split/page.html) */
   .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }  /* then as tall as its page says */
   .lab-frame[hidden] { display: none; }
+  .draft-views { display: flex; gap: 8px 18px; flex-wrap: wrap; margin: 10px 0; }
+  .draft-views > [hidden] { display: none; }
+  .cell.upload .none { border: 1.5px dashed var(--line); font-size: 22px; }
+  .cell.upload:hover .none { color: var(--accent); border-color: var(--accent); }
+  .badge.draft { background: var(--chip); color: var(--fg); }
+  .badge.look { background: var(--event); color: #fff; }
   /* 리깅 테스트: the pose rig lab's page (catalog/rig_test/index.html, a page of its own: no data from the studio) */
   .rigtest-frame { height: 1250px; }
   .motionv2-frame { height: max(560px, calc(100vh - 205px)); }  /* (scrolled in itself: its preview and bar stay in sight) */
@@ -1563,6 +1569,22 @@
       <div class="check-results"><div class="check-line"><span class="check-label">폴더</span><code id="package-path"></code></div></div>
       <div class="package-result" id="package-result"></div>
       </section>
+    </div>
+
+    <!-- 시안 (drafts.js): a top or a bottom uploaded as SVG, in every pose of the 리깅 테스트 page with it in -->
+    <div class="panel" id="panel-draft" hidden>
+      <div class="create-top">
+        <button type="button" id="btn-draft-back">← 목록</button>
+        <h2 id="draft-title"></h2><span class="note" id="draft-about"></span>
+        <span class="spacer"></span>
+        <button type="button" class="danger" id="btn-draft-trash">지우기</button>
+        <button type="button" class="primary" id="btn-draft-upload">SVG 다시 올리기</button>
+      </div>
+      <div class="warn need-note" id="draft-state" role="status" hidden><span class="need-text"></span>
+        <span class="need-acts"><button type="button" id="btn-draft-again">다시 점검</button></span></div>
+      <div class="draft-views"><nav class="chips" id="draft-view" aria-label="보기"></nav><nav class="chips" id="draft-versions" aria-label="버전"></nav></div>
+      <iframe class="lab-frame" id="draft-frame" title="시안"></iframe>
+      <input type="file" id="draft-file" accept=".svg,image/svg+xml" hidden>
     </div>
 
     <div class="panel" id="panel-saved" hidden>

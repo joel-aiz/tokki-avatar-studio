@@ -379,7 +379,7 @@
     }).catch(() => {});
   }
   function renderGrid(leaf) {
-    if (V2_SLOTS.includes(leaf.slotKey)) readAdjusted(leaf);
+    if (V2_SLOTS.includes(leaf.slotKey)) { readAdjusted(leaf); readDrafts(leaf); }
     const slot = slots[leaf.slotKey];
     $("groups").replaceChildren(...(slot.itemGroups.length ? [
       button("전체", groupFilter === null, () => { groupFilter = null; renderGrid(leaf); }),
@@ -455,7 +455,7 @@
     }
 
     const items = slot.items.filter((i) => !groupFilter || i.group === groupFilter);
-    $("grid").replaceChildren(gridOf([...noneCell, ...items.map(itemCell)]));
+    $("grid").replaceChildren(gridOf([...draftCells(slot.key), ...noneCell, ...items.map(itemCell)]));
     if (!items.length) $("grid").innerHTML = `<p class="empty">아이템이 없습니다.</p>`;
   }
 

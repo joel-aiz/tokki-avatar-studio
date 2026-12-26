@@ -383,7 +383,7 @@ def test_the_motion_tab_has_the_create_card_and_the_settings():
 STUDIO_SCRIPTS = ["rig_engine.js", "studio/avatar-core.js", "studio/avatar.js", "studio/motion.js", "studio/checks.js", "studio/acting.js",
                   "studio/rig.js", "studio/chat.js", "studio/jobs.js", "studio/settings.js", "studio/create.js",
                   "studio/plan.js", "studio/brief.js", "studio/history.js", "studio/package.js", "studio/items.js",
-                  "studio/itemedit.js", "studio/work.js", "studio/main.js"]
+                  "studio/itemedit.js", "studio/drafts.js", "studio/work.js", "studio/main.js"]
 
 
 def test_the_page_puts_its_scripts_in_through_boot_js():

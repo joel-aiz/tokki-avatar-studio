@@ -20,6 +20,9 @@ __pycache__/
 # motions designers made in the studio (모션 만들기): kept on this Mac only
 /user_motions/
 
+# outfits designers uploaded as SVG (시안, pipeline/outfit_drafts.py): kept on this Mac only
+/outfit_drafts/
+
 # agent work notes of a plan being carried out (not the project's)
 .superpowers/
 # Claude Code's local settings and worktrees (not the project's)

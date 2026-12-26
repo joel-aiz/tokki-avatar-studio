@@ -142,6 +142,9 @@ git 파일을 고치면 시험과 앞으로의 첫 불러오기가 바뀌고, �
 바꾸거나 고친 조각은 「Claude 검사」(`pipeline/part_check.py`, AI 작업 큐 `partcheck`)가 리포트 카드와 수정 제안을 준다. AI의 수정 제안은 숫자 데이터(옮기기·크기·색·되돌리기·
 M/L/C/Z 경로)로만 받고 `part_check.clean_report`를 거친다. 화면은 AI의 글을 `esc`로만 넣는다.
 
+디자이너가 올린 상의 · 하의 SVG(「시안」, 아이템 탭의 「+ SVG 올리기」: `pipeline/outfit_drafts.py`, `tools/pose_rig_lab/draft.py`, `catalog/studio/drafts.js`)를 고치기 전에
+`docs/parts-v2.md`의 「시안」을 읽는다. 올린 SVG는 밖에서 온 입력이다: `clean_svg`가 허용한 태그와 속성만 받고, 고쳐서 받지 않고 거절한다.
+
 ## 모아보기
 
 대표 상의·일체형을 고른 자세로 한 번에 보는 페이지(`tools/joint_split/`, 스튜디오의 모아보기 탭 또는

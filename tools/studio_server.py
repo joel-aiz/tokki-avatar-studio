@@ -96,6 +96,11 @@ API (JSON)
   POST /api/rig-test/avatar   {"selection", "motion"} -> {"frames", "skin", "layers"}: the face, hair, hats, glasses and
                               what is on the back and in the hands of 편집's avatar, by that motion, for the page to lay
                               on its bones (parts_v2_avatar; under a second)
+  GET  /api/outfit-drafts     [시안: the tops and bottoms uploaded as SVG (pipeline/outfit_drafts.py saved)]
+  GET  /api/outfit-drafts/<key>?v=<version>  one version (the newest with no v): its state, its drawing, the places to look at
+  POST /api/outfit-drafts     {"slot", "name", "svg"} | {"key", "svg"} (the next version) -> 202 a job with "key", "v": made
+                              parts v2 and checked; /again {"key", "v"}: the same for a version cut off; /trash {"key"} -> the list
+                              (the app: 404; GET /rig_test/index.html?draft=<key>&v=<version>: the page with it in)
   GET  /api/motion-v2         [the 파츠 v2 motions made by words (motion_v2.saved)]
   POST /api/motion-v2/create  {"request", "previous"?: the motion on show} -> 202 a job (the AI's queue): its "result" is
                               {"motion", "fixes", "usage", "mode"}
@@ -452,6 +457,7 @@ import motion_plan  # noqa: E402
 import motion_style  # noqa: E402
 import motion_types  # noqa: E402
 import motion_v2  # noqa: E402
+import outfit_drafts  # noqa: E402
 import regions  # noqa: E402
 import user_motions  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
@@ -1814,7 +1820,8 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/catalogs/delete", "/api/lottie-release/check", "/api/lottie-release", "/api/export/data", "/api/import/work/check",
                 "/api/import/work", "/api/motion-reimport/check", "/api/motion-reimport/save", "/api/models/acting",
                 "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/export-data", "/api/rig-test/avatar",
-                "/api/motion-v2/create", "/api/motion-v2/save", "/api/motion-v2/trash")
+                "/api/motion-v2/create", "/api/motion-v2/save", "/api/motion-v2/trash",
+                "/api/outfit-drafts", "/api/outfit-drafts/again", "/api/outfit-drafts/trash")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck", "motionv2")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -1824,7 +1831,7 @@ APP_MODE = os.environ.get("AVATAR_APP") == "1"
 ENGINE_BUILD = os.environ.get("AVATAR_ENGINE_BUILD") == "1" and not APP_MODE
 ENGINE_BUILD_OFF = "엔진 빌드가 꺼져 있습니다. ./studio.sh --engine-build로 켜거나 .env.local에 AVATAR_ENGINE_BUILD=1을 둡니다"
 APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<git short hash>`; none from a checkout)
-APP_LEFT_OUT = ("/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig/reflect", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
+APP_LEFT_OUT = ("/api/outfit-drafts", "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig/reflect", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
                 "/api/check-ignores", "/api/check-base", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
 APP_LEFT_OUT_ACTIONS = ("check", "checkall", "package")  # the jobs of the 점검 and 패키지 tabs (new_job's action)
 APP_REFUSAL = {"error": "앱에 없는 기능입니다"}
@@ -5028,7 +5035,7 @@ def worker(source=None):
         job.update(state="running", started=time.time(), message="시작")
         action = {"delete": "삭제", "create": "모션 만들기", "plan": "모션 연출안",
                   "itemplan": "아이템 연출안", "partcheck": "조각 검사", "motionv2": "v2 모션 만들기", "catalog": "카탈로그 불러오기",
-                  "release": "Lottie 릴리즈"}.get(job["action"], "생성")
+                  "release": "Lottie 릴리즈", "outfitdraft": "시안 점검"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
         def progress(done, total, message):
@@ -5046,6 +5053,11 @@ def worker(source=None):
                 job["result"] = run_part_check(job, progress)
                 job.update(state="done", finished=time.time(), message="검사 완료")
                 print(f"[job {job_id}] 조각 검사 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
+            if job["action"] == "outfitdraft":
+                outfit_drafts.make(**create_inputs.pop(job_id), progress=progress)
+                job.update(state="done", finished=time.time(), message="점검 완료")
+                print(f"[job {job_id}] 시안 점검 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             if job["action"] == "motionv2":
                 job["result"] = run_motion_v2(job, progress)
@@ -5723,6 +5735,17 @@ class Handler(SimpleHTTPRequestHandler):
 
     def get(self):
         path = self.path.split("?", 1)[0]
+        if path == "/rig_test/index.html" and "draft=" in self.path and not APP_MODE:  # (the page with a 시안 in it)
+            asked = parse_qs(self.path.partition("?")[2])
+            try:
+                body = outfit_drafts.page(asked["draft"][0], int(asked["v"][0]) if "v" in asked else None).encode()
+            except (KeyError, ValueError):
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         if path == "/app-mode.js":  # (the page reads it before the catalog's data; served with a catalog loaded or not)
             script = app_mode_script()
             self.send_response(HTTPStatus.OK)
@@ -5796,12 +5819,21 @@ class Handler(SimpleHTTPRequestHandler):
             if not ENGINE_BUILD:
                 return self.send_json({"error": ENGINE_BUILD_OFF}, HTTPStatus.NOT_FOUND)
             return self.send_json(engine_package.info())
-        if path in MOTION_POSTS or path.startswith(("/api/motion-v2", "/api/user-motions/", "/api/motion-drafts", "/api/item-drafts")):
+        if path in MOTION_POSTS or path.startswith(("/api/motion-v2", "/api/user-motions/", "/api/motion-drafts", "/api/item-drafts", "/api/outfit-drafts")):
             refused = self.foreign_origin()
             if refused:
                 return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
         if path == "/api/motion-ai/settings":
             return self.send_json(local_settings.ai_settings())
+        if path == "/api/outfit-drafts":
+            return self.send_json(outfit_drafts.saved())
+        if path.startswith("/api/outfit-drafts/"):
+            asked = parse_qs(self.path.partition("?")[2])
+            try:
+                got = outfit_drafts.read(path.rsplit("/", 1)[1], int(asked["v"][0]) if "v" in asked else None)
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.NOT_FOUND)
+            return self.send_json({k: v for k, v in got.items() if k != "items"} | {"converted": bool(got["items"])})
         if path == "/api/motion-v2":
             return self.send_json(motion_v2.saved())
         if path == "/api/motion-v2/trash":
@@ -5911,6 +5943,11 @@ class Handler(SimpleHTTPRequestHandler):
                 joint_rules.save_rules(rules)
                 self.send_json({"restarting": True, "rules": rules})
                 return restart(self.server)
+            if self.path in ("/api/outfit-drafts", "/api/outfit-drafts/again"):  # (시안: made and checked as a job)
+                key, v = (outfit_drafts.add if self.path == "/api/outfit-drafts" else outfit_drafts.again)(body)
+                job = new_job([], None, False, f"시안: {outfit_drafts.read(key, v)['name']} v{v}", "outfitdraft",
+                              inputs={"key": key, "v": v})
+                return self.send_json({**summary(job), "key": key, "v": v}, HTTPStatus.ACCEPTED)
             if self.path == "/api/rig-test/build":  # (반영: a git file written, the page as build.py makes it)
                 try:
                     return self.send_json(build_rig_test())
@@ -5959,6 +5996,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
                        "/api/rig-test/export": export_rig_test, "/api/rig-test/export-data": export_rig_test_data,
                        "/api/rig-test/avatar": rig_test_avatar,
+                       "/api/outfit-drafts/trash": outfit_drafts.trash,
                        "/api/motion-v2/save": save_motion_v2, "/api/motion-v2/trash": trash_motion_v2,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,
