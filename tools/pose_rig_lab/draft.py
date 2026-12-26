@@ -79,7 +79,7 @@ def main(key, svg, out):
         (out / "items.json").write_text(json.dumps(items, ensure_ascii=False))
         print("converted", flush=True)
         page = Path(tmp) / "index.html"
-        page.write_text(page_with({"id": key, "items": items}))
+        page.write_text(page_with({"id": key, "name": key, "items": items}))
         with ThreadPoolExecutor(2) as pool:
             a, b = pool.submit(outline, key, page), pool.submit(combos, key, page)
             found = a.result() + b.result()
