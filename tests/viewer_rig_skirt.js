@@ -19,14 +19,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     // the widest a thigh turns from rest over every pose, as drawn, and what the pane says
     const look = () => page.evaluate(() => ({
       shown: !$("skirtRules").hidden, rows: $("skirtRules").querySelectorAll('tr').length,
-      thighL: $("skirtRules").querySelector('tr output')?.textContent || "",
+      thighL: [...$("skirtRules").querySelectorAll('tr:first-child input[type=number]')].map((i) => i.value).join(' ~ '),
       save: !!$("skirtSave") && !$("skirtSave").disabled,
       widest: Math.max(...POSE_NAMES.map((n) => Math.abs(fromRest("thighL", ruled(POSES[n]).angles.thighL)))),
       skirtPelvis: !!document.querySelector('#rig [data-v2="pelvis"]') }));
     await open('bottom/bottom014');
     const out = { first: await look() };
     await page.$eval('input[data-skirt="thighL"][data-end="1"]', (i) => { i.value = "2"; i.dispatchEvent(new Event('input')); });
-    await page.$eval('input[data-skirt="thighL"][data-end="0"]', (i) => { i.value = "-2"; i.dispatchEvent(new Event('input')); });
+    await new Promise((r) => setTimeout(r, 300));
+    await page.focus('input[type=number][data-skirt="thighL"][data-end="0"]'); await page.evaluate(() => document.activeElement.select()); await page.keyboard.type('-2'); await page.keyboard.press('Tab');  // (the other end typed)
     await new Promise((r) => setTimeout(r, 300));
     out.narrowed = await look();
     await page.click('#skirtSave');

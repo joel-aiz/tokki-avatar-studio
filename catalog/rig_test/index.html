@@ -125,7 +125,8 @@
   table.rules th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 12px 4px 0; white-space: nowrap; }
   table.rules td { padding: 4px 10px 4px 0; }
   table.rules input[type="range"] { width: 150px; accent-color: var(--accent); }
-  table.rules output { font-variant-numeric: tabular-nums; min-width: 92px; display: inline-block; }
+  table.rules .ends { white-space: nowrap; }
+  :is(table.rules, label.s) input[type="number"] { width: 58px; box-sizing: border-box; font: inherit; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 4px; }
   table.rules .saved { color: var(--muted); font-size: 12px; }
   .rules-over { font-size: 12.5px; margin: 10px 0 0; padding-left: 18px; }
   .reflect-row { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; justify-items: start; font-size: 13px; }
@@ -147,9 +148,10 @@
   .sliders { display: flex; flex-direction: column; gap: 10px; }
   .sliders fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 8px; margin: 0; }
   .sliders legend { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 4px; }
-  .sliders .cols { display: grid; grid-template-columns: repeat(2, 250px); gap: 0 18px; }
+  .sliders .cols { display: grid; grid-template-columns: repeat(2, 290px); gap: 0 18px; }
+  .sliders label.s { margin-bottom: 4px; }
   .sliders .side { font-size: 12px; color: var(--muted); margin: 0 0 2px; }
-  label.s { display: grid; grid-template-columns: 70px 1fr 48px; align-items: center; gap: 6px; font-size: 13px; }
+  label.s { display: grid; grid-template-columns: 70px 1fr 58px; align-items: center; gap: 6px; font-size: 13px; }
   label.s output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
   label.c { display: block; font-size: 13px; margin: 3px 0; }
   /* 의상 조정: the top's and the bottom's choices, a dropdown each, their names in one column */
@@ -605,19 +607,31 @@ const MARKUP = Object.fromEntries(RIG.elements.map((e) => [e.id, e.markup]));
 { const back = RIG.elements.find((e) => e.id === "-")?.markup.match(/fill="(#[0-9A-Fa-f]{3,8})"/);
   if (back) document.querySelector(".lab-frame").style.background = back[1]; }
 
+// a range's two ends to be typed beside its sliders (data: their data- attribute), and what is typed: half degrees within them, null when blank
+const endsTyped = (data, b, v, max) => ["최소", "최대"].map((t, i) =>
+  `<input type="number" min="${-max}" max="${max}" step="0.5" value="${v[i]}" data-${data}="${b}" data-end="${i}" aria-label="${LABEL[b]} ${t} 숫자 입력">`).join(" ~ ") + "°";
+const typedDeg = (el) => el.value === "" ? null : Math.min(+el.max, Math.max(+el.min, Math.round(+el.value * 2) / 2));
+// (a table made again keeps the place of the keyboard)
+function keepFocus(box, make) {
+  const was = box.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+  make();
+  const el = was && [...box.querySelectorAll("input")].find((x) => x.getAttribute("aria-label") === was);
+  if (el) { el.focus({ preventScroll: true }); if (el.type === "number") el.select(); }
+}
+
 // 다리 허용 범위 (의상 조정, a skirt worn): the skirt's own ranges, previewed as the sliders move, saved to item_rules.json
 function drawSkirtRules() {
   const box = $("skirtRules"), id = $("outfitV2Bottom") && $("outfitV2Bottom").value;
   if (!box) return;
   box.hidden = !isSkirt(id);
   if (box.hidden) return;
-  const base = skirtRules(id), r = { ...base, ...(itemRules[id] || {}) }, deg = (v) => `${v}°`;
+  const base = skirtRules(id), r = { ...base, ...(itemRules[id] || {}) };
   const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null), changed = !same(itemRules[id], itemRulesSaved[id]);
   const row = (b) => { const v = r[b] || [-90, 90];
     return `<tr><th>${LABEL[b]}</th>
     <td><input type="range" min="-90" max="90" step="1" value="${v[0]}" data-skirt="${b}" data-end="0" aria-label="${LABEL[b]} 최소"></td>
     <td><input type="range" min="-90" max="90" step="1" value="${v[1]}" data-skirt="${b}" data-end="1" aria-label="${LABEL[b]} 최대"></td>
-    <td><output>${r[b] ? `${deg(v[0])} ~ ${deg(v[1])}` : "제한 없음"}</output></td></tr>`; };
+    <td class="ends">${endsTyped("skirt", b, v, 90)}${r[b] ? "" : " (제한 없음)"}</td></tr>`; };
   box.innerHTML = `<h4 style="margin:12px 0 4px">다리 허용 범위 (이 치마)</h4>
     <p class="note" style="margin:0 0 6px">치마는 골반에 붙어 움직이지 않고, 다리는 이 범위까지만 돕니다. 각도는 기본 자세에서 돌린 양(허벅지 L은 + , 허벅지 R은 − 가 벌림)입니다.
       ${itemRulesSaved[id] ? "이 치마에 저장된 값입니다." : `저장된 값이 없어 ${base === LONG_RULES ? "긴 일체형" : "모든 치마"}의 기본값(허벅지 ±${base.thighL[1]}°, 종아리 ±${base.calfL[1]}°)입니다.`}
@@ -628,13 +642,14 @@ function drawSkirtRules() {
       <button type="button" id="skirtDefault" ${itemRules[id] ? "" : "disabled"}>기본값으로</button>
       <button type="button" class="primary" id="skirtSave" ${changed && itemRulesCanSave ? "" : "disabled"}>저장</button>
       <span class="note" id="skirtSaved" style="margin:0"></span></div>`;
-  box.querySelectorAll("input[data-skirt]").forEach((el) => el.oninput = () => {
-    const b = el.dataset.skirt, end = Number(el.dataset.end), v = Number(el.value);
+  box.querySelectorAll("input[data-skirt]").forEach((el) => el[el.type === "number" ? "onchange" : "oninput"] = () => {
+    const b = el.dataset.skirt, end = Number(el.dataset.end), v = el.type === "number" ? typedDeg(el) : Number(el.value);
+    if (v === null) return drawSkirtRules();
     const one = { ...skirtRules(id), ...(itemRules[id] || {}) }, cur = one[b] || [-90, 90];
     one[b] = end ? [Math.min(cur[0], v), v] : [v, Math.max(cur[1], v)];
     itemRules[id] = one;
     if (!playing) draw();
-    clearTimeout(drawSkirtRules.t); drawSkirtRules.t = setTimeout(drawSkirtRules, 120);
+    clearTimeout(drawSkirtRules.t); drawSkirtRules.t = setTimeout(() => keepFocus(box, drawSkirtRules), 120);
   });
   $("skirtBack").onclick = () => { if (itemRulesSaved[id]) itemRules[id] = structuredClone(itemRulesSaved[id]); else delete itemRules[id]; if (!playing) draw(); drawSkirtRules(); };
   $("skirtDefault").onclick = () => { delete itemRules[id]; if (!playing) draw(); drawSkirtRules(); };
@@ -1671,7 +1686,7 @@ const SLIDERS = [["rootAngle", "골반 회전", -45, 45, 0.5], ["rootX", "전체
 // the sliders by region; a limb's two sides in two columns, the screen's left on the left
 const SLIDER_OF = Object.fromEntries(SLIDERS.map((x) => [x[0], x]));
 const sliderEl = (k, label) => { const [, l, lo, hi, st] = SLIDER_OF[k];
-  return `<label class="s">${label || l}<input id="s_${k}" type="range" min="${lo}" max="${hi}" step="${st}"><output id="o_${k}"></output></label>`; };
+  return `<label class="s">${label || l}<input id="s_${k}" type="range" min="${lo}" max="${hi}" step="${st}"><input id="o_${k}" type="number" step="${st}" aria-label="${label || l} 숫자 입력"></label>`; };
 const twoSides = (left, right) => `<div class="cols"><div><p class="side">◀ 화면 왼쪽</p>${left.map(([k, l]) => sliderEl(k, l)).join("")}</div>` +
   `<div><p class="side">화면 오른쪽 ▶</p>${right.map(([k, l]) => sliderEl(k, l)).join("")}</div></div>`;
 const box = (title, inner) => `<fieldset><legend>${title}</legend>${inner}</fieldset>`;
@@ -1682,18 +1697,23 @@ $("sliders").innerHTML =
   box("다리", twoSides([["thighL", "허벅지"], ["calfL", "종아리"]], [["thighR", "허벅지"], ["calfR", "종아리"]]));
 function toSliders() {
   const v = { rootAngle: state.root.angle, rootX: state.root.move[0], rootY: state.root.move[1], ...state.angles };
-  for (const [k] of SLIDERS) { $("s_" + k).value = v[k] || 0; $("o_" + k).textContent = (+v[k] || 0).toFixed(k.startsWith("face.") ? 2 : 1); }
+  for (const [k] of SLIDERS) { $("s_" + k).value = v[k] || 0; $("o_" + k).value = (+v[k] || 0).toFixed(1); }
 }
-for (const [k] of SLIDERS) $("s_" + k).addEventListener("input", (e) => {
+const setJoint = (k, v) => {
   stopMotion();
-  const v = +e.target.value;
   if (k === "rootAngle") state.root.angle = v; else if (k === "rootX") state.root.move[0] = v;
   else if (k === "rootY") state.root.move[1] = v;
   else if (k === "head") { state.angles.head = v; dir.poseHead = v - dir.tilt * TILT_MAX; }  // (under 얼굴's tilt)
   else state.angles[k] = v;
-  $("o_" + k).textContent = v.toFixed(k.startsWith("face.") ? 2 : 1);
-  draw();
-});
+  toSliders(); draw();
+};
+for (const [k] of SLIDERS) {
+  const s = $("s_" + k), o = $("o_" + k);
+  s.addEventListener("input", () => setJoint(k, +s.value));
+  // (typed: taken on Enter or as it is left, within the slider's ends; a motion playing stops, or it would write over it)
+  o.addEventListener("focus", () => { if (playing) { stopMotion(); draw(); } });
+  o.addEventListener("change", () => { if (o.value === "") toSliders(); else setJoint(k, clampV(+o.value, +s.min, +s.max)); });
+}
 // ---- 얼굴: the face lab's 방향 card (tools/face_turn_lab/page.html), its controls and its workings as they are:
 // the gaze's stick moves the pupils; the head is its own stick plus the part of the look it follows (시선 따라 머리도,
 // LOOK_HEAD across and down: face_channels.look_at); 고개 기울임 turns the head round the neck up to TILT_MAX° (here the
@@ -4466,7 +4486,7 @@ function drawRules() {
   const row = (b) => `<tr><th>${LABEL[b]}</th>
     <td><input type="range" min="-180" max="180" step="5" value="${r[b][0]}" data-rule="${b}" data-end="0" aria-label="${LABEL[b]} 최소"></td>
     <td><input type="range" min="-180" max="180" step="5" value="${r[b][1]}" data-rule="${b}" data-end="1" aria-label="${LABEL[b]} 최대"></td>
-    <td><output>${deg(r[b][0])} ~ ${deg(r[b][1])}</output></td>
+    <td class="ends">${endsTyped("rule", b, r[b], 180)}</td>
     <td class="saved">${rulesSaved?.[b] ? `저장된 값 ${deg(rulesSaved[b][0])} ~ ${deg(rulesSaved[b][1])}` : "저장된 값 없음"}</td></tr>`;
   $("rulesPane").innerHTML = `<p class="warn-box">${rules && rulesChanged() ? "저장하기 전에는 미리보기입니다. " : ""}각도는 기본 자세(${POSE_NAMES[0]})에서 돌린 양(도, + 는 시계 방향)입니다.
       ${rulesSaved ? "" : "저장된 룰이 없어 지금은 모든 관절이 자유롭게 돕니다. 처음 값은 지금 자세·모션이 쓰는 가장 넓은 범위(5° 단위)입니다. "}
@@ -4480,13 +4500,14 @@ function drawRules() {
       <button type="button" id="rulesBack" ${rulesChanged() ? "" : "disabled"} title="저장된 값으로 되돌립니다">저장된 값으로</button>
       <button type="button" class="primary" id="rulesSave" ${rulesChanged() && rules && rulesCanSave ? "" : "disabled"}>저장</button>
       <span class="note" id="rulesSaved" style="margin:0"></span></div>`;
-  $("rulesPane").querySelectorAll("input[data-rule]").forEach((el) => el.oninput = () => {
-    const b = el.dataset.rule, end = Number(el.dataset.end), v = Number(el.value);
+  $("rulesPane").querySelectorAll("input[data-rule]").forEach((el) => el[el.type === "number" ? "onchange" : "oninput"] = () => {
+    const b = el.dataset.rule, end = Number(el.dataset.end), v = el.type === "number" ? typedDeg(el) : Number(el.value);
+    if (v === null) return drawRules();
     rules = rules || widest();
     rules[b] = end ? [Math.min(rules[b][0], v), v] : [v, Math.max(rules[b][1], v)];
     sliderRanges(); toSliders();
     if (!playing) draw();
-    clearTimeout(drawRules.t); drawRules.t = setTimeout(drawRules, 120);  // (the list once the slider rests)
+    clearTimeout(drawRules.t); drawRules.t = setTimeout(() => keepFocus($("rulesPane"), drawRules), 120);  // (the list once the slider rests)
   });
   $("rulesBack").onclick = () => { rules = rulesSaved && structuredClone(rulesSaved); sliderRanges(); toSliders(); if (!playing) draw(); drawRules(); };
   $("rulesSave").onclick = async () => {

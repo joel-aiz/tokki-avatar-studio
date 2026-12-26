@@ -248,9 +248,11 @@ def test_the_page_previews_the_rules_and_draws_within_the_saved(server, tmp_path
     names = out["idle"]["names"]
     assert names[-1] == "양반다리"
     assert names[names.index("팔짱") - 1] == "대기" and out["idle"]["order"] and out["idle"]["off"] < 1e-6, out["idle"]
-    assert out["narrowed"]["cut"] > 0 and out["narrowed"]["upperR"].endswith("~ 0°") and out["narrowed"]["sliderMax"] == "0", out
+    assert out["narrowed"]["cut"] > 0 and out["narrowed"]["upperR"].endswith("~ 0") and out["narrowed"]["sliderMax"] == "0", out
     assert out["narrowed"]["back"] and out["narrowed"]["save"], out
     assert out["back"]["inside"] and out["back"]["sliderMax"] == "180" and not out["back"]["back"], out
+    assert out["typed"] == ["12.5", True, "180", "180"], out["typed"]
+    assert out["joint"] == [None, 33.3, "33.3", -180], out["joint"]
     assert out["saving"] == "저장됨" and json.loads((tmp_path / "joint_rules_v2.json").read_text())["upperR"][1] == 0, out
     assert out["reloaded"]["saved"].endswith("~ 0°") and out["reloaded"]["sliderMax"] == "0" and out["drawn"] <= 0, out
     assert out["reflect"]["build"] and "joint_rules_v2.json" in out["reflect"]["text"] and "v2 모션" in out["reflect"]["text"], out
@@ -287,13 +289,13 @@ def test_a_skirt_is_worn_on_the_pelvis_its_legs_within_its_ranges(server, tmp_pa
     got = json.loads(done.stdout)
     assert got["errors"] == [], got
     out = got["out"]
-    assert out["first"]["shown"] and out["first"]["rows"] == 4 and out["first"]["thighL"] == "-5° ~ 5°", out
+    assert out["first"]["shown"] and out["first"]["rows"] == 4 and out["first"]["thighL"] == "-5 ~ 5", out
     assert out["first"]["widest"] <= 5 and out["first"]["skirtPelvis"] and not out["first"]["save"], out
-    assert out["narrowed"]["thighL"] == "-2° ~ 2°" and out["narrowed"]["widest"] <= 2 and out["narrowed"]["save"], out
+    assert out["narrowed"]["thighL"] == "-2 ~ 2" and out["narrowed"]["widest"] <= 2 and out["narrowed"]["save"], out
     assert out["saving"] == "저장됨", out
     assert json.loads((tmp_path / "item_rules.json").read_text())["bottom/bottom014"]["thighL"] == [-2, 2]
-    assert out["reloaded"]["thighL"] == "-2° ~ 2°" and out["reloaded"]["widest"] <= 2 and not out["reloaded"]["save"], out
-    assert out["other"]["shown"] and out["other"]["thighL"] == "-5° ~ 5°" and out["other"]["widest"] <= 5, out
+    assert out["reloaded"]["thighL"] == "-2 ~ 2" and out["reloaded"]["widest"] <= 2 and not out["reloaded"]["save"], out
+    assert out["other"]["shown"] and out["other"]["thighL"] == "-5 ~ 5" and out["other"]["widest"] <= 5, out
     assert not out["trousers"]["shown"] and out["trousers"]["widest"] > 5, out
 
 

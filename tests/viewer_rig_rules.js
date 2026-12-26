@@ -16,7 +16,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     };
     const pane = () => page.evaluate(() => ({
       rows: document.querySelectorAll('#rulesPane tr').length,
-      upperR: document.querySelector('#rulesPane tr:nth-child(5) output').textContent,
+      upperR: [...document.querySelectorAll('#rulesPane tr:nth-child(5) input[type=number]')].map((i) => i.value).join(' ~ '),
       saved: document.querySelector('#rulesPane tr:nth-child(5) .saved').textContent,
       cut: [...document.querySelectorAll('#rulesPane .rules-over li')].length,
       inside: document.querySelector('#rulesPane').textContent.includes('모두 범위 안'),
@@ -35,6 +35,23 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await narrow(0); await new Promise((r) => setTimeout(r, 300));
     out.narrowed = await pane();
     await page.click('#rulesBack'); out.back = await pane();
+    // typed: taken on Enter, to half a degree within the ends, the place kept; blank changes nothing
+    const type = async (sel, text) => {
+      await page.focus(sel); await page.$eval(sel, (i) => i.select());
+      if (text) await page.keyboard.type(text); else await page.keyboard.press('Backspace');
+      await page.keyboard.press('Enter'); await new Promise((r) => setTimeout(r, 300));
+    };
+    const max = 'input[type=number][data-rule="upperR"][data-end="1"]', upperMax = async () => (await pane()).upperR.split(' ~ ')[1];
+    await type(max, '12.3'); out.typed = [await upperMax(), await page.evaluate((s) => document.activeElement === document.querySelector(s), max)];
+    await type(max, '999'); out.typed.push(await upperMax());
+    await type(max, ''); out.typed.push(await upperMax());
+    await page.click('#rulesBack');
+    // a joint's angle the same, while a motion plays
+    await page.click('#labNav button[data-pane="motion"]'); await page.click('#motionBtns button[data-m="st_idle"]');
+    await page.click('#labNav button[data-pane="pose"]');
+    await type('#o_foreL', '33.3'); out.joint = await page.evaluate(() => [playing, state.angles.foreL, $('o_foreL').value]);
+    await type('#o_foreL', '-500'); await type('#o_foreL', ''); out.joint.push(await page.evaluate(() => state.angles.foreL));
+    await page.click('#labNav button[data-pane="rules"]');
     await narrow(0); await new Promise((r) => setTimeout(r, 300));
     await page.click('#rulesSave');
     await page.waitForFunction(() => /저장됨|저장 못 함/.test(document.querySelector('#rulesSaved').textContent));
