@@ -288,13 +288,13 @@
   }
 
   // ---- controls
-  function rigSlider(name, label, { lo, hi, step = 0.01, value, onInput, fmt, blocked } = {}) {  // blocked: why it does nothing here
+  function rigSlider(name, label, { lo, hi, step = 0.01, value, onInput, fmt, deg, blocked } = {}) {  // deg: an angle, typed too; blocked: why it does nothing here
     const ch = rigChannel(name);
     lo = lo ?? ch?.lo ?? 0; hi = hi ?? ch?.hi ?? 1;
     const v = value ?? rigState.face[name] ?? 0;
     const text = fmt ? fmt(v) : round2(v);
     return `<div class="rig-slider${Math.abs(v) > 0.001 ? " on" : ""}${blocked ? " blocked" : ""}" data-slider="${esc(name)}" title="${esc(blocked || "두 번 누르면 0으로")}">
-      <label><b>${esc(label ?? ch?.label ?? name)}</b><output>${text}</output></label>
+      <label><b>${esc(label ?? ch?.label ?? name)}</b>${deg ? `<span><input type="number" min="${lo}" max="${hi}" step="${step}" value="${v}"${blocked ? " disabled" : ""}>°</span>` : `<output>${text}</output>`}</label>
       <input type="range" min="${lo}" max="${hi}" step="${step}" value="${v}"${blocked ? " disabled" : ""}></div>`;
   }
   function rigTiles(items, pressed, blocked = () => "") {  // items: [key, glyph, label]; blocked: why it cannot be turned on
@@ -395,7 +395,7 @@
           const [lo, hi] = rigArmsFixed() ? [0, 0] : o.arms.fore[s];
           const foreLabel = s === "R" ? "팔꿈치 (− 들기 · + 몸 앞으로 접기)" : "팔꿈치 (− 몸 앞으로 접기 · + 들기)";
           return `<div><h4>${name}</h4>
-            ${rigSlider(`arm_${s}_fore`, foreLabel, { lo, hi, step: 1, value: rigState.arms[s][1], fmt: (v) => `${v}°`,
+            ${rigSlider(`arm_${s}_fore`, foreLabel, { lo, hi, step: 1, value: rigState.arms[s][1], deg: true,
                         blocked: rigArmsFixed() ? "이 옷은 팔이 몸판에 붙어 그려져 팔을 움직이지 않아요" : "" })}</div>`;
         };
         return `<h3>팔 각도</h3><div class="rig-side">${side("L", "왼팔 (화면 왼쪽)")}${side("R", "오른팔 (화면 오른쪽)")}</div>
@@ -409,8 +409,8 @@
           const none = (range) => (range[0] !== 0 || range[1] !== 0 ? "" : rigLegsFixed()
             ? "꼭짓점이 너무 많은 옷이라 다리를 움직이지 않아요" : "이 옷에서는 다리가 옷 밖으로 나와 막혀 있어요");
           return `<div><h4>${name}</h4>
-            ${rigSlider(`leg_${s}_thigh`, hipLabel, { lo: r.thigh[0], hi: r.thigh[1], step: 1, value: rigState.legs[s][0], fmt: (v) => `${v}°`, blocked: none(r.thigh) })}
-            ${rigSlider(`leg_${s}_shin`, "무릎", { lo: r.shin[0], hi: r.shin[1], step: 1, value: rigState.legs[s][1], fmt: (v) => `${v}°`, blocked: none(r.shin) })}</div>`;
+            ${rigSlider(`leg_${s}_thigh`, hipLabel, { lo: r.thigh[0], hi: r.thigh[1], step: 1, value: rigState.legs[s][0], deg: true, blocked: none(r.thigh) })}
+            ${rigSlider(`leg_${s}_shin`, "무릎", { lo: r.shin[0], hi: r.shin[1], step: 1, value: rigState.legs[s][1], deg: true, blocked: none(r.shin) })}</div>`;
         };
         const lim = rigLegRange("L").limited;
         return `<h3>다리 각도</h3><div class="rig-side">${side("L", "왼다리 (화면 왼쪽)")}${side("R", "오른다리 (화면 오른쪽)")}</div>
@@ -456,7 +456,7 @@
       case "reflect": return `<h3>업데이트 필요</h3><div id="rig-reflect"><p class="note">확인하는 중…</p></div>`;
       case "rules": {
         const r = rigRules, b = rigRulesBase;
-        const rule = (k, label, hi) => rigSlider(`rule:${k}`, `${label} (저장된 값 ${b[k]}°)`, { lo: 0, hi, step: 1, value: r[k], fmt: (v) => `${v}°` });
+        const rule = (k, label, hi) => rigSlider(`rule:${k}`, `${label} (저장된 값 ${b[k]}°)`, { lo: 0, hi, step: 1, value: r[k], deg: true });
         const changed = Object.keys(r).some((k) => r[k] !== b[k]);
         const app = !!window.AVATAR_APP;
         return `<div class="warn" style="margin:0 0 10px">저장하기 전에는 미리보기입니다. 모션 생성·▶ 재생·엔진·다른 탭은 저장된 값(<code>catalog/joint_rules.json</code>)을 씁니다.${
@@ -596,7 +596,7 @@
       if (d.open) rigFolded.delete(d.dataset.group); else rigFolded.add(d.dataset.group);
     });
     pane.querySelectorAll("[data-slider]").forEach((el) => {
-      const input = el.querySelector("input"), out = el.querySelector("output"), name = el.dataset.slider;
+      const input = el.querySelector("input[type=range]"), typed = el.querySelector("input[type=number]"), out = el.querySelector("output"), name = el.dataset.slider;
       input.oninput = () => {
         const v = Number(input.value);
         if (name === "look_head") rigState.look.head = v;
@@ -605,7 +605,7 @@
         else if (name.startsWith("arm_")) { const [, s] = name.split("_"); rigState.arms[s] = [0, v]; }
         else if (name.startsWith("leg_")) { const [, s, part] = name.split("_"); rigState.legs[s][part === "thigh" ? 0 : 1] = v; }
         else rigState.face[name] = v;
-        out.textContent = /^(arm|leg)_|^rule:/.test(name) ? `${v}°` : name === "motion_size" ? `${round2(v)}배` : round2(v);
+        if (typed) typed.value = v; else out.textContent = name === "motion_size" ? `${round2(v)}배` : round2(v);
         el.classList.toggle("on", Math.abs(v) > 0.001);
         renderRigSummary();
         rigHold();
@@ -614,6 +614,17 @@
       input.onchange = () => {
         if (/^(arm|leg)_|^rule:/.test(name) || RIG_GATES.includes(name)) renderRigPane();
         if (name === "motion_size" && rigState.motion) rigSend("play");  // a motion is a play: again at its new size
+      };
+      // typed: through the slider, which keeps it within its ends; the pane is drawn again after a Tab has moved on, its
+      // place kept
+      if (typed) typed.onchange = () => {
+        if (typed.value !== "") { input.value = typed.value; input.oninput(); }
+        setTimeout(() => {
+          const at = document.activeElement, next = pane.contains(at) && at.closest("[data-slider]")?.dataset.slider;
+          renderRigPane();
+          const again = next && pane.querySelector(`[data-slider="${next}"] input[type=${at.type}]`);
+          if (again) { again.focus(); if (at.type === "number") again.select(); }
+        });
       };
       // back to rest (a rule: to its value now)
       input.ondblclick = () => { input.value = name === "motion_size" ? "1" : name.startsWith("rule:") ? rigRulesBase[name.slice(5)] : "0"; input.oninput(); input.onchange(); };

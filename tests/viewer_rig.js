@@ -91,7 +91,7 @@ const openTab = require('./open_tab');
     // 볼 올림 moves only a 볼 꾸미기 (facedeco): without one its slider is off, and says why
     const cheeks = await page.$eval('#rig-pane [data-slider="cheek_raise"]',
       (el) => ({ disabled: el.querySelector('input').disabled, title: el.title }));
-    const slide = (name, v) => page.$eval(`#rig-pane [data-slider="${name}"] input`, (i, v) => {
+    const slide = (name, v) => page.$eval(`#rig-pane [data-slider="${name}"] input[type=range]`, (i, v) => {
       i.value = String(v); i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change'));
     }, v);
     await step('arms', async () => {
@@ -106,11 +106,18 @@ const openTab = require('./open_tab');
       reset: !document.querySelector('#btn-rig-rules-reset').disabled,
       save: !!document.querySelector('#btn-rig-rules-save') && !document.querySelector('#btn-rig-rules-save').disabled }));
     await page.click('#rig-nav button[data-tab="arms"]');
-    ruled.armMax = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input', (i) => i.max);
+    ruled.armMax = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input[type=range]', (i) => i.max);
     await page.click('#rig-nav button[data-tab="rules"]');
     await page.click('#btn-rig-rules-reset');
     await page.click('#rig-nav button[data-tab="arms"]');
-    ruled.armMaxBack = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input', (i) => i.max);
+    ruled.armMaxBack = await page.$eval('#rig-pane [data-slider="arm_R_fore"] input[type=range]', (i) => i.max);
+    // an angle typed: kept within the slider's ends; a blank puts back what it was
+    ruled.typed = [];
+    for (const v of ['999', '', '140']) {
+      await page.$eval('#rig-pane [data-slider="arm_R_fore"] input[type=number]', (i, v) => { i.value = v; i.dispatchEvent(new Event('change')); }, v);
+      await new Promise((ok) => setTimeout(ok, 50));  // (the pane is drawn again just after)
+      ruled.typed.push(await page.$$eval('#rig-pane [data-slider="arm_R_fore"] input', (is) => is.map((i) => i.value).join()));
+    }
     await page.click('#rig-nav button[data-tab="outfit"]');
     menu.outfit = await page.$eval('#rig-pane', (e) => e.textContent);
     menu.worn = await page.evaluate(() => (window.studioRigEngine.pkg.worn || []).map((w) => `${w.slot}/${w.item}`));

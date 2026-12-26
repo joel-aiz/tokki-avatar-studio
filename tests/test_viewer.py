@@ -834,6 +834,7 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert "legs" in shown["tabs"] and "어깨" in " ".join(shown["limits"])  # the joints' rules (joint_rules)
     assert shown["exclusive"]["on"]["disabled"] and "하트 눈" in shown["exclusive"]["on"]["title"]  # one in the pupils' place
     assert not shown["exclusive"]["off"]["disabled"]
+    assert ruled["typed"] == ["160,160", "160,160", "140,140"], ruled["typed"]
     has_deco = "facedeco" in SELECTIONS[face]  # 볼 올림 moves the 볼 꾸미기 only
     assert shown["cheeks"]["disabled"] != has_deco and ("볼 꾸미기" in shown["cheeks"]["title"]) != has_deco
     limits = " ".join(shown["limits"])  # what this avatar cannot do, said under the tab
