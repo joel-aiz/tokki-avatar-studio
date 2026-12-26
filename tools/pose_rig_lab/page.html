@@ -3578,7 +3578,7 @@ if ($("outfitV2")) {
   savedReads.push(fetch("/api/rig-test/hips").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       hipModes = got.saved || {}; hipSaving = !!got.canSave;
-      if (!hipSaving) $("hipSaved").textContent = "보기만(앱에서는 저장하지 않음)";
+      if (!hipSaving) $("hipSaved").textContent = "보기만(스튜디오에서 열면 저장)";
       $("hipMode").value = hipOf($("outfitV2Bottom").value);
       wornText();
       if (!playing) draw();
@@ -3607,7 +3607,7 @@ if ($("outfitV2")) {
   savedReads.push(fetch("/api/rig-test/top-fits").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
       topFits = got.saved || {}; topFitSaving = !!got.canSave;
-      $("fitSaved").textContent = topFitSaving ? "" : "보기만(앱에서는 저장하지 않음)";
+      $("fitSaved").textContent = topFitSaving ? "" : "보기만(스튜디오에서 열면 저장)";
       wornText();
       if (!playing) draw();
     })

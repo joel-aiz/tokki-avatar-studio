@@ -343,8 +343,8 @@ def test_no_pick_is_everything(work):
     ({"motions": [], "groups": []}, "내보낼 것을 하나 이상 고르세요"),
     ({"motions": "u_nod"}, "motions: 모션 이름의 목록이어야 합니다"),
     ({"motions": [3]}, "motions: 모션 이름의 목록이어야 합니다"),
-    ({"groups": ["keys"]}, "groups: catalog, types, sets 중에서 고른 목록이어야 합니다"),
-    ({"groups": "sets"}, "groups: catalog, types, sets 중에서 고른 목록이어야 합니다"),
+    ({"groups": ["keys"]}, "groups: catalog, types, outfits, sets 중에서 고른 목록이어야 합니다"),
+    ({"groups": "sets"}, "groups: catalog, types, outfits, sets 중에서 고른 목록이어야 합니다"),
     ({"motions": ["../x"]}, "내보낼 수 있는 모션이 아닙니다"),
     ({"motions": ["u_gone"]}, "u_gone: 내보낼 수 있는 모션이 아닙니다"),   # (in the trash)
     ({"motions": ["u_none"]}, "u_none: 내보낼 수 있는 모션이 아닙니다")])
@@ -359,7 +359,7 @@ def test_the_export_list_names_the_motions_and_the_groups(work):
     (work["motions"] / "u_nod.json").write_text('{"name": "u_nod", "label": "끄덕"}')
     assert studio_server.work_export_list() == {
         "motions": [{"name": "u_hungry", "label": ""}, {"name": "u_nod", "label": "끄덕"}],
-        "groups": {"catalog": True, "types": True, "sets": 2}}
+        "groups": {"catalog": True, "types": True, "outfits": False, "sets": 2}}
 
 
 def test_the_page_picks_through_the_server(server, work):

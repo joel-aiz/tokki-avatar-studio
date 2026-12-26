@@ -109,8 +109,9 @@ def test_the_left_out_features_answer_404_in_the_app(app_server):
         assert json.loads(raw) == REFUSAL and kind.startswith("application/json"), (method, path, raw)
 
 
-def test_the_app_shows_the_rig_tests_hip_widths_without_saving_them(app_server):
-    """리깅 테스트's 엉덩이 폭 are in a git file, in the app's bundle: read, not written."""
+def test_without_a_data_folder_the_app_shows_the_outfits_values_and_saves_none(app_server):
+    """리깅 테스트's 엉덩이 폭 are in a git file, in the app's bundle: never written there (with its data folder:
+    test_app_like_run.py)."""
     status, _, _, raw = app_server.call("GET", "/api/rig-test/hips")
     assert status == 200 and json.loads(raw)["canSave"] is False
     status, _, _, raw = app_server.call("PUT", "/api/rig-test/hips", {"item": "bottom/bottom024", "mode": "orig"})

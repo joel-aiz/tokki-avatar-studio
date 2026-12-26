@@ -59,11 +59,11 @@ API (JSON)
                               (also in /api/manifest as "motionTypes")
   PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
   GET  /api/rig-test/hips     {"saved": {item: mode}, "canSave": bool}: the 리깅 테스트 page's 엉덩이 폭 chosen for each
-                              parts v2 bottom; the app only shows them ("canSave" false)
+                              parts v2 bottom
   GET  /api/rig-test/parts    {"saved": {item: {index: {"from", "paths"}}}, "canSave": bool}: the 리깅 테스트 page's
                               조각 card's replaced pieces (tools/pose_rig_lab/part_overrides.json)
   PUT  /api/rig-test/parts    {"item", "index", "override": {"from", "paths": [{"d", "fill"?, ...}]} | null} -> written
-                              to that file (git; not in the app: 404 there, as the hips), all of them back
+                              to that file (the app's own: outfit_values), all of them back
                               (or {"item", "pieces": {index: override}}: all of the item's at once)
   GET  /api/rig-test/part-history?item=<item> [{"at", "pieces"}]: its replaced pieces before each of its last saves
   GET  /api/rig-test/adjusted {item: {"fit": [words], "pieces": n}}: the outfits with a 의상 조정 or replaced pieces
@@ -80,11 +80,11 @@ API (JSON)
                               허용 범위 (thighL · calfL · thighR · calfR, degrees from rest; tools/pose_rig_lab/item_rules.json),
                               a skirt not in it takes the page's default
   PUT  /api/rig-test/item-rules {"item": "bottom/<id>", "rules": {bone: [lo, hi]} | null} -> written there (null: back to
-                              the default), all of them back; the app: 404, another site's page: 403
+                              the default), all of them back; another site's page: 403
   GET  /api/rig-test/top-fits {"saved": {"top/<id>": {"length"?: "normal" | "tuck", "width"?: "drawn" | "bottom"}}, "canSave": bool}:
                               each top's own 길이 · 밑단 폭 (tools/pose_rig_lab/top_fits.json); a top not in it: as drawn
   PUT  /api/rig-test/top-fits {"item": "top/<id>", "fit": as above ("": as drawn)} -> written there (none:
-                              back to as drawn), all of them back; the app: 404, another site's page: 403
+                              back to as drawn), all of them back; another site's page: 403
   GET  /api/rig/reflect       {"engine": {"checked", "changed": [file]}, "rigTest": {"stale": [file]}}: the 리깅 tab's 반영:
                               the sources the engine's references were made from that changed since (engine/fixtures/
                               out/sources.json's hashes), and the files saved on the 리깅 테스트 that its page has not got
@@ -958,6 +958,8 @@ def work_files(version):
     if version is not None:
         found += [(f"catalog/{name}", version / name) for name in (*catalog_store.SETTINGS, catalog_store.REVIEWED)]
     found.append(("settings/motion_types.json", motion_types._files()[1]))  # (the file the studio saves it to)
+    if app_paths.in_app_data():  # (from a checkout the outfits' values are git's own files)
+        found.append(("outfits/outfit_values.json", outfits_file()))
     found += [(f"user_motions/{path.name}", path) for path in sorted(user_motions.USER_MOTIONS_DIR.glob("*.json"))
               if not path.is_symlink()]
     found += [(f"user_motions/v2/{path.name}", path) for path in sorted(motion_v2.folder().glob("*.json"))
@@ -994,7 +996,7 @@ def work_zip_file(today=None):
     raise ValueError(f"{day}: 오늘 작업 내보내기가 너무 많습니다")
 
 
-WORK_PICK_GROUPS = {"catalog": "catalog/", "types": "settings/", "sets": "sets/"}  # a group picked -> its files' folder
+WORK_PICK_GROUPS = {"catalog": "catalog/", "types": "settings/", "outfits": "outfits/", "sets": "sets/"}  # a group picked -> its files' folder
 
 
 def work_version():
@@ -1007,7 +1009,7 @@ def work_version():
 def work_export_list():
     """GET /api/export/work: what 작업 내보내기 can hold (work_files), for its dialog: {"motions": [{"name", "label"}] in the
     zip's order (label: the file's, "" when it has none or cannot be read), "groups": {"catalog": any item setting,
-    "types": the motion-type setting, "sets": how many}}."""
+    "types": the motion-type setting, "outfits": the outfits' values the app saved, "sets": how many}}."""
     files = work_files(work_version())
     motions = []
     for name, path in files:
@@ -1020,6 +1022,7 @@ def work_export_list():
         motions.append({"name": path.stem, "label": label.strip()[:40] if isinstance(label, str) else ""})
     return {"motions": motions, "groups": {"catalog": any(n.startswith("catalog/") for n, _ in files),
                                            "types": any(n.startswith("settings/") for n, _ in files),
+                                           "outfits": any(n.startswith("outfits/") for n, _ in files),
                                            "sets": sum(n.startswith("sets/") for n, _ in files)}}
 
 
@@ -1032,7 +1035,7 @@ def work_pick(body):
     if not isinstance(motions, list) or not all(isinstance(m, str) for m in motions):
         raise ValueError("motions: 모션 이름의 목록이어야 합니다")
     if not isinstance(groups, list) or not all(isinstance(g, str) and g in WORK_PICK_GROUPS for g in groups):
-        raise ValueError("groups: catalog, types, sets 중에서 고른 목록이어야 합니다")
+        raise ValueError("groups: catalog, types, outfits, sets 중에서 고른 목록이어야 합니다")
     if not motions and not groups:
         raise ValueError("내보낼 것을 하나 이상 고르세요")
     return {"motions": motions, "groups": groups}
@@ -1102,7 +1105,7 @@ WORK_IMPORT_BODY_MAX = 44 << 20    # {"zip": its base64, "take": [...]}
 WORK_IMPORT_FILES_MAX = 2000       # files in it
 WORK_IMPORT_FILE_MAX = 16 << 20    # one file unpacked (a motion: USER_MOTION_BODY_MAX)
 WORK_IMPORT_TOTAL_MAX = 128 << 20  # all unpacked
-WORK_GROUPS = {"accessory": "악세사리·바디템 모션 설정", "hair": "헤어 모션 설정", "type": "스페셜 아이템 모션 타입",
+WORK_GROUPS = {"accessory": "악세사리·바디템 모션 설정", "hair": "헤어 모션 설정", "type": "스페셜 아이템 모션 타입", "outfit": "의상 조정 · 조각 수정",
                "motion": "내가 만든 모션", "set": "세트"}
 WORK_NOT_ZIP = "작업 zip이 아닙니다. 「작업 내보내기」로 만든 work-날짜_번호.zip을 골라 주세요"
 
@@ -1122,7 +1125,7 @@ def work_zip_of(body):
 
 
 def read_work_zip(raw):
-    """What a work zip holds: {"manifest", "accessory", "hair", "types" (dicts or None), "reviewed" (["slot/item"]),
+    """What a work zip holds: {"manifest", "accessory", "hair", "types", "outfits" (dicts or None), "reviewed" (["slot/item"]),
     "motions" ({name: record}), "sets" ({id: record}), "skipped" (names in it that are no part of a work)}. Only the
     names 작업 내보내기 writes are read (no path is ever made of a name); ValueError (Korean) for a file that is no zip
     of a work, one too big, and a file in it that is not JSON."""
@@ -1152,10 +1155,11 @@ def read_work_zip(raw):
             except (UnicodeDecodeError, ValueError):
                 raise ValueError(f"{info.filename[:80]}이(가) JSON이 아닙니다") from None
 
-        work = {"manifest": None, "accessory": None, "hair": None, "types": None, "reviewed": [], "motions": {},
+        work = {"manifest": None, "accessory": None, "hair": None, "types": None, "outfits": None, "reviewed": [], "motions": {},
                 "sets": {}, "skipped": []}
         single = {"manifest.json": "manifest", "catalog/accessory_parts.json": "accessory",
-                  "catalog/hair_motion.json": "hair", "settings/motion_types.json": "types"}
+                  "catalog/hair_motion.json": "hair", "settings/motion_types.json": "types",
+                  "outfits/outfit_values.json": "outfits"}
         for info in infos:
             name = info.filename
             folder, _, file = name.partition("/")
@@ -1176,7 +1180,7 @@ def read_work_zip(raw):
                 work["skipped"].append(name[:120])
     if not isinstance(work["manifest"], dict):
         raise ValueError(WORK_NOT_ZIP)
-    for key in ("accessory", "hair", "types"):
+    for key in ("accessory", "hair", "types", "outfits"):
         if work[key] is not None and not isinstance(work[key], dict):
             raise ValueError(f"{key}: 설정 파일이 JSON 객체가 아닙니다")
     return work
@@ -1250,6 +1254,7 @@ def work_import_plan(work):
         else:
             state = "new" if item not in types_here else "same" if types_here[item] == value else "differs"
             entries.append(work_entry("type", key, item, state))
+    entries += outfit_entries(work["outfits"] or {})
     for name, record in work["motions"].items():
         key = f"motion/{name}"
         label = record.get("label") if isinstance(record, dict) and isinstance(record.get("label"), str) else ""
@@ -1433,6 +1438,10 @@ def work_import_apply(body):
                 config[e["name"]] = work["types"][e["name"]]
                 added["type"] += 1
             motion_types.save(config)
+    for e in picked("outfit"):
+        _, kind, item = e["key"].split("/", 2)
+        OUTFIT_KINDS[kind][4](item, work["outfits"][kind][item])
+        added["outfit"] += 1
     for e in picked("motion"):
         name = e["key"].split("/", 1)[1]
         if e["key"] in replace:  # (done first: replace_user_motions)
@@ -4599,7 +4608,61 @@ def save_motion_type(item, body, catalog=None):
     return HTTPStatus.OK, motion_types_info()
 
 
-HIP_WIDTHS = ROOT / "tools" / "pose_rig_lab" / "hip_widths.json"  # (the app only reads it: it is in the app's bundle)
+# The outfits' values (each top's fit, each bottom's hip width and leg ranges, the pieces replaced) are git files, written
+# where they are by the studio from a checkout. The app's are in its bundle: it keeps what it saves in one file of its
+# data folder, {file's stem: {item: value, null for back to the default}}, over the bundle's item by item, so an outfit
+# never touched there follows the app's next version; 작업 내보내기 takes that file out
+outfit_values_lock = threading.Lock()
+
+
+def outfits_file():
+    return app_paths.data_path("outfit_values.json")
+
+
+def outfits_saved():
+    """Whether this studio may save them: not in the app when it has no data folder (it would write in its bundle)."""
+    return not APP_MODE or app_paths.in_app_data()
+
+
+def json_object(path):
+    """The JSON object in a file; {} when there is no file or it is not one."""
+    try:
+        got = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def outfit_values(path):
+    """{item: value} of a git file of the outfits' values, with the app's own over it."""
+    own = json_object(outfits_file()).get(path.stem) if app_paths.in_app_data() else None
+    return {k: v for k, v in {**json_object(path), **(own if isinstance(own, dict) else {})}.items() if v is not None}
+
+
+def write_outfit(path, saved, item):
+    """`saved`, all of a file's values, with `item`'s just changed: written whole in git's file, or that item's alone in the
+    app's own (none there once it is as the bundle's)."""
+    if not app_paths.in_app_data():
+        return write_json(path, dict(sorted(saved.items())))
+    with outfit_values_lock:
+        file, base = outfits_file(), json_object(path)
+        own = json_object(file)
+        mine = own.pop(path.stem, None)
+        mine = mine if isinstance(mine, dict) else {}
+        if saved.get(item) == base.get(item):
+            mine.pop(item, None)
+        else:
+            mine[item] = saved.get(item)
+        if mine:
+            own[path.stem] = dict(sorted(mine.items()))
+        if own:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            write_json(file, own)
+        else:
+            file.unlink(missing_ok=True)
+
+
+HIP_WIDTHS = ROOT / "tools" / "pose_rig_lab" / "hip_widths.json"  # (written by write_outfit, as the three below)
 HIP_MODES = ("now", "match", "half", "orig")  # (none written: the page's default, half)
 HIP_ITEM = re.compile(r"bottom/[A-Za-z0-9_]{1,40}")
 hip_widths_lock = threading.Lock()
@@ -4607,11 +4670,7 @@ hip_widths_lock = threading.Lock()
 
 def hip_widths():
     """GET /api/rig-test/hips: {bottom: mode} as saved ({} when there is no file or it is not one)."""
-    try:
-        saved = json.loads(HIP_WIDTHS.read_text())
-    except (OSError, ValueError):
-        return {}
-    return {k: v for k, v in saved.items() if HIP_ITEM.fullmatch(k) and v in HIP_MODES} if isinstance(saved, dict) else {}
+    return {k: v for k, v in outfit_values(HIP_WIDTHS).items() if HIP_ITEM.fullmatch(k) and v in HIP_MODES}
 
 
 def save_hip_width(body):
@@ -4627,13 +4686,13 @@ def save_hip_width(body):
             saved[item] = mode
         else:
             saved.pop(item, None)
-        HIP_WIDTHS.write_text(json.dumps(dict(sorted(saved.items())), ensure_ascii=False, indent=1) + "\n")
+        write_outfit(HIP_WIDTHS, saved, item)
     return saved
 
 
 # the 리깅 테스트's 의상 조정 of each top: its length (normal: a long one to most tops' hem; tuck: into the bottom's waist) and
 # its hem's width (bottom: as wide as the bottom), as the page saves them (the top's own, as the hips are the bottom's)
-TOP_FITS = ROOT / "tools" / "pose_rig_lab" / "top_fits.json"  # (the app only reads it, as HIP_WIDTHS)
+TOP_FITS = ROOT / "tools" / "pose_rig_lab" / "top_fits.json"
 TOP_FIT_MODES = {"length": ("normal", "tuck"), "width": ("drawn", "bottom"), "skirt": ("out",)}  # ("" or none: length as drawn, width fitted by itself; not written)
 TOP_ITEM = re.compile(r"top/[A-Za-z0-9_]{1,40}")
 top_fits_lock = threading.Lock()
@@ -4641,16 +4700,19 @@ top_fits_lock = threading.Lock()
 
 def top_fits():
     """GET /api/rig-test/top-fits: {top: {"length", "width", "skirt"}} as saved ({} when there is no file or it is not one)."""
-    try:
-        saved = json.loads(TOP_FITS.read_text())
-    except (OSError, ValueError):
-        return {}
     out = {}
-    for item, fit in (saved.items() if isinstance(saved, dict) else ()):
+    for item, fit in outfit_values(TOP_FITS).items():
         one = {k: fit[k] for k, modes in TOP_FIT_MODES.items() if isinstance(fit, dict) and fit.get(k) in modes}
         if TOP_ITEM.fullmatch(item) and one:
             out[item] = one
     return out
+
+
+def clean_top_fit(fit):
+    """A top's fit, checked, without what is as drawn. ValueError with the reason."""
+    if not isinstance(fit, dict) or any(k not in TOP_FIT_MODES or v not in ("", *TOP_FIT_MODES[k]) for k, v in fit.items()):
+        raise ValueError('fit: {"length": "" | "normal" | "tuck", "width": "" | "drawn" | "bottom", "skirt": "" | "out"}')
+    return {k: fit[k] for k in TOP_FIT_MODES if fit.get(k)}
 
 
 def save_top_fit(body):
@@ -4658,26 +4720,20 @@ def save_top_fit(body):
     item, fit = (body.get("item"), body.get("fit")) if isinstance(body, dict) else (None, None)
     if not isinstance(item, str) or not TOP_ITEM.fullmatch(item):
         raise ValueError('item: "top/<아이템>"')
-    if fit is None:
-        fit = {}
-    if not isinstance(fit, dict) or any(k not in TOP_FIT_MODES or v not in ("", *TOP_FIT_MODES[k]) for k, v in fit.items()):
-        raise ValueError('fit: {"length": "" | "normal" | "tuck", "width": "" | "drawn" | "bottom", "skirt": "" | "out"}')
-    one = {k: fit[k] for k in TOP_FIT_MODES if fit.get(k)}
+    one = clean_top_fit({} if fit is None else fit)
     with top_fits_lock:
         saved = top_fits()
         if one:
             saved[item] = one
         else:
             saved.pop(item, None)
-        tmp = TOP_FITS.with_suffix(".tmp")
-        tmp.write_text(json.dumps(dict(sorted(saved.items())), ensure_ascii=False, indent=1) + "\n")
-        tmp.replace(TOP_FITS)
+        write_outfit(TOP_FITS, saved, item)
     return saved
 
 
 # the 리깅 테스트's 관절 허용 범위: each v2 joint's range, degrees turned from the rest pose (기본 대기), as the page saves it (② 공통 규칙). Read by
 # the page only, for now: the v2 port to the pipeline and the engine will read this file (docs/parts-v2.md)
-JOINT_RULES_V2 = ROOT / "tools" / "pose_rig_lab" / "joint_rules_v2.json"  # (the app only reads it, as HIP_WIDTHS)
+JOINT_RULES_V2 = ROOT / "tools" / "pose_rig_lab" / "joint_rules_v2.json"  # (every outfit's: the app only reads it)
 RULE_BONES_V2 = ("torso", "head", "upperL", "foreL", "upperR", "foreR", "thighL", "calfL", "thighR", "calfR")
 joint_rules_v2_lock = threading.Lock()
 
@@ -4727,19 +4783,15 @@ def save_joint_rules_v2(body):
 
 # the 리깅 테스트's 다리 허용 범위 of each skirt (의상 조정): its legs' ranges, degrees from the rest pose, as the page saves them;
 # a skirt without its own takes the page's default (SKIRT_RULES)
-ITEM_RULES_V2 = ROOT / "tools" / "pose_rig_lab" / "item_rules.json"  # (the app only reads it, as HIP_WIDTHS)
+ITEM_RULES_V2 = ROOT / "tools" / "pose_rig_lab" / "item_rules.json"
 ITEM_RULE_BONES_V2 = ("thighL", "calfL", "thighR", "calfR")
 item_rules_v2_lock = threading.Lock()
 
 
 def item_rules_v2():
     """GET /api/rig-test/item-rules: {"bottom/<id>": {bone: [lo, hi]}} as saved ({} when there is no file or it is not one)."""
-    try:
-        saved = json.loads(ITEM_RULES_V2.read_text())
-    except (OSError, ValueError):
-        return {}
     out = {}
-    for item, rules in (saved.items() if isinstance(saved, dict) else ()):
+    for item, rules in outfit_values(ITEM_RULES_V2).items():
         try:
             one = clean_joint_rules_v2(rules)
         except ValueError:
@@ -4749,23 +4801,27 @@ def item_rules_v2():
     return out
 
 
+def clean_item_rules_v2(rules):
+    """A bottom's leg ranges, checked (None for none). ValueError with the reason."""
+    one = clean_joint_rules_v2(rules)
+    if one and not set(one) <= set(ITEM_RULE_BONES_V2):
+        raise ValueError("다리 관절만: " + ", ".join(ITEM_RULE_BONES_V2))
+    return one
+
+
 def save_item_rules_v2(body):
     """PUT /api/rig-test/item-rules {"item", "rules"}: a bottom's own leg ranges (null or {}: back to the default) -> all."""
     item, rules = (body.get("item"), body.get("rules")) if isinstance(body, dict) else (None, None)
     if not isinstance(item, str) or not HIP_ITEM.fullmatch(item):
         raise ValueError('item: "bottom/<아이템>"')
-    one = clean_joint_rules_v2(rules)
-    if one and not set(one) <= set(ITEM_RULE_BONES_V2):
-        raise ValueError("다리 관절만: " + ", ".join(ITEM_RULE_BONES_V2))
+    one = clean_item_rules_v2(rules)
     with item_rules_v2_lock:
         saved = item_rules_v2()
         if one:
             saved[item] = one
         else:
             saved.pop(item, None)
-        tmp = ITEM_RULES_V2.with_suffix(".tmp")
-        tmp.write_text(json.dumps(dict(sorted(saved.items())), ensure_ascii=False, indent=1) + "\n")
-        tmp.replace(ITEM_RULES_V2)
+        write_outfit(ITEM_RULES_V2, saved, item)
     return saved
 
 
@@ -4819,7 +4875,7 @@ def build_rig_test():
     return reflect_info()["rigTest"]
 
 
-PART_OVERRIDES = ROOT / "tools" / "pose_rig_lab" / "part_overrides.json"  # (the app only reads it, as HIP_WIDTHS)
+PART_OVERRIDES = ROOT / "tools" / "pose_rig_lab" / "part_overrides.json"
 PART_ITEM = re.compile(r"(?:top|bottom|setup|base)/[A-Za-z0-9_]{1,40}(?:#(?:half|orig))?")  # (#: a bottom's pieces in that hip width)
 PART_D = re.compile(r"[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\- \n]{1,400000}")
 PART_COLOR = re.compile(r"#[0-9A-Fa-f]{3,8}")
@@ -4833,14 +4889,8 @@ part_overrides_lock = threading.Lock()
 
 def part_overrides():
     """GET /api/rig-test/parts: {item: {index: {"from", "paths"}}} as saved ({} when there is no file or it is not one)."""
-    try:
-        saved = json.loads(PART_OVERRIDES.read_text())
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(saved, dict):
-        return {}
     out = {}
-    for item, pieces in saved.items():
+    for item, pieces in outfit_values(PART_OVERRIDES).items():
         if not (isinstance(item, str) and PART_ITEM.fullmatch(item) and isinstance(pieces, dict)):
             continue
         for i, o in pieces.items():
@@ -4908,6 +4958,19 @@ def write_json(path, data):
     tmp.replace(path)
 
 
+def part_index(i):
+    if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < 500:
+        raise ValueError("index: 조각 번호(0~499)")
+    return str(i)
+
+
+def clean_part_pieces(pieces):
+    """An item's replaced pieces, {index: override}, checked. ValueError with the reason."""
+    if not isinstance(pieces, dict):
+        raise ValueError("pieces: {조각 번호: override}")
+    return {part_index(int(i)): clean_part_override(o) for i, o in pieces.items()}
+
+
 def save_part_override(body):
     """PUT /api/rig-test/parts {"item", "index", "override"}: a piece of a converted v2 outfit replaced (override null
     takes it back to as converted), or {"item", "pieces": {index: override}}: all its replaced pieces at once ({}: the
@@ -4915,17 +4978,10 @@ def save_part_override(body):
     item = body.get("item") if isinstance(body, dict) else None
     if not isinstance(item, str) or not PART_ITEM.fullmatch(item):
         raise ValueError('item: "top/<아이템>" 같은 v2 옷')
-
-    def index_of(i):
-        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < 500:
-            raise ValueError("index: 조각 번호(0~499)")
-        return str(i)
     if "pieces" in body:
-        if not isinstance(body["pieces"], dict):
-            raise ValueError("pieces: {조각 번호: override}")
-        change = {index_of(int(i)): clean_part_override(o) for i, o in body["pieces"].items()}
+        change = clean_part_pieces(body["pieces"])
     else:
-        index, override = index_of(body.get("index")), body.get("override")
+        index, override = part_index(body.get("index")), body.get("override")
         override = None if override is None else clean_part_override(override)
     with part_overrides_lock:
         saved = part_overrides()
@@ -4940,8 +4996,50 @@ def save_part_override(body):
         saved[item] = dict(sorted(after.items(), key=lambda kv: int(kv[0])))
         if not after:
             del saved[item]
-        write_json(PART_OVERRIDES, dict(sorted(saved.items())))
+        write_outfit(PART_OVERRIDES, saved, item)
     return saved
+
+
+def clean_hip_width(mode):
+    if mode not in HIP_MODES:
+        raise ValueError("엉덩이 폭이 아닙니다")
+    return mode
+
+
+# the kinds of the outfits' values as a work zip has them (by their files' stems): its name, the items it is of, all of it
+# read, one item's checked, one item's saved (None: back to the default)
+OUTFIT_KINDS = {
+    "top_fits": ("상의 맞춤", TOP_ITEM, top_fits, clean_top_fit, lambda item, v: save_top_fit({"item": item, "fit": v})),
+    "hip_widths": ("엉덩이 폭", HIP_ITEM, hip_widths, clean_hip_width, lambda item, v: save_hip_width({"item": item, "mode": v or ""})),
+    "item_rules": ("다리 허용 범위", HIP_ITEM, item_rules_v2, clean_item_rules_v2, lambda item, v: save_item_rules_v2({"item": item, "rules": v})),
+    "part_overrides": ("조각 수정", PART_ITEM, part_overrides, clean_part_pieces, lambda item, v: save_part_override({"item": item, "pieces": v or {}})),
+}
+
+
+def outfit_entries(got):
+    """A work zip's outfits' values ({kind: {item: value}}) against this studio's: work_import_plan's entries."""
+    entries = []
+    there = {key.split("/")[1] for key in json.loads(outfit_drafts.V2_LIST.read_text())}
+    for kind, items in got.items():
+        if kind not in OUTFIT_KINDS or not isinstance(items, dict):
+            entries.append(work_entry("outfit", f"outfit/{kind[:40]}", kind[:40], "skip", "이 스튜디오가 모르는 항목입니다"))
+            continue
+        label, of, read, clean, _ = OUTFIT_KINDS[kind]
+        here = read()
+        for item, value in items.items():
+            key = f"outfit/{kind}/{item[:80]}"
+            if not of.fullmatch(item) or not (item.startswith("base/") or item.split("/")[1].split("#")[0] in there):
+                entries.append(work_entry("outfit", key, item[:80], "skip", "파츠 v2에 없는 옷입니다"))
+                continue
+            name = f"{item.split('/')[1]} · {label}" + (" (기본값으로)" if value is None else "")
+            try:
+                value = None if value is None else clean(value)
+            except (ValueError, TypeError) as e:
+                entries.append(work_entry("outfit", key, name, "skip", f"값을 읽을 수 없습니다: {str(e)[:120]}"))
+                continue
+            mine = here.get(item)
+            entries.append(work_entry("outfit", key, name, "same" if (value or None) == mine else "new" if mine is None else "differs"))
+    return entries
 
 
 V2_FEET = ROOT / "tools" / "pose_rig_lab"  # shoes_v2/ and socks_v2/: the shoes and socks from the front
@@ -5868,11 +5966,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/motion-types":
             return self.send_json(motion_types_info())
         if path == "/api/rig-test/hips":
-            return self.send_json({"saved": hip_widths(), "canSave": not APP_MODE})
+            return self.send_json({"saved": hip_widths(), "canSave": outfits_saved()})
         if path == "/api/rig-test/top-fits":
-            return self.send_json({"saved": top_fits(), "canSave": not APP_MODE})
+            return self.send_json({"saved": top_fits(), "canSave": outfits_saved()})
         if path == "/api/rig-test/parts":
-            return self.send_json({"saved": part_overrides(), "canSave": not APP_MODE})
+            return self.send_json({"saved": part_overrides(), "canSave": outfits_saved(), "canCheck": not APP_MODE})
         if path == "/api/rig-test/part-history":
             return self.send_json(part_history((parse_qs(urlsplit(self.path).query).get("item") or [""])[0]))
         if path == "/api/rig-test/adjusted":
@@ -5880,7 +5978,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/rig-test/rules":
             return self.send_json({"saved": joint_rules_v2(), "canSave": not APP_MODE})
         if path == "/api/rig-test/item-rules":
-            return self.send_json({"saved": item_rules_v2(), "canSave": not APP_MODE})
+            return self.send_json({"saved": item_rules_v2(), "canSave": outfits_saved()})
         if path == "/api/rig/reflect":
             return self.send_json(reflect_info())
         if path == "/api/rig/options":
@@ -6229,69 +6327,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json((set_ignored if path == "/api/check-ignores" else approve_check)(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
-        if path == "/api/rig-test/hips":
-            if APP_MODE:
+        puts = {"/api/rig-test/hips": save_hip_width, "/api/rig-test/parts": save_part_override,
+                "/api/rig-test/top-fits": lambda body: {"saved": save_top_fit(body)},
+                "/api/rig-test/item-rules": lambda body: {"saved": save_item_rules_v2(body)},
+                "/api/rig-test/rules": lambda body: {"saved": save_joint_rules_v2(body)}}
+        if path in puts:  # (what the 리깅 테스트's page saves)
+            if APP_MODE if path == "/api/rig-test/rules" else not outfits_saved():
                 return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
             refused = self.foreign_origin()
             if refused:
                 return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
             length = int(self.headers.get("Content-Length") or 0)
             try:
-                if length <= 0 or length > MAX_BODY:
+                if length <= 0 or length > (PART_BODY if path == "/api/rig-test/parts" else MAX_BODY):
                     raise ValueError("body required")
-                return self.send_json(save_hip_width(json.loads(self.rfile.read(length))))
-            except (ValueError, TypeError) as e:
-                return self.send_refusal(e)
-        if path == "/api/rig-test/rules":  # (the 리깅 테스트's 관절 허용 범위: a git file, as the hips)
-            if APP_MODE:
-                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
-            refused = self.foreign_origin()
-            if refused:
-                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
-            length = int(self.headers.get("Content-Length") or 0)
-            try:
-                if length <= 0 or length > MAX_BODY:
-                    raise ValueError("body required")
-                return self.send_json({"saved": save_joint_rules_v2(json.loads(self.rfile.read(length)))})
-            except (ValueError, TypeError) as e:
-                return self.send_refusal(e)
-        if path == "/api/rig-test/top-fits":  # (the 리깅 테스트's tops' 맞춤: a git file, as the hips)
-            if APP_MODE:
-                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
-            refused = self.foreign_origin()
-            if refused:
-                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
-            length = int(self.headers.get("Content-Length") or 0)
-            try:
-                if length <= 0 or length > MAX_BODY:
-                    raise ValueError("body required")
-                return self.send_json({"saved": save_top_fit(json.loads(self.rfile.read(length)))})
-            except (ValueError, TypeError) as e:
-                return self.send_refusal(e)
-        if path == "/api/rig-test/item-rules":  # (the 리깅 테스트's skirts' 다리 허용 범위: a git file, as the hips)
-            if APP_MODE:
-                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
-            refused = self.foreign_origin()
-            if refused:
-                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
-            length = int(self.headers.get("Content-Length") or 0)
-            try:
-                if length <= 0 or length > MAX_BODY:
-                    raise ValueError("body required")
-                return self.send_json({"saved": save_item_rules_v2(json.loads(self.rfile.read(length)))})
-            except (ValueError, TypeError) as e:
-                return self.send_refusal(e)
-        if path == "/api/rig-test/parts":  # (the 리깅 테스트's 조각 card: a git file, as the hips)
-            if APP_MODE:
-                return self.send_json(APP_REFUSAL, HTTPStatus.NOT_FOUND)
-            refused = self.foreign_origin()
-            if refused:
-                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
-            length = int(self.headers.get("Content-Length") or 0)
-            try:
-                if length <= 0 or length > PART_BODY:
-                    raise ValueError("body required")
-                return self.send_json(save_part_override(json.loads(self.rfile.read(length))))
+                return self.send_json(puts[path](json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
                 return self.send_refusal(e)
         if path.startswith("/api/check-runs/") and path.endswith("/keep"):

@@ -24,7 +24,7 @@
 "use strict";
 
   const WORK_ZIP_MAX = 32 << 20;  // studio_server.WORK_IMPORT_ZIP_MAX
-  const WORK_GROUP_TITLES = { accessory: "악세사리·바디템 모션 설정", hair: "헤어 모션 설정", type: "스페셜 아이템 모션 타입",
+  const WORK_GROUP_TITLES = { accessory: "악세사리·바디템 모션 설정", hair: "헤어 모션 설정", type: "스페셜 아이템 모션 타입", outfit: "의상 조정 · 조각 수정",
                               motion: "내가 만든 모션", set: "세트" };
   const WORK_STATE_WORDS = { new: "새로 추가", same: "같아서 건너뜀", copy: "이름이 겹쳐 사본으로 추가",
                              differs: "내 것과 다름", skip: "가져올 수 없음" };
@@ -101,6 +101,7 @@
       body.append(box);
     }
     const groups = [["catalog", "아이템 모션 설정", list.groups.catalog], ["types", "스페셜 아이템 모션 타입", list.groups.types],
+                    ["outfits", "의상 조정 · 조각 수정", list.groups.outfits],
                     ["sets", `세트 ${list.groups.sets}개`, list.groups.sets > 0]];
     for (const [group, text, there] of groups) if (there) body.append(workExportTick({ "data-group": group }, text));
     if (!body.children.length) body.append(workEl("div", "note", "내보낼 작업이 없습니다."));
@@ -308,7 +309,7 @@
   };
   // 「가져왔습니다: 모션 2 · 세트 1 (사본 1개)」
   function workImportedText(got) {
-    const words = { accessory: "악세사리·바디템 설정", hair: "헤어 설정", type: "모션 타입", motion: "모션", set: "세트" };
+    const words = { accessory: "악세사리·바디템 설정", hair: "헤어 설정", type: "모션 타입", outfit: "의상 조정", motion: "모션", set: "세트" };
     const said = Object.entries(got.added).filter(([, n]) => n).map(([g, n]) => `${words[g]} ${n}`);
     if (!said.length) return "가져온 것이 없습니다";
     const notes = [...(got.renamed.length ? [`사본 ${got.renamed.length}개`] : []),

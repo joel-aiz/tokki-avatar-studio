@@ -10,6 +10,7 @@ folder or the export folder (several of the writes are caught and shrugged off b
 are looked for, not only the answers), and the API key given is in .env.local alone.
 
 The sources are what git keeps (`git ls-files`, as the working tree has them): a new file the test needs must be added to git."""
+import base64
 import hashlib
 import http.client
 import json
@@ -21,6 +22,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 from test_catalog_store import master_of_fixture
@@ -219,6 +221,37 @@ def test_the_app_runs_from_a_read_only_copy_and_writes_only_to_its_folders(tmp_p
         # a special item's motion type: a setting of the repository's, saved in the data folder
         assert app.ask("PUT", "/api/motion-types/spitem001", {"type": "animal"})["assigned"]["spitem001"] == "animal"
         assert json.loads((data / "catalog" / "motion_types.json").read_text())["spitem001"] == "animal"
+
+        # an outfit's 의상 조정 and pieces: over the bundle's, item by item, in the data folder; taken out as work
+        fits = app.get("/api/rig-test/top-fits")
+        assert fits["canSave"] is True and fits["saved"]["top/top009"]["length"] == "normal"
+        app.ask("PUT", "/api/rig-test/top-fits", {"item": "top/top009", "fit": {}})
+        app.ask("PUT", "/api/rig-test/top-fits", {"item": "top/top001", "fit": {"length": "tuck"}})
+        app.ask("PUT", "/api/rig-test/hips", {"item": "bottom/bottom001", "mode": "orig"})
+        app.ask("PUT", "/api/rig-test/item-rules", {"item": "bottom/bottom014", "rules": {"thighL": [-2, 2]}})
+        piece = {"3": {"from": "0123abcd", "paths": [{"d": "M0 0L9 0L9 9Z", "fill": "#112233"}]}}
+        app.ask("PUT", "/api/rig-test/parts", {"item": "top/top001", "pieces": piece})
+        now = app.get("/api/rig-test/top-fits")["saved"]
+        assert "top/top009" not in now and now["top/top001"] == {"length": "tuck"} and now["top/top015"] == fits["saved"]["top/top015"]
+        assert app.get("/api/rig-test/parts") == {"saved": {"top/top001": piece}, "canSave": True, "canCheck": False}
+        values = {"top_fits": {"top/top001": {"length": "tuck"}, "top/top009": None}, "hip_widths": {"bottom/bottom001": "orig"},
+                  "item_rules": {"bottom/bottom014": {"thighL": [-2, 2]}}, "part_overrides": {"top/top001": piece}}
+        assert json.loads((data / "outfit_values.json").read_text()) == values
+        work = app.post("/api/export/work", {"groups": ["outfits"]})
+        zipped = exports / work["path"].split("/")[-1]
+        with zipfile.ZipFile(zipped) as z:
+            assert json.loads(z.read("outfits/outfit_values.json")) == values
+        # taken in again: what is back to the default here comes in, the rest is the same
+        app.ask("PUT", "/api/rig-test/top-fits", {"item": "top/top001", "fit": {}})
+        app.ask("PUT", "/api/rig-test/top-fits", {"item": "top/top009", "fit": fits["saved"]["top/top009"]})
+        assert "top_fits" not in json.loads((data / "outfit_values.json").read_text())  # (as the bundle's: none of its own)
+        body = {"zip": base64.b64encode(zipped.read_bytes()).decode()}
+        states = {e["key"]: e["state"] for e in app.post("/api/import/work/check", body)["entries"]}
+        assert states == {"outfit/top_fits/top/top001": "new", "outfit/top_fits/top/top009": "differs", "outfit/hip_widths/bottom/bottom001": "same",
+                          "outfit/item_rules/bottom/bottom014": "same", "outfit/part_overrides/top/top001": "same"}
+        assert app.post("/api/import/work", {**body, "take": ["outfit/top_fits/top/top009"]})["added"]["outfit"] == 2
+        assert json.loads((data / "outfit_values.json").read_text()) == values
+        zipped.unlink()
 
         # a set
         selection = {"faceexpression": FACE, "hair": "hair003"}

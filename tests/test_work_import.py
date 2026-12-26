@@ -121,7 +121,7 @@ def test_apply_takes_the_new_and_the_copies_and_the_differences_only_when_chosen
                       "settings/motion_types.json": {"spitem001": "tub", "spitem002": "animal"},
                       "user_motions/u_hungry.json": record, "sets/couple.json": {**SET, "name": "다른 커플"}})
     got = studio_server.work_import_apply({"zip": zip64, "take": ["type/spitem002"]})
-    assert got["added"] == {"accessory": 1, "hair": 0, "type": 1, "motion": 1, "set": 1}
+    assert got["added"] == {"accessory": 1, "hair": 0, "type": 1, "outfit": 0, "motion": 1, "set": 1}
     assert got["renamed"] == [{"group": "motion", "from": "u_hungry", "to": "u_hungry_2"},
                               {"group": "set", "from": "couple", "to": "couple-2"}]
     assert accessories.load(accessories.ACCESSORY_PARTS) == {"headwear029": EARS, "backitem004": WINGS}  # (mine kept)
@@ -154,7 +154,7 @@ def test_item_settings_of_another_catalog_version_are_left_out(here):
     assert states(plan) == {"accessory/backitem004": "skip", "hair/hair001": "skip", "type/spitem001": "new"}
     assert "카탈로그 버전이 달라" in plan["entries"][0]["note"]
     got = studio_server.work_import_apply({"zip": zip64, "take": ["accessory/backitem004"]})
-    assert got["added"] == {"accessory": 0, "hair": 0, "type": 1, "motion": 0, "set": 0}
+    assert got["added"] == {"accessory": 0, "hair": 0, "type": 1, "outfit": 0, "motion": 0, "set": 0}
     assert not accessories.ACCESSORY_PARTS.exists() and here["jobs"] == []
 
 

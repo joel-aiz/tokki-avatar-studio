@@ -82,7 +82,7 @@ def test_the_page_saves_over_http_and_another_site_cannot(server, tmp_path, monk
     assert not (tmp_path / "part_overrides.json").exists()
     assert _raw(server, "PUT", "/api/rig-test/parts", body, {"Content-Type": "application/json"})[0] == 200
     assert _raw(server, "GET", "/api/rig-test/parts") == (200, {"saved": {"top/top001": {"2": GOOD["override"]}},
-                                                                "canSave": True})
+                                                                "canSave": True, "canCheck": True})
 
 
 def test_the_page_is_built_with_the_card_and_the_saved_pieces():

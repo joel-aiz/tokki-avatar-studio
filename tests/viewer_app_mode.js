@@ -71,8 +71,16 @@ const openTab = require('./open_tab');
     await page.waitForFunction(() => !document.getElementById('btn-draft-memos').hidden);
     poses.memos = await page.$eval('#btn-draft-memos', (b) => b.textContent);
     await page.evaluate(() => document.querySelectorAll('#draft-view button')[1].click());
-    frame = await inFrame(`document.body.classList.contains('draft-moves') && !!document.getElementById('fitSaved').textContent && !!document.getElementById('peSaved').textContent`);
+    frame = await inFrame(`document.body.classList.contains('draft-moves') && !!document.querySelector('#peList button')`);
     poses.own = await frame.$$eval('#labNav button.own', (bs) => bs.map((b) => b.checkVisibility()));
+    // 의상 조정 and 조각 수정 saved: in the app's data folder
+    await frame.waitForFunction(() => document.querySelector('#pePast'));  // (the saved ones read: it can save)
+    await frame.evaluate(() => { const s = document.getElementById('topLength'); s.value = 'tuck'; s.dispatchEvent(new Event('input')); });
+    await frame.waitForFunction(() => document.getElementById('fitSaved').textContent === '이 상의에 저장됨');
+    await frame.evaluate(() => { document.querySelector('#peList button').click(); const c = document.getElementById('peFill'); c.value = '#123456'; c.dispatchEvent(new Event('input')); c.dispatchEvent(new Event('change')); });
+    await frame.evaluate(() => document.getElementById('peSave').click());
+    await frame.waitForFunction(() => document.getElementById('peFlow').textContent);
+    poses.flow = await frame.$eval('#peFlow', (b) => b.textContent);
     poses.saved = await frame.evaluate(() => ['fitSaved', 'peSaved'].map((i) => document.getElementById(i).textContent));
     process.stdout.write(JSON.stringify({ poses, app, modes, groups, tabs, sent, motion, lab, notFound, errors }));
   } finally {

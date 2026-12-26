@@ -337,7 +337,7 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
     (tmp_path / "user_motions").mkdir()
     for server in run_server(store, {"AVATAR_APP": "1", "APP_VERSION": "20261124-abc1234",
                                      "AVATAR_MOTION_DRAFTS_DIR": str(tmp_path / "drafts"), "AVATAR_OUTFIT_DRAFTS_DIR": str(tmp_path / "outfits"),
-                                     "AVATAR_USER_MOTIONS_DIR": str(tmp_path / "user_motions")}):
+                                     "AVATAR_USER_MOTIONS_DIR": str(tmp_path / "user_motions"), "AVATAR_DATA_DIR": str(tmp_path / "data")}):
         done = subprocess.run(["node", str(ROOT / "tests" / "viewer_app_mode.js"), server],
                               capture_output=True, text=True, cwd=ROOT)
         assert done.returncode == 0, done.stderr[-3000:]
@@ -349,8 +349,11 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
     assert out["groups"] == ["아이템", "모션", "출시", "리깅"], out["groups"]
     assert all(panels == [f"panel-{m}"] for m, panels in out["tabs"].items()), out["tabs"]
     assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "lab")}, out["sent"]
-    only = "보기만(앱에서는 저장하지 않음)"
-    assert out["poses"] == {"upload": False, "memos": "메모 1개 내보내기", "own": [True, True], "saved": [only, only]}, out["poses"]
+    flow = out["poses"].pop("flow")  # (a piece saved: no check after it, which needs Chrome)
+    assert "앱에서는 자동으로 점검하지 않으니" in flow, flow
+    assert out["poses"] == {"upload": False, "memos": "메모 1개 내보내기", "own": [True, True], "saved": ["이 상의에 저장됨", "저장됨"]}, out["poses"]
+    kept = json.loads((tmp_path / "data" / "outfit_values.json").read_text())
+    assert kept["top_fits"] == {"top/top001": {"length": "tuck"}} and list(kept["part_overrides"]) == ["top/top001"], kept
     assert out["lab"] is None, out  # (the 모아보기 page is never asked for)
     motion = out["motion"]
     assert motion["button"] is None and motion["badges"] == 0 and motion["cards"] > 1, motion
@@ -831,10 +834,10 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert "오른팔 팔꿈치 100°" in steps["rules"]["summary"]
     ruled = shown["ruled"]
     assert "미리보기" in ruled["warn"] and ruled["reset"] and ruled["save"] and ruled["armMax"] == "100" and ruled["armMaxBack"] == "160"
+    assert ruled["typed"] == ["160,160", "160,160", "140,140"], ruled["typed"]
     assert "legs" in shown["tabs"] and "어깨" in " ".join(shown["limits"])  # the joints' rules (joint_rules)
     assert shown["exclusive"]["on"]["disabled"] and "하트 눈" in shown["exclusive"]["on"]["title"]  # one in the pupils' place
     assert not shown["exclusive"]["off"]["disabled"]
-    assert ruled["typed"] == ["160,160", "160,160", "140,140"], ruled["typed"]
     has_deco = "facedeco" in SELECTIONS[face]  # 볼 올림 moves the 볼 꾸미기 only
     assert shown["cheeks"]["disabled"] != has_deco and ("볼 꾸미기" in shown["cheeks"]["title"]) != has_deco
     limits = " ".join(shown["limits"])  # what this avatar cannot do, said under the tab

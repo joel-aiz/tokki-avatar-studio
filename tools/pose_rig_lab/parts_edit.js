@@ -109,7 +109,7 @@
   // a bottom's pieces (and the skin legs') are each hip width's own: the ones edited are of the width worn
   const keyOf = (id) => { const k = id + (id.startsWith("bottom/") ? hipSfx(id) : id === "base/legs" ? hipSfx($("outfitV2Bottom").value) : ""); return PIECES_AS_CONVERTED[k] ? k : id; };
   const plain = (id) => id.replace(/#.*/, "");
-  let item = keyOf(EDIT_ITEMS[0]), picked = null, apart = 3, edits = {}, drag = null, selPt = null, saving = false, canSave = false;
+  let item = keyOf(EDIT_ITEMS[0]), picked = null, apart = 3, edits = {}, drag = null, selPt = null, saving = false, canSave = false, canCheck = false;  // (canCheck: not in the app, which has no Node or Chrome)
   const undo = [];
   const converted = (id) => PIECES_AS_CONVERTED[id] || [];
   // the piece as now on the page: the overrides saved or being edited, else as converted
@@ -392,13 +392,13 @@
         <button id="peExport" title="이 조각을 SVG로 내려받습니다(200×280 프레임, 같은 옷의 다른 조각은 ref 그룹에 흐리게). Figma에서 고친 뒤 프레임 그대로 내보내 「SVG 변경하기」로 바꿉니다">SVG 내려받기</button>
         <label><button id="peImportBtn" type="button" title="Figma에서 고친 SVG로 이 조각을 바꿉니다">SVG 변경하기</button><input id="peImport" type="file" accept=".svg,image/svg+xml" hidden></label></div>
       <div class="pe-group"><span>검사</span>
-        <button id="peCheck" ${(current(item, picked) || problem) && canSave && !checking ? "" : "disabled"} title="${canSave ? "고친 조각을 Claude가 포즈 그림과 잰 값으로 보고 리포트 카드와 수정 제안을 줍니다(비용이 듭니다)" : "스튜디오 서버에서 열어야 검사합니다"}">${checking ? "검사 중…" : "Claude 검사"}</button>
+        <button id="peCheck" ${(current(item, picked) || problem) && canSave && canCheck && !checking ? "" : "disabled"} title="${canCheck ? "고친 조각을 Claude가 포즈 그림과 잰 값으로 보고 리포트 카드와 수정 제안을 줍니다(비용이 듭니다)" : "앱에서는 검사하지 않습니다"}">${checking ? "검사 중…" : "Claude 검사"}</button>
         <span class="note" style="margin:0">${problem ? "점검이 찾은 곳을 이 조각에서 고칠 방법을 묻습니다" : "고친 조각만 검사합니다"}</span></div>
       <div class="pe-group"><span>되돌리기</span>
         <button id="peRevert" ${current(item, picked) ? "" : "disabled"} title="이 조각을 자동 변환한 그대로 돌립니다(저장해야 파일에서도 빠집니다)">작업 되돌리기</button>
         <button id="peDiscard" ${changed() ? "" : "disabled"} title="이 옷에서 저장하지 않은 고침을 모두 버립니다">작업 초기화</button></div>
       <div class="pe-group">
-        <button id="peSave" class="primary" ${changed() && canSave && !flow?.going ? "" : "disabled"} style="font-weight:600" title="${canSave ? "이 옷의 고친 조각을 저장하고, 페이지에 반영한 뒤 이 옷만 점검합니다" : "스튜디오 서버에서 열어야 저장합니다(앱은 보기만)"}">수정사항 적용하기</button></div>`;
+        <button id="peSave" class="primary" ${changed() && canSave && !flow?.going ? "" : "disabled"} style="font-weight:600" title="${!canSave ? "스튜디오 서버에서 열어야 저장합니다" : canCheck ? "이 옷의 고친 조각을 저장하고, 페이지에 반영한 뒤 이 옷만 점검합니다" : "이 옷의 고친 조각을 저장합니다"}">수정사항 적용하기</button></div>`;
     $("peFill").oninput = (e) => { const c = e.target.value.toUpperCase();
       change((l) => l); edits[item][picked].paths = edits[item][picked].paths.map((q) => ({ ...q, fill: c }));
       applyLive(item); drawAll(); drawEdit(); };
@@ -417,7 +417,7 @@
         setEdit(item, picked, paths);
         $("peWarn").textContent = [...new Set(warns)].join(" · ") + (warns.length ? "" : `${paths.length}개 면으로 바꿨습니다`);
         drawAll(); drawEdit(); drawTools();
-        if (canSave) check();  // (an SVG put in: checked at once; points moved: by the button)
+        if (canSave && canCheck) check();  // (an SVG put in: checked at once; points moved: by the button)
         return;
       } catch (err) { $("peWarn").textContent = "교체하지 못했습니다: " + err.message; }
       drawAll(); drawEdit(); drawTools();
@@ -487,6 +487,11 @@
   }
   async function reflect(id, before) {
     if (OWN) return reflectDraft(id, before);
+    if (!canCheck) {
+      flow = before && { id, before, text: "저장했습니다. 앱에서는 자동으로 점검하지 않으니 「포즈별 보기」에서 확인하세요." };
+      if (!before) $("peSaved").textContent = "저장 전으로 되돌림";
+      drawFlow(); drawTools(); return;
+    }
     const target = plain(id), say = (text) => { flow = { id, before, going: true, text }; drawFlow(); drawTools(); };
     try {
       say("페이지에 반영하는 중…");
@@ -716,9 +721,9 @@
   // the saved ones as the studio has them now (the page was built from the file as it was then)
   savedReads.push(fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
-      canSave = !!got.canSave && !DRAFT?.confirmed; partOverrides = { ...got.saved, ...DRAFT?.parts };
+      canSave = !!got.canSave && !DRAFT?.confirmed; canCheck = !!got.canCheck; partOverrides = { ...got.saved, ...DRAFT?.parts };
       for (const it of PARTS_V2) replacePieces(it.id);
-      if (!canSave) $("peSaved").textContent = OWN ? "확정한 시안: 보기만" : "보기만(앱에서는 저장하지 않음)";
+      if (!canSave) $("peSaved").textContent = OWN ? "확정한 시안: 보기만" : "보기만(스튜디오에서 열면 저장)";
       if (!playing) draw(); drawAll(); drawTools(); drawHistory();
     })
     .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; }));
