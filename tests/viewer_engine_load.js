@@ -1,6 +1,7 @@
 // 엔진 불러오기 in the 액팅 tab: with no acting model, the box offers the files found; one picked is loaded, and the
 // model line then names it. usage: node tests/viewer_engine_load.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url] = process.argv.slice(2);
@@ -11,7 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(url, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="acting"]');
+    await openTab(page, 'acting');
     await page.waitForFunction(() => !document.querySelector('#acting-engine').hidden, { timeout: 30000 });
     const before = await page.$eval('#acting-engine', (e) => e.textContent);
     await page.click('#acting-engine .engine-open');

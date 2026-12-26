@@ -2,6 +2,7 @@
 // (the page's scripts, catalog/studio/*.js, share one scope: a name one leaves out shows here).
 // usage: node tests/viewer_tabs.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url] = process.argv.slice(2);
@@ -14,24 +15,34 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.goto(url, { waitUntil: 'networkidle0' });
     await page.evaluate(() => window.studioSetsReady);
     const modes = await page.$$eval('#modes button', (bs) => bs.map((b) => b.dataset.mode));
-    const tabs = {};
+    const tabs = {}, notes = {};
     for (const m of modes) {
-      await page.click(`#modes button[data-mode="${m}"]`);
+      await openTab(page, m);
       await new Promise((r) => setTimeout(r, 400));
       tabs[m] = await page.evaluate(() => [...document.querySelectorAll('.panel')].filter((p) => !p.hidden).map((p) => p.id));
+      notes[m] = await page.$eval('#tab-note', (e) => e.textContent);
     }
+    // the menus: each opens its first tab; back in one, the tab used last there
+    const menus = [];
+    await page.reload({ waitUntil: 'networkidle0' });
+    const pressedTab = () => page.$eval('#modes button[aria-pressed="true"]', (b) => b.dataset.mode);
+    for (const b of await page.$$('#menus button')) { await b.click(); menus.push([await b.evaluate((e) => e.textContent), await pressedTab()]); }
+    await openTab(page, 'saved');
+    await openTab(page, 'rig');
+    await page.click('#menus button[data-menu="items"]');
+    const again = await pressedTab();
     // the 연기 tab: 대화 picked on top, the tab still pressed; another tab and back: 대화 again
     const shown = () => page.evaluate(() => ({
       panels: [...document.querySelectorAll('.panel')].filter((p) => !p.hidden).map((p) => p.id),
       tab: document.querySelector('#modes button[aria-pressed="true"]').dataset.mode,
       view: [...document.querySelectorAll('.panel:not([hidden]) .tab-view button[aria-pressed="true"]')].map((b) => b.dataset.view) }));
-    await page.click('#modes button[data-mode="acting"]');
+    await openTab(page, 'acting');
     const script = await shown();
     await page.click('#panel-acting .tab-view button[data-view="chat"]');
     await new Promise((r) => setTimeout(r, 400));
     const talk = await shown();
-    await page.click('#modes button[data-mode="motion"]');
-    await page.click('#modes button[data-mode="acting"]');
+    await openTab(page, 'motion');
+    await openTab(page, 'acting');
     await new Promise((r) => setTimeout(r, 400));
     const back = await shown();
     // 파츠 시스템 (the header): v1 at first; v2 shows the 리깅 tab's 리깅 테스트, says the motion tabs show v1 alone and
@@ -40,9 +51,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       pressed: [...document.querySelectorAll('#parts-list .parts-option[aria-checked="true"]')].map((b) => b.dataset.parts),
       button: document.querySelector('#btn-parts-menu').textContent,
       open: !document.querySelector('#parts-list').hidden,
-      note: document.querySelector('#parts-note').hidden ? '' : document.querySelector('#parts-note').textContent,
       plus: document.querySelector('#motion-cards .card.new-motion')?.classList.contains('blocked') ?? null }));
-    await page.click('#modes button[data-mode="rig"]');
+    await openTab(page, 'rig');
     await new Promise((r) => setTimeout(r, 400));
     const v1 = { ...(await shown()), ...(await parts()) };
     // the preview: 파츠 v1's column and the 리깅 테스트's the same size; 크게 보기 (its bottom right) 480px in both, kept
@@ -78,20 +88,29 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const d = document.querySelector('#rigtest-frame').contentDocument;
       return { play: !!d.querySelector('#btnPlay'), scrub: !!d.querySelector('#scrub'), bar: !!d.querySelector('#btnRigPlay') };
     });
-    await page.click('#modes button[data-mode="motion"]');
+    await openTab(page, 'motion');
     // 모션 with v2: the v2 motions' cards, the rest motion playing on 편집's avatar, another picked, its export at hand
     const mf = await (await page.$('#motionv2-frame')).contentFrame();
     await mf.waitForFunction(() => document.querySelector('#motionBtns img')?.src && eval('editSelection') && eval('avatarAsk').get('idle')?.got, { timeout: 30000 });
     const first = await mf.evaluate(() => eval('playing'));
     await mf.$eval('#motionBtns button[data-m="st_wave"]', (b) => b.click());
     await new Promise((r) => setTimeout(r, 400));
-    const motionV2 = { ...(await shown()), note: (await parts()).note, first, ...(await mf.evaluate(() => ({
+    const motionV2 = { ...(await shown()), note: await page.$eval('#tab-note', (e) => e.textContent), first, ...(await mf.evaluate(() => ({
       cards: document.querySelectorAll('#motionBtns button').length, motions: Object.keys(eval('MOTIONS')).length,
       playing: eval('playing'), frame: eval('frame'), pressed: [...document.querySelectorAll('#motionBtns button[aria-pressed="true"]')].map((b) => b.dataset.m),
       sample: eval('sampleOn'), canExport: !document.querySelector('#btnExport').disabled,
       hidden: ['.rig-target', '.lab-nav'].every((s) => getComputedStyle(document.querySelector(s)).display === 'none') }))) };
+    // 헤어 · 악세사리 · 바디템 with v2: made and changed as with v1, nothing said of v1
+    const itemsV2 = {};
+    await openTab(page, 'itemmoves');
+    for (const [slot, item] of [['헤어', 'hair017'], ['헤드웨어', 'headwear029'], ['백아이템', 'backitem004']]) {
+      await page.evaluate((slot) => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === slot).click(), slot);
+      await page.evaluate((item) => [...document.querySelectorAll('#items-grid > *')].find((c) => c.textContent.includes(item)).click(), item);
+      await page.waitForFunction(() => !document.querySelector('#btn-items-edit').disabled, { timeout: 15000 });
+      itemsV2[slot] = await page.$eval('#btn-items-delete', (b) => b.disabled);
+    }
     // 모아보기 with v2: the 리깅 테스트's grid, the v2 outfits in its poses
-    await page.click('#modes button[data-mode="lab"]');
+    await openTab(page, 'lab');
     await page.waitForFunction(() => document.querySelector('#lab-frame').contentDocument?.querySelectorAll('#gridRows .row').length > 0,
                                { timeout: 30000 });
     const labV2 = await page.evaluate(() => {
@@ -119,15 +138,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
                        return s && { top: s.selection.top, setup: s.selection.setup ?? null }; }) };
     await page.reload({ waitUntil: 'networkidle0' });
     await page.evaluate(() => window.studioSetsReady);
-    await page.click('#modes button[data-mode="rig"]');
+    await openTab(page, 'rig');
     await new Promise((r) => setTimeout(r, 400));
     const reloaded = { ...(await shown()), ...(await parts()) };
     await page.click('#btn-parts-menu');
     await page.click('#parts-list .parts-option[data-parts="v1"]');
     await new Promise((r) => setTimeout(r, 400));
     const backV1 = { ...(await shown()), ...(await parts()) };
-    process.stdout.write(JSON.stringify({ modes, tabs, acting: { script, talk, back },
-                                          rig: { v1, v2, frame, sizes, motionV2, labV2, addSet, reloaded, backV1 }, errors }));
+    process.stdout.write(JSON.stringify({ modes, tabs, notes, menus, again, acting: { script, talk, back },
+                                          rig: { v1, v2, frame, sizes, motionV2, itemsV2, labV2, addSet, reloaded, backV1 }, errors }));
   } finally {
     await browser.close();
   }

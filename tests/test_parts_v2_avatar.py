@@ -77,6 +77,7 @@ def test_the_page_draws_it_over_the_backdrop_and_hides_a_barbell_as_the_arms_mov
     assert all(over for worn in frames for _, over in worn), frames  # (the back hair was drawn under it: not seen)
     assert ["bddeco" in {slot for slot, _ in worn} for worn in frames] == [True, False, True]
     assert all({"hair", "bditem", "faceexpression"} <= {slot for slot, _ in worn} for worn in frames)
+    assert got["out"]["again"] == [False, True, False]
     assert "양말 socks099" in got["out"]["note"]
     assert max(got["out"]["size"]) < 400_000, got["out"]["size"]  # (the preview stutters as a frame's drawing grows)
 

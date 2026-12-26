@@ -35,13 +35,13 @@
     const start = request.length > HISTORY_MISSED_CHARS ? request.slice(0, HISTORY_MISSED_CHARS) + "…" : request;
     return `${historyWhen(d.created).time} 시안${start ? `(${start})` : ""}`;
   }
-  const HISTORY_EMPTY = "히스토리가 없습니다. 아바타 탭의 '+'에서 모션을 만들면 여기에 모입니다";
-  const HISTORY_LOADING = "히스토리를 읽는 중…";
-  const HISTORY_FAILED = "히스토리를 불러오지 못했습니다";
+  const HISTORY_EMPTY = "작업 기록이 없습니다. 모션 탭의 '+'에서 모션을 만들면 여기에 모입니다";
+  const HISTORY_LOADING = "작업 기록을 읽는 중…";
+  const HISTORY_FAILED = "작업 기록을 불러오지 못했습니다";
   // (a server started before the history tab has no list: 404. It is started again to have one)
   const HISTORY_RESTART = "스튜디오 서버가 이 기능보다 먼저 켜졌습니다. 스튜디오를 다시 켜 주세요(./studio.sh --open)";
   // one of the two lists that could not be read while the other is shown: said on the status line
-  const HISTORY_MOTIONS_FAILED = "모션 히스토리를 불러오지 못했습니다", HISTORY_ITEMS_FAILED = "아이템 히스토리를 불러오지 못했습니다";
+  const HISTORY_MOTIONS_FAILED = "모션 작업 기록을 불러오지 못했습니다", HISTORY_ITEMS_FAILED = "아이템 작업 기록을 불러오지 못했습니다";
   const historyWhy = (what, e) => (e.status === 404 ? `${what}. ${HISTORY_RESTART}` : `${what}: ${e.message}`);
   // the list area always says something: reading, nothing there, or why it could not be read
   const historySay = (text) => { $("history-list").innerHTML = `<li class="history-work empty">${esc(text)}</li>`; };

@@ -2,6 +2,7 @@
 // they wait (an animation of both waiting, played again and again), till the next message.
 // usage: node tests/viewer_chat_idle.js <viewer url> <selection json>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection] = process.argv.slice(2);
@@ -14,7 +15,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.setViewport({ width: 1200, height: 1000 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="acting"]');  // (the 연기 tab, then its 대화)
+    await openTab(page, 'acting');  // (the 연기 tab, then its 대화)
     await page.click('#panel-acting .tab-view button[data-view="chat"]');
     await page.waitForFunction(() => window.studioChatPrepared, { timeout: 300000 });
     const ready = (n) => page.waitForFunction((k) => (window.studioChatReady || 0) >= k || /못했/.test(document.getElementById('chat-need-text').textContent),

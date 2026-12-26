@@ -707,7 +707,7 @@
     const gen = $("btn-motion-gen");
     gen.textContent = made ? "다시 생성" : "생성";
     gen.disabled = !rigCtx.faceOk || !!rigCtx.busy;
-    gen.title = !rigCtx.faceOk ? "이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요"
+    gen.title = !rigCtx.faceOk ? "이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 아이템 탭에서 인상 1~4 얼굴로 바꿔 주세요"
       : rigCtx.busy ? "다른 작업이 끝난 뒤에 할 수 있습니다"
       : made ? "이 모션의 조각을 아이템마다 다시 만들어 덮어씁니다" : "이 모션의 조각을 아이템마다 만듭니다. 만들면 재생됩니다";
   }

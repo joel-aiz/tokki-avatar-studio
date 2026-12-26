@@ -1,6 +1,7 @@
 // Open the studio with some sets left in the browser (localStorage) and print the sets it shows.
 // usage: node tests/viewer_sets.js <viewer url> <sets in localStorage, json>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, local] = process.argv.slice(2);
@@ -13,7 +14,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.goto(url, { waitUntil: 'networkidle0' });
     await page.waitForFunction(() => !!window.studioSetsReady, { timeout: 30000 });  // a promise itself would be awaited
     await page.evaluate(() => window.studioSetsReady);
-    await page.click('#modes button[data-mode="saved"]');
+    await openTab(page, 'saved');
     const out = await page.evaluate(() => ({
       count: document.getElementById('saved-count').textContent,
       names: [...document.querySelectorAll('#saved-cards .card .name')].map((e) => e.textContent),

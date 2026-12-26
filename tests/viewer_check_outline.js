@@ -1,6 +1,7 @@
 // The 점검 tab's groups for each parts system, and an outline problem's card (its pose, the poses with it).
 // usage: node tests/viewer_check_outline.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url] = process.argv.slice(2);
@@ -11,7 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(url, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="check"]');
+    await openTab(page, 'check');
     await page.waitForFunction(() => document.querySelectorAll('.check-issue').length > 0, { timeout: 30000 });
     const shown = await page.evaluate(() => {
       const rows = {};

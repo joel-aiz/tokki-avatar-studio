@@ -11,21 +11,37 @@
   const APP_LEFT_OUT_MODES = ["acting", "chat", "check", "lab"];
   if (window.AVATAR_APP) {
     APP_LEFT_OUT_MODES.forEach((m) => document.querySelector(`#modes button[data-mode="${m}"]`)?.remove());
-    document.querySelectorAll("#modes .mode-group").forEach((g) => { if (!g.querySelector("button")) g.remove(); });
+    document.querySelectorAll("#modes .mode-group").forEach((g) => {
+      if (g.querySelector("button")) return;
+      document.querySelector(`#menus button[data-menu="${g.dataset.menu}"]`).remove();
+      g.remove();
+    });
   }
   // tabs of two views: 연기's 대본 ("acting") or 대화 ("chat") picked on top (.tab-view), the one used last opened again;
   // 리깅's 파츠 v1 ("rig") or 파츠 v2 ("rigtest"), as the header's parts system says (setParts)
   // and 모션's the same (v2: "motionv2", setMode)
   const TAB_VIEWS = { acting: ["acting", "chat"], rig: ["rig", "rigtest"], motion: ["motion", "motionv2"] };
   const tabView = { acting: "acting", rig: partsSystem === "v2" ? "rigtest" : "rig" };
-  // the tabs that make and keep motions of v1 alone: with 파츠 v2 they say so and make nothing (partsBlocked)
-  const PARTS_NOTE_MODES = ["hairitems", "accitems", "bodyitems", "acting", "chat"];
+  // what each tab is for, a line beside the tabs (none in the maker and the item editor: their own titles say it)
+  const TAB_NOTES = {
+    edit: "아이템을 골라 아바타에 입혀 봅니다. 여기서 만든 아바타를 다른 탭에서도 씁니다.",
+    itemmoves: "헤어 · 악세사리 · 바디템이 스스로 움직이는 모양을 만듭니다. 파츠 v1과 v2에 함께 쓰입니다.",
+    saved: "지금 아바타의 조합을 저장하고 다시 불러옵니다.",
+    motion: "모션을 보고, 말로 부탁해 새로 만들고, 내보냅니다.",
+    motionv2: "모션을 보고 새로 만듭니다. 파츠 v2의 모션은 v1과 따로 저장하고, 릴리즈에는 아직 들어가지 않습니다.",
+    history: "전에 만든 모션과 아이템 움직임을 다시 열어 이어서 고칩니다.",
+    acting: "대본이나 대화에 맞춰 아바타가 표정과 몸짓으로 연기합니다.",
+    lab: "여러 옷을 고른 자세로 한 번에 봅니다.",
+    check: "모든 옷과 모션에서 이상한 곳을 찾습니다.",
+    package: "릴리즈로 표시한 모션을 모든 인상과 아이템으로 내보냅니다.",
+    rig: "자세를 바꿔 보며 확인합니다. 관절 규칙을 바꾸면 모든 옷에 적용됩니다.",
+  };
+  const menuTab = {};  // menu -> its tab used last
   const tabOf = (m) => Object.keys(TAB_VIEWS).find((t) => TAB_VIEWS[t].includes(m)) || m;
-  function renderPartsNote() {
-    const note = $("parts-note");
-    note.hidden = partsSystem !== "v2" || !["motionv2", ...PARTS_NOTE_MODES].includes(mode);
-    note.textContent = note.hidden ? "" : mode === "motionv2" ? "파츠 v2: 만든 모션은 v1과 따로 저장합니다. 엔진 · 릴리즈에는 아직 들어가지 않습니다."
-      : `파츠 v2: 보이는 모션과 아이템은 모두 v1입니다. ${PARTS_V2_NOTE}.`;
+  function renderTabNote() {
+    const key = TAB_NOTES[mode] ? mode : tabOf(mode);
+    $("tab-note").textContent = ["create", "itemedit"].includes(mode) ? ""
+      : TAB_NOTES[key] + (key === "acting" && partsSystem === "v2" ? " 아직 파츠 v1으로 보입니다." : "");
   }
   // the header's pick: kept in this browser; the 리깅 tab shows the parts' own view, the tabs that make motions open or
   // shut their makes (their bars and cards drawn again)
@@ -52,9 +68,8 @@
     tabView.rig = partsSystem === "v2" ? "rigtest" : "rig";
     if (tabOf(mode) === "rig") setMode(tabView.rig);
     else if (tabOf(mode) === "motion") setMode("motion");
-    else renderPartsNote();
+    else renderTabNote();
     if (mode === "lab") openLab();
-    if (itemsMode()) renderItemsActions();
   }
   function setMode(next) {
     if (window.AVATAR_APP && APP_LEFT_OUT_MODES.includes(next)) next = "edit";
@@ -66,8 +81,12 @@
     // 모션 만들기 ("create", the '+' card's) is the 아바타 tab's, the item editor ("itemedit") its list's: their buttons stay
     // pressed. Leaving the item editor drops its state (itemedit.js asked first: the tab buttons below)
     if (mode !== "itemedit" && was === "itemedit") dropItem();
-    const tab = mode === "create" ? "motion" : mode === "itemedit" ? itemEditTab : tabOf(mode);
+    const tab = mode === "create" ? "motion" : mode === "itemedit" ? "itemmoves" : tabOf(mode);
     document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === tab)));
+    const menu = document.querySelector(`#modes button[data-mode="${tab}"]`).parentElement.dataset.menu;
+    menuTab[menu] = tab;
+    document.querySelectorAll("#modes .mode-group").forEach((g) => { g.hidden = g.dataset.menu !== menu || g.querySelectorAll("button").length < 2; });
+    document.querySelectorAll("#menus button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.menu === menu)));
     $("panel-edit").hidden = mode !== "edit";
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
@@ -87,7 +106,7 @@
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";
-    renderPartsNote();
+    renderTabNote();
     // (헤어 · 악세사리 · 바디템's list: shown by items.js once the item picked plays)
     $("player").hidden = !["motion", "acting", "rig", "create", "itemedit"].includes(mode);
     $("motion-perf").hidden = mode !== "motion";
@@ -119,10 +138,14 @@
     renderPreview();
   }
   // (out of the item editor only with its card's changes given up: itemedit.js's itemEditLeaveOk)
-  document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => {
+  function openTab(tab) {
     if (mode === "itemedit" && !itemEditLeaveOk()) return;
-    setMode(tabView[b.dataset.mode] || b.dataset.mode);
-  }; });
+    setMode(tabView[tab] || tab);
+  }
+  document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => openTab(b.dataset.mode); });
+  // a menu opens the tab of it used last, its first at first
+  document.querySelectorAll("#menus button").forEach((b) => { b.onclick = () =>
+    openTab(menuTab[b.dataset.menu] || document.querySelector(`#modes [data-menu="${b.dataset.menu}"] button`).dataset.mode); });
   document.querySelectorAll(".tab-view button").forEach((b) => { b.onclick = () => setMode(b.dataset.view); });
   // 파츠 ▾: the button names the parts system in use, its list checks it; a pick shuts the list
   function renderPartsMenu() {
@@ -172,7 +195,7 @@
     const frame = $(`${mode}-frame`);
     if (!frame.contentWindow || !frame.getAttribute("src")) return;
     const sel = effectiveSelection(selection), worn = (k) => (sel[k] && sel[k] !== slots[k]?.defaultItemId ? sel[k] : null);
-    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), shoes: worn("shoes"), socks: worn("socks"), setup: worn("setup"), selection: sel }, location.origin);
+    frame.contentWindow.postMessage({ type: "rig-test:avatar", top: worn("top"), bottom: worn("bottom"), shoes: worn("shoes"), socks: worn("socks"), setup: worn("setup"), selection: sel, moves: itemMovesSaved }, location.origin);
   }
   window.addEventListener("message", (e) => {
     if (e.origin === location.origin && e.data?.type === "rig-test:ready" && V2_FRAMES.includes(mode) && e.source === $(`${mode}-frame`).contentWindow) rigTestSend();

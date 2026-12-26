@@ -2,6 +2,7 @@
 // motions are checked in the 점검 tab.)
 // usage: node tests/viewer_checks.js <viewer url> <selection json> <script text>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, text] = process.argv.slice(2);
@@ -11,7 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   try {
     const page = await browser.newPage();
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="acting"]');
+    await openTab(page, 'acting');
     await page.$eval('#acting-script', (e, t) => { e.value = t; }, text);
     await page.click('#btn-acting-check');
     await page.waitForFunction(() => window.studioActingCheck, { timeout: 600000 });

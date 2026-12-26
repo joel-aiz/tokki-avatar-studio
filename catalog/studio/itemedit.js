@@ -1,4 +1,4 @@
-// Avatar Studio: the item editor (mode "itemedit", #panel-itemedit), opened from the 악세사리 · 바디템 list's bar.
+// Avatar Studio: the item editor (mode "itemedit", #panel-itemedit), opened from the 움직임 list's bar.
 // One of the studio's scripts (catalog/viewer.html loads them in order): they share one scope, so what one
 // declares at its top level the others use (it is loaded after items.js: the card, the preview, pickItem).
 // Three columns as 모션 만들기's: the preview (the item alone, cut to its area, or on 편집's avatar) with the player and
@@ -10,21 +10,18 @@
 // state is dropped on leaving).
 "use strict";
 
-  let itemEditTab = "accitems";  // the list the editor came from (pressed while it is open; 「← 목록」 goes back to it)
   // 이력: [{v, id (the version the server kept), kind: "plan" | "save", request, created (s), plan, catalogVersion (the
   // catalog version it was made in, or null)}] of this opening, in make order; the one the card came from (0: 「저장된
   // 움직임」, the saved settings' card)
   let itemVersions = [], itemVersionShown = 0;
   let itemsExporting = "";  // the export going ("lottie" | "gif"), "" none
 
-  // the tab whose slots have the slot
-  const itemTabOf = (slot) => Object.keys(ITEM_TABS).find((t) => ITEM_TABS[t].includes(slot)) || "accitems";
   // 생성 / 수정 (the list's bar): the editor opened on that item, its saved settings as the card, the item alone on the
   // preview. Asked first when the editor is open on another card changed since it came
   async function openItemEditor(id) {
     if (mode === "itemedit" && !itemEditLeaveOk()) return false;
-    const slot = Object.values(ITEM_TABS).flat().find((k) => slots[k]?.items.some((i) => i.id === id));
-    itemEditTab = itemsMode() ? mode : itemTabOf(slot);
+    const slot = ITEM_SLOTS.find((k) => slots[k]?.items.some((i) => i.id === id));
+    itemsSlot = slot;  // (the list goes back to its slot)
     dropItem();
     itemsAlone = !isHair(slot);  // (a hair alone is hard to read: on the avatar by default)
     itemsHairMotion = null;
@@ -44,7 +41,7 @@
     if (!itemsInfo || !itemsChangedSince()) return true;
     return confirm(`${itemsInfo.item}의 저장하지 않은 연출안을 버릴까요?`);
   }
-  $("itemedit-back").onclick = () => { if (itemEditLeaveOk()) setMode(itemEditTab); };
+  $("itemedit-back").onclick = () => { if (itemEditLeaveOk()) setMode("itemmoves"); };
 
   // the preview's switch: the item alone (the default) or on 편집's avatar; 「모션 재생」 plays it from the start
   $("btn-itemedit-alone").onclick = () => { itemsAlone = true; renderItemsPreview(); };

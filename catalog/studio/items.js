@@ -2,9 +2,8 @@
 // One of the studio's scripts (catalog/viewer.html loads them in order): they share one scope, so what one
 // declares at its top level the others use (it is loaded after plan.js: planChoice, planSame, planClone; itemedit.js,
 // after it, is the item editor's screen: its tab, its preview's switch, leaving it).
-// Two tabs of the 움직임 group, after 아바타, as 편집 groups the items: 악세사리 (헤드웨어 · 헤드템 · 페이스템) and 바디템
-// (아이템 · 백아이템), one panel (#panel-items) with the slots of the tab open (ITEM_TABS). The list: the items of those
-// slots, those with a motion badged (모션), those the catalog version in use added badged 신규 (and filtered by 신규, shown
+// One tab of the 아이템 menu, 움직임 (#panel-items): 헤어, 헤드웨어 · 헤드템 · 페이스템, 아이템 · 백아이템, the slot picked on top
+// (ITEM_SLOTS). The list: the items of that slot, those with a motion badged (모션), those the catalog version in use added badged 신규 (and filtered by 신규, shown
 // when something is new) and those to realign badged 다시 맞춰야 함 (manifest.catalog, api/manifest: its settings may not fit
 // the new drawing: the reason in the badge's title and leading its bar's state), all shown; the preview column shows the item picked moving as it is saved (as the
 // editor opens it: an accessory alone, a hair on 편집's avatar); an item picked opens a bar at the bottom whose 생성 / 수정 opens the item
@@ -23,12 +22,12 @@
 // what it does once the server told it (asked once a hair); the editor shows it on the avatar by default, in a motion
 // picked in a box (#itemedit-motion); the settings go to the version folder's hair_motion.json.
 "use strict";
-  // why a make or a change is shut by the header's 파츠 v2 (avatar.js partsBlocked; not loaded in the node tests)
-  const itemsPartsBlocked = () => (typeof partsBlocked === "function" ? partsBlocked() : "");
+  // the saves and deletes made here, counted: 파츠 v2's pages keep what they drew till it changes (main.js rigTestSend)
+  let itemMovesSaved = 0;
 
-  // the tabs (their modes) and the slots each shows, in 편집's order
-  const ITEM_TABS = { hairitems: ["hair"], accitems: ["headwear", "headitem", "faceitem"], bodyitems: ["bddeco", "bditem"] };
-  const itemsMode = (m = mode) => Object.hasOwn(ITEM_TABS, m);
+  // the slots the tab shows, in 아이템's order
+  const ITEM_SLOTS = ["hair", "headwear", "headitem", "faceitem", "bddeco", "bditem"];
+  const itemsMode = (m = mode) => m === "itemmoves";
   const ITEM_AVATAR_KEYS = ["faceexpression", "faceexpression_palette", "hair", "hair_palette"];
   // what stops a save (item_plan.plan_block's, after an item with no place to move)
   const ITEM_NO_PLACE = "움직일 곳을 프리뷰에서 하나 이상 골라 주세요";
@@ -47,7 +46,7 @@
   const ITEM_ANEW_TEXT = "지금 연출안이 초기화됩니다. 연출안에서 고른 선택지, 뺀 부분, 움직이는 곳, 코멘트가 모두 사라지고, " +
     "위의 요청 글로 연출안을 새로 받습니다. 저장된 움직임은 그대로 남습니다.\n\n" +
     "지금 연출안을 고쳐서 쓰려면 「취소」를 누르고 연출안 아래의 「다시 다듬기」를 누르세요.";
-  const itemsSlotOf = { hairitems: "hair", accitems: "headwear", bodyitems: "bddeco" };  // (the slot each tab shows: kept as it was left)
+  let itemsSlot = "hair";  // (the slot shown: kept as it was left)
   // the item picked in a list as the server told it (api/item-motion/item: its saved settings as a plan, a hair's
   // places): the list's preview and a hair's bar (asked once an item, again after a save); the motion the editor
   // previews a hair in (#itemedit-motion; the server's pick first)
@@ -115,9 +114,9 @@
     $("items-offline").hidden = SERVER;
     $("items-main").hidden = !SERVER;
     if (!SERVER) return;
-    // (the item open is of the other tab's slots: the card goes, the tab's list comes; the pick too)
-    if (itemsInfo && !ITEM_TABS[mode].includes(itemsInfo.slot)) dropItem();
-    if (itemsPicked && !ITEM_TABS[mode].some((k) => slots[k]?.items.some((i) => i.id === itemsPicked))) itemsPicked = null;
+    // (the item open or picked is of another slot: its card goes, and the pick)
+    if (itemsInfo && itemsInfo.slot !== itemsSlot) dropItem();
+    if (!slots[itemsSlot]?.items.some((i) => i.id === itemsPicked)) itemsPicked = null;
     renderItemsList();
     renderItemsActions();
     renderItemsEditor();
@@ -145,14 +144,12 @@
 
   // ---- the list
   function renderItemsList() {
-    const tab = itemsMode() ? mode : "accitems";
-    const slotsHere = ITEM_TABS[tab].filter((k) => slots[k]?.items.length);
-    if (!slotsHere.includes(itemsSlotOf[tab])) itemsSlotOf[tab] = slotsHere[0];
-    const slot = itemsSlotOf[tab];
+    const slotsHere = ITEM_SLOTS.filter((k) => slots[k]?.items.length);
+    if (!slotsHere.includes(itemsSlot)) itemsSlot = slotsHere[0];
+    const slot = itemsSlot;
     $("items-slots").replaceChildren(...slotsHere.map((k) => button(slotLabel(k), k === slot, () => {
-      itemsSlotOf[tab] = k; renderItemsList();
+      itemsSlot = k; openItems(); renderListPreview();
     })));
-    $("items-slots").hidden = slotsHere.length < 2;  // (헤어: one slot, nothing to pick)
     const added = catalogAdded(), realign = catalogRealign();
     if (itemsFilter === "new" && !added.size) itemsFilter = "all";  // (nothing new left to filter by)
     const filters = [["all", "전체"], ["moving", "모션 있음"], ["still", "모션 없음"], ...(added.size ? [["new", "신규"]] : [])];
@@ -227,7 +224,7 @@
   async function renderListPreview() {
     if (!itemsMode()) return;
     const token = ++itemsListToken, id = itemsPicked;
-    const slot = id && (ITEM_TABS[mode] || []).find((k) => slots[k]?.items.some((i) => i.id === id));
+    const slot = id && ITEM_SLOTS.find((k) => slots[k]?.items.some((i) => i.id === id));
     const info = slot && itemsListInfo[id];
     if (!SERVER) return sayListPreview("");
     if (!slot) return sayListPreview("아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다", true);
@@ -265,7 +262,7 @@
   // 생성 (no motion yet) or 수정 and the red 「삭제」 (deleteItemMotion); none when nothing is picked or it was closed
   function renderItemsActions() {
     const bar = $("items-actions");
-    const slot = itemsPicked && (ITEM_TABS[mode] || []).find((k) => slots[k]?.items.some((i) => i.id === itemsPicked));
+    const slot = itemsPicked && ITEM_SLOTS.find((k) => slots[k]?.items.some((i) => i.id === itemsPicked));
     bar.hidden = !slot || itemsActionsClosed;
     if (bar.hidden) return;
     const moves = !!manifest?.accessories?.[itemsPicked]?.length;
@@ -275,7 +272,7 @@
     const edit = $("btn-items-edit"), del = $("btn-items-delete"), rec = $("btn-items-recommend");
     del.disabled = itemsDeleting;
     rec.hidden = isHair(slot) || moves;  // (a hair bends by default: nothing to recommend)
-    const blocked = itemsPartsBlocked() || (typeof createBlocked === "function" ? createBlocked() : "");
+    const blocked = typeof createBlocked === "function" ? createBlocked() : "";
     rec.disabled = !!blocked || !!itemsJob || !!createJob;
     rec.title = blocked || (rec.disabled ? "다른 연출안이나 모션을 만드는 중입니다. 끝나면 다시 할 수 있습니다"
       : "Claude가 아이템 그림을 보고 어울리는 움직임을 연출안으로 하나 만듭니다. 편집 화면에서 보고 고른 뒤 저장합니다");
@@ -288,18 +285,16 @@
         : failed !== undefined ? `불러오지 못했습니다: ${failed}` : "불러오는 중…");
       edit.textContent = info && places.length && !bends ? "생성" : "수정";
       // (shut while it is asked and for a hair too short to bend; open when it was not told: the editor asks again)
-      edit.disabled = (info ? !places.length : failed === undefined) || !!itemsPartsBlocked();
-      edit.title = itemsPartsBlocked() || (info && edit.disabled ? "이 헤어는 짧아서 휘는 곳이 없습니다"
-        : info && !bends ? "이 헤어의 움직임을 편집 화면에서 다시 만듭니다" : "이 헤어의 움직임을 편집 화면에서 고칩니다");
+      edit.disabled = info ? !places.length : failed === undefined;
+      edit.title = info && edit.disabled ? "이 헤어는 짧아서 휘는 곳이 없습니다"
+        : info && !bends ? "이 헤어의 움직임을 편집 화면에서 다시 만듭니다" : "이 헤어의 움직임을 편집 화면에서 고칩니다";
       del.hidden = !bends;
-      del.disabled = itemsDeleting || !!itemsPartsBlocked();
       return;
     }
-    edit.disabled = !!itemsPartsBlocked();
-    del.disabled = itemsDeleting || !!itemsPartsBlocked();
+    edit.disabled = false;
     $("items-actions-state").textContent = lead + (moves ? `모션 있음 · ${accessoryMotionText(itemsPicked)}` : "모션 없음");
     edit.textContent = moves ? "수정" : "생성";
-    edit.title = itemsPartsBlocked() || (moves ? "이 아이템의 모션을 편집 화면에서 고칩니다" : "이 아이템에 모션을 편집 화면에서 만듭니다");
+    edit.title = moves ? "이 아이템의 모션을 편집 화면에서 고칩니다" : "이 아이템에 모션을 편집 화면에서 만듭니다";
     del.hidden = !moves;
   }
   $("btn-items-actions-close").onclick = () => { itemsActionsClosed = true; renderItemsActions(); };
@@ -309,7 +304,7 @@
   const HAIR_OFF = { front: { follow: "off", wind: null }, back: { follow: "off", wind: null } };
   let itemsDeleting = false;
   async function deleteItemMotion() {
-    const id = itemsPicked, slot = id && (ITEM_TABS[mode] || []).find((k) => slots[k]?.items.some((i) => i.id === id));
+    const id = itemsPicked, slot = id && ITEM_SLOTS.find((k) => slots[k]?.items.some((i) => i.id === id));
     if (!slot || itemsDeleting) return;
     const after = isHair(slot) ? "모든 모션에서 머리끝이 휘지 않고 고개와 함께만 움직입니다" : "모든 모션에서 이 아이템이 스스로 움직이지 않습니다";
     if (!confirm(`${slotLabel(slot)} · ${id}의 모션을 삭제할까요?\n${after}. 목록의 「생성」으로 다시 만들 수 있습니다.`)) return;
@@ -318,6 +313,7 @@
     try {
       const got = await fetchJson("api/item-motion/save", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isHair(slot) ? { item: id, settings: HAIR_OFF } : { item: id, rules: {} }) });
+      itemMovesSaved++;
       delete itemsListInfo[id];  // (its bar and preview: asked anew)
       itemsListShown = null;
       toast(`${id}의 모션을 삭제했습니다 · 아이템 조각을 다시 만드는 중`);
@@ -724,6 +720,7 @@
       const c = itemsCard, from = itemVersionId();
       const got = await fetchJson("api/item-motion/save", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item, plan: planClone(c.plan), request: c.request, ...(from ? { from } : {}) }) });
+      itemMovesSaved++;
       // (the Mac app, AVATAR_APP, has no 패키지 tab: there the work goes to the developers in a 작업 내보내기 zip)
       const next = globalThis.AVATAR_APP ? "개발자에게 넘기려면 상단 「작업 ▾」의 「작업 내보내기」를 누르세요" : "앱에 넣으려면 릴리즈 탭에서 엔진을 다시 빌드합니다";
       toast(`${item} 저장함 · 아이템을 다시 생성합니다. ${next}` +
@@ -768,8 +765,8 @@
     $("btn-itemedit-alone").setAttribute?.("aria-pressed", String(alone));
     $("btn-itemedit-avatar").setAttribute?.("aria-pressed", String(!alone));
     $("btn-itemedit-avatar").disabled = !faceOk;
-    $("btn-itemedit-avatar").title = faceOk ? "편집 탭 아바타의 얼굴·스킨 컬러·헤어에 입혀 봅니다"
-      : "이 아바타의 얼굴은 아직 모션을 지원하지 않아 입혀 볼 수 없습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요";
+    $("btn-itemedit-avatar").title = faceOk ? "아이템 탭 아바타의 얼굴·스킨 컬러·헤어에 입혀 봅니다"
+      : "이 아바타의 얼굴은 아직 모션을 지원하지 않아 입혀 볼 수 없습니다. 아이템 탭에서 인상 1~4 얼굴로 바꿔 주세요";
     $("btn-itemedit-play").disabled = !itemsAnim;
     renderItemExports();
   }

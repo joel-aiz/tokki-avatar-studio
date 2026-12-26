@@ -1,6 +1,7 @@
 // The studio's 점검 tab on a run made beforehand: its issues listed, one dismissed and shown again, one opened.
 // usage: node tests/viewer_check_tab.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url] = process.argv.slice(2);
@@ -13,7 +14,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const offered = [];  // what each box offers (보관: a name with the run's date and time)
     page.on('dialog', (d) => { offered.push(d.defaultValue()); d.accept('테스트용'); });  // 숨기기 asks why
     await page.goto(url, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="check"]');
+    await openTab(page, 'check');
     await page.waitForFunction(() => document.querySelectorAll('.check-issue').length > 0, { timeout: 30000 });
     const count = () => page.$$eval('.check-issue', (e) => e.length);
     const filter = (text) => page.evaluate((t) => [...document.querySelectorAll('#check-filter button')]

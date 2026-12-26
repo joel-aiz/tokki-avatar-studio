@@ -3,6 +3,7 @@
 // that motion, a designer motion goes to the trash and comes back (or is purged), the bar hides while 선택 is on.
 // usage: node tests/viewer_motion_actions.js <viewer url> <selection json> <designer motion (u_...)>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, mine] = process.argv.slice(2);
@@ -17,7 +18,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.evaluate(() => window.studioSetsReady);
-    await page.click('#modes button[data-mode="motion"]');
+    await openTab(page, 'motion');
     await page.waitForSelector('#motion-cards .card[data-motion]:not(.pending)', { timeout: 60000 });
     const card = (name) => `#motion-cards .card[data-motion="${name}"]`;
     const out = { errors, dialogs };

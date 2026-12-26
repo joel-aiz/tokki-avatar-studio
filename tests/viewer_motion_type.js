@@ -2,6 +2,7 @@
 // pick another one and read it again (it is saved by the server).
 // usage: node tests/viewer_motion_type.js <viewer url> <selection json> <type to pick>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, pick] = process.argv.slice(2);
@@ -11,7 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   try {
     const page = await browser.newPage();
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="motion"]');
+    await openTab(page, 'motion');
     await page.waitForFunction(() => !document.getElementById('motion-type').hidden, { timeout: 60000 });
     const pressed = () => page.$eval('#motion-type button[aria-pressed="true"]', (e) => e.dataset.type);
     const before = await pressed();

@@ -38,6 +38,7 @@
 // RELEASE_CLOSE=1          the note's ✕ is pressed after it is read (`noteClosed`: {hidden})
 // usage: node tests/viewer_release.js <viewer url> <selection json> <motion> <motion> ...
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -124,7 +125,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       }
     });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="package"]');
+    await openTab(page, 'package');
     await page.waitForSelector('#release-cards .card[data-motion]', { timeout: 60000 });
     const listed = await page.$$eval('#release-cards .card', (els) => els.map((e) => e.dataset.motion));
     const pickedAtFirst = await page.$$eval('#release-cards .card.checked', (els) => els.map((e) => e.dataset.motion));

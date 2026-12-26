@@ -129,16 +129,16 @@
       #partsCard .pe-slot button { margin: 0; }
       #partsCard .pe-body { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(320px, 1fr); gap: 16px; margin-top: 10px; align-items: start; }
       #partsCard #peAll { display: block; width: 100%; height: auto; max-height: calc(100vh - 300px); background: #fafaf8; border-radius: 8px; cursor: pointer; }
-      #partsCard #peEdit { display: block; width: 100%; aspect-ratio: 1; max-height: calc(100vh - 360px); background: #fff; border: 1px solid #e3e3e0; border-radius: 8px; touch-action: none; }
+      #partsCard #peEdit { display: block; width: 100%; aspect-ratio: 1; max-height: calc(100vh - 360px); background: #fff; border: 1px solid var(--line); border-radius: 8px; touch-action: none; }
       #partsCard .pe-bone { margin-top: 8px; font-size: 12px; }
-      #partsCard .pe-bone > b { display: block; color: #888; font-weight: 600; margin-bottom: 4px; }
+      #partsCard .pe-bone > b { display: block; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
       #partsCard .pe-pieces { display: flex; flex-wrap: wrap; gap: 4px; }
       #partsCard .pe-pieces button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 8px; margin: 0; }
       #partsCard .pe-pieces i { width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); display: inline-block; }
       #partsCard .pe-group { border-top: 1px solid #ececea; padding: 8px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-      #partsCard .pe-group > span:first-child { width: 64px; color: #888; font-size: 12px; font-weight: 600; }
+      #partsCard .pe-group > span:first-child { width: 64px; color: var(--muted); font-size: 12px; font-weight: 600; }
       #partsCard .pe-group button { margin: 0; }
-      #partsCard .pe-about { font-size: 12px; line-height: 1.55; color: #555; background: #f6f6f3; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+      #partsCard .pe-about { font-size: 12px; line-height: 1.55; color: var(--muted); background: var(--chip); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
       #partsCard .pe-about p { margin: 0 0 4px; }
       #partsCard .pe-about b { color: #333; }
       #partsCard .pe-about .pe-moves { color: #777; }
@@ -146,7 +146,7 @@
     <div class="pe-head"><b>조각 수정</b> <span class="pe-slot"><button type="button" data-slot="peTop" aria-pressed="true" title="상의의 조각을 고칩니다">상의</button><select id="peTop" aria-label="고칠 상의"></select></span>
       <span class="pe-slot"><button type="button" data-slot="peBottom" aria-pressed="false" title="하의의 조각을 고칩니다">하의</button><select id="peBottom" aria-label="고칠 하의"></select></span>
       <label class="c" style="display:inline" title="조각을 뼈마다 떨어뜨려 보는 거리">조각 사이 간격 <input id="peApart" type="range" min="0" max="8" step="0.5" value="3" style="width:90px"></label>
-      <span id="peSaved" style="color:#888;font-size:12px"></span></div>
+      <span id="peSaved" style="color: var(--muted);font-size:12px"></span></div>
     <div class="pe-body">
       <div><svg id="peAll" class="view" viewBox="0 0 200 280"></svg>
         <div id="peList"></div></div>
@@ -497,7 +497,7 @@
     if (!flow) { box.innerHTML = ""; return; }
     const shot = (i) => `<figure style="margin:0"><img src="/check-runs/${encodeURIComponent(flow.run)}/${esc(i.image)}" alt="" style="max-width:100%;border-radius:6px"><figcaption class="note" style="margin:2px 0 0">${
       esc(i.pose)}: ${esc(i.message)}</figcaption></figure>`;
-    box.innerHTML = `<div style="border:1px solid #e3e3e0;border-radius:8px;padding:8px 10px"><b>${esc(plain(flow.id))} 저장 후 점검</b>
+    box.innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><b>${esc(plain(flow.id))} 저장 후 점검</b>
       ${flow.text ? `<div class="note">${esc(flow.text)}</div>` : `<div>새로 생긴 외곽선 문제 ${flow.bad.length}개 · 기준 그림과 달라진 자세 ${flow.same.length}개</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:8px 0">${[...flow.bad, ...flow.same].map(shot).join("")}</div>`}
       ${flow.going ? "" : `<button id="peKeep" class="primary" ${flow.same?.length ? "" : "hidden"} title="지금 그림을 이 옷의 점검 기준으로 저장합니다">확정 (기준 그림으로 저장)</button>
@@ -616,11 +616,11 @@
     if (report.waiting) { box.innerHTML = `<div class="note">${esc(report.waiting)}</div>`; return; }
     if (report.failed) { box.innerHTML = `<div class="warn" style="font-weight:400">검사하지 못했습니다: ${esc(report.failed)}</div>`; return; }
     const [vl, vc] = VERDICT[report.verdict] || VERDICT.check;
-    box.innerHTML = `<div style="border:1px solid #e3e3e0;border-radius:8px;padding:8px 10px">
+    box.innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px">
       <div><b style="color:#fff;background:${vc};border-radius:4px;padding:1px 6px">${vl}</b> <span>${esc(report.summary)}</span></div>
       ${report.issues.map((it, k) => { const [sl, sc] = SEVERITY[it.severity] || SEVERITY.mid;
         return `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #f0f0ee"><b style="color:${sc}">${sl}</b> <b>${esc(it.title)}</b>
-          <div style="color:#555;font-size:13px">${esc(it.detail)}</div>
+          <div style="color: var(--muted);font-size:13px">${esc(it.detail)}</div>
           ${it.fix ? `<button data-fix="${k}" ${it.applied ? "disabled" : ""}>${it.applied ? "반영함" : "반영: " + esc(it.fix.label)}</button>` : ""}</div>`; }).join("")}
       ${report.dropped ? `<div class="note">쓸 수 없는 제안 ${report.dropped}개는 뺐습니다.</div>` : ""}
       <div class="note" style="margin-top:4px">반영한 것은 저장 전까지 시험입니다(⌘Z로 되돌림). 반영한 뒤 다시 검사할 수 있습니다.</div></div>`;

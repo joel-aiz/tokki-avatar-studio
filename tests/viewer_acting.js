@@ -2,6 +2,7 @@
 // usage: node tests/viewer_acting.js <viewer url> <selection json> <sample id> [screenshot path] [stream|write]
 //        [face prefix]   (write: 새 대사, new lines written by the on-device model, then acted)
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, sample, shot, stream, face] = process.argv.slice(2);
@@ -12,7 +13,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.setViewport({ width: 1200, height: 900 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="acting"]');
+    await openTab(page, 'acting');
     await page.waitForSelector(`#acting-sample option[value="${sample}"]`, { timeout: 10000 });
     await page.waitForFunction(() => /대본을 고르/.test(document.getElementById('acting-need-text').textContent), { timeout: 30000 });
     const unpicked = await page.evaluate(() => ({ picked: document.getElementById('acting-sample').value,

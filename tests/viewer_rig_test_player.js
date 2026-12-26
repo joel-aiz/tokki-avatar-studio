@@ -37,7 +37,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   // ▶ with nothing to play: the pose in and out, as 재생
   await p.click('#btnPlay'); await new Promise((r) => setTimeout(r, 300)); out.previewPlay = await st();
   await p.click('#btnRigReset');
-  // 아바타 [편집 조합 | 샘플 의상]: 편집 조합, the outfit the studio sends (here posted as the studio would) in its v2 conversion where
+  // 아바타 [지금 아바타 | 샘플 의상]: 지금 아바타, the outfit the studio sends (here posted as the studio would) in its v2 conversion where
   // there is one (top001), the sample's where not (said); on, the samples, 상의 · 하의 picked over them too
   const wear = () => p.evaluate(() => { const el = (id) => document.getElementById(id);
     return { top: el('outfitV2').value, bottom: el('outfitV2Bottom').value, shut: el('outfitV2').disabled,

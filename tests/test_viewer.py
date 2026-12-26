@@ -213,7 +213,7 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
         assert done.returncode == 0, done.stderr[-3000:]
         out = json.loads(done.stdout)
     assert out["errors"] == [], out["errors"]
-    assert out["slots"] == ["아이템", "백아이템"], out["slots"]
+    assert out["slots"] == ["헤어", "헤드웨어", "헤드템", "페이스템", "아이템", "백아이템"], out["slots"]
     # (nothing picked: a grey silhouette of 편집's avatar, not a white box; gone once an item is picked)
     assert out["empty"] == {"ghost": True, "layers": True, "flat": True,
                             "hint": "아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다"}, out["empty"]
@@ -226,7 +226,7 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["list"] == {"preview": "flex", "player": True, "name": "백아이템 · backitem004", "button": "수정",
                            "previews": 1, "alone": True, "grid": "none", "ring": False,  # (the ring gone)
                            "del": {"shown": True, "text": "삭제", "afterEdit": True, "red": True}}, out["list"]
-    assert out["editor"] == {"panel": True, "list": False, "pressed": "bodyitems", "stage": True, "player": True,
+    assert out["editor"] == {"panel": True, "list": False, "pressed": "itemmoves", "stage": True, "player": True,
                              "title": "백아이템 · backitem004"}, out["editor"]
     assert out["alone"] is True, out  # (the item alone by default)
     opened = out["opened"]
@@ -275,7 +275,7 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
                                "filter": ["전체", "모션 있음", "모션 없음"]}, out["hairList"]
     # 헤어: a hair picked, its bar saying what it does, 수정 opening it on the avatar with a motion to preview it in
     assert out["hair"] == {"state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통", "button": "수정", "disabled": False,
-                           "pressed": "hairitems", "motionBox": True, "motion": "tease", "alone": False,
+                           "pressed": "itemmoves", "motionBox": True, "motion": "tease", "alone": False,
                            "titles": ["앞머리 · 따라 출렁", "뒷머리 · 따라 출렁"]}, out["hair"]
 
 
@@ -296,10 +296,10 @@ def every_tab_opens(server):
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["errors"] == []
-    assert shown["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history",
-                              "acting", "check", "package"]
-    # (헤어, 악세사리 and 바디템: one panel, their own slots)
-    panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
+    assert shown["modes"] == ["edit", "itemmoves", "saved", "motion", "history", "acting", "lab", "check", "package", "rig"]
+    assert shown["menus"] == [["아이템", "edit"], ["모션", "motion"], ["연기", "acting"], ["출시", "lab"], ["리깅", "rig"]], shown["menus"]
+    assert shown["again"] == "saved" and all(shown["notes"].values()), shown  # (a menu opens its tab used last; a line for each tab)
+    panel = {"itemmoves": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in shown["tabs"].items()), shown["tabs"]
     # 연기: one tab, 대본 (the acting) or 대화 (the chat) picked on top; the one used last opened again
     acting = shown["acting"]
@@ -309,7 +309,7 @@ def every_tab_opens(server):
     # 파츠 시스템 in the header: 리깅 shows 파츠 v1 (the rig) or 파츠 v2 (the 리깅 테스트, its page in a frame); with v2 the
     # motion tab shows the v2 motions; the pick kept over a reload
     rig = shown["rig"]
-    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "button": "파츠 v1", "open": False, "note": "", "plus": False}, rig
+    assert rig["v1"] == {"panels": ["panel-rig"], "tab": "rig", "view": [], "pressed": ["v1"], "button": "파츠 v1", "open": False, "plus": False}, rig
     assert rig["v2"]["panels"] == ["panel-rigtest"] and rig["v2"]["tab"] == "rig" and rig["v2"]["pressed"] == ["v2"], rig
     assert rig["v2"]["button"] == "파츠 v2" and rig["v2"]["open"] is False, rig
     # the preview the same in both (파츠 v1's column), 크게 보기 480px in both
@@ -318,11 +318,12 @@ def every_tab_opens(server):
     assert sizes["player"] == {"play": True, "scrub": True, "bar": True}, sizes
     assert sizes["told"] == ["bottom", "setup", "shoes", "socks", "spitem", "top"], sizes
     assert sizes["round"]["v1"] == sizes["round"]["v2"] == ["16px", "hidden", "1px"], sizes
-    assert rig["v2"]["note"] == "" and rig["frame"] == "rig_test/index.html", rig  # (the rig tab makes no motion)
+    assert rig["frame"] == "rig_test/index.html", rig
     got = rig["motionV2"]  # (모션 with v2: its own motions on 편집's avatar, played and exported, none made yet)
     assert got["panels"] == ["panel-motionv2"] and got["tab"] == "motion" and "v1과 따로" in got["note"], got
     assert got["cards"] == got["motions"] >= 62 and got["first"] == "st_idle" and got["hidden"] and not got["sample"], got
     assert got["playing"] == "st_wave" and got["pressed"] == ["st_wave"] and got["frame"] > 0 and got["canExport"], got
+    assert rig["itemsV2"] == {"헤어": False, "헤드웨어": False, "백아이템": False}, rig["itemsV2"]
     lab = rig["labV2"]  # (모아보기 with v2: the v2 outfits in every pose of the 리깅 테스트)
     assert lab["src"] == "rig_test/index.html?view=grid" and "팔짱" in lab["poses"] and len(lab["poses"]) >= 7, lab
     assert {"top/top001", "bottom/bottom001"} <= {r[0] for r in lab["rows"]}, lab
@@ -355,11 +356,10 @@ def test_the_app_page_leaves_out_the_tabs_and_the_check_button_of_the_features_t
         out = json.loads(done.stdout)
     assert out["errors"] == [] and out["notFound"] == [], out
     assert out["app"] == {"version": "20261124-abc1234"}, out["app"]
-    assert out["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "history",
-                            "package"], out["modes"]
+    assert out["modes"] == ["edit", "itemmoves", "saved", "motion", "history", "package", "rig"], out["modes"]
     # (no 「연기」; 「출시」 with 릴리즈 alone, its 엔진 빌드 hidden; 리깅's 파츠 v2 (the 리깅 테스트) is in the app)
-    assert out["groups"] == ["아바타", "움직임", "출시"], out["groups"]
-    panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
+    assert out["groups"] == ["아이템", "모션", "출시", "리깅"], out["groups"]
+    panel = {"itemmoves": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in out["tabs"].items()), out["tabs"]
     assert out["sent"] == {m: ["edit", ["panel-edit"], ["edit"]] for m in ("acting", "chat", "check", "lab")}, out["sent"]
     assert out["lab"] is None, out  # (the 모아보기 page is never asked for)

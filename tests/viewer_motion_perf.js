@@ -2,6 +2,7 @@
 // chip and the chips saying what the motion costs a player (its size, layers, frames, points, keyed paths).
 // usage: node tests/viewer_motion_perf.js <viewer url> <selection json> <motion> [screenshot.png]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, motion, shot] = process.argv.slice(2);
@@ -12,7 +13,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="motion"]');
+    await openTab(page, 'motion');
     await page.waitForSelector(`#motion-cards .card[data-motion="${motion}"]:not(.pending)`, { timeout: 60000 });
     await page.click(`#motion-cards .card[data-motion="${motion}"]`);
     await page.waitForFunction(() => document.querySelectorAll('#motion-perf span').length > 0, { timeout: 30000 });

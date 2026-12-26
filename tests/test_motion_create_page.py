@@ -118,12 +118,12 @@ def test_the_history_tab_lists_a_row_a_work_and_unfolds_its_versions():
     assert items == [("1", f"v1 · {when(t, '%H:%M')} · 불꽃 &lt;b&gt;크게&lt;/b&gt;"),
                      ("2", f"v2 · {when(t + 60, '%H:%M')} · 더 천천히"), ("3", f"v3 · {when(t + 125, '%H:%M')} · 조금 작게")], items
     assert out["folded"] == html
-    assert out["empty"] == ("<li class=\"history-work empty\">히스토리가 없습니다. 아바타 탭의 &#39;+&#39;에서 모션을 만들면 "
+    assert out["empty"] == ("<li class=\"history-work empty\">작업 기록이 없습니다. 모션 탭의 &#39;+&#39;에서 모션을 만들면 "
                             "여기에 모입니다</li>"), out["empty"]
     # (a list that cannot be read is said in the list too; a server started before the tab is asked to start again)
-    assert out["old"] == ("<li class=\"history-work empty\">히스토리를 불러오지 못했습니다. 스튜디오 서버가 이 기능보다 "
+    assert out["old"] == ("<li class=\"history-work empty\">작업 기록을 불러오지 못했습니다. 스튜디오 서버가 이 기능보다 "
                           "먼저 켜졌습니다. 스튜디오를 다시 켜 주세요(./studio.sh --open)</li>"), out["old"]
-    assert out["failed"] == ("<li class=\"history-work empty\">히스토리를 불러오지 못했습니다: "
+    assert out["failed"] == ("<li class=\"history-work empty\">작업 기록을 불러오지 못했습니다: "
                              "&lt;b&gt;디스크&lt;/b&gt; 오류</li>"), out["failed"]
     assert out["lists"] == 2 and out["opened"] == [], out  # (read each time the tab opens; nothing opened by listing)
     assert out["offline"] == {"warn": False, "main": True, "lists": 2}, out["offline"]  # (without the server: said)
@@ -167,18 +167,15 @@ def test_opening_a_work_puts_its_drafts_in_the_history_and_plays_the_one_picked(
     assert any(t.startswith("이 작업의 시안을 읽지 못했습니다") for t in out["toasts"]), out["toasts"]
 
 
-def test_the_history_tab_comes_after_the_joints_lab():
+def test_the_history_tab_comes_after_the_motions():
     html = (ROOT / "catalog" / "viewer.html").read_text()
     modes = re.findall(r'<button type="button" data-mode="(\w+)"', html)
-    assert modes == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history", "acting",
-                     "check", "package"], modes  # (연기: 대본 · 대화 in one tab; 리깅: 파츠 v1 · v2 by the header's pick)
-    assert '<button type="button" data-mode="history" aria-pressed="false">히스토리</button>' in html
+    assert modes == ["edit", "itemmoves", "saved", "motion", "history", "acting", "lab", "check", "package", "rig"], modes  # (연기: 대본 · 대화 in one tab; 리깅: 파츠 v1 · v2 by the header's pick)
+    assert '<button type="button" data-mode="history" aria-pressed="false">작업 기록</button>' in html
     assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
     boot = (ROOT / "catalog" / "studio" / "boot.js").read_text()  # (the scripts' order: boot.js puts them in)
     assert boot.index('"studio/brief.js"') < boot.index('"studio/history.js"') < boot.index('"studio/main.js"')
-    assert "움직임 (아바타, 헤어, 악세사리, 바디템, 리깅, 모아보기, 히스토리)" in html
-    # (the 움직임 group: 아바타 first, then the items' tabs as 편집 groups them)
-    for mode, label in (("motion", "아바타"), ("hairitems", "헤어"), ("accitems", "악세사리"), ("bodyitems", "바디템")):
+    for mode, label in (("motion", "모션"), ("itemmoves", "움직임")):
         assert f'<button type="button" data-mode="{mode}" aria-pressed="false">{label}</button>' in html
 
 
@@ -1126,7 +1123,7 @@ def test_the_page_has_the_lottie_import_and_export_buttons():
     assert html.index('id="btn-create-export"') < html.index('id="btn-create-gif"') < html.index('id="btn-create-v1"')
     gif = re.search(r'<button type="button" id="btn-create-gif"([^>]*)>GIF로 내보내기</button>', html)
     assert gif and re.search(r"\bdisabled\b", gif.group(1)), gif
-    assert ('title="보고 있는 시안을 편집 탭의 아바타에 입힌 GIF로 내보냅니다(output/ 아래 새 폴더). '
+    assert ('title="보고 있는 시안을 아이템 탭의 아바타에 입힌 GIF로 내보냅니다(output/ 아래 새 폴더). '
             '공유해서 확인하는 용도이고 다시 가져올 수는 없습니다"') in gif.group(1)
     assert re.search(r'<button type="button" id="btn-create-export"[^>]*>Lottie 내보내기</button>\s*'
                      r'<button type="button" id="btn-create-gif"', html), "right under 「Lottie 내보내기」, no button between"
@@ -1326,11 +1323,11 @@ def test_a_failed_preview_stops_the_draft_shown_before():
 
 # ---------------------------------------------------------------- 헤어 (items.js, itemedit.js for a hair)
 def test_the_hair_tab_lists_hairs_and_its_bar_says_what_moves():
-    """헤어 has one slot (no chips). A hair picked asks the server once what it does (every hair bends by default) and
+    """헤어 is the first of the slots on top. A hair picked asks the server once what it does (every hair bends by default) and
     the bar says it per part; 수정 waits for it, and a hair too short to bend has it shut. A hair a designer changed
     reads 「고침 · 」 first."""
     out = run("hair-list")
-    assert out["chips"] is True, out
+    assert out["chips"] is False, out  # (the slots stay on top, 헤어 among them)
     assert out["loading"] == {"hidden": False, "name": "헤어 · hair017", "state": "불러오는 중…", "button": "수정",
                               "disabled": True}, out["loading"]
     assert out["long"] == {"hidden": False, "name": "헤어 · hair017", "state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통",
@@ -1355,13 +1352,13 @@ def test_the_hair_editor_previews_a_motion_and_picks_no_place():
     picked sent with the save. An accessory opened after it is alone again, with no motion box."""
     out = run("hair-editor")
     o = out["opened"]
-    assert o["tab"] == "hairitems" and o["hidden"] is False and o["value"] == "tease", o
+    assert o["tab"] == "itemmoves" and o["hidden"] is False and o["value"] == "tease", o
     assert o["options"] == [["tease", "놀리기"], ["hop", "폴짝"]] and o["alone"] is False and o["motion"] == "tease", o
     assert "앞머리 따라 출렁 보통" in o["item"], o
     assert out["card"] == {"whole": True, "pick": False, "side": False}, out["card"]
     assert out["hop"] == "hop", out
     assert out["saved"] == {"item": "hair017", "strength": "strong"}, out["saved"]
-    assert out["accessory"] == {"hidden": True, "alone": True, "motion": False, "tab": "bodyitems"}, out["accessory"]
+    assert out["accessory"] == {"hidden": True, "alone": True, "motion": False, "tab": "itemmoves"}, out["accessory"]
 
 
 # ---------------------------------------------------------------- 악세사리 · 바디템 (items.js)
@@ -1462,13 +1459,14 @@ def test_the_item_bars_delete_takes_the_items_motion_out_once_agreed():
 
 
 def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
-    """악세사리 shows 헤드웨어 · 헤드템 · 페이스템, 바디템 아이템 · 백아이템; an item picked opens its saved motion as a plan
+    """The slots are 헤어 · 헤드웨어 · 헤드템 · 페이스템 · 아이템 · 백아이템, the one shown pressed; an item picked opens its saved motion as a plan
     card: each part in a sentence, 「지금 있는 움직임」, its one choice 「지금 그대로」 (the server's sentence not said twice).
     The AI's card marks 핵심, says each choice's move in the server's words, and its words are escaped; the button
-    reads 「다시 연출안 생성하기」 over it. Another tab's slots: the item goes."""
+    reads 「다시 연출안 생성하기」 over it. Another slot: the item goes."""
     out = run("item-card")
-    assert out["acc"] == [["헤드웨어", True], ["헤드템", False], ["페이스템", False]], out["acc"]
-    assert out["body"] == [["아이템", True], ["백아이템", False]], out["body"]
+    names = ["헤어", "헤드웨어", "헤드템", "페이스템", "아이템", "백아이템"]
+    assert out["acc"] == [[n, n == "헤드웨어"] for n in names], out["acc"]
+    assert out["body"] == [[n, n == "아이템"] for n in names], out["body"]
     assert out["title"] == "백아이템 · backitem004" and out["button"] == "연출안 받기", out
     saved = out["saved"]
     left = plan_item(saved, "p1")
@@ -1543,7 +1541,7 @@ def test_the_item_editor_opens_on_the_item_alone():
     face of no motion shuts it and draws the item alone; 「모션 재생」 plays it from the start."""
     out = run("itemedit-open")
     opened = out["opened"]
-    assert opened["mode"] == "itemedit" and opened["tab"] == "bodyitems" and opened["infos"] == [{"item": "backitem004"}], opened
+    assert opened["mode"] == "itemedit" and opened["tab"] == "itemmoves" and opened["infos"] == [{"item": "backitem004"}], opened
     assert opened["title"] == "백아이템 · backitem004" and "백아이템 · backitem004" in opened["item"], opened
     assert "지금 있는 움직임" in opened["card"] and opened["alone"] is True, opened
     assert out["overlayAlone"] == "7 281 533 260", out
@@ -1556,7 +1554,7 @@ def test_leaving_the_item_editor_with_the_card_changed_asks_first():
     out = run("itemedit-leave")
     assert out["untouched"] == {"ok": True, "asked": 0}, out
     assert out["cancelled"] == {"ok": False, "asked": 1} and out["stayed"] == "itemedit", out
-    assert out["agreed"] is True and out["back"] == {"mode": "bodyitems", "picked": "backitem004"}, out
+    assert out["agreed"] is True and out["back"] == {"mode": "itemmoves", "picked": "backitem004"}, out
 
 
 def test_saving_in_the_item_editor_keeps_the_card():
@@ -1631,13 +1629,13 @@ def test_the_history_tab_lists_the_items_works_beside_the_motions():
     assert both["status"] == "" and both["kept"] == "최근 시안 50개까지 남습니다 · 아이템 버전 50개까지", both
     failed = out["itemsFailed"]
     assert "불꽃" in failed["html"] and "backitem004" not in failed["html"], failed
-    assert failed["status"] == "아이템 히스토리를 불러오지 못했습니다: <b>디스크</b> 오류", failed  # (textContent: shown as text)
-    assert out["itemsOld"] == ("아이템 히스토리를 불러오지 못했습니다. 스튜디오 서버가 이 기능보다 먼저 켜졌습니다. "
+    assert failed["status"] == "아이템 작업 기록을 불러오지 못했습니다: <b>디스크</b> 오류", failed  # (textContent: shown as text)
+    assert out["itemsOld"] == ("아이템 작업 기록을 불러오지 못했습니다. 스튜디오 서버가 이 기능보다 먼저 켜졌습니다. "
                                "스튜디오를 다시 켜 주세요(./studio.sh --open)"), out["itemsOld"]
     motions = out["motionsFailed"]
-    assert "backitem004" in motions["html"] and motions["status"] == "모션 히스토리를 불러오지 못했습니다: 연결이 끊겼습니다", motions
+    assert "backitem004" in motions["html"] and motions["status"] == "모션 작업 기록을 불러오지 못했습니다: 연결이 끊겼습니다", motions
     opened = out["opened"]
-    assert opened["mode"] == "itemedit" and opened["tab"] == "bodyitems" and opened["asked"] == ["k1", "k2", "k3"], opened
+    assert opened["mode"] == "itemedit" and opened["tab"] == "itemmoves" and opened["asked"] == ["k1", "k2", "k3"], opened
     assert opened["versions"] == [[1, "k2", "plan", "요청 k2"], [2, "k3", "save", "요청 k3"]], opened
     assert opened["shown"] == 1 and opened["read"] == "버전 k2의 연출안", opened  # (v2 pressed: k2, the first of those read)
     assert opened["toast"].endswith("은 더 읽을 수 없어 뺐습니다") and "시안(날개)" in opened["toast"], opened

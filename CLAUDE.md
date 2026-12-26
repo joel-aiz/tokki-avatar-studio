@@ -28,6 +28,8 @@
     새 버전은 기본 몸·얼굴, 기준 아바타, 레이어 규칙이 이전 버전과 같을 때만 그림이 같은 아이템의 모션 조각을 이전 버전에서 가져오고
     (`pipeline/catalog_art.py`), 새 아이템은 「신규」, 그림이 바뀌었는데 설정이 있는 아이템은 「다시 맞춰야 함」으로 표시한다.
     시험·엔진 기준 파일은 `tests/fixtures/catalog/`(0.52.5)로만 돈다(`AVATAR_CATALOG_DIR`, `tests/conftest.py`).
+  - 스튜디오 메뉴(2026-12-26): 아이템 [아이템 · 움직임 · 세트], 모션 [모션 · 작업 기록], 연기, 출시 [모아보기 · 점검 · 릴리즈], 리깅. 탭을 더하면
+    `catalog/viewer.html`의 `#modes`(메뉴는 `data-menu`)와 `main.js`의 `TAB_NOTES`(탭 옆 한 줄 설명)에 함께 넣고, 시험은 `tests/open_tab.js`로 탭을 연다.
   - 감정 모션 전체 보기: `./run.sh --open` → `output/index.html`
   - 스튜디오 **점검**: 모션 탭(이 아바타의 모든 모션)과 연기 탭 「대본」(지금 대본)의 `점검` 버튼. 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔·입 떨림을 찾는다(`pipeline/checks.py`). 모션·액팅을 고친 뒤 한 번 누른다.
   - 스튜디오 **점검 탭**: 공통의 모션(대표 조합 `catalog/check_combos.json`)·액팅(전체 감정 보기 × 인상 1~4, 기본 꺼짐: v2를 파이프라인으로 옮기기 전까지 v1 조합으로 본다),
@@ -64,7 +66,7 @@
 
 종류를 새로 만들거나 바꾸거나 지우면 가이드의 종류 표와 사례도 함께 고친다.
 
-스튜디오 「헤어」 · 「악세사리」 · 「바디템」 탭(움직임 묶음, `catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이
+스튜디오 「아이템 → 움직임」 탭(헤어 · 악세사리 · 바디템, `catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이
 만들고, 지금 쓰는 카탈로그 버전 폴더의 `accessory_parts.json`(헤어는 `hair_motion.json`)을 읽고 쓴다(`catalogs/<버전>/`). git의 `catalog/accessory_parts.json` ·
 `catalog/hair_motion.json`은 시험의 설정, 맥에서 처음 카탈로그를 불러올 때 복사하는 시작 설정이다(`accessory_parts.json`은 엔진 기준 파일
 `engine/scripts/fixtures.sh`의 설정이기도 하다).
@@ -213,7 +215,7 @@ M/L/C/Z 경로)로만 받고 `part_check.clean_report`를 거친다. 화면은 A
   `item_marks`)도 기호 칸이 정한다: 그 기호가 기호 칸에 없으면 카드에 「기호 칸에서 고르지 않아 빠집니다」로 빠져 보이고 만들기도 뺀다(`held_to_mark`).
   그 항목의 ✕는 기호 칸을 비우고 되돌리기는 다시 고른다. 그래서 디자이너가 뺀 기호를 가져온 기호로 되살리지 않는다.
 - 「이어서 고치기」의 이전 시안은 서버에 저장된 시안의 정리된 편집 층뿐이다. 요청 본문이 준 편집 층은 읽지 않는다.
-- 히스토리 탭(움직임 묶음, 모아보기 뒤)은 서버가 남긴 시안(`build/motion_drafts`)과 아이템 버전(`build/item_drafts`)을 `from`으로 이은 작업 단위로 함께 보이고, 누르면
+- 작업 기록 탭(모션 메뉴)은 서버가 남긴 시안(`build/motion_drafts`)과 아이템 버전(`build/item_drafts`)을 `from`으로 이은 작업 단위로 함께 보이고, 누르면
   만들기 화면(아이템 작업은 아이템 편집 화면)의 이력에 그 작업을 연다. 두 저장소의 작업 묶기는 `studio_server.works_of` 한 곳이다.
   시안 하나의 결과는 만들기 · 되돌리기 · 다시 열기 모두 `studio_server.draft_result` 한 곳에서 만든다. 결과에 칸을 더하면 여기서 더한다.
 - 「Lottie 다시 가져오기」(`pipeline/lottie_reimport.py`)는 원래 Lottie를 `catalog_rig.compose`로 다시 합쳐(표식의 조합 · 조각 도장이 같을 때만) 고친 곳만 읽고, 규칙은 고친 트랙에만 맞춘다. 고치지 않은 파일은 원래 모션 그대로 돌아와야 한다.

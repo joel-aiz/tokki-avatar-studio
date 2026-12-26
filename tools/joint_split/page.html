@@ -5,18 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>모아보기</title>
 <style>
-  :root { --bg: #f4f4f2; --panel: #fff; --ink: #222; --dim: #777; --line: #ddd; --accent: #e5533d; }
+  :root { --bg: #f5f5f3; --panel: #fff; --ink: #1d1d1f; --dim: #6b6b70; --line: #e3e3e0; --accent: #3b6cf6; --accent-soft: #e6edff; --chip: #efefec; --danger: #c93636; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17171a; --panel: #212125; --ink: #ececf0; --dim: #9a9aa3; --line: #34343a; --accent: #7c9cff; --accent-soft: #28324d; --chip: #2c2c31; --danger: #ff7b7b; }
+  }
   * { box-sizing: border-box; }
   body { margin: 0; font: 13px/1.4 -apple-system, "Apple SD Gothic Neo", sans-serif; background: var(--bg); color: var(--ink); }
   header { padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 15px; margin: 0; }
   header .note { color: var(--dim); }
-  .btn { border: 1px solid var(--line); background: #fafafa; border-radius: 6px; padding: 4px 8px; cursor: pointer; font: inherit; }
+  .btn { border: 1px solid transparent; background: var(--chip); color: var(--ink); border-radius: 8px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  .btn:hover { border-color: var(--accent); }
   label.chk { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
   .combo { padding: 6px 16px 0; color: var(--dim); font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
   .combo span { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
   header .btn { padding: 4px 10px; }
-  #status.err { color: var(--accent); }
+  #status.err { color: var(--danger); }
   /* a row per outfit, the body from the shoulders to the feet in each pose */
   .sheet { padding: 16px; }
   .sheet .note { color: var(--dim); }
@@ -26,7 +30,7 @@
   .pose-cols { display: flex; flex-direction: column; gap: 4px; }
   .pose-col { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
   .pose-col h3 { font-size: 12px; margin: 0; width: 32px; color: var(--dim); }
-  .pose-col .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .pose-col .btn.on { background: var(--accent-soft); border-color: var(--accent); }
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }  /* not a picked pose */
   .btn:disabled { opacity: .4; cursor: default; }
   /* the outfits in two columns, each a line of its own (.orow): its name, then a picture per pose; the pictures as
@@ -41,7 +45,7 @@
   .sheet-grid .slot, .sheet-grid .cell { display: block; width: var(--cell); height: var(--cell); border-radius: 6px; background: var(--line); overflow: hidden; }
   .sheet-grid .slot { position: relative; }
   .sheet-grid .slot .lim { position: absolute; left: 6px; bottom: 6px; font-size: 11px; color: var(--dim); background: rgba(255, 255, 255, .85); border-radius: 8px; padding: 1px 6px; }
-  .sheet-grid .cell { font-size: 11px; color: var(--accent); padding: 6px; background: var(--panel); border: 1px solid var(--line); }
+  .sheet-grid .cell { font-size: 11px; color: var(--danger); padding: 6px; background: var(--panel); border: 1px solid var(--line); }
   /* in the studio's 모아보기 tab: the studio's own header is over it, and the avatar is the edited one */
   body.embed { background: transparent; }
   body.embed header, body.embed .combo { display: none; }  /* the avatar and its parts are the ones in 편집 */

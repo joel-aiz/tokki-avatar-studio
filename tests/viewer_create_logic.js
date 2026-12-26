@@ -532,10 +532,10 @@ const card = () => element("create-plan").innerHTML;
 // whether an item of the card is shown open (not folded)
 const plan_item_open = (id) => !vm.runInContext(`createPlan.folded.has(${JSON.stringify(id)})`, sandbox) &&
   new RegExp(`<div class="plan-item(?![^"]*folded)[^"]*" data-item="${id}"`).test(card());
-// the item editor opened as the designer does (the tab, the item picked in the list, 생성 / 수정): setMode stood in for
-const openEditor = async (tab = "bodyitems", item = "backitem004") => {
+// the item editor opened as the designer does (the slot, the item picked in the list, 생성 / 수정): setMode stood in for
+const openEditor = async (slot = "bddeco", item = "backitem004") => {
   sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
-  vm.runInContext(`mode = "${tab}"; openItems(); pickListItem("${item}")`, sandbox);
+  vm.runInContext(`mode = "itemmoves"; itemsSlot = "${slot}"; openItems(); pickListItem("${item}")`, sandbox);
   element("btn-items-edit").onclick();
   await settle();
 };
@@ -849,7 +849,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('accessoryMotionText = (id) => (manifest.accessories?.[id]?.length ? "날개 파닥임" : "")', sandbox);
     const bar = () => ({ hidden: element("items-actions").hidden, name: element("items-actions-name").textContent,
                          state: element("items-actions-state").textContent, button: element("btn-items-edit").textContent });
-    vm.runInContext('mode = "bodyitems"; openItems()', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "bddeco"; openItems()', sandbox);
     out.first = bar();
     out.previewed = vm.runInContext("typeof renderItemsPreview", sandbox) === "function" &&
       (vm.runInContext("renderItemsPreview()", sandbox), seen.stills);
@@ -862,7 +862,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.moving = bar();
     element("btn-items-actions-close").onclick();
     out.closed = bar().hidden;
-    vm.runInContext('pickListItem("backitem004"); mode = "accitems"; openItems()', sandbox);
+    vm.runInContext('pickListItem("backitem004"); mode = "itemmoves"; itemsSlot = "headwear"; openItems()', sandbox);
     out.otherTab = { picked: vm.runInContext("itemsPicked", sandbox), hidden: bar().hidden };
   } else if (scenario === "item-recommend") {
     // 「자동 추천」: on the bar of an accessory with no motion only; pressed, the editor opens on it and a plan is asked
@@ -871,7 +871,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
     const rec = () => ({ hidden: element("btn-items-recommend").hidden, disabled: element("btn-items-recommend").disabled });
     // (the connection shut: 자동 추천 shut, saying why; set again in 연결 설정: drawn again, open)
-    vm.runInContext('aiSettings = {mode: "api", keySet: false}; mode = "bodyitems"; openItems(); pickListItem("backitem004")', sandbox);
+    vm.runInContext('aiSettings = {mode: "api", keySet: false}; mode = "itemmoves"; itemsSlot = "bddeco"; openItems(); pickListItem("backitem004")', sandbox);
     out.shut = { ...rec(), title: element("btn-items-recommend").title };
     vm.runInContext('aiSettings = {mode: "claude-code", claudeFound: true}; renderItemsAi()', sandbox);
     out.still = rec();
@@ -887,15 +887,15 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await settle();
     out.came = { fromAi: vm.runInContext("itemsCard.fromAi", sandbox), request: vm.runInContext("itemsCard.request", sandbox),
                  saves: (seen.itemSaves || []).length };
-    vm.runInContext('mode = "hairitems"; openItems(); pickListItem("hair017")', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "hair"; openItems(); pickListItem("hair017")', sandbox);
     await settle();
     out.hair = rec().hidden;
   } else if (scenario === "hair-list") {
-    // 헤어: one slot (no chips); a hair picked asks what it does once, then the bar says it; one too short to bend shuts 수정
+    // 헤어: its slot among the chips; a hair picked asks what it does once, then the bar says it; one too short to bend shuts 수정
     const bar = () => ({ hidden: element("items-actions").hidden, name: element("items-actions-name").textContent,
                          state: element("items-actions-state").textContent, button: element("btn-items-edit").textContent,
                          disabled: element("btn-items-edit").disabled });
-    vm.runInContext('mode = "hairitems"; openItems()', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "hair"; openItems()', sandbox);
     out.chips = element("items-slots").hidden;
     vm.runInContext('pickListItem("hair017")', sandbox);
     out.loading = bar();
@@ -917,7 +917,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     const left = () => ({ hint: element("items-list-hint").hidden ? "" : element("items-list-hint").textContent,
                           player: !element("player").hidden, previews: (seen.itemPreviews || []).length });
-    vm.runInContext('mode = "bodyitems"; leaveItems(); openItems(); renderItemsPreview()', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "bddeco"; leaveItems(); openItems(); renderItemsPreview()', sandbox);
     out.before = left();
     vm.runInContext('pickListItem("backitem004")', sandbox);
     await settle();
@@ -934,10 +934,10 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('pickListItem("item023")', sandbox);
     await settle();
     out.effect = left();
-    vm.runInContext('mode = "accitems"; leaveItems(); openItems(); pickListItem("headwear029")', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "headwear"; leaveItems(); openItems(); pickListItem("headwear029")', sandbox);
     await settle();
     out.none = left();
-    vm.runInContext('mode = "hairitems"; leaveItems(); openItems(); renderItemsPreview()', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "hair"; leaveItems(); openItems(); renderItemsPreview()', sandbox);
     out.otherTab = left();
     vm.runInContext('pickListItem("hair017")', sandbox);
     await settle();
@@ -954,7 +954,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     const still = () => { const d = (seen.stillDraws || []).at(-1); return d ? { sel: d.sel, box: d.box, only: !!d.only } : null; };
     const gate = () => { let open; itemPreviewGate = new Promise((r) => { open = r; }); return () => { itemPreviewGate = null; open(); }; };
     let open = gate();
-    vm.runInContext('mode = "bodyitems"; leaveItems(); openItems(); pickListItem("backitem004")', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "bddeco"; leaveItems(); openItems(); pickListItem("backitem004")', sandbox);
     out.asking = { busy: busy(), stills: seen.stills, hint: element("items-list-hint").hidden };
     await settle();
     out.making = { busy: busy(), still: still(), player: !element("player").hidden };
@@ -965,7 +965,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await settle();
     out.shown = { busy: busy(), played: seen.played - played, player: !element("player").hidden };
     open = gate();
-    vm.runInContext('mode = "hairitems"; leaveItems(); openItems(); pickListItem("hair017")', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "hair"; leaveItems(); openItems(); pickListItem("hair017")', sandbox);
     out.hairAsking = { busy: busy(), still: still() };
     await settle();
     out.hairMaking = { busy: busy(), still: still() };
@@ -985,7 +985,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     const still = () => { const d = (seen.stillDraws || []).at(-1); return d ? { box: d.box, only: !!d.only } : null; };
     let open;
     itemPreviewGate = new Promise((r) => { open = r; });
-    vm.runInContext('mode = "bodyitems"; openItems(); pickListItem("backitem004")', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "bddeco"; openItems(); pickListItem("backitem004")', sandbox);
     await settle();
     itemPreviewGate = null; open();
     await settle();
@@ -1012,7 +1012,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // the bar's 「삭제」 (red, by 수정) for an item that moves: asked first (no: nothing sent), yes: no settings saved for
     // it (an accessory: rules {}; a hair: every part off) and the item asked anew; none for one that does not move
     const bar = () => ({ del: !element("btn-items-delete").hidden, button: element("btn-items-edit").textContent });
-    vm.runInContext('manifest.accessories = {backitem004: ["flap_L"]}; mode = "bodyitems"; openItems(); pickListItem("backitem004")', sandbox);
+    vm.runInContext('manifest.accessories = {backitem004: ["flap_L"]}; mode = "itemmoves"; itemsSlot = "bddeco"; openItems(); pickListItem("backitem004")', sandbox);
     await settle();
     out.moving = bar();
     confirmAnswer = false;
@@ -1026,7 +1026,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.deleted = { save: seen.itemSaves.at(-1), askedAgain: seen.itemInfos.length - infos, toast: seen.toasts.at(-1) };
     vm.runInContext("manifest.accessories = {}; renderItemsActions()", sandbox);
     out.none = bar();
-    vm.runInContext('mode = "hairitems"; openItems(); pickListItem("hair017")', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "hair"; openItems(); pickListItem("hair017")', sandbox);
     await settle();
     out.hair = bar();
     confirms = seen.confirms;
@@ -1043,7 +1043,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
   } else if (scenario === "hair-retry") {
     // the server did not answer once: said on the bar, 수정 left open, and the hair asked again when picked again
     const bar = () => ({ state: element("items-actions-state").textContent, disabled: element("btn-items-edit").disabled });
-    vm.runInContext('mode = "hairitems"; openItems()', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "hair"; openItems()', sandbox);
     hairInfoFails = 1;
     vm.runInContext('pickListItem("hair017")', sandbox);
     await settle();
@@ -1057,10 +1057,10 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // strength picked sent; then an accessory: the item alone, no motion box
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     selectLike(element("itemedit-motion"), [], { replaced: true });
-    await openEditor("hairitems", "hair017");
+    await openEditor("hair", "hair017");
     const preview = () => seen.itemPreviews[seen.itemPreviews.length - 1];
     const pick = element("itemedit-motion");
-    out.opened = { tab: vm.runInContext("itemEditTab", sandbox), hidden: pick.hidden, value: pick.value,
+    out.opened = { tab: "itemmoves", hidden: pick.hidden, value: pick.value,
                    options: pick.options().map(([v, text]) => [v, text]), alone: preview().alone, motion: preview().motion,
                    item: element("itemedit-item").innerHTML };
     const card = element("items-card").innerHTML;
@@ -1079,13 +1079,13 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.saved = { item: saved.item, strength: saved.plan.items[1].options[0].move.strength };
     await vm.runInContext('openItemEditor("backitem004")', sandbox);
     await settle();
-    out.accessory = { hidden: pick.hidden, alone: preview().alone, motion: "motion" in preview(), tab: vm.runInContext("itemEditTab", sandbox) };
+    out.accessory = { hidden: pick.hidden, alone: preview().alone, motion: "motion" in preview(), tab: "itemmoves" };
   } else if (scenario === "item-card") {
     let shown = [];  // (the slot buttons the list was drawn with last)
     element("items-slots").replaceChildren = (...xs) => { shown = xs.map((x) => [x.text, x.pressed]); };
-    vm.runInContext('mode = "accitems"; openItems()', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "headwear"; openItems()', sandbox);
     out.acc = shown;
-    vm.runInContext('mode = "bodyitems"; openItems()', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "bddeco"; openItems()', sandbox);
     out.body = shown;
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await vm.runInContext('pickItem("backitem004")', sandbox);
@@ -1100,13 +1100,13 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.ai = element("items-card").innerHTML;
     out.aiButton = element("btn-items-plan").textContent;
     // another tab: the item of the other slots goes
-    vm.runInContext('mode = "accitems"; openItems()', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "headwear"; openItems()', sandbox);
     out.otherTab = { info: vm.runInContext("itemsInfo", sandbox), card: vm.runInContext("itemsCard", sandbox) };
   } else if (scenario === "itemedit-open") {
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await openEditor();
     const preview = () => seen.itemPreviews[seen.itemPreviews.length - 1];
-    out.opened = { mode: vm.runInContext("mode", sandbox), tab: vm.runInContext("itemEditTab", sandbox), infos: seen.itemInfos,
+    out.opened = { mode: vm.runInContext("mode", sandbox), tab: "itemmoves", infos: seen.itemInfos,
                    title: element("itemedit-title").textContent, item: element("itemedit-item").innerHTML,
                    card: element("items-card").innerHTML, alone: preview().alone };
     vm.runInContext("itemsAct", sandbox)({ act: "pick", item: "p1" });
@@ -1203,7 +1203,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     const buttons = () => ({ lottie: element("btn-itemedit-export").disabled, gif: element("btn-itemedit-gif").disabled });
     sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
-    vm.runInContext('mode = "bodyitems"; openItems(); pickListItem("backitem004")', sandbox);
+    vm.runInContext('mode = "itemmoves"; itemsSlot = "bddeco"; openItems(); pickListItem("backitem004")', sandbox);
     const opening = vm.runInContext('openItemEditor("backitem004")', sandbox);
     out.before = buttons();
     await opening;
@@ -1259,7 +1259,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     historyGone.add("k1");
     await vm.runInContext('historyAct({open: "0", v: "2"})', sandbox);
     await settle();
-    out.opened = { mode: vm.runInContext("mode", sandbox), tab: vm.runInContext("itemEditTab", sandbox), asked: seen.itemOpened,
+    out.opened = { mode: vm.runInContext("mode", sandbox), tab: "itemmoves", asked: seen.itemOpened,
                    versions: vm.runInContext("itemVersions.map((x) => [x.v, x.id, x.kind, x.request])", sandbox),
                    shown: vm.runInContext("itemVersionShown", sandbox), read: vm.runInContext("itemsCard.plan.read", sandbox),
                    toast: seen.toasts[seen.toasts.length - 1] };

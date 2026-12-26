@@ -7,6 +7,7 @@
 // catalog version, one to realign) to see the list's 신규 badge and filter, its 다시 맞춰야 함 badge and the bar's prefix.
 // usage: node tests/viewer_items.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url] = process.argv.slice(2);
@@ -65,7 +66,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.evaluate(() => [...document.querySelectorAll('#grid .cell')]
       .find((c) => c.querySelector('.name')?.textContent === 'hair017').click());
     out.hairWorn = await page.evaluate(() => selectedItemId('hair', selection));
-    await page.click('#modes button[data-mode="bodyitems"]');
+    await openTab(page, 'itemmoves');
+    await page.waitForSelector('#items-slots button');
+    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '아이템').click());
     await page.waitForSelector('#items-slots button');
     out.slots = await page.$$eval('#items-slots button', (bs) => bs.map((b) => b.textContent));
     // nothing picked yet: 편집's avatar as a grey silhouette in the preview (not a white box), the line under it
@@ -82,11 +85,11 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const drawn = async () => { await new Promise((r) => setTimeout(r, 1500));
                                 return page.evaluate(() => document.getElementById('frame').innerHTML.length); };
     const bodyDrawn = await drawn();
-    await page.click('#modes button[data-mode="hairitems"]');
+    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '헤어').click());
     await page.waitForFunction(() => document.getElementById('frame').classList.contains('ghost'));
     const hairDrawn = await drawn();
     out.emptyHair = { ...(await emptyPreview()), sameAsBody: hairDrawn === bodyDrawn && hairDrawn > 0 };
-    await page.click('#modes button[data-mode="bodyitems"]');
+    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '아이템').click());
     await page.waitForSelector('#items-slots button');
     out.filterRight = { slots: await filterAtRight() };
     await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '백아이템').click());
@@ -183,7 +186,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await new Promise((r) => setTimeout(r, 300));
     out.stayed = await page.evaluate(() => !document.getElementById('panel-itemedit').hidden);
     page.once('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
-    await page.click('#modes button[data-mode="bodyitems"]');
+    await openTab(page, 'itemmoves');
     await page.waitForFunction(() => !document.getElementById('panel-items').hidden);
     out.left = await page.evaluate(() => ({ list: !document.getElementById('panel-items').hidden,
       stage: document.getElementById('frame').closest('#itemedit-stage') !== null, bar: !document.getElementById('items-actions').hidden }));
@@ -224,9 +227,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.catalogBack = { cells: (await catalogCells()).filter((c) => c.isNew || c.realign).length, filter: await filterState(),
                         state: await page.$eval('#items-actions-state', (e) => e.textContent) };
     // 헤어: hair017 picked (the server tells what it does), 수정: the editor on the avatar, a motion box to preview it in
-    await page.click('#modes button[data-mode="hairitems"]');
+    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '헤어').click());
     await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'hair017'));
-    out.filterRight.hair = await filterAtRight();  // (no slots to pick: the filter alone in its row)
+    out.filterRight.hair = await filterAtRight();  // (the slots left, the filter right)
     out.hairList = { badges: await badges('#items-grid', ['hair017', 'hair005']),
                      filter: await page.$$eval('#items-filter button', (bs) => bs.map((b) => b.textContent)) };
     await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]

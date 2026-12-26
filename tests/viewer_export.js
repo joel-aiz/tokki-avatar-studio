@@ -7,6 +7,7 @@
 // are the motions a GIF was asked for. `toast` is the toast's text once the export is over.
 // usage: [EXPORT_KIND=gif] node tests/viewer_export.js <viewer url> <selection json> <motion> <motion> ...
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, ...motions] = process.argv.slice(2);
@@ -20,7 +21,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   try {
     const page = await browser.newPage();
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="motion"]');
+    await openTab(page, 'motion');
     await page.waitForSelector('#motion-cards .card[data-motion]:not(.pending)', { timeout: 60000 });
     const bar = () => page.evaluate(() => ({
       open: !document.querySelector('#motion-edit-bar').hidden,

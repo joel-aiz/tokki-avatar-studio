@@ -95,19 +95,26 @@
   pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 11.5px; background: var(--chip); border-radius: 6px; padding: 8px; }
 
   .editor { min-width: 0; }
-  .modes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: -6px; border-bottom: 1px solid var(--line); }
-  .modes button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted); }
-  .modes button[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--accent); background: none; }
-  /* the tabs in groups (아바타, 움직임, 연기, 출시, 테스트): a small name, then its tabs; a line between groups */
-  .mode-group { display: flex; align-items: center; gap: 2px; }
-  .mode-group + .mode-group { border-left: 1px solid var(--line); padding-left: 10px; margin-left: 8px; }
-  .mode-group-label { font-size: 11.5px; color: var(--muted); padding: 0 4px; white-space: nowrap; }
+  /* the menu, the page wide under the header; a menu's tabs as pills in the row under it with what the tab open is for */
+  .menus { background: var(--panel); border-bottom: 1px solid var(--line); }
+  .menus > div { display: flex; gap: 4px; max-width: 1400px; margin: 0 auto; padding: 0 20px; box-sizing: border-box; }
+  .menus button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 11px 16px 9px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  .menus button:hover { color: var(--fg); }
+  .menus button[aria-current="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+  .menu-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: -6px 0; min-height: 32px; }
+  .modes button { border: 0; border-radius: 99px; background: none; padding: 5px 13px; font-weight: 600; color: var(--muted); }
+  .modes button:hover { background: var(--chip); }
+  .modes button[aria-pressed="true"] { color: var(--bg); background: var(--fg); }
+  .mode-group { display: flex; align-items: center; gap: 4px; }
+  .mode-group[hidden], .modes:not(:has(.mode-group:not([hidden]))) { display: none; }
+  .tab-note { margin: 0; font-size: 13px; color: var(--muted); }
   .panel[hidden] { display: none; }
+  /* what is picked among a few looks alike everywhere: a grey chip, blue once picked */
   .tabs, .subtabs, .groups, .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
   .chips { flex-wrap: wrap; overflow: visible; }
   .tabs button { font-weight: 600; white-space: nowrap; }
-  .subtabs button, .groups button, .chips button { font-size: 13px; background: var(--chip); border-color: transparent; white-space: nowrap; }
-  .subtabs button[aria-pressed="true"], .groups button[aria-pressed="true"], .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  .tabs button, .subtabs button, .groups button, .chips button, .check-sum button { font-size: 13px; background: var(--chip); border-color: transparent; white-space: nowrap; }
+  :is(.tabs, .subtabs, .groups, .chips, .check-sum) button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
   .groups img { width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; border-radius: 4px; }
   .note { color: var(--muted); font-size: 12.5px; margin: 6px 0 10px; }
   /* a tab's information or log line: a capsule with a dot, like the 모션 tab's item chips */
@@ -146,8 +153,8 @@
   .card .name { font-size: 13px; font-weight: 600; }
   .card .sub { font-size: 11.5px; color: var(--muted); }
   .card .sub.missing { color: var(--event); }
-  .card .actions { display: flex; gap: 4px; justify-content: center; margin-top: 6px; }
-  .card .actions button { padding: 3px 8px; font-size: 12px; }
+  .card .actions { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; margin-top: 6px; }
+  .card .actions button { padding: 3px 6px; font-size: 12px; white-space: nowrap; }
   .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 99px; margin-top: 3px; border: 1px solid currentColor; }
   .badge.motion { color: #fff; background: var(--accent); border-color: var(--accent); margin-left: 3px; }
   /* 헤어 · 악세사리 · 바디템's list: an item the catalog version in use added, one whose settings may not fit its new drawing */
@@ -402,7 +409,7 @@
   /* 패키지 tab (tools/engine_package.py): what was made, a platform a box */
   .release-section { margin-bottom: 22px; }
   .release-section > h3 { margin: 0 0 6px; font-size: 15px; }
-  #release-cards:empty::before { content: "릴리즈로 표시한 모션이 없습니다. 움직임 > 아바타의 「태깅」에서 릴리즈로 표시하세요"; color: var(--muted); font-size: 13px; }
+  #release-cards:empty::before { content: "릴리즈로 표시한 모션이 없습니다. 모션 탭의 「태깅」에서 릴리즈로 표시하세요"; color: var(--muted); font-size: 13px; }
   .package-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
   .package-platform { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .package-platform h3 { margin: 0 0 4px; font-size: 14px; }
@@ -417,14 +424,13 @@
   .check-line select { flex: 1; min-width: 0; max-width: 480px; }
   .check-line .chips { padding-bottom: 0; }
   .check-sum { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .check-sum button { font-size: 13px; }
   .check-sum button .n { font-weight: 700; margin-left: 4px; }
   .check-sum button.bad .n { color: var(--danger); }
   /* 부위 · 의상: several picked at once; each chip says how many issues it shows */
   .check-pick button .n { font-weight: 400; color: var(--muted); margin-left: 2px; }
   .check-pick button { font-variant-numeric: tabular-nums; }
   #check-outfits { max-height: 120px; overflow-y: auto; }
-  .check-line[hidden] { display: none; }
+  .check-line[hidden], .check-line:has(> .check-sum:empty), .check-line:has(> .chips:empty) { display: none; }
   /* a list: the part's thumbnail, what is wrong, the check's picture */
   .check-issues { display: flex; flex-direction: column; gap: 8px; }
   .check-issue { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex;
@@ -769,7 +775,7 @@
   /* 리깅: a pose put together by hand */
   .frame > canvas.rig-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .frame > canvas.rig-canvas[hidden] { display: none; }
-  /* 아바타 [편집 조합 | 기본 의상] (rig.js rigSelection): what the rig is tried on, then 재생 · 초기화; the 리깅 테스트's the same */
+  /* 아바타 [지금 아바타 | 기본 의상] (rig.js rigSelection): what the rig is tried on, then 재생 · 초기화; the 리깅 테스트's the same */
   .rig-target { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
   .rig-target .seg { margin-right: 10px; }  /* then 포즈 재생 · 초기화 */
   /* one height: the buttons as tall as the switch (its 2px rim around 26px buttons) */
@@ -855,7 +861,7 @@
   .rigtest-frame { height: 1250px; }
   .motionv2-frame { height: max(560px, calc(100vh - 205px)); }  /* (scrolled in itself: its preview and bar stay in sight) */
   /* 히스토리: a row a work (when, the base, the first request, v1~vN, its tags), its versions under it when unfolded */
-  .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 980px; }
+  .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .history-work { background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; font-size: 13px; }
   .history-work:hover { border-color: var(--accent); }
   .history-work.empty { border-style: dashed; color: var(--muted); padding: 12px; }
@@ -934,7 +940,7 @@
     <button type="button" id="btn-parts-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="parts-list" title="모션을 만들고 보는 파츠 시스템" class="dd">파츠 v1</button>
     <div class="catalog-list parts-list" id="parts-list" role="menu" aria-label="파츠 시스템" hidden>
       <button type="button" class="catalog-pick parts-option" role="menuitemradio" aria-checked="false" data-parts="v1"><span class="parts-check">✓</span><span>파츠 v1</span><span class="catalog-when">지금 파이프라인·엔진이 쓰는 파츠: 모션을 만들고 고칩니다</span></button>
-      <button type="button" class="catalog-pick parts-option" role="menuitemradio" aria-checked="false" data-parts="v2"><span class="parts-check">✓</span><span>파츠 v2</span><span class="catalog-when">리깅 탭에서 리깅 테스트를 봅니다. v2 모션은 아직 만들 수 없고, v1 모션·아이템은 보기만 합니다</span></button>
+      <button type="button" class="catalog-pick parts-option" role="menuitemradio" aria-checked="false" data-parts="v2"><span class="parts-check">✓</span><span>파츠 v2</span><span class="catalog-when">v2 옷의 모션을 만들고 리깅 테스트를 봅니다. 헤어·악세사리·바디템의 움직임은 v1과 함께 씁니다</span></button>
     </div>
   </div>
   <div class="header-end header-actions">
@@ -953,28 +959,38 @@
       <input type="file" id="reimport-file" accept=".json,application/json" hidden>
     </div>
     <button type="button" id="btn-settings" title="모션 만들기가 AI를 부르는 방식(API 키 / 이 맥의 Claude Code), 모델, 최대 토큰">설정</button></div></header>
+<!-- the menu (main.js MENUS): what is worked on; its tabs under it (#modes), a menu of one tab showing none -->
+<nav class="menus" id="menus" aria-label="메뉴"><div>
+  <button type="button" data-menu="items">아이템</button>
+  <button type="button" data-menu="motions">모션</button>
+  <button type="button" data-menu="acting">연기</button>
+  <button type="button" data-menu="release">출시</button>
+  <button type="button" data-menu="rig">리깅</button>
+</div></nav>
 <main class="layout">
   <!-- the tabs over both columns: each tab's preview and panel under them -->
-  <nav class="modes" id="modes">
-    <div class="mode-group"><span class="mode-group-label">아바타</span>
-      <button type="button" data-mode="edit" aria-pressed="true">편집</button>
+  <div class="menu-row">
+  <nav class="modes" id="modes" aria-label="탭">
+    <div class="mode-group" data-menu="items">
+      <button type="button" data-mode="edit" aria-pressed="true">아이템</button>
+      <button type="button" data-mode="itemmoves" aria-pressed="false">움직임</button>
       <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button></div>
-    <div class="mode-group"><span class="mode-group-label">움직임</span>
-      <button type="button" data-mode="motion" aria-pressed="false">아바타</button>
-      <button type="button" data-mode="hairitems" aria-pressed="false">헤어</button>
-      <button type="button" data-mode="accitems" aria-pressed="false">악세사리</button>
-      <button type="button" data-mode="bodyitems" aria-pressed="false">바디템</button>
-      <!-- one tab: panel-rig with 파츠 v1, panel-rigtest (the 리깅 테스트) with 파츠 v2 picked in the header (#parts-pick) -->
-      <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
-      <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
-      <button type="button" data-mode="history" aria-pressed="false">히스토리</button></div>
-    <div class="mode-group"><span class="mode-group-label">연기</span>
+    <div class="mode-group" data-menu="motions">
+      <button type="button" data-mode="motion" aria-pressed="false">모션</button>
+      <button type="button" data-mode="history" aria-pressed="false">작업 기록</button></div>
+    <div class="mode-group" data-menu="acting">
       <!-- one tab: 대본 (the 액팅, panel-acting) and 대화 (the 채팅, panel-chat) picked on top of either (.tab-view) -->
       <button type="button" data-mode="acting" aria-pressed="false">연기</button></div>
-    <div class="mode-group"><span class="mode-group-label">출시</span>
+    <div class="mode-group" data-menu="release">
+      <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
       <button type="button" data-mode="check" aria-pressed="false">점검</button>
       <button type="button" data-mode="package" aria-pressed="false">릴리즈</button></div>
+    <div class="mode-group" data-menu="rig">
+      <!-- one tab: panel-rig with 파츠 v1, panel-rigtest (the 리깅 테스트) with 파츠 v2 picked in the header (#parts-pick) -->
+      <button type="button" data-mode="rig" aria-pressed="false">리깅</button></div>
   </nav>
+  <p class="tab-note" id="tab-note"></p>
+  </div>
   <aside class="preview-col">
     <div class="current" id="current"></div>
     <div class="frame-holder">
@@ -1017,14 +1033,12 @@
       <button id="btn-emoji" type="button" aria-pressed="true">이모지</button>
     </div>
     <details id="layers-box"><summary>레이어 구성</summary><table class="layers" id="layers"></table></details>
-    <details id="selection-box"><summary>선택 (selection)</summary>
+    <details id="selection-box"><summary>고른 아이템 (JSON)</summary>
       <button id="btn-copy" type="button" style="margin-top:6px">JSON 복사</button><pre id="selection"></pre>
     </details>
   </aside>
 
   <section class="editor">
-    <div class="warn" id="parts-note" hidden></div>
-
     <div class="panel" id="panel-edit">
       <div class="warn need-note" id="edit-fail" hidden><span class="need-text"></span></div>
       <nav class="tabs" id="tabs"></nav>
@@ -1149,8 +1163,8 @@
           <ol class="create-history" id="create-history"></ol>
           <button type="button" id="btn-create-play" disabled title="이력에서 고른 시안의 모션을 처음부터 재생합니다">모션 재생</button>
           <button type="button" class="primary" id="btn-create-save" disabled title="보고 있는 시안을 이름·라벨·종류를 붙여 이 스튜디오의 모션으로 저장합니다">이 모션으로 저장</button>
-          <button type="button" id="btn-create-export" disabled title="보고 있는 시안을 편집 탭의 아바타에 입힌 Lottie로 내보냅니다(output/ 아래 새 폴더). 스튜디오가 만든 모션이 담겨 있어 다시 가져오면 베이스로 쓸 수 있습니다">Lottie 내보내기</button>
-          <button type="button" id="btn-create-gif" disabled title="보고 있는 시안을 편집 탭의 아바타에 입힌 GIF로 내보냅니다(output/ 아래 새 폴더). 공유해서 확인하는 용도이고 다시 가져올 수는 없습니다">GIF로 내보내기</button>
+          <button type="button" id="btn-create-export" disabled title="보고 있는 시안을 아이템 탭의 아바타에 입힌 Lottie로 내보냅니다(output/ 아래 새 폴더). 스튜디오가 만든 모션이 담겨 있어 다시 가져오면 베이스로 쓸 수 있습니다">Lottie 내보내기</button>
+          <button type="button" id="btn-create-gif" disabled title="보고 있는 시안을 아이템 탭의 아바타에 입힌 GIF로 내보냅니다(output/ 아래 새 폴더). 공유해서 확인하는 용도이고 다시 가져올 수는 없습니다">GIF로 내보내기</button>
           <button type="button" id="btn-create-v1" disabled title="첫 시안을 다시 보고, 그때의 베이스·요청·방식을 되돌려 놓습니다">v1로 되돌리기</button>
         </div>
       </div>
@@ -1209,7 +1223,7 @@
       <div class="rig-target">
         <span class="rig-target-label">아바타</span>
         <div class="seg" id="rig-target" role="group" aria-label="리깅할 아바타">
-          <button type="button" data-target="edit" aria-pressed="true" title="편집에서 조합한 아바타 그대로 리깅을 봅니다">편집 조합</button>
+          <button type="button" data-target="edit" aria-pressed="true" title="아이템 탭에서 입힌 아바타 그대로 리깅을 봅니다">지금 아바타</button>
           <button type="button" data-target="bare" aria-pressed="false" title="편집에서 조합한 아바타의 옷(상의·하의·세트·신발·양말·스페셜 아이템)을 벗긴 맨몸으로 리깅을 봅니다. 헤어·얼굴·액세서리는 그대로입니다">기본 의상</button>
         </div>
         <span class="rig-target-label">자세</span>
@@ -1456,7 +1470,7 @@
     <!-- 히스토리 (history.js): the drafts the maker made and the server keeps, a row a work (a first draft and the ones
          gone on from it), the newest first; a row or a version opens the work in the maker's 이력 -->
     <div class="panel" id="panel-history" hidden>
-      <div class="warn" id="history-offline" hidden>히스토리는 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div class="warn" id="history-offline" hidden>작업 기록은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div id="history-main">
         <div class="note" id="history-status"></div>
         <ul class="history-list" id="history-list"></ul>
@@ -1484,10 +1498,7 @@
         <label title="전에 고친 아이템, 빠른 대표 조합 3개, 짧은 대본 3개 × 인상 1, v2 상의·하의 한 벌씩, 확인된 그림 전체(약 2분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
         <button type="button" class="primary" id="btn-check-all">점검 실행</button>
       </div>
-      <div class="note info" id="check-note">전체는 약 5분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 지난번과 같은 모션은 다시 그리지 않아 다음부터는 더 짧습니다. 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
-        모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 아바타 탭에서 생성).
-        외곽선 문제의 그림은 파란 선이 다시 그린 외곽선, 분홍 원이 문제 자리입니다. 같은 옷의 같은 자리가 여러 포즈에 나오면 하나로 묶습니다.
-        확인된 그림은 왼쪽이 저장한 기준, 오른쪽이 지금입니다. 보고 맞으면 <b>기준으로 저장</b>을 누르세요.</div>
+      <details class="note" id="check-note"><summary>결과 보는 법</summary>전체는 약 5분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 지난번과 같은 모션은 다시 그리지 않아 다음부터는 더 짧습니다. 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다. 모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 모션 탭에서 생성). 외곽선 문제의 그림은 파란 선이 다시 그린 외곽선, 분홍 원이 문제 자리입니다. 같은 옷의 같은 자리가 여러 포즈에 나오면 하나로 묶습니다. 확인된 그림은 왼쪽이 저장한 기준, 오른쪽이 지금입니다. 보고 맞으면 <b>기준으로 저장</b>을 누르세요.</details>
       <div class="progress warn" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
         <pre class="check-log" id="check-log"></pre></div>
       <!-- a run's results (기록: the latest, or one picked: the runs and the ones kept), what to show of it (보기)
@@ -1511,7 +1522,7 @@
            of every face and every item, as Lottie or as the engine's data -->
       <section class="release-section" id="release-motions">
         <h3>모션 릴리즈</h3>
-        <div class="note info">움직임 &gt; 아바타의 「태깅」에서 릴리즈로 표시한 모션입니다. 고른 모션을 모든 인상과 모든 아이템(파츠)으로 내보냅니다.
+        <div class="note info">모션 탭의 「태깅」에서 릴리즈로 표시한 모션입니다. 고른 모션을 모든 인상과 모든 아이템(파츠)으로 내보냅니다.
           카드는 지금 편집 중인 아바타로 보입니다.</div>
         <div class="edit-bar" id="release-bar">
           <label class="select-all"><input type="checkbox" id="release-all"> 전체 선택</label>

@@ -25,7 +25,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         return rigSvg(motionAt(MOTIONS.lunge, 30)).length;
       });
       sampleOn = false;
-      return { size, frames: [0, 30, 60].map(worn), note: avatarNote.textContent || document.getElementById('avatarNote').textContent };
+      // (an item's own moves saved in the studio: the same avatar told again with one more save is asked again)
+      const tell = async (moves) => { const was = avatarAsk; window.postMessage({ type: 'rig-test:avatar', selection: editSelection, moves }, '*');
+        await new Promise((r) => setTimeout(r, 100)); return avatarAsk !== was; };
+      const again = [await tell(0), await tell(1), await tell(1)];
+      await askAvatar('idle'); await askAvatar('wave');
+      return { size, again, frames: [0, 30, 60].map(worn), note: avatarNote.textContent || document.getElementById('avatarNote').textContent };
     });
     process.stdout.write(JSON.stringify({ out, errors }));
   } finally { await b.close(); }

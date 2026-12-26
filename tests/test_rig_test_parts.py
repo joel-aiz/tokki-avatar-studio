@@ -207,7 +207,7 @@ def test_the_page_plays_as_the_studios_rig_tab():
     assert wear["sample"] == {"top": "", "bottom": "", "shut": False, "note": "", "on": True}, wear
     assert wear["over"]["top"] == "top/top005" and wear["sampleBack"] == wear["sample"], wear  # (picked over the samples, 샘플 의상 puts them back)
     assert wear["back"] == wear["edit"], wear
-    # 상의 · 하의 picked here: kept when the studio sends the same outfit again, 편집 조합 puts 편집's back
+    # 상의 · 하의 picked here: kept when the studio sends the same outfit again, 지금 아바타 puts 편집's back
     assert wear["picked"]["top"] == "top/top005" and wear["picked"]["note"] == "" and wear["again"] == wear["picked"], wear
     assert wear["undone"] == wear["edit"], wear
 
@@ -336,7 +336,7 @@ def test_the_worn_top_fits_the_bottom():
     assert done.returncode == 0, done.stderr
     got = json.loads(done.stdout)
     assert not got["errors"], got["errors"]
-    assert got["pickers"] == [True, True], got  # (at the top, by 편집 조합 | 샘플 의상)
+    assert got["pickers"] == [True, True], got  # (at the top, by 지금 아바타 | 샘플 의상)
     assert got["chevron"] == {"url": "studio/icons/dropdown.svg", "size": "8px 5px", "at": "calc(100% - 10px) 50%", "pad": "24px", "w": 8, "h": 5}, got
     # the studio's dropdowns use the same file (viewer.html select, button.dd)
     viewer = (ROOT / "catalog" / "viewer.html").read_text()

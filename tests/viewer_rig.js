@@ -2,6 +2,7 @@
 // and a posture, then play it. Each step waits for the pose it asked for and times it.
 // usage: node tests/viewer_rig.js <viewer url> <selection json> [screenshot dir]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, shots] = process.argv.slice(2);
@@ -28,7 +29,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       steps.push({ name, ms: Date.now() - t0, status, summary });
       if (shots) await page.screenshot({ path: `${shots}/rig_${steps.length}_${name}.png` });
     };
-    await step('open', () => page.click('#modes button[data-mode="rig"]'));
+    await step('open', () => openTab(page, 'rig'));
     // the menu in groups: 팔·손 first, the face's tabs folded under 얼굴 till it is opened
     const menu = await page.evaluate(() => ({
       groups: [...document.querySelectorAll('#rig-nav .rig-nav-group')].map((g) => g.textContent),

@@ -2,6 +2,7 @@
 // the moments around the cut again and again, another length of the blend, the whole chat again, a new message.
 // usage: node tests/viewer_chat_interrupt.js <viewer url> <selection json>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection] = process.argv.slice(2);
@@ -12,7 +13,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.setViewport({ width: 1200, height: 1000 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="acting"]');  // (the 연기 tab, then its 대화)
+    await openTab(page, 'acting');  // (the 연기 tab, then its 대화)
     await page.click('#panel-acting .tab-view button[data-view="chat"]');
     await page.waitForFunction(() => window.studioChatPrepared, { timeout: 300000 });
     const disabledBefore = await page.$eval('#btn-chat-interrupt', (b) => b.disabled);

@@ -5,14 +5,26 @@
 <title>포즈 리깅 실험</title>
 <style>
   /* the studio's light colours and controls (catalog/viewer.html): the page sits in its 리깅 tab with 파츠 v2 */
-  :root { --bg: #f5f5f3; --panel: #ffffff; --fg: #1f1f22; --muted: #74747c; --line: #e4e4e0; --accent: #3b6ff5; --accent-soft: #e6edff; --chip: #efefec; }
-  body { font: 14px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif; margin: 20px; color: var(--fg); background: var(--bg); }
-  body:not(.grid-view) { margin: 0; }  /* the 리깅 tab's frame takes the studio's layout width: its columns fall where 파츠 v1's do */
+  :root { --bg: #f5f5f3; --panel: #ffffff; --fg: #1f1f22; --muted: #74747c; --line: #e4e4e0; --accent: #3b6ff5; --accent-soft: #e6edff; --chip: #efefec;
+          --free: #2e8b57; --event: #c2410c; --danger: #c93636; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17171a; --panel: #212125; --fg: #ececf0; --muted: #9a9aa3; --line: #34343a; --accent: #7c9cff; --accent-soft: #28324d; --chip: #2c2c31;
+            --free: #6fcf97; --event: #f59e62; --danger: #ff7b7b; }
+    .zoom-btn { background: var(--panel) !important; }
+    textarea, input[type="text"], input:not([type]) { color: var(--fg); background: var(--panel); }
+  }
+  body { font: 14px/1.45 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; margin: 0; color: var(--fg); background: var(--bg); }
+  /* the 리깅 tab's frame takes the studio's layout width: its columns fall where 파츠 v1's do */
   h1 { font-size: 18px; margin: 0 0 4px; }
-  .note { color: #666; font-size: 13px; max-width: 980px; }
-  .card { background: #fff; border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .note { color: var(--muted); font-size: 12.5px; max-width: 980px; }
+  .note.info { width: fit-content; background: var(--chip); border-radius: 14px; padding: 4px 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
   svg.view { width: 480px; height: 672px; display: block; border-radius: 8px; }
   button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; margin: 2px; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
   button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
   /* a dropdown as the studio's (viewer.html select, button.dd): its chevron (catalog/studio/icons/dropdown.svg, 8 × 5) 10px in from the right, 24px kept for it (6px from the text) */
   select { font: inherit; font-size: 13px; color: var(--fg); background: var(--panel) url("../studio/icons/dropdown.svg") no-repeat right 10px center / 8px 5px;
@@ -23,7 +35,7 @@
      size this page drew at before; kept in this browser with the studio's, studio.rig.zoom), the bar and the menu right */
   .lab-main { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; align-items: start; }
   .lab-main.zoom { grid-template-columns: 480px 1fr; }
-  .lab-stage { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .lab-stage { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   /* the box rounds and clips, as the studio's .frame: the drawing's own backdrop (a rect over the whole view) kept
      square corners when the rounding was on the svg */
   .lab-frame { position: relative; isolation: isolate; width: 100%; aspect-ratio: 200 / 280; border-radius: 16px; overflow: hidden;
@@ -60,14 +72,15 @@
   .player .loop input { margin: 0; accent-color: var(--accent); }
   .frame-label { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .lab-side { min-width: 0; }
-  /* 아바타 [편집 조합 | 기본 의상] (rig.js rigSelection): what the rig is tried on, over the bar; the 리깅 테스트's the same */
+  /* 아바타 [지금 아바타 | 기본 의상] (rig.js rigSelection): what the rig is tried on, over the bar; the 리깅 테스트's the same */
   .rig-target { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
   .rig-target .seg { margin-right: 10px; }  /* then 포즈 재생 · 초기화 */
   /* one height: the buttons as tall as the switch (its 2px rim around 26px buttons) */
   .rig-target .seg button { height: 26px; padding: 0 12px; line-height: 1; }
-  .rig-target > button { height: 30px; padding: 0 12px; font-size: 13px; line-height: 1; margin: 0; box-sizing: border-box; }
+  .rig-play > button { height: 30px; padding: 0 12px; font-size: 13px; line-height: 1; margin: 0; box-sizing: border-box; }
   .rig-target > select { height: 30px; padding-block: 0; box-sizing: border-box; }
   .rig-target-label { font-size: 12.5px; color: var(--muted); }
+  .rig-play { display: inline-flex; gap: 8px; align-items: center; }  /* its label never left on the line above */
   .seg { display: inline-flex; gap: 2px; background: var(--chip); border-radius: 10px; padding: 2px; }
   .seg button { border: 0; background: transparent; border-radius: 8px; padding: 4px 12px; font-size: 13px; color: var(--muted); margin: 0; }
   .seg button[aria-pressed="true"] { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
@@ -77,22 +90,22 @@
               border: 1px solid var(--line); border-radius: 14px; padding: 12px; min-height: 420px; }
   .lab-nav { display: flex; flex-direction: column; gap: 2px; }
   /* 얼굴's 방향 card, as the face lab's (tools/face_turn_lab/page.html) word for word, kept to .face-card */
-  .face-card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px 16px; width: max-content; }
+  .face-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; width: max-content; }
   .face-card h3 { font-size: 14px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
-  .face-card button { font: inherit; padding: 4px 12px; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; margin: 0; }
+  .face-card button { margin: 0; }
   .face-card label.s { display: grid; grid-template-columns: 1fr 70px 36px; align-items: center; gap: 8px; margin: 6px 0; width: 180px; font-size: 12px; }
   .face-card output { text-align: right; font-variant-numeric: tabular-nums; }
   .face-card .joys { display: flex; gap: 16px; }
   .face-card .joy { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 180px; }
-  .face-card .joy-pad { position: relative; width: 150px; height: 150px; border-radius: 50%; background: #f1f1f1; border: 1px solid #ddd;
+  .face-card .joy-pad { position: relative; width: 150px; height: 150px; border-radius: 50%; background: var(--chip); border: 1px solid var(--line);
              touch-action: none; cursor: grab; }
-  .face-card .joy-pad::before, .face-card .joy-pad::after { content: ""; position: absolute; background: #ddd; }
+  .face-card .joy-pad::before, .face-card .joy-pad::after { content: ""; position: absolute; background: var(--line); }
   .face-card .joy-pad::before { left: 50%; top: 10px; bottom: 10px; width: 1px; }
   .face-card .joy-pad::after { top: 50%; left: 10px; right: 10px; height: 1px; }
   .face-card .joy-pad.drag { cursor: grabbing; }
   .face-card .joy-knob { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: #ff3fcc;
               box-shadow: 0 2px 8px rgba(0,0,0,.25); left: 50%; top: 50%; z-index: 1; }
-  .face-card .joy-end { position: absolute; color: #999; font-size: 11px; }
+  .face-card .joy-end { position: absolute; color: var(--muted); font-size: 11px; }
   .face-card .joy-end.up { top: 4px; left: 50%; transform: translateX(-50%); }
   .face-card .joy-end.down { bottom: 4px; left: 50%; transform: translateX(-50%); }
   .face-card .joy-end.left { left: 6px; top: 50%; transform: translateY(-50%); }
@@ -107,7 +120,7 @@
   .lab-pane > section[hidden] { display: none; }
   .lab-pane h3 { margin: 2px 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
   .lab-pane .card { box-shadow: none; padding: 0; max-width: none !important; }
-  .warn-box { background: #fff7e6; border: 1px solid #f3d9a4; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; color: #6b4e16; margin: 0 0 10px; }
+  .warn-box { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; margin: 0 0 10px; }
   table.rules { border-collapse: collapse; font-size: 13px; }
   table.rules th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 12px 4px 0; white-space: nowrap; }
   table.rules td { padding: 4px 10px 4px 0; }
@@ -118,13 +131,13 @@
   .reflect-row { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; justify-items: start; font-size: 13px; }
   .reflect-row:first-child { border-top: 0; padding-top: 0; }
   .reflect-row .note { margin: 0; }
-  .reflect-row.ok b { color: #2e8b57; }
-  .reflect-row.todo b { color: #c2410c; }
+  .reflect-row.ok b { color: var(--free); }
+  .reflect-row.todo b { color: var(--event); }
   .motion-group { margin: 12px 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
   .motion-group:first-child { margin-top: 0; }
   .motion-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
-  .motion-tiles button { height: 34px; font-size: 12.5px; border-radius: 10px; background: #f0f0f2; border: 2px solid transparent; color: inherit; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .motion-tiles button[aria-pressed="true"] { border-color: var(--accent); background: #fff; }
+  .motion-tiles button { height: 32px; font-size: 12.5px; border-radius: 8px; background: var(--chip); border: 1px solid transparent; color: inherit; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .motion-tiles button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
   details.fine { margin-top: 10px; font-size: 13px; }
   details.fine summary { cursor: pointer; color: var(--muted); font-weight: 600; }
   .size-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
@@ -132,24 +145,24 @@
   .size-row.off { opacity: .4; }
   .rules-acts { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
   .sliders { display: flex; flex-direction: column; gap: 10px; }
-  .sliders fieldset { border: 1px solid #e3e3e0; border-radius: 8px; padding: 6px 10px 8px; margin: 0; }
-  .sliders legend { font-size: 12px; font-weight: 600; color: #555; padding: 0 4px; }
+  .sliders fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 8px; margin: 0; }
+  .sliders legend { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 4px; }
   .sliders .cols { display: grid; grid-template-columns: repeat(2, 250px); gap: 0 18px; }
-  .sliders .side { font-size: 12px; color: #888; margin: 0 0 2px; }
+  .sliders .side { font-size: 12px; color: var(--muted); margin: 0 0 2px; }
   label.s { display: grid; grid-template-columns: 70px 1fr 48px; align-items: center; gap: 6px; font-size: 13px; }
-  label.s output { text-align: right; font-variant-numeric: tabular-nums; color: #555; }
+  label.s output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
   label.c { display: block; font-size: 13px; margin: 3px 0; }
   /* 의상 조정: the top's and the bottom's choices, a dropdown each, their names in one column */
   .fit-of { margin: 14px 0 4px; font-size: 13px; }
-  .fit-of .saved { color: #888; font-size: 12px; font-weight: 400; margin-left: 6px; }
+  .fit-of .saved { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
   label.c.fit { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; }
   label.c.fit select { width: 100%; margin: 0; }
   label.c.fit select.adjusted { border-color: #C98A00; font-weight: 600; }  /* (not the default) */
   table.gaps { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-  table.gaps td, table.gaps th { padding: 2px 6px; text-align: right; border-bottom: 1px solid #eee; }
+  table.gaps td, table.gaps th { padding: 2px 6px; text-align: right; border-bottom: 1px solid var(--line); }
   table.gaps th:first-child, table.gaps td:first-child { text-align: left; }
   .gaps-note { max-width: 560px; line-height: 1.55; margin-top: 8px; }
-  .warn { color: #c0392b; font-weight: 600; }
+  .warn { color: var(--danger); font-weight: 600; }
   /* 모아보기 (?view=grid): the v2 outfits in the poses picked, an outfit a row, its poses on one line as wide as the row */
   /* 모션 (?view=motions, the studio's 모션 tab with 파츠 v2): the preview, a card a motion, the picked one's bar; the frame as
      tall as the window and scrolled in itself, so the preview and the bar stay in sight */
@@ -164,8 +177,8 @@
   .motion-tiles b, .motion-tiles small { display: block; overflow: hidden; text-overflow: ellipsis; }
   .motion-tiles b { font-size: 13px; margin-top: 4px; }
   .motion-tiles small { font-size: 11.5px; color: var(--muted); }
-  body.motions-view .export-bar { position: sticky; bottom: 12px; display: flex; gap: 10px; align-items: center; margin: 12px 0 !important; padding: 8px 12px;
-                                  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, .08); }
+  body.motions-view .export-bar { position: sticky; bottom: 16px; display: flex; gap: 10px; align-items: center; margin: 12px 0 !important; padding: 8px 12px;
+                                  background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, .08); }
   body.motions-view .export-bar .note { flex: 1; }
   .make-box { border: 1.5px dashed var(--line); border-radius: 12px; background: var(--panel); padding: 12px 14px; margin: 0 0 14px; }
   .make-box textarea { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 8px 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
@@ -189,13 +202,13 @@
   #grid .chips.acts button { color: var(--fg); }
   #grid .chips.acts button:disabled { opacity: .4; cursor: default; }
   #grid .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; align-content: start; }
-  #grid .chips button { margin: 0; padding: 4px 0; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; color: var(--muted); }
-  #grid .chips button[aria-pressed="true"] { color: var(--fg); }
+  #grid .chips button { background: var(--chip); border-color: transparent; margin: 0; padding: 4px 0; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; color: var(--muted); }
+  #grid .chips button[aria-pressed="true"] { color: var(--fg); background: var(--accent-soft); border-color: var(--accent); }
   #grid .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
   #grid .row h3 { margin: 0 0 4px; font-size: 13px; }
   /* (the poses shown share the row's width, each at most 240px: a few picked are not drawn huge) */
   #grid .cells { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 240px); gap: 6px; }
-  #grid figure { margin: 0; text-align: center; font-size: 11px; color: #666; }
+  #grid figure { margin: 0; text-align: center; font-size: 11px; color: var(--muted); }
   #grid figure svg { width: 100%; height: auto; aspect-ratio: 200 / 280; display: block; background: #fafaf8; border-radius: 6px; }
   #grid figure { cursor: zoom-in; }
   #grid figure:hover svg { outline: 2px solid var(--accent-soft); }
@@ -249,17 +262,17 @@
   <div class="rig-target">
     <span class="rig-target-label">아바타</span>
     <div class="seg" id="avatarTarget" role="group" aria-label="리깅할 아바타">
-      <button type="button" data-target="edit" aria-pressed="true" title="스튜디오 편집에서 조합한 아바타의 상의·하의를 v2로 바꾼 것으로 봅니다(v2가 없는 옷은 샘플)">편집 조합</button>
+      <button type="button" data-target="edit" aria-pressed="true" title="스튜디오 아이템 탭에서 입힌 아바타의 상의·하의를 v2로 바꾼 것으로 봅니다(v2가 없는 옷은 샘플)">지금 아바타</button>
       <button type="button" data-target="sample" aria-pressed="false" title="샘플 셔츠·바지를 입힌 아바타로 리깅을 봅니다">샘플 의상</button>
     </div>
     <span class="rig-target-label">일체형</span><select id="outfitSetup" aria-label="일체형" title="상의·하의·신발·양말이 한 벌인 옷입니다. 고르면 넷을 모두 그 옷의 것으로 바꿉니다. 이 화면에서만 갈아입힙니다"></select>
-    <span class="rig-target-label">상의</span><select id="outfitV2" aria-label="상의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
-    <span class="rig-target-label">하의</span><select id="outfitV2Bottom" aria-label="하의" title="이 화면에서만 갈아입힙니다. 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다"></select>
-    <span class="rig-target-label">신발</span><select id="outfitShoes" aria-label="신발" title="정면으로 다시 그린 신발입니다. 이 화면에서만 갈아신깁니다. 「편집 조합」을 누르면 편집에서 신은 신발로 돌아갑니다"></select>
+    <span class="rig-target-label">상의</span><select id="outfitV2" aria-label="상의" title="이 화면에서만 갈아입힙니다. 「지금 아바타」를 누르면 아이템 탭에서 입은 옷으로 돌아갑니다"></select>
+    <span class="rig-target-label">하의</span><select id="outfitV2Bottom" aria-label="하의" title="이 화면에서만 갈아입힙니다. 「지금 아바타」를 누르면 아이템 탭에서 입은 옷으로 돌아갑니다"></select>
+    <span class="rig-target-label">신발</span><select id="outfitShoes" aria-label="신발" title="정면으로 다시 그린 신발입니다. 이 화면에서만 갈아신깁니다. 「지금 아바타」를 누르면 아이템 탭에서 신은 신발로 돌아갑니다"></select>
     <span class="rig-target-label">양말</span><select id="outfitSocks" aria-label="양말" title="정면으로 다시 그린 양말입니다. 신발을 「신발 없음」으로 두면 양말만 신습니다"></select>
-    <span class="rig-target-label">자세</span>
+    <span class="rig-play"><span class="rig-target-label">자세</span>
     <button type="button" class="primary" id="btnRigPlay" title="쉬는 자세에서 지금 자세로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
-    <button type="button" id="btnRigReset" title="기본 자세로 되돌립니다">초기화</button>
+    <button type="button" id="btnRigReset" title="기본 자세로 되돌립니다">초기화</button></span>
   </div>
   <p class="note" id="avatarNote" style="margin:-4px 0 10px" hidden></p>
   <div class="lab-menu">
@@ -725,7 +738,7 @@ function elbowFillet(W, edges) {
 // 편집's face, hair, hats, glasses, what is on the back and in the hands (POST /api/rig-test/avatar, parts_v2_avatar.py), a
 // motion's at a time: kept while the avatar is the same. Until a motion's has come, the rest one's first frame; none
 // (샘플 의상, a page opened alone, not come yet), the sample's head and 인상 1
-let editSelection = null, avatarAsk = new Map();  // motion -> the promise asked; its .got once come, its .error if not
+let editSelection = null, editMoves = 0, avatarAsk = new Map();  // motion -> the promise asked; its .got once come, its .error if not
 function askAvatar(motion) {
   if (avatarAsk.has(motion)) return avatarAsk.get(motion);
   const asked = avatarAsk, p = fetch("/api/rig-test/avatar", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -4435,7 +4448,7 @@ if (location.protocol !== "file:") {
   }).catch(() => {});
 }
 
-// 아바타 [편집 조합 | 샘플 의상] 상의 · 하의: 샘플 의상, the sample's shirt and trousers; off, the top and bottom the studio's 편집
+// 아바타 [지금 아바타 | 샘플 의상] 상의 · 하의: 샘플 의상, the sample's shirt and trousers; off, the top and bottom the studio's 편집
 // has on (the studio sends them: rig-test:avatar), each in its v2 conversion where there is one, the sample's where
 // not (said under the bar); 상의 · 하의 change either here alone, its button pressed again puts it back. Opened alone (no studio), off leaves
 // them as they are. Kept in this browser (the picks are not).
@@ -4490,7 +4503,7 @@ function wornText() {
   if (!$("wornNow")) return;
   const t = $("outfitV2").value, b = $("outfitV2Bottom").value;
   $("wornNow").textContent = `상의 ${t ? t.replace(/^top\//, "") + " (v2)" : "샘플 셔츠"} · 하의 ${b ? b.replace(/^bottom\//, "") + " (v2)" : "샘플 바지"}. ` +
-    "옷은 위의 「상의」·「하의」에서 바꿉니다(이 화면에서만). 「편집 조합」을 누르면 편집에서 입은 옷으로 돌아갑니다.";
+    "옷은 위의 「상의」·「하의」에서 바꿉니다(이 화면에서만). 「지금 아바타」를 누르면 아이템 탭에서 입은 옷으로 돌아갑니다.";
   // (here, not on the pickers' input: the studio's 편집 wears an outfit with no such event)
   const w = topWarp(), f = fitOf(t), on = f.width === "bottom" || f.length;
   $("topLength").value = f.length; $("topHemWidth").value = f.width; $("topSkirt").value = f.skirt; $("topSkirt").disabled = $("topLength").disabled = $("topHemWidth").disabled = !t;
@@ -4514,8 +4527,9 @@ window.addEventListener("message", (e) => {
   const id = (v) => (typeof v === "string" && /^[\w-]{1,64}$/.test(v) ? v : null);  // (item ids only: they name keys here)
   const now = { top: id(e.data.top), bottom: id(e.data.bottom), shoes: id(e.data.shoes), socks: id(e.data.socks), setup: id(e.data.setup), spitem: id(e.data.selection?.spitem) };
   const sel = e.data.selection && typeof e.data.selection === "object" ? e.data.selection : null;
-  if (JSON.stringify(sel) !== JSON.stringify(editSelection)) {
-    editSelection = sel; avatarAsk = new Map(); avatarNote();
+  // (moves: how many times the studio saved an item's own moves: what was drawn before is asked again)
+  if (JSON.stringify(sel) !== JSON.stringify(editSelection) || (e.data.moves || 0) !== editMoves) {
+    editSelection = sel; editMoves = e.data.moves || 0; avatarAsk = new Map(); avatarNote();
     if (!playing) draw();
     if (motionsView) motionThumbs();
   }
@@ -4661,7 +4675,7 @@ function drawGrid() {
   });
   if (!gridCells) {
     $("gridRows").innerHTML = gridOutfits.map((o) =>
-      `<div class="row card" data-row="${o.id}"><h3>${o.id} <span style="color:#888;font-weight:400">${o.name}</span></h3>` +
+      `<div class="row card" data-row="${o.id}"><h3>${o.id} <span style="color:var(--muted);font-weight:400">${o.name}</span></h3>` +
       `<div class="cells">${POSE_NAMES.map((n) => `<figure data-pose="${n}"><svg viewBox="0 0 200 280"></svg>${n}</figure>`).join("")}</div></div>`).join("") +
       `<p class="note" id="gridNone" hidden>고른 옷이 없습니다.</p>`;
     gridCells = [...$("gridRows").querySelectorAll(".row")].map((row, k) => ({ row, outfit: gridOutfits[k],

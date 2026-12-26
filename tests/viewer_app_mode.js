@@ -3,6 +3,7 @@
 // the page is answered 404, and the tabs that stay open without a script error.
 // usage: node tests/viewer_app_mode.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url] = process.argv.slice(2);
@@ -21,10 +22,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.evaluate(() => window.studioSetsReady);
     const app = await page.evaluate(() => window.AVATAR_APP);
     const modes = await page.$$eval('#modes button[data-mode]', (bs) => bs.map((b) => b.dataset.mode));
-    const groups = await page.$$eval('#modes .mode-group-label', (ls) => ls.map((l) => l.textContent));
+    const groups = await page.$$eval('#menus button', (ls) => ls.map((l) => l.textContent));
     const tabs = {};
     for (const m of modes) {
-      await page.click(`#modes button[data-mode="${m}"]`);
+      await openTab(page, m);
       await new Promise((r) => setTimeout(r, 400));
       tabs[m] = await page.evaluate(() => [...document.querySelectorAll('.panel')].filter((p) => !p.hidden).map((p) => p.id));
     }
@@ -39,7 +40,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       return out;
     });
     // the 아바타 tab: no 점검 button, and a check shown (as the tests' hook does) draws no badge on the cards
-    await page.click('#modes button[data-mode="motion"]');
+    await openTab(page, 'motion');
     await page.waitForFunction(() => document.querySelectorAll('#motion-cards .card').length > 1, { timeout: 60000 });
     const motion = await page.evaluate(() => {
       const names = [...document.querySelectorAll('#motion-cards .card[data-motion]')].map((c) => c.dataset.motion);

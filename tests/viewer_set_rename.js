@@ -2,6 +2,7 @@
 // keep the name, an answer is trimmed and saved. Prints what was asked and the names after each answer.
 // usage: node tests/viewer_set_rename.js <viewer url> <the set's name>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, name] = process.argv.slice(2);
@@ -14,7 +15,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.goto(url, { waitUntil: 'networkidle0' });
     await page.waitForFunction(() => !!window.studioSetsReady, { timeout: 30000 });
     await page.evaluate(() => window.studioSetsReady);
-    await page.click('#modes button[data-mode="saved"]');
+    await openTab(page, 'saved');
     const names = () => page.$$eval('#saved-cards .card .name', (es) => es.map((e) => e.textContent));
     const rename = async (of) => {
       await page.evaluate((n) => {

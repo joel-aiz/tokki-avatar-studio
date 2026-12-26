@@ -2,6 +2,7 @@
 // The build itself is the test's: the job the page starts and asks after is answered here, nothing is compiled.
 // usage: node tests/viewer_package_tab.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url] = process.argv.slice(2);
@@ -23,7 +24,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       return req.continue();
     });
     await page.goto(url, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="package"]');
+    await openTab(page, 'package');
     await page.waitForFunction(() => document.querySelectorAll('#package-result .package-platform').length === 2, { timeout: 30000 });
     const listed = await page.$$eval('#package-result .package-platform h3', (e) => e.map((h) => h.textContent));
     const path = await page.$eval('#package-path', (e) => e.textContent);

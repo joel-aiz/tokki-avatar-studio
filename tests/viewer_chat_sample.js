@@ -1,6 +1,7 @@
 // Open the studio's 채팅 tab, pick a sample conversation and read what plays.
 // usage: node tests/viewer_chat_sample.js <viewer url> <selection json> <sample id> [screenshot path]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, sample, shot] = process.argv.slice(2);
@@ -11,7 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.setViewport({ width: 1200, height: 1200 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="acting"]');  // (the 연기 tab, then its 대화)
+    await openTab(page, 'acting');  // (the 연기 tab, then its 대화)
     await page.click('#panel-acting .tab-view button[data-view="chat"]');
     await page.waitForSelector(`#chat-sample option[value="${sample}"]`, { timeout: 10000 });
     await page.select('#chat-sample', sample);  // picking it fills the chat,

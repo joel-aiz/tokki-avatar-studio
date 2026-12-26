@@ -419,7 +419,7 @@
       try { await refreshManifest(); }
       catch (e) { createStatus("서버에서 모션 목록을 받지 못했습니다: " + e.message); return; }
     }
-    $("create-avatar").textContent = `미리보기: ${avatarLabel()} (편집 탭의 아바타)`;
+    $("create-avatar").textContent = `미리보기: ${avatarLabel()} (아이템 탭의 아바타)`;
     renderCreateBase();
     renderCreateMark();
     renderCreateBoxes();
@@ -1261,7 +1261,7 @@
     const face = selectedItemId("faceexpression", selection) || "";
     if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
       still();
-      say("이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요.");
+      say("이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 아이템 탭에서 인상 1~4 얼굴로 바꿔 주세요.");
       return;
     }
     const sel = effectiveSelection(selection);
@@ -1420,7 +1420,7 @@
     if (!d || createExporting) return;
     const face = selectedItemId("faceexpression", selection) || "";
     if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
-      toast("이 아바타의 얼굴은 아직 모션을 지원하지 않아 내보낼 수 없습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요");
+      toast("이 아바타의 얼굴은 아직 모션을 지원하지 않아 내보낼 수 없습니다. 아이템 탭에서 인상 1~4 얼굴로 바꿔 주세요");
       return;
     }
     createExporting = kind;

@@ -1,6 +1,7 @@
 // Open the studio's 채팅 tab, send a message from each side and read what plays.
 // usage: node tests/viewer_chat.js <viewer url> <selection json> [screenshot path]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+const openTab = require('./open_tab');
 
 (async () => {
   const [url, selection, shot] = process.argv.slice(2);
@@ -11,7 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.setViewport({ width: 1200, height: 1000 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
-    await page.click('#modes button[data-mode="acting"]');  // (the 연기 tab, then its 대화)
+    await openTab(page, 'acting');  // (the 연기 tab, then its 대화)
     await page.click('#panel-acting .tab-view button[data-view="chat"]');
     await page.waitForFunction(() => window.studioChatPrepared, { timeout: 300000 });  // made and rigged on entering
     const send = async (who, text, n) => {
