@@ -3824,7 +3824,7 @@ const POSE_MOTIONS = {
     m.tracks["face.blink"] = blinks(55, 116 - 9); return m; })() },
   jump_squat: { label: "점프 스쿼트", desc: "동작04로 앉았다가 팔을 V로 뻗으며 뛰어오르고, 다시 동작04로 착지해 무릎으로 받은 뒤 일어섭니다.", ...(() => {
     const sq = P_("동작04"), up = lifted(withAngles(down, { upperL: -18, foreL: 55, upperR: 18, foreR: -55, calfL: -6, calfR: 6, thighL: 3, thighR: -3 }), -16);
-    const m = poseMotion([[0, down], [16, sq], [21, sq], [29, up, 1, hit], [33, up], [40, sq, 1.1], [48, sq], [66, down], [72, down]]);
+    const m = poseMotion([[0, down], [16, sq], [21, sq], [31, up], [33, up], [42, sq, 1.1], [50, sq], [66, down], [72, down]]);  // (no hit up: 68 deg of an elbow in one frame)
     m.tracks["face.blink"] = T([[0, 0], [14, 0], [17, 0.8], [21, 0.8], [25, 0], [72, 0]]);
     m.tracks["face.gy"] = T([[0, 0], [24, 0], [29, -0.5], [35, -0.5], [42, 0], [72, 0]]); return m; })() },
   lunge: { label: "사이드 런지", desc: "동작05의 옆으로 깊이 앉기를 두 번. 내려가서 무릎으로 두 번 눌러 주고(반동) 올라옵니다.", ...(() => {
@@ -3838,11 +3838,11 @@ const POSE_MOTIONS = {
     m.tracks["face.blink"] = blinks(44, 92); return m; })() },
   dance_combo: { label: "춤 이어 추기", desc: "동작01(무릎 들기) → 02(턱 괴고 다리 차기) → 03(찌르기) → 06(손 들고 다리 꼬기)을 박자마다 탁탁 이어 추고 돌아옵니다. 박자마다 몸이 내려앉고, 얼굴은 자세마다 다른 쪽을 봅니다.", ...(() => {
     const m = poseMotion([[0, down], [10, P_("동작01"), 1, hit], [22, P_("동작01")], [32, P_("동작02"), 1, hit], [44, P_("동작02")],
-      [54, P_("동작03"), 1, hit], [66, P_("동작03")], [76, P_("동작06"), 1, hit], [88, P_("동작06")], [102, down], [110, down]],
+      [54, P_("동작03"), 1, hit], [66, P_("동작03")], [80, P_("동작06")], [90, P_("동작06")], [104, down], [110, down]],  // (to 06 the forearm unfolds and folds again, 280 deg: slower)
       { ry: bounce(10, 89, 11, 1.8) });
     m.tracks["face.turn"] = T([[0, 0], [12, -0.25], [22, -0.25], [34, 0.2], [44, 0.2], [56, 0.3], [66, 0.3], [78, 0.35], [88, 0.35], [102, 0], [110, 0]]);
     m.tracks["face.gy"] = T([[0, 0], [22, 0], [34, 0.2], [44, 0.2], [56, -0.6], [66, -0.6], [78, -0.2], [88, -0.2], [102, 0], [110, 0]]);
-    m.orders = [[0, down.order], [66, P_("동작06").order], [102, down.order]];  // (its hand on the hip behind the body, as in the pose)
+    m.orders = [[0, down.order], [66, P_("동작06").order], [104, down.order]];  // (its hand on the hip behind the body, as in the pose)
     m.tracks["face.blink"] = blinks(70, 95); return m; })() },
   hi_step: { label: "손 흔들며 스텝", desc: "동작06의 손 들고 다리 꼬기로 들어가 들어 올린 손을 흔들고(8f마다), 박자에 맞춰 무릎으로 들썩인 뒤 돌아옵니다.", ...(() => {
     const d6 = P_("동작06"), wave = (f) => f <= 16 || f >= 64 ? 0 : 14 * Math.sin(Math.PI * (f - 16) / 8) * Math.min(1, (f - 16) / 6, (64 - f) / 6);

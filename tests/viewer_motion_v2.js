@@ -23,6 +23,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       return { first: b.querySelector('b').textContent, bold: b.querySelectorAll('b b').length, group: document.querySelector('.motion-group').textContent,
                playing, kept: !!localStorage.getItem(DRAFT_KEY) }; });
     // 운동·춤 wearing a studio face: as long as the motion, at rest at both ends, the face's own motion still listed
+    // the most an elbow turns in a frame, a motion each
+    out.elbows = await page.evaluate(() => Object.entries(MOTIONS).filter(([, m]) => m.tracks && m.group !== 'made').map(([k, m]) => [k, Math.max(...Array.from({ length: m.frames }, (_, f) => {
+      const [a, b] = [f, f + 1].map((i) => trackState(m, i).angles); return Math.max(...['foreL', 'foreR'].map((e) => Math.abs(b[e] - a[e]))); }))]).filter(([, v]) => v > 50));
     out.worn = await page.evaluate(() => Object.keys(POSE_MOTIONS).map((k) => { const face = POSE_FACES[k], m = MOTIONS[k], n = motionEnd(m);
       return [k, m.studioFace === face, !!document.querySelector(`[data-m="auto_${face}"], [data-m="st_${face}"]`), Math.round(motionAt(m, 0).studio.t * 30),
               Math.round(motionAt(m, n).studio.t * 30) === STUDIO_FACE.motions[face].frames]; }));

@@ -100,3 +100,4 @@ def test_the_page_makes_plays_and_saves_one(server):  # noqa: F811
     assert got["over"] == {"cards": 1, "trash": "휴지통 1", "less": True}, got
     assert got["binned"] == {"cards": 0, "trash": "휴지통 2", "playing": "st_idle"} and got["back"] == {"cards": 1, "trash": "휴지통 1"}, got
     assert got["after"] == 1, got  # (there again once the page is opened anew)
+    assert got["elbows"] == [], "an elbow turns over 50 degrees in one frame"
