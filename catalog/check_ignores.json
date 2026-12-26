@@ -43,6 +43,17 @@
   "note": "",
   "run": "20261002-215519"
  },
+ "motions|인상2 · 긴 코트|curious|pop|8": {
+  "at": 1798273202,
+  "case": "motions|인상2 · 긴 코트|curious|pop",
+  "cases": [
+   "motions|인상2 · 긴 코트|curious|pop",
+   "motions|인상4 · 동물형 스페셜|curious|pop"
+  ],
+  "message": "40프레임에 두 프레임만 보였다 사라지는 곳이 있습니다(깜빡임)",
+  "note": "고개가 거의 멈춘 채 하는 정상적인 깜빡임",
+  "run": "20261226-170256"
+ },
  "parts|setup/setup045|wave|parts|": {
   "at": 1798270805,
   "case": "parts|setup/setup045|wave|parts",

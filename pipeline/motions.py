@@ -43,20 +43,36 @@ def lids_open(m, track):
     m.morphs.setdefault("lids", {})["open"] = track
 
 
+def _let_go(track, start, down, up, end):
+    """`track`, held at one value over start..end, at 0 from `down` to `up`."""
+    held = float(track.value(start))
+    assert all(float(track.value(f)) == held for f in range(start, end + 1)), "a blink while the lids still lift"
+    i = sum(t <= start for t, _ in track.keys)  # the keys before the blink
+    keys = [(start, held), (down, 0), (up, 0), (end, held)]
+    return Track(track.keys[:i] + keys + track.keys[i:],
+                 track.eases[:i - 1] + [LINEAR] * 5 + track.eases[i:])
+
+
 def blink(m, at, frames, shut=1):
     """A blink as in faceexpression001-01: the eyelids come down over the eyes with a
     straight edge (rest -> half -> closed) and go back up. Uses the lids part. `shut`: frames the eyes stay
     closed (a longer one: eyes closed softly with a nod). `at`: a frame, or several (called once per blink,
-    the last call replaced the ones before)."""
+    the last call replaced the ones before). Call it after lids_open: lids held lifted off the eyes are let go
+    while these shut (인상 2's stopped half way, the eyes never closed)."""
     lin = lambda keys: Track(keys, [LINEAR] * (len(keys) - 1))
     tracks = m.morphs.setdefault("lids", {})
     half, closed = [(0, 0)], [(0, 0)]
+    lifted = tracks.get("open")
     for at in sorted(at if isinstance(at, (list, tuple)) else [at]):
         up = at + 4 + shut  # the lids start back up
         half += [(at, 0), (at + 2, 1), (at + 4, 0), (up, 0), (up + 2, 1), (up + 4, 0)]
         closed += [(at + 2, 0), (at + 4, 1), (up, 1), (up + 2, 0)]
+        if lifted:
+            lifted = _let_go(lifted, at + 2, at + 4, up, up + 2)
     tracks["half"] = lin(half + [(frames, 0)])
     tracks["closed"] = lin(closed + [(frames, 0)])
+    if lifted:
+        tracks["open"] = lifted
     m.opacity.setdefault("lids", show(1, frames - 1, frames))
     # a face drawn with pupils only (인상 3) has no lids to bring down: its dots squash into dashes
     # at the same beats (a face with drawn eyes keeps its pupils as they are under the lids)
@@ -844,8 +860,8 @@ def think(fps=30, frames=90):
     toward, away = THINK_TURN
     turn(m, Track([(0, 0), (3, 0), (14, toward), (40, toward), (50, away), (63, away), (70, toward), (off, toward),
                    (frames - 2, 0), (frames, 0)]))
-    blink(m, 42, frames)
     lids_open(m, hold(on, off, frames, 0.5, 0))  # drawn lids lift so the eyes can look up
+    blink(m, 42, frames)
     brows(m, {"quirk": hold(on, off, frames, 1, 0)})  # one brow cocked
     m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
     mouth(m, frown=hold(on, off, frames, 0.35, 0))
@@ -1834,8 +1850,8 @@ def ponder(fps=30, frames=120):
     turn(m, Track([(t, LOOK_HEAD[0] * PONDER_HEAD * x) for t, (x, y) in look]))
     pitch(m, Track([(t, LOOK_HEAD[1] * PONDER_HEAD * y) for t, (x, y) in look]))
     m.bones["head"].rotate = hold(on, off, frames, 3, 0)
-    blink(m, 34, frames)  # as the eyes cross from one side to the other
     lids_open(m, hold(on, off, frames, 0.4, 0))  # drawn lids lift so the eyes can look up
+    blink(m, 34, frames)  # as the eyes cross from one side to the other
     brows(m, {"quirk": hold(on, off, frames, 0.6, 0)})
     m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
     mouth(m, frown=hold(on, off, frames, 0.25, 0))

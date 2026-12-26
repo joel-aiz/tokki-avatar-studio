@@ -164,3 +164,16 @@ def test_the_crying_mouth_follows_the_drawn_mouth(item_rigs, face, shuts):
     assert ("cry_mouth" in rig.color_roles) != shuts  # only an opening mouth darkens inside
     teeth_hide = rig.opacity(cry, "teeth")
     assert (teeth_hide is not None and float(teeth_hide.value(60)) == 0) == shuts
+
+
+def test_lids_held_open_are_let_go_while_a_blink_shuts():
+    """인상 2's drawn lids, lifted for a look, stayed lifted through the blink: the eyes stopped half way."""
+    both = []
+    for make in motion_defs.ALL:
+        m = make()
+        lids = m.morphs.get("lids", {})
+        if {"open", "closed"} <= set(lids):
+            both.append(m.name)
+            for f in range(m.frames + 1):
+                assert float(lids["closed"].value(f)) < 1 or float(lids["open"].value(f)) == 0, (m.name, f)
+    assert {"curious", "think", "doubt", "realize", "ponder"} <= set(both)
