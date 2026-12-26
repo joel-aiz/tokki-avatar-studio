@@ -1,6 +1,7 @@
 """시안: a designer's top or bottom, uploaded as an SVG before the admin has it (the 아이템 tab's 「+ SVG 올리기」).
 
-outfit_drafts/<slot>9NN/ (not in git; app_paths.data_path) keeps draft.json {"slot", "name"} and a folder a version
+outfit_drafts/<slot>9NN/ (not in git; app_paths.data_path) keeps draft.json {"slot", "name", "confirmed"?: the version
+확정 (nothing of the draft changes then), "adopted"?: the catalog's item it became (반영)} and a folder a version
 uploaded, v1, v2, ...: drawing.svg (as uploaded, byte for byte: what the admin is given in the end), items.json (it made
 parts v2) and found.json (what the checks found), both by tools/pose_rig_lab/draft.py, or error.txt when it failed;
 notes.json is what the designer said of its pictures (note), parts.json the pieces they changed (set_parts).
@@ -158,6 +159,16 @@ def _dir(key):
     return path
 
 
+def _info(path):
+    return json.loads((path / "draft.json").read_text())
+
+
+def _open(path):
+    """The draft may still be changed: ValueError when it is 확정."""
+    if _info(path).get("confirmed"):
+        raise ValueError("확정한 시안입니다. 바꾸려면 먼저 「확정 풀기」를 눌러 주세요")
+
+
 def _versions(path):
     return sorted(int(p.name[1:]) for p in path.glob("v*") if re.fullmatch(r"v\d+", p.name) and (p / "drawing.svg").is_file())
 
@@ -170,6 +181,7 @@ def add(body):
     with _lock:
         if body.get("key") is not None:
             path = _dir(body["key"])
+            _open(path)
         else:
             slot = body.get("slot")
             if slot not in SLOTS:
@@ -194,6 +206,7 @@ def again(body):
     body = body if isinstance(body, dict) else {}
     path, v = _dir(body.get("key")), body.get("v")
     with _lock:
+        _open(path)
         if v not in _versions(path):
             raise ValueError("그 버전이 없습니다")
         if (path.name, v) in _going:
@@ -281,6 +294,7 @@ def set_parts(key, v, item, pieces):
     if not isinstance(item, str) or not re.fullmatch(rf"{key[:-3]}/{key}(#half|#orig)?", item):
         raise ValueError("이 시안의 조각이 아닙니다")
     with _lock:
+        _open(path)
         if v not in _versions(path):
             raise ValueError("그 버전이 없습니다")
         if (key, v) in _going:
@@ -310,6 +324,8 @@ def note(body):
         raise ValueError(f"메모는 {MAX_MEMO}자까지 쓸 수 있습니다")
     at = path / f"v{v}"
     with _lock:
+        if ok is not None:
+            _open(path)
         notes = _kept(at, "notes.json", [])
         one = next((n for n in notes if (n["pose"], n["with"]) == (pose, other)), None)
         if one is None:
@@ -335,7 +351,7 @@ def memo_file(key):
     """GET /api/outfit-drafts/memos?key=<key>: (name, zip) for a developer: 메모.md (each memo with its picture, what the
     checks said there and where) and the drawings of the versions it is about."""
     path = _dir(key)
-    info, memos = json.loads((path / "draft.json").read_text()), _memos(path)
+    info, memos = _info(path), _memos(path)
     if not memos:
         raise ValueError("내보낼 메모가 없습니다")
     out = [f"# 시안 메모: {info['name']} ({SLOTS[info['slot']]})", "",
@@ -379,28 +395,99 @@ def read(key, v=None):
     v = versions[-1] if v is None else v
     if v not in versions:
         raise ValueError("그 버전이 없습니다")
-    info, at = json.loads((path / "draft.json").read_text()), path / f"v{v}"
+    info, at = _info(path), path / f"v{v}"
     state, why = _state(key, at, v)
     spots = _spots(at) if state == "ready" else []
+    svg, notes = (at / "drawing.svg").read_text(encoding="utf-8"), _notes(at, spots)
+    fine = {(n["pose"], n["with"]) for n in notes if n["ok"]}
+    confirmed, adopted = info.get("confirmed"), info.get("adopted")
     return {"key": key, "id": f"{info['slot']}/{key}", "slot": info["slot"], "name": info["name"], "v": v,
-            "versions": versions, "state": state, "error": why, "svg": (at / "drawing.svg").read_text(encoding="utf-8"),
+            "versions": versions, "state": state, "error": why, "svg": svg,
             "items": _kept(at, "items.json", []), "places": spots, "parts": _kept(at, "parts.json", {}),
-            "notes": _notes(at, spots), "memos": len(_memos(path)),
+            "count": sum((p["pose"], p["with"]) not in fine for p in spots), "confirmed": confirmed, "adopted": adopted,
+            "match": in_catalog(info["slot"], svg) if confirmed == v and not adopted else [],
+            "notes": notes, "memos": len(_memos(path)),
             "created": time.strftime("%Y-%m-%d %H:%M", time.localtime((at / "drawing.svg").stat().st_mtime))}
 
 
 def saved():
-    """GET /api/outfit-drafts: each draft's newest version without its pieces, the newest draft first."""
+    """GET /api/outfit-drafts: each draft's version 확정, else its newest, without its pieces; the newest draft first."""
     out = []
     for path in folder().glob("*9??"):
         try:
-            one = read(path.name)
-            fine = {(n["pose"], n["with"]) for n in one["notes"] if n["ok"]}
-            out.append({k: x for k, x in one.items() if k not in ("items", "places", "notes", "parts")}
-                       | {"count": sum((p["pose"], p["with"]) not in fine for p in one["places"])})
+            one = read(path.name, _info(path).get("confirmed"))
+            out.append({k: x for k, x in one.items() if k not in ("items", "places", "notes", "parts")})
         except (ValueError, OSError, KeyError, IndexError):
             continue  # (not one of ours, or half written)
     return sorted(out, key=lambda d: d["created"], reverse=True)
+
+
+def _same(svg):
+    """A drawing's text to be compared: a mark at its start, line ends and space round it aside."""
+    return svg.lstrip("\ufeff").replace("\r\n", "\n").strip()
+
+
+def in_catalog(slot, svg):
+    """The items of the catalog in use drawn by the very same SVG (the admin keeps the file as it was given)."""
+    import catalog_store
+    from catalog_model import Catalog
+    if catalog_store.active() is None:
+        return []
+    cat, out = Catalog(), []
+    for item in cat.slots.get(slot, {}).get("items", []):
+        layers = cat.item_layers(slot, item["id"])
+        if len(layers) == 1 and layers[0].svg.is_file() and _same(layers[0].svg.read_text(encoding="utf-8")) == _same(svg):
+            out.append(item["id"])
+    return out
+
+
+def _set_info(path, **what):
+    _write(path, "draft.json", {k: x for k, x in {**_info(path), **what}.items() if x is not None})
+
+
+def confirm(body):
+    """POST /api/outfit-drafts/confirm {"key", "v", "on"}: the version 확정 (checked, nothing left to look at), or taken back
+    -> read's {"confirmed"}."""
+    body = body if isinstance(body, dict) else {}
+    path, v, on = _dir(body.get("key")), body.get("v"), body.get("on")
+    if not isinstance(on, bool):
+        raise ValueError("on: true나 false")
+    with _lock:
+        if _info(path).get("adopted"):
+            raise ValueError("이미 카탈로그 옷에 반영한 시안입니다")
+        if on:
+            _open(path)
+            one = read(path.name, v)
+            if one["state"] != "ready" or any(k == path.name for k, _ in _going):
+                raise ValueError("점검이 끝난 뒤에 확정할 수 있습니다")
+            if one["count"]:
+                raise ValueError(f"볼 곳 {one['count']}개를 고치거나 괜찮다고 표시한 뒤에 확정할 수 있습니다")
+        _set_info(path, confirmed=one["v"] if on else None)
+    return {"confirmed": one["v"] if on else None}
+
+
+def adoptable(key):
+    """What 반영 puts in for a draft 확정 whose drawing the catalog now has: (the item, "top/top038"; its pieces and the
+    designer's changes to them, under its name). ValueError when it is not so."""
+    path = _dir(key)
+    v = _info(path).get("confirmed")
+    if not v:
+        raise ValueError("확정한 시안만 반영할 수 있습니다")
+    one = read(key, v)
+    if one["adopted"]:
+        raise ValueError("이미 반영했습니다")
+    if not one["match"]:
+        raise ValueError("지금 카탈로그에 이 시안과 같은 SVG가 없습니다")
+    item = f"{one['slot']}/{one['match'][0]}"
+
+    def named(k):
+        return k.replace(one["id"], item, 1)
+    return item, [{**i, "id": named(i["id"])} for i in one["items"]], {named(k): p for k, p in one["parts"].items()}
+
+
+def adopted(key, item):
+    with _lock:
+        _set_info(_dir(key), adopted=item)
 
 
 def trash(body):
@@ -409,6 +496,8 @@ def trash(body):
     with _lock:
         if any(k == path.name for k, _ in _going):
             raise ValueError("점검이 끝난 뒤에 지울 수 있습니다")
+        if not _info(path).get("adopted"):
+            _open(path)
         to = folder() / ".trash" / f"{path.name}-{time.strftime('%Y%m%dT%H%M%S')}"
         to.parent.mkdir(exist_ok=True)
         os.replace(path, to)

@@ -4798,8 +4798,8 @@ function drawDraft() {
     $("gridZoomSvg").innerHTML = markup(c);
     $("gridZoomSet").hidden = !c.says?.length; $("gridZoomAdd").hidden = true;
     $("gridZoomSetNote").textContent = (c.says || []).join(" · ");
-    $("draftNote").hidden = false; $("draftOk").hidden = !c.says;
-    $("draftFix").hidden = parent === window; $("draftAi").hidden = parent === window || !c.at?.length || !!noteOf(c).ok;
+    $("draftNote").hidden = false; $("draftOk").hidden = !c.says || !!DRAFT.confirmed;  // (확정: memos alone)
+    $("draftFix").hidden = parent === window || !!DRAFT.confirmed; $("draftAi").hidden = $("draftFix").hidden || !c.at?.length || !!noteOf(c).ok;
     $("draftOk").textContent = noteOf(c).ok ? "다시 볼 곳으로" : "이대로 괜찮음";
     $("draftMemo").value = noteOf(c).memo || ""; $("draftNoteSays").textContent = "";
     $("gridZoom").hidden = false;

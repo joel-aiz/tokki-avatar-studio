@@ -102,6 +102,8 @@ API (JSON)
                               parts v2 and checked; /again {"key", "v"}: the same for a version cut off; /trash {"key"} -> the list
                               /note {"key", "v", "pose", "with", "ok"?, "memo"?} -> {"notes"}: a picture fine as it is, a memo on it;
                               /parts {"key", "v", "item", "pieces"} -> 202: its pieces changed (as PUT /api/rig-test/parts), checked again;
+                              /confirm {"key", "v", "on"}: 확정, or taken back; /adopt {"key"} -> {"item"}: put in as the catalog's item
+                              drawn the same (adopt_draft: git files written);
                               GET /memos?key=<key>: the memos and their drawings, a zip
                               (the app: 404; GET /rig_test/index.html?draft=<key>&v=<version>: the page with it in)
   GET  /api/motion-v2         [the 파츠 v2 motions made by words (motion_v2.saved)]
@@ -1825,7 +1827,7 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig-test/export", "/api/rig-test/export-data", "/api/rig-test/avatar",
                 "/api/motion-v2/create", "/api/motion-v2/save", "/api/motion-v2/trash",
                 "/api/outfit-drafts", "/api/outfit-drafts/again", "/api/outfit-drafts/note", "/api/outfit-drafts/parts",
-                "/api/outfit-drafts/trash")
+                "/api/outfit-drafts/trash", "/api/outfit-drafts/confirm", "/api/outfit-drafts/adopt")
 CREATE_ACTIONS = ("create", "plan", "itemplan", "partcheck", "motionv2")  # the jobs that ask the AI: a queue of their own, one at a time
 CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 # the Mac app (see the head's last section): the features it leaves out, answered 404 (app_blocked) and not drawn by the page
@@ -4938,6 +4940,53 @@ def save_part_override(body):
     return saved
 
 
+V2_ADDED = ROOT / "tools" / "pose_rig_lab" / "v2_added.json"  # the items made parts v2 besides build.py's own list
+V2_MADE = app_paths.data_path("build", "rig_test_parts_v2.json")  # the outfits converted, as build.py last did
+adopt_lock = threading.Lock()
+
+
+def piece_hash(d):
+    """A piece's path data as the page's pieceHash names it (FNV-1a over its characters)."""
+    h = 0x811c9dc5
+    for c in d:
+        h = ((h ^ ord(c)) * 0x01000193) & 0xffffffff
+    return f"{h:08x}"
+
+
+def adopt_draft(body):
+    """POST /api/outfit-drafts/adopt {"key"}: a 시안 확정 whose drawing the catalog now has put in as that item: an item with
+    no parts v2 yet gets the draft's pieces (the ones checked; no other outfit is converted again) and is kept in V2_ADDED;
+    the designer's changes to its pieces go to PART_OVERRIDES; the page made again -> {"item"}. Nothing is written when the
+    item's own pieces differ or it has changes of its own."""
+    key = body.get("key") if isinstance(body, dict) else None
+    with adopt_lock:
+        item, items, parts = outfit_drafts.adoptable(key)
+        try:
+            made = json.loads(V2_MADE.read_text())
+        except (OSError, ValueError):
+            raise ValueError("이 맥에 v2 조각을 만든 결과가 없습니다. 개발자가 tools/pose_rig_lab/build.py를 한 번 실행해야 합니다") from None
+        there, saved = {i["id"]: i for i in made}, part_overrides()
+        new = item not in there
+        for k, pieces in parts.items():
+            if saved.get(k, pieces) != pieces:
+                raise ValueError(f"{item}에 이미 저장한 조각 수정이 있어 덮어쓰지 않았습니다. 개발자에게 알려 주세요")
+            now = [] if new else there.get(k, {}).get("pieces", [])
+            if not new and any(int(i) >= len(now) or piece_hash(now[int(i)]["d"]) != p["from"] for i, p in pieces.items()):
+                raise ValueError(f"{item}의 v2 조각이 시안과 달라 고친 조각을 옮기지 못했습니다. 개발자에게 알려 주세요")
+        added = json.loads(V2_ADDED.read_text()) if V2_ADDED.exists() else []
+        if new and item not in added:
+            write_json(V2_ADDED, sorted([*added, item]))
+        if new:
+            tmp = V2_MADE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(made + items, ensure_ascii=False))  # (on one line, as parts_v2.py's: it goes in the page)
+            tmp.replace(V2_MADE)
+        for k, pieces in parts.items():
+            save_part_override({"item": k, "pieces": pieces})
+        build_rig_test()
+        outfit_drafts.adopted(key, item)
+    return {"item": item}
+
+
 ADJUST_TEXT = {"length": {"normal": "길이: 보통 상의 길이로 줄임", "tuck": "길이: 하의 허리까지"},
                "width": {"drawn": "밑단 폭: 그린 그대로", "bottom": "밑단 폭: 하의 폭에 맞춤"}, "skirt": {"out": "치마와 입을 때: 밖으로"}}
 HIP_TEXT = {"now": "지금", "match": "상의 밑단과 맞춤", "orig": "원본 폭"}  # (half: the default, no adjustment)
@@ -5976,6 +6025,11 @@ class Handler(SimpleHTTPRequestHandler):
                 job = new_job([], None, False, f"시안: {outfit_drafts.read(key, v)['name']} v{v}", "outfitdraft",
                               inputs={"key": key, "v": v})
                 return self.send_json({**summary(job), "key": key, "v": v, **more}, HTTPStatus.ACCEPTED)
+            if self.path == "/api/outfit-drafts/adopt":  # (시안 → 반영: git files written, the page made again)
+                try:
+                    return self.send_json(adopt_draft(body))
+                except (RuntimeError, subprocess.TimeoutExpired) as e:
+                    return self.send_json({"error": str(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
             if self.path == "/api/rig-test/build":  # (반영: a git file written, the page as build.py makes it)
                 try:
                     return self.send_json(build_rig_test())
@@ -6025,6 +6079,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/rig-test/export": export_rig_test, "/api/rig-test/export-data": export_rig_test_data,
                        "/api/rig-test/avatar": rig_test_avatar,
                        "/api/outfit-drafts/trash": outfit_drafts.trash, "/api/outfit-drafts/note": outfit_drafts.note,
+                       "/api/outfit-drafts/confirm": outfit_drafts.confirm,
                        "/api/motion-v2/save": save_motion_v2, "/api/motion-v2/trash": trash_motion_v2,
                        "/api/export/work": lambda body: export_work(pick=work_pick(body)),
                        "/api/import/work/check": work_import_check, "/api/import/work": work_import_apply,

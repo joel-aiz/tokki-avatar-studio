@@ -1579,10 +1579,14 @@
         <span class="spacer"></span>
         <a class="button" id="btn-draft-memos" download hidden></a>
         <button type="button" class="danger" id="btn-draft-trash">지우기</button>
+        <button type="button" id="btn-draft-confirm">확정</button>
         <button type="button" class="primary" id="btn-draft-upload">SVG 다시 올리기</button>
       </div>
       <div class="warn need-note" id="draft-state" role="status" hidden><span class="need-text"></span>
         <span class="need-acts"><button type="button" id="btn-draft-again">다시 점검</button></span></div>
+      <div class="warn need-note" id="draft-done" role="status" hidden><span class="need-text"></span>
+        <span class="need-acts"><a class="button" id="btn-draft-svg">SVG 내려받기</a> <button type="button" class="primary" id="btn-draft-adopt"></button>
+          <button type="button" id="btn-draft-unlock">확정 풀기</button></span></div>
       <div class="draft-views"><nav class="chips" id="draft-view" aria-label="보기"></nav><nav class="chips" id="draft-versions" aria-label="버전"></nav></div>
       <iframe class="lab-frame" id="draft-frame" title="시안"></iframe>
       <input type="file" id="draft-file" accept=".svg,image/svg+xml" hidden>

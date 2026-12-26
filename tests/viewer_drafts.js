@@ -53,11 +53,35 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.evaluate(() => document.querySelectorAll('#draft-view button')[0].click());
     await page.waitForFunction(() => { const f = document.querySelector('#draft-frame'); return f.src.includes('view=draft') && f.contentDocument?.querySelectorAll('#draftView figure').length === 11; }, { timeout: 30000 });
     frame = await (await page.$('#draft-frame')).contentFrame();
+    // 확정: only once nothing is left to look at
+    const confirm = { before: await page.$eval('#btn-draft-confirm', (b) => b.disabled) };
     await frame.click('[data-cell="0"]');
     await frame.click('#draftOk');
     await frame.waitForFunction(() => document.getElementById('gridZoom').hidden);
     out.fine = await frame.evaluate(() => ({ heads: [...document.querySelectorAll('#draftView h3')].map((h) => h.textContent),
       circles: document.querySelectorAll('#draftView circle[stroke="#ff00c8"]').length, cell: !!document.querySelector('#draftView .fine') }));
+    await page.waitForFunction(() => !document.getElementById('btn-draft-confirm').disabled);
+    confirm.after = await page.$eval('#btn-draft-confirm', (b) => b.disabled);
+    await page.click('#btn-draft-confirm');
+    await page.click('#ask-yes-ok');
+    await page.waitForFunction(() => !document.getElementById('draft-done').hidden);
+    Object.assign(confirm, await page.evaluate(async () => ({ says: document.querySelector('#draft-done .need-text').textContent.includes('어드민'),
+      upload: document.getElementById('btn-draft-upload').hidden, name: document.getElementById('btn-draft-svg').download,
+      svg: await (await fetch(document.getElementById('btn-draft-svg').href)).text() })));
+    await page.waitForFunction(() => { const f = document.querySelector('#draft-frame').contentWindow; try { return f.eval('DRAFT.confirmed') === 1 && f.document.querySelectorAll('#draftView figure').length === 11; } catch { return false; } }, { timeout: 30000 });
+    frame = await (await page.$('#draft-frame')).contentFrame();
+    await frame.click('[data-cell="0"]');
+    confirm.ok = await frame.evaluate(() => ['draftOk', 'draftFix', 'draftAi'].every((id) => document.getElementById(id).hidden));
+    await frame.click('#gridZoomClose');
+    await page.click('#btn-draft-back');
+    await page.waitForFunction(() => document.querySelectorAll('#grid button.cell')[1]?.textContent.includes('반영 대기'));
+    confirm.cell = await page.evaluate(() => document.querySelectorAll('#grid button.cell')[1].textContent);
+    await page.evaluate(() => document.querySelectorAll('#grid button.cell')[1].click());
+    await page.waitForFunction(() => !document.getElementById('draft-done').hidden && !document.getElementById('btn-draft-unlock').hidden && document.getElementById('draft-title').textContent);
+    await page.click('#btn-draft-unlock');
+    await page.waitForFunction(() => document.getElementById('draft-done').hidden && !document.getElementById('btn-draft-upload').hidden);
+    confirm.again = true;
+    out.confirm = confirm;
     await page.evaluate(() => document.querySelectorAll('#draft-view button')[1].click());
     await page.waitForFunction(() => { const f = document.querySelector('#draft-frame'); return !f.src.includes('view=draft') && f.contentDocument?.body?.classList.contains('draft-moves'); }, { timeout: 30000 });
     out.moves = await (await (await page.$('#draft-frame')).contentFrame()).evaluate(() => ({ worn: document.getElementById('outfitV2').value, name: document.getElementById('outfitV2').selectedOptions[0].textContent,

@@ -22,6 +22,7 @@ def svg(inside, box='viewBox="0 0 200 280"', head=""):
     return f'{head}<svg width="200" height="280" {box} fill="none" xmlns="http://www.w3.org/2000/svg">{inside}</svg>'
 
 
+NEW = DRAWN.replace("</svg>", '<path d="M90 160H91V161Z" fill="#123456"/></svg>')  # (a drawing the catalog has not)
 PATH = '<path d="M80 150L120 150L120 190Z" fill="#112233"/>'
 
 
@@ -172,11 +173,83 @@ def test_the_pieces_changed_are_the_drafts_own_and_checked_again(drafts):
     assert studio_server.save_draft_parts({**at, "pieces": {}}) == {}
 
 
-def ready(drafts):
+def catalog_with(tmp_path, monkeypatch, item, text):
+    """The tests' catalog with one more top, drawn by the text."""
+    folder = tmp_path / "catalog"
+    folder.mkdir()
+    for f in ASSETS.parent.iterdir():
+        if f.name != "catalog.json":
+            (folder / f.name).symlink_to(f)
+    raw = json.loads((ASSETS.parent / "catalog.json").read_text())
+    tops = raw["slots"]["top"]["items"]
+    one = json.loads(json.dumps(next(i for i in tops if i["id"] == "top001")))
+    one["id"], one["layers"][0]["assets"]["svg"] = item, "../new.svg"
+    (tmp_path / "new.svg").write_text(text)
+    tops.append(one)
+    (folder / "catalog.json").write_text(json.dumps(raw))
+    monkeypatch.setenv("AVATAR_CATALOG_DIR", str(folder))
+
+
+def test_a_draft_confirmed_waits_for_the_catalog_and_becomes_its_item(drafts, tmp_path, monkeypatch):
+    import studio_server
+    key = ready(drafts, NEW)
+    drawn, at = od.read(key)["svg"], {"key": key, "v": 1}
+    own = json.loads((drafts / key / "v1" / "items.json").read_text())[0]["pieces"][0]["d"]
+    for name in ("PART_OVERRIDES", "PART_HISTORY", "V2_ADDED", "V2_MADE"):
+        monkeypatch.setattr(studio_server, name, tmp_path / f"{name}.json")
+    built = []
+    monkeypatch.setattr(studio_server, "build_rig_test", lambda: built.append(1))
+    studio_server.V2_MADE.write_text('[{"id": "top/top001", "pieces": []}]')
+    change = {"0": {"from": studio_server.piece_hash(own), "paths": []}}
+    od.set_parts(key, 1, f"top/{key}", change)
+    # not while a place is left to look at; then nothing of it changes but its memos
+    with pytest.raises(ValueError, match="볼 곳 1개"):
+        od.confirm({**at, "on": True})
+    od.note({**at, "pose": "동작02", "with": "bottom/bottom001", "ok": True})
+    assert od.confirm({**at, "on": True}) == {"confirmed": 1}
+    for what in (lambda: od.add({"key": key, "svg": DRAWN}), lambda: od.again(at), lambda: od.set_parts(key, 1, f"top/{key}", {}),
+                 lambda: od.trash(at), lambda: od.note({**at, "pose": "동작02", "with": "bottom/bottom001", "ok": False})):
+        with pytest.raises(ValueError, match="확정한 시안"):
+            what()
+    od.note({**at, "pose": "대기", "with": "", "memo": "a"})
+    assert od.confirm({**at, "on": False}) == {"confirmed": None} and od.confirm({**at, "on": True})
+    # no such drawing in the catalog; then the catalog has it, its line ends another's
+    with pytest.raises(ValueError, match="같은 SVG가 없습니다"):
+        studio_server.adopt_draft(at)
+    catalog_with(tmp_path, monkeypatch, "top038", "\ufeff" + drawn.replace("\n", "\r\n") + "\n")
+    assert od.saved()[0]["match"] == ["top038"]
+    studio_server.PART_OVERRIDES.write_text(json.dumps({"top/top038": {"1": change["0"]}}))
+    with pytest.raises(ValueError, match="이미 저장한 조각 수정"):
+        studio_server.adopt_draft(at)
+    assert not studio_server.V2_ADDED.exists() and len(json.loads(studio_server.V2_MADE.read_text())) == 1 and not built
+    studio_server.PART_OVERRIDES.unlink()
+    assert studio_server.adopt_draft(at) == {"item": "top/top038"} and built == [1]
+    made = json.loads(studio_server.V2_MADE.read_text())
+    assert [i["id"] for i in made] == ["top/top001", "top/top038"] and key not in studio_server.V2_MADE.read_text()
+    assert json.loads(studio_server.V2_ADDED.read_text()) == ["top/top038"]
+    assert json.loads(studio_server.PART_OVERRIDES.read_text()) == {"top/top038": change}
+    assert od.read(key)["adopted"] == "top/top038"
+    with pytest.raises(ValueError, match="이미"):
+        studio_server.adopt_draft(at)
+    with pytest.raises(ValueError, match="이미"):
+        od.confirm({**at, "on": False})
+    assert od.trash(at) == []
+
+
+def test_a_piece_is_named_as_the_page_names_it():
+    import studio_server
+    page = (ROOT / "tools" / "pose_rig_lab" / "page.html").read_text()
+    js = re.search(r"^const pieceHash = .*?\n.*?; \};", page, re.M | re.S)[0]
+    d = "M0 0L10.5 -3C1 2 3 4 5 6Z"
+    out = subprocess.run(["node", "-e", f"{js} console.log(pieceHash({json.dumps(d)}))"], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == studio_server.piece_hash(d)
+
+
+def ready(drafts, drawn=DRAWN):
     """A draft made and checked, its pieces the page's own top001's."""
     page = (ROOT / "catalog" / "rig_test" / "index.html").read_text()
     items = json.loads(re.search(r"^const PARTS_V2 = (.*);", page, re.M)[1])
-    key, v = od.add({"slot": "top", "name": "<b>셔츠</b>", "svg": DRAWN})
+    key, v = od.add({"slot": "top", "name": "<b>셔츠</b>", "svg": drawn})
     od._going.clear()
     at = drafts / key / "v1"
     (at / "items.json").write_text(json.dumps([{**next(i for i in items if i["id"] == "top/top001"), "id": f"top/{key}"}]))
@@ -187,7 +260,7 @@ def ready(drafts):
 def test_a_draft_is_looked_at_in_every_pose(store, tmp_path, drafts):  # noqa: F811
     """The list's 「SVG 올리기」 and draft cells, the poses with the one to look at first, a picture large, the moves, an upload
     refused said on the page (tests/viewer_drafts.js)."""
-    ready(drafts)
+    ready(drafts, NEW)
     (tmp_path / "bad.svg").write_text(svg(PATH + "<script>1</script>"))
     for server in run_server(store, {"AVATAR_OUTFIT_DRAFTS_DIR": str(drafts), "MOTION_AI": "fake"}):
         done = subprocess.run(["node", str(ROOT / "tests" / "viewer_drafts.js"), server, str(tmp_path / "bad.svg")],
@@ -205,5 +278,7 @@ def test_a_draft_is_looked_at_in_every_pose(store, tmp_path, drafts):  # noqa: F
     # AI에게 맡기기: in that pose with that bottom, the piece by the place picked, the answer applied but not saved
     assert out["mended"] == {"pane": True, "pose": "동작02", "bottom": "bottom/bottom001", "bone": "torso", "slots": 0,
                              "fix": "scale", "edited": ["top/top901"], "fixed": 0}, out["mended"]
+    assert out["confirm"] == {"before": True, "after": False, "says": True, "upload": True, "svg": NEW, "name": "<b>셔츠</b>.svg",
+                              "ok": True, "cell": "<b>셔츠</b>시안반영 대기메모 1", "again": True}, out["confirm"]
     assert out["moves"] == {"worn": "top/top901", "name": "<b>셔츠</b>", "playing": "st_idle", "rules": False}, out["moves"]
     assert "<script>" in out["refused"] and out["kept"] == 1, out

@@ -715,9 +715,9 @@
   // the saved ones as the studio has them now (the page was built from the file as it was then)
   fetch("/api/rig-test/parts").then((r) => r.ok ? r.json() : Promise.reject())
     .then((got) => {
-      canSave = !!got.canSave; partOverrides = { ...got.saved, ...DRAFT?.parts };
+      canSave = !!got.canSave && !DRAFT?.confirmed; partOverrides = { ...got.saved, ...DRAFT?.parts };
       for (const it of PARTS_V2) replacePieces(it.id);
-      if (!canSave) $("peSaved").textContent = "보기만(앱에서는 저장하지 않음)";
+      if (!canSave) $("peSaved").textContent = DRAFT ? "확정한 시안: 보기만" : "보기만(앱에서는 저장하지 않음)";
       if (!playing) draw(); drawAll(); drawTools(); drawHistory();
     })
     .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });

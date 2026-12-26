@@ -43,6 +43,9 @@ TOP_FITS = HERE / "top_fits.json"  # each top's own 길이 · 밑단 폭 · 치�
 # the stitches as plain rows: bottoms_v2/). A skirt is all on the pelvis, the legs under it within its 다리 허용 범위
 # (item_rules.json)
 V2_ITEMS = [f"top/top{i:03d}" for i in range(1, 38)] + [f"bottom/bottom{i:03d}" for i in range(1, 35)]
+V2_ADDED = HERE / "v2_added.json"  # those drawn since, put in by the studio's 시안 → 반영 (studio_server.adopt_draft)
+if V2_ADDED.exists():
+    V2_ITEMS += json.loads(V2_ADDED.read_text())
 V2_SETUPS = [f"{slot}/{f.stem}" for f in sorted(SETUPS_V2.glob("*.svg")) for slot in ("top", "bottom")]  # (each one-piece outfit in two at the waist)
 
 
