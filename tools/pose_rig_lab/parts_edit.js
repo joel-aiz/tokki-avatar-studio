@@ -5,7 +5,8 @@
 // (the 200 × 280 drawing), at the studio's rest; a piece exported as SVG is on that whole drawing, the item's other
 // pieces faint behind it (group "ref"), so the designer's file comes back on the same place.
 (() => {
-  const EDIT_ITEMS = DRAFT ? [DRAFT.id] : (PARTS_V2 || []).filter((it) => !it.id.includes("#")).map((it) => it.id);  // (a 시안's page edits it alone)
+  const OWN = DRAFT?.catalog ? null : DRAFT;  // (a 시안's pieces are kept with it; a catalog's outfit's as ever)
+  const EDIT_ITEMS = (PARTS_V2 || []).filter((it) => !it.id.includes("#") && (!DRAFT || it.id.split("/")[1] === DRAFT.id.split("/")[1])).map((it) => it.id);  // (the page of one outfit edits it alone)
   if (!EDIT_ITEMS.length) return;
   const BONE_ORDER = ["torso", "upperL", "foreL", "upperR", "foreR", "pelvis", "thighL", "calfL", "thighR", "calfR", "head"];
   // which way a bone's pieces go when apart (분리해서 보기), page units per step
@@ -166,7 +167,7 @@
   document.querySelector('#labNav button[data-pane="parts"]')?.addEventListener("click", () => requestAnimationFrame(fitAll));
   for (const [s, label, at, body] of [["peTop", "상의", "top/", "base/body"], ["peBottom", "하의", "bottom/", "base/legs"]]) $(s).innerHTML = [[label, at], ["몸", body]].map(([group, from]) => `<optgroup label="${group}">` +
     EDIT_ITEMS.filter((id) => id.startsWith(from)).map((id) => `<option value="${id}">${id.replace(/^(top|bottom)\//, "")}</option>`).join("") + "</optgroup>").join("");
-  if (DRAFT) card.querySelectorAll(".pe-slot").forEach((s) => { s.style.display = "none"; });
+  if (EDIT_ITEMS.length === 1) card.querySelectorAll(".pe-slot").forEach((s) => { s.style.display = "none"; });
 
   // the item shown on the left with the one edited (a top in 상의, a bottom in 하의)
   function wear(id) {
@@ -449,7 +450,7 @@
   };
   // all of an item's replaced pieces written at once ({}: every one as converted again); what they were is kept in its history
   async function put(id, pieces) {
-    if (DRAFT) { draftJob = await api("/api/outfit-drafts/parts", "POST", { key: DRAFT.key, v: DRAFT.v, item: id, pieces });
+    if (OWN) { draftJob = await api("/api/outfit-drafts/parts", "POST", { key: DRAFT.key, v: DRAFT.v, item: id, pieces });
       partOverrides = { ...partOverrides, [id]: draftJob.parts[id] || {} };
       if (parent !== window) parent.postMessage({ type: "draft:noted" }, location.origin); }
     else partOverrides = await api("/api/rig-test/parts", "PUT", { item: id, pieces });
@@ -485,7 +486,7 @@
     drawFlow(); drawTools();
   }
   async function reflect(id, before) {
-    if (DRAFT) return reflectDraft(id, before);
+    if (OWN) return reflectDraft(id, before);
     const target = plain(id), say = (text) => { flow = { id, before, going: true, text }; drawFlow(); drawTools(); };
     try {
       say("페이지에 반영하는 중…");
@@ -516,7 +517,7 @@
     if (!flow) { box.innerHTML = ""; return; }
     const shot = (i) => `<figure style="margin:0"><img src="/check-runs/${encodeURIComponent(flow.run)}/${esc(i.image)}" alt="" style="max-width:100%;border-radius:6px"><figcaption class="note" style="margin:2px 0 0">${
       esc(i.pose)}: ${esc(i.message)}</figcaption></figure>`;
-    box.innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><b>${esc(DRAFT ? DRAFT.name : plain(flow.id))} 저장 후 점검</b>
+    box.innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><b>${esc(OWN ? OWN.name : plain(flow.id))} 저장 후 점검</b>
       ${flow.text ? `<div class="note">${esc(flow.text)}</div>` : `<div>새로 생긴 외곽선 문제 ${flow.bad.length}개 · 기준 그림과 달라진 자세 ${flow.same.length}개</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:8px 0">${[...flow.bad, ...flow.same].map(shot).join("")}</div>`}
       ${flow.going ? "" : `<button id="peKeep" class="primary" ${flow.same?.length ? "" : "hidden"} title="지금 그림을 이 옷의 점검 기준으로 저장합니다">확정 (기준 그림으로 저장)</button>
@@ -546,7 +547,7 @@
     const saved = Object.keys(partOverrides[id] || {}).length;
     box.innerHTML = `<div class="pe-group"><span>옷 전체</span>
       <button id="peAllBack" ${saved ? "" : "disabled"} title="저장한 조각 수정을 모두 빼고 자동 변환한 그대로 저장합니다(저장 이력에서 다시 불러올 수 있습니다)">전체 되돌리기${saved ? ` (${saved}개)` : ""}</button>
-      <select id="pePast" ${DRAFT ? 'style="display:none"' : ""} aria-label="저장 이력" ${past.length ? "" : "disabled"}><option value="">저장 이력 ${past.length}개</option>${
+      <select id="pePast" ${OWN ? 'style="display:none"' : ""} aria-label="저장 이력" ${past.length ? "" : "disabled"}><option value="">저장 이력 ${past.length}개</option>${
         past.map((h, k) => `<option value="${k}">${when(h.at)} 저장하기 전: 고친 조각 ${Object.keys(h.pieces).length}개</option>`).join("")}</select></div>`;
     $("peAllBack").onclick = () => save({});
     $("pePast").onchange = (e) => { if (e.target.value !== "") save(past[+e.target.value].pieces); };
@@ -717,7 +718,7 @@
     .then((got) => {
       canSave = !!got.canSave && !DRAFT?.confirmed; partOverrides = { ...got.saved, ...DRAFT?.parts };
       for (const it of PARTS_V2) replacePieces(it.id);
-      if (!canSave) $("peSaved").textContent = DRAFT ? "확정한 시안: 보기만" : "보기만(앱에서는 저장하지 않음)";
+      if (!canSave) $("peSaved").textContent = OWN ? "확정한 시안: 보기만" : "보기만(앱에서는 저장하지 않음)";
       if (!playing) draw(); drawAll(); drawTools(); drawHistory();
     })
     .catch(() => { $("peSaved").textContent = "보기만(스튜디오에서 열면 저장)"; });

@@ -98,6 +98,8 @@ API (JSON)
                               on its bones (parts_v2_avatar; under a second)
   GET  /api/outfit-drafts     [시안: the tops and bottoms uploaded as SVG (pipeline/outfit_drafts.py saved)]
   GET  /api/outfit-drafts/<key>?v=<version>  one version (the newest with no v): its state, its drawing, the places to look at
+                              (a catalog's outfit made parts v2, "top001": its memos; /note, /memos and the page take it too)
+  GET  /api/outfit-drafts/items  {"top/top001": how many memos}, the catalog's outfits with one
   POST /api/outfit-drafts     {"slot", "name", "svg"} | {"key", "svg"} (the next version) -> 202 a job with "key", "v": made
                               parts v2 and checked; /again {"key", "v"}: the same for a version cut off; /trash {"key"} -> the list
                               /note {"key", "v", "pose", "with", "ok"?, "memo"?} -> {"notes"}: a picture fine as it is, a memo on it;
@@ -5891,6 +5893,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(local_settings.ai_settings())
         if path == "/api/outfit-drafts":
             return self.send_json(outfit_drafts.saved())
+        if path == "/api/outfit-drafts/items":
+            return self.send_json(outfit_drafts.item_memos())
         if path == "/api/outfit-drafts/memos":
             try:
                 name, data = outfit_drafts.memo_file(parse_qs(self.path.partition("?")[2]).get("key", [""])[0])
@@ -5908,7 +5912,7 @@ class Handler(SimpleHTTPRequestHandler):
                 got = outfit_drafts.read(path.rsplit("/", 1)[1], int(asked["v"][0]) if "v" in asked else None)
             except ValueError as e:
                 return self.send_json({"error": str(e)}, HTTPStatus.NOT_FOUND)
-            return self.send_json({k: v for k, v in got.items() if k not in ("items", "parts")} | {"converted": bool(got["items"]), "fixed": sum(map(len, got["parts"].values()))})
+            return self.send_json({k: v for k, v in got.items() if k not in ("items", "parts")} | {"converted": bool(got["items"] or got.get("catalog")), "fixed": sum(map(len, got["parts"].values()))})
         if path == "/api/motion-v2":
             return self.send_json(motion_v2.saved())
         if path == "/api/motion-v2/trash":

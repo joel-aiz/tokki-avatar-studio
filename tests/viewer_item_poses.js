@@ -1,0 +1,59 @@
+// node viewer_item_poses.js <server> [<a folder for pictures>]: a catalog's outfit in every pose, its memos (catalog/studio/drafts.js), for test_outfit_drafts.py.
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+(async () => {
+  const [server, shots] = process.argv.slice(2);
+  const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  try {
+    const page = await browser.newPage(), errors = [], out = { errors };
+    await page.setViewport({ width: 1400, height: 1000 });
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(server, { waitUntil: 'networkidle2' });
+    const shot = (name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
+    const tab = (row, text) => page.evaluate((row, text) => [...document.querySelectorAll(`#${row} button`)].find((b) => b.textContent === text).click(), row, text);
+    const cell = (id, act) => page.evaluate((id, act) => {
+      const c = [...document.querySelectorAll('#grid .cell')].find((x) => x.querySelector('.name')?.textContent === id);
+      if (act === 'pick') c.click(); else if (act === 'open') c.querySelector('.cell-open').click();
+      return act ? null : { opens: !!c.querySelector('.cell-open'), memo: [...c.querySelectorAll('.badge')].map((b) => b.textContent).find((t) => t.startsWith('메모')) ?? null };
+    }, id, act);
+    const posesOf = async () => {
+      const f = await (await page.$('#draft-frame')).contentFrame();
+      await f.waitForFunction(() => document.querySelectorAll('#draftView figure').length === 11, { timeout: 30000 });
+      return f;
+    };
+    // as it opens, before any tab is pressed: its own menu's tabs alone, and what the tab is for
+    out.opened = await page.evaluate(() => ({ tabs: [...document.querySelectorAll('#modes button')].filter((b) => b.checkVisibility()).map((b) => b.dataset.mode),
+      menu: document.querySelector('#menus [aria-current="true"]')?.dataset.menu, note: !!document.getElementById('tab-note').textContent }));
+    await tab('tabs', '의상');
+    for (const [name, id] of [['상의', 'top001'], ['셋업', 'setup011']]) {
+      await tab(name === '셋업' ? 'tabs' : 'subtabs', name);
+      await page.waitForFunction((id) => [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === id), {}, id);
+      const got = out[id] = { before: await cell(id) };
+      await cell(id, 'pick');
+      await page.waitForFunction(() => document.querySelector('#grid .cell.selected .cell-open'));
+      await shot(`${id}-list`);
+      await cell(id, 'open');
+      let frame = await posesOf();
+      got.head = await frame.evaluate(() => ({ heads: [...document.querySelectorAll('#draftView h3')].map((h) => h.textContent), picker: document.getElementById('draftWith').checkVisibility(),
+        drawn: [...document.querySelectorAll('#draftView figure svg')].filter((s) => s.querySelector('[data-v2]')).length }));
+      got.bar = await page.evaluate(() => ({ title: document.getElementById('draft-title').textContent, about: document.getElementById('draft-about').textContent,
+        shown: ['btn-draft-trash', 'btn-draft-confirm', 'btn-draft-upload', 'draft-state', 'draft-done', 'draft-versions'].filter((i) => !document.getElementById(i).hidden) }));
+      await frame.click('[data-cell="1"]');
+      got.large = await frame.evaluate(() => ['draftOk', 'draftFix', 'draftAi'].map((id) => document.getElementById(id).hidden));
+      await frame.type('#draftMemo', '소매를 <b>봐 주세요');
+      await frame.click('#draftMemoSave');
+      await page.waitForFunction(() => !document.getElementById('btn-draft-memos').hidden);
+      await shot(`${id}-large`);
+      // 여기서 고치기: worn whole in the piece editor, which saves as the catalog's outfits' do
+      await frame.click('#draftFix');
+      await page.waitForFunction(() => { try { return document.querySelector('#draft-frame').contentWindow.eval('!!window.partsEdit && document.body.classList.contains("draft-moves")'); } catch { return false; } }, { timeout: 30000 });
+      frame = await (await page.$('#draft-frame')).contentFrame();
+      await frame.waitForFunction(() => !document.getElementById('peSaved').textContent.includes('보기만') && document.querySelector('#labNav button[data-pane="parts"]').getAttribute('aria-pressed') !== 'false');
+      got.fix = await frame.evaluate(() => ({ item: window.partsEdit.item(), top: document.getElementById('outfitV2').value, shoes: document.getElementById('outfitShoes').value }));
+      await shot(`${id}-fix`);
+      await page.click('#btn-draft-back');
+      await page.waitForFunction((id) => [...document.querySelectorAll('#grid .cell')].find((c) => c.querySelector('.name')?.textContent === id)?.textContent.includes('메모 1'), {}, id);
+      got.after = await cell(id);
+    }
+    console.log(JSON.stringify(out));
+  } finally { await browser.close(); }
+})().catch((e) => { console.error(e); process.exit(1); });

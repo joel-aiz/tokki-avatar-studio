@@ -236,6 +236,34 @@ def test_a_draft_confirmed_waits_for_the_catalog_and_becomes_its_item(drafts, tm
     assert od.trash(at) == []
 
 
+def test_a_catalogs_outfit_is_looked_at_and_given_memos_too(store, drafts):  # noqa: F811
+    """The outfit picked in the list opens in every pose, a one-piece whole; its memo is kept apart from the 시안 and goes
+    out as a zip; an outfit with no parts v2 is refused (tests/viewer_item_poses.js)."""
+    for server in run_server(store, {"AVATAR_OUTFIT_DRAFTS_DIR": str(drafts)}):
+        done = subprocess.run(["node", str(ROOT / "tests" / "viewer_item_poses.js"), server], capture_output=True, text=True, cwd=ROOT)
+        assert done.returncode == 0, done.stderr[-3000:]
+    out = json.loads(done.stdout)
+    assert out["errors"] == [], out
+    assert out["opened"] == {"tabs": ["edit", "itemmoves", "saved"], "menu": "items", "note": True}, out["opened"]
+    for key, name, fix in (("top001", "상의", {"item": "top/top001", "top": "top/top001", "shoes": ""}),
+                           ("setup011", "셋업", {"item": "top/setup011", "top": "top/setup011", "shoes": "shoes/setup011"})):
+        assert out[key] == {"before": {"opens": False, "memo": None}, "after": {"opens": True, "memo": "메모 1"},
+                            "head": {"heads": ["포즈 11"], "picker": key != "setup011", "drawn": 11},
+                            "bar": {"title": key, "about": f"카탈로그의 {name}", "shown": []},
+                            "large": [True, False, True], "fix": fix}, out[key]
+    assert od.item_memos() == {"setup/setup011": 1, "top/top001": 1} and od.saved() == []
+    name, data = od.memo_file("top001")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert name == "memo_top001.zip" and z.namelist() == ["메모.md"] and "  > 소매를 <b>봐 주세요" in z.read("메모.md").decode()
+    pose = od.read("top001")["notes"][0]["pose"]
+    assert od.note({"key": "top001", "pose": pose, "with": "", "memo": ""}) == {"notes": []} and "top/top001" not in od.item_memos()
+    for body, why in (({"key": "top001", "pose": "대기", "with": "", "ok": True}, "저장할 내용"),
+                      ({"key": "top899", "pose": "대기", "with": "", "memo": "a"}, "v2로 바꾸지 않은"),
+                      ({"key": "../top001", "pose": "대기", "with": "", "memo": "a"}, "그 시안이 없습니다")):
+        with pytest.raises(ValueError, match=why):
+            od.note(body)
+
+
 def test_a_piece_is_named_as_the_page_names_it():
     import studio_server
     page = (ROOT / "tools" / "pose_rig_lab" / "page.html").read_text()

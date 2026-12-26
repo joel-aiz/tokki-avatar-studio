@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SLOTS = {"top": "상의", "bottom": "하의"}
 FIRST, LAST = 901, 999  # the catalog's own numbers are far under these
 KEY = re.compile(r"(top|bottom)9\d\d")
+ITEM = re.compile(r"(top|bottom|setup)[0-8]\d\d")  # an outfit of the catalog: looked at and given memos here as a draft is
+V2_LIST = ROOT / "catalog" / "rig_test" / "v2_items.json"  # (build.py: those the page has)
 MAX_SVG = 1 << 20
 MAX_NAME = 40
 MAX_MEMO = 1000
@@ -157,6 +159,22 @@ def _dir(key):
     if path is None or not (path / "draft.json").is_file():
         raise ValueError("그 시안이 없습니다")
     return path
+
+
+def _item(key):
+    """The folder of a catalog's outfit's memos (made with its first), None when the key is not one; ValueError when it
+    has no parts v2."""
+    if not (isinstance(key, str) and ITEM.fullmatch(key)):
+        return None
+    if f"{key[:-3]}/{key}" not in json.loads(V2_LIST.read_text()):
+        raise ValueError("파츠 v2로 바꾸지 않은 옷입니다")
+    return folder() / "catalog" / key
+
+
+def item_memos():
+    """GET /api/outfit-drafts/items: {"top/top001": how many memos}, the catalog's outfits with one."""
+    return {f"{p.parent.name[:-3]}/{p.parent.name}": n for p in sorted((folder() / "catalog").glob("*/notes.json"))
+            if (n := len(json.loads(p.read_text())))}
 
 
 def _info(path):
@@ -310,20 +328,22 @@ def note(body):
     the designer says of one picture (a pose and what its finding was worn with, "" for none): that it is fine as it is, a
     memo for the developer (worn: the bottom or top on in the picture then) -> {"notes": the version's}."""
     body = body if isinstance(body, dict) else {}
-    path, v, pose, other, worn = _dir(body.get("key")), body.get("v"), body.get("pose"), body.get("with"), body.get("worn", "")
-    if v not in _versions(path):
+    of_item = _item(body.get("key"))
+    path, v, pose, other, worn = of_item or _dir(body.get("key")), body.get("v"), body.get("pose"), body.get("with"), body.get("worn", "")
+    if not of_item and v not in _versions(path):
         raise ValueError("그 버전이 없습니다")
     if not (isinstance(pose, str) and re.fullmatch(r"[^\x00-\x1f<>]{1,60}", pose)):
         raise ValueError("그 포즈가 없습니다")
     if not all(isinstance(x, str) and WORN.fullmatch(x) for x in (other, worn)):
         raise ValueError("같이 입은 옷을 알 수 없습니다")
     ok, memo = body.get("ok"), body.get("memo")
-    if ok not in (None, True, False) or not (memo is None or isinstance(memo, str)):
+    if ok not in (None, True, False) or (of_item and ok is not None) or not (memo is None or isinstance(memo, str)):
         raise ValueError("저장할 내용이 없습니다")
     if memo and len(memo.strip()) > MAX_MEMO:
         raise ValueError(f"메모는 {MAX_MEMO}자까지 쓸 수 있습니다")
-    at = path / f"v{v}"
+    at = of_item or path / f"v{v}"
     with _lock:
+        at.mkdir(parents=True, exist_ok=True)
         if ok is not None:
             _open(path)
         notes = _kept(at, "notes.json", [])
@@ -349,7 +369,24 @@ def _memos(path):
 
 def memo_file(key):
     """GET /api/outfit-drafts/memos?key=<key>: (name, zip) for a developer: 메모.md (each memo with its picture, what the
-    checks said there and where) and the drawings of the versions it is about."""
+    checks said there and where) and the drawings of the versions it is about; a catalog's outfit's: 메모.md alone."""
+    of_item = _item(key)
+    if of_item:
+        import catalog_store
+        notes = _kept(of_item, "notes.json", [])
+        if not notes:
+            raise ValueError("내보낼 메모가 없습니다")
+        out = [f"# 카탈로그 옷 메모: {key} (카탈로그 {catalog_store.active_name()})", "",
+               "디자이너가 파츠 v2 옷을 포즈에 입혀 보고 남긴 메모다.",
+               f"같은 그림을 보려면 스튜디오의 아이템 → {'셋업' if key.startswith('setup') else '의상'}에서 {key}을(를) 고르고 「포즈별 보기 · 메모」를 누른다.",
+               "고친 조각은 `tools/pose_rig_lab/part_overrides.json`에 있다. 설명은 `docs/parts-v2.md`의 「조각 고치기」에 있다."]
+        for n in notes:
+            out += ["", f"## {n['pose']}", "", f"- 같이 입은 것: {n['with'] or n['worn'] or ('한 벌' if key.startswith('setup') else '샘플')}",
+                    "- 메모:", "", *(f"  > {line}" for line in n["memo"].splitlines())]
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("메모.md", "\n".join(out) + "\n")
+        return f"memo_{key}.zip", data.getvalue()
     path = _dir(key)
     info, memos = _info(path), _memos(path)
     if not memos:
@@ -389,7 +426,13 @@ def _state(key, at, v):
 
 
 def read(key, v=None):
-    """GET /api/outfit-drafts/<key>?v=<version>: one version (the newest when none is said), with its pieces."""
+    """GET /api/outfit-drafts/<key>?v=<version>: one version (the newest when none is said), with its pieces;
+    a catalog's outfit ("catalog": its pieces are the page's own): its memos."""
+    of_item = _item(key)
+    if of_item:
+        notes = _kept(of_item, "notes.json", [])
+        return {"key": key, "id": f"{key[:-3]}/{key}", "slot": key[:-3], "name": key, "v": 1, "versions": [1], "state": "ready",
+                "catalog": True, "items": [], "parts": {}, "places": [], "notes": notes, "memos": len(notes)}
     path = _dir(key)
     versions = _versions(path)
     v = versions[-1] if v is None else v

@@ -379,7 +379,8 @@
     }).catch(() => {});
   }
   function renderGrid(leaf) {
-    if (V2_SLOTS.includes(leaf.slotKey)) { readAdjusted(leaf); readDrafts(leaf); }
+    if (V2_SLOTS.includes(leaf.slotKey)) readAdjusted(leaf);
+    if (POSE_SLOTS[leaf.slotKey]) readDrafts(leaf);
     const slot = slots[leaf.slotKey];
     $("groups").replaceChildren(...(slot.itemGroups.length ? [
       button("전체", groupFilter === null, () => { groupFilter = null; renderGrid(leaf); }),
@@ -423,8 +424,15 @@
       const own = V2_SLOTS.includes(slot.key) && adjusted[`${slot.key}/${item.id}`];
       const ownBadge = !own ? "" : (own.fit.length ? `<span class="badge own" title="${esc("의상 조정 · " + own.fit.join(" · "))}">조정</span>` : "") +
         (own.pieces ? `<span class="badge own" title="조각 ${own.pieces}개를 고친 옷 (파츠 v2 → 조각 수정)">조각 수정</span>` : "");
-      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(badgeClass)}" title="${badgeClass === "v2" ? "파츠 v2로 변환한 옷: 리깅 테스트에서 v2로 입습니다" : badgeClass === "v1" ? "파츠 v1 옷: 리깅 테스트에서는 샘플 의상으로 봅니다" : ""}">${esc(badge)}</span>${ownBadge}${motionBadge}`,
+      const id = `${slot.key}/${item.id}`, opens = DRAFTS_ON && POSE_SLOTS[slot.key] && v2Items.has(id), memos = opens && itemMemos[id];
+      const memoBadge = memos ? `<span class="badge draft" title="개발자에게 남긴 메모">메모 ${+memos}</span>` : "";
+      const c = cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(badgeClass)}" title="${badgeClass === "v2" ? "파츠 v2로 변환한 옷: 리깅 테스트에서 v2로 입습니다" : badgeClass === "v1" ? "파츠 v1 옷: 리깅 테스트에서는 샘플 의상으로 봅니다" : ""}">${esc(badge)}</span>${ownBadge}${motionBadge}${memoBadge}`,
                   isDisabled(locks, slot.key, item.id));
+      if (opens && current === item.id) {  // (the one picked: in every pose, its memos and its pieces: drafts.js)
+        const open = button("포즈별 보기 · 메모", null, (e) => { e.stopPropagation(); openDraft(item.id, null, "poses"); });
+        open.classList.add("cell-open"); c.append(open);
+      }
+      return c;
     };
     const gridOf = (cells) => {
       const g = document.createElement("div");

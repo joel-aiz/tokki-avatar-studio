@@ -240,7 +240,7 @@
   body.draft-moves :is(.lab-nav > :nth-child(n + 5):not([data-pane="parts"]), .rig-target > .seg, .rig-target > .rig-target-label:first-child) { display: none; }
   #draftView h3 { margin: 18px 0 8px; font-size: 14px; }
   #draftView h3 span { color: var(--muted); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
-  #draftView .draft-wear { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  #draftView .draft-wear:not([hidden]) { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
   #draftView .draft-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
   #draftView figure { padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
   #draftView figure.look { border-color: var(--event); }
@@ -1829,7 +1829,7 @@ const down = withAngles(base, { upperL: -REST_ARM, upperR: REST_ARM }, { order: 
 // pieces are drawn where the studio draws them, with the studio's arm joints: each is laid on its bone at the rest
 // (기본 대기 = down) — a sleeve's elbow on the rig's elbow, turned to the rig's arm — and kept in the bone's own
 // (베이직) units, so it moves with the bone as the sample's parts do. A path marked data-color takes the chosen color.
-// (DRAFT: a designer's outfit not in the catalog, put in by draft.py page_with; none in the page as built)
+// (DRAFT: a designer's outfit not in the catalog, or with "catalog" one of its own to look at, put in by draft.py page_with; none in the page as built)
 const DRAFT = /*DRAFT*/null;
 const PARTS_V2 = /*PARTS_V2*/null;
 if (DRAFT) PARTS_V2.unshift(...DRAFT.items);
@@ -3518,6 +3518,9 @@ const setupWorn = (id) => id && !(SPITEMS_V2 || {})[id] ? { top: "top/" + id, bo
 function wear({ top, bottom, shoes, socks }) {
   $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("outfitSocks").value = socks; $("hipMode").value = hipOf(bottom);
 }
+// (the outfit of DRAFT, a catalog's one-piece whole, with the bottom or top it is looked at with)
+const draftWorn = (other = "") => DRAFT.slot === "setup" ? setupWorn(DRAFT.key)
+  : { top: "", bottom: "", shoes: "", socks: "", ...(/^(top|bottom)\//.test(other) ? { [other.split("/")[0]]: other } : {}), [DRAFT.slot]: DRAFT.id };
 if ($("outfitV2")) {
   // (a one-piece outfit's own top, bottom, shoes and socks are in their pickers, hidden: 일체형 puts them on)
   const nameOf = (id) => (id === DRAFT?.id ? DRAFT.name.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`) : id.replace(/^\w+\//, ""));
@@ -4580,13 +4583,14 @@ if (motionsView) {
   if (parent === window) motionThumbs();  // (in the studio, once it says what 편집 has on)
 }
 if (DRAFT && new URLSearchParams(location.search).get("view") !== "draft") {  // (움직여 보기: the 시안 worn, its motions at hand)
-  wear({ top: "", bottom: "", shoes: "", socks: "", [DRAFT.slot]: DRAFT.id });
+  wear(draftWorn());
+  if (DRAFT.slot === "setup") $("outfitSetup").value = DRAFT.key;
   document.querySelector('#labNav button[data-pane="motion"]').click();
   document.body.classList.add("draft-moves");
   play("st_idle");
   let fix = null; try { fix = JSON.parse(new URLSearchParams(location.search).get("fix")); } catch { /* (none) */ }
   if (fix) window.addEventListener("load", () => {  // (여기서 고치기 · AI에게 맡기기: in that pose, the piece by the place picked)
-    if (/^(top|bottom)\//.test(fix.with)) wear({ top: "", bottom: "", shoes: "", socks: "", [fix.with.split("/")[0]]: fix.with, [DRAFT.slot]: DRAFT.id });
+    wear(draftWorn(fix.with));
     stopMotion(); state = poseNamed(fix.pose); shownPose = POSES[fix.pose] ? fix.pose : null; drawPoseBtns(); toSliders(); draw();
     document.querySelector('#labNav button[data-pane="parts"]').click();
     window.partsEdit.mend(fix);
@@ -4764,16 +4768,14 @@ function drawDraft() {
   const of = DRAFT.slot, other = of === "top" ? "bottom" : "top", picker = $(of === "top" ? "outfitV2Bottom" : "outfitV2");
   const esc_ = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const picks = [...picker.options].filter((o) => !isSetup(o.value) && o.value !== DRAFT.id);
-  $("draftView").innerHTML = `<label class="draft-wear">같이 입을 ${of === "top" ? "하의" : "상의"} <select id="draftWith">` +
+  $("draftView").innerHTML = `<label class="draft-wear"${of === "setup" ? " hidden" : ""}>같이 입을 ${of === "top" ? "하의" : "상의"} <select id="draftWith">` +
     `${picks.map((o) => `<option value="${esc_(o.value)}">${esc_(o.textContent)}</option>`).join("")}</select></label>` +
     `<div id="draftLook"></div><div id="draftFine"></div>`;
   let cells = [];
   const noteOf = (c) => (DRAFT.notes || []).find((n) => n.pose === c.pose && n.with === (c.with || "")) || {};
   const markup = (c) => {
     const was = { top: $("outfitV2").value, bottom: $("outfitV2Bottom").value, shoes: $("outfitShoes").value, socks: $("outfitSocks").value };
-    const on = { top: "", bottom: "", shoes: "", socks: "", [other]: $("draftWith").value, [of]: DRAFT.id };
-    if (c.with && !c.with.startsWith("shoes/")) on[other] = c.with;
-    wear(on);
+    wear(draftWorn(c.with && !c.with.startsWith("shoes/") ? c.with : $("draftWith").value));
     try {
       return rigSvg(poseNamed(c.pose)) +
         (noteOf(c).ok ? [] : c.at || []).map(([x, y]) => `<circle cx="${+x}" cy="${+y}" r="7" fill="none" stroke="#ff00c8" stroke-width="1.2"/>`).join("");
@@ -4787,7 +4789,7 @@ function drawDraft() {
       `<svg viewBox="0 0 200 280">${markup(c)}</svg></button><figcaption>${esc_(name(c))}${noteOf(c).ok ? `<small class="fine">괜찮다고 표시함</small>` : (c.says || []).map((s) => `<small>${esc_(s)}</small>`).join("")}${noteOf(c).memo ? `<small class="memo">메모: ${esc_(noteOf(c).memo)}</small>` : ""}${c.also && !noteOf(c).ok ? `<small>다른 포즈 ${c.also.length}개에서도 보입니다</small>` : ""}</figcaption></figure>`).join("")}</div>`;
     const ready = DRAFT.state === "ready";
     $("draftLook").innerHTML = look.length ? `<h3>볼 곳 ${look.length}<span>동그라미 친 곳을 확인해 주세요</span></h3>${part(look, 0, "look")}` : "";
-    $("draftFine").innerHTML = `<h3>${!ready ? "점검 전" : more ? "나머지" : "괜찮음"} ${cells.length - look.length}</h3>${part(cells.slice(look.length), look.length, "")}`;
+    $("draftFine").innerHTML = `<h3>${DRAFT.catalog ? "포즈" : !ready ? "점검 전" : more ? "나머지" : "괜찮음"} ${cells.length - look.length}</h3>${part(cells.slice(look.length), look.length, "")}`;
     gridHeight();
   };
   let at = -1;

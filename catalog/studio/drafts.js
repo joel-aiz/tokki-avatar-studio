@@ -11,16 +11,19 @@
   const DRAFTS_ON = SERVER && !window.AVATAR_APP;
   const DRAFT_POLL = 2000;
   const DRAFT_SLOTS = { top: "상의", bottom: "하의" };
+  const POSE_SLOTS = { ...DRAFT_SLOTS, setup: "셋업" };  // the catalog's outfits looked at in every pose as a 시안 is
   let drafts = [];
+  let itemMemos = {};         // {"top/top001": how many memos}, the catalog's outfits
   let draftOpen = null;       // the draft shown: {key, v, view: "poses" | "moves", shown: what the frame was loaded for}
   let draftUpload = null;     // what the file picked is for: {slot} (a new draft) or {key} (its next version)
   let draftToken = 0;
 
   function readDrafts(leaf) {
     if (!DRAFTS_ON) return;
-    fetch("api/outfit-drafts").then((r) => (r.ok ? r.json() : drafts)).then((got) => {
-      if (JSON.stringify(got) === JSON.stringify(drafts)) return;
-      drafts = got; if (mode === "edit") renderGrid(leaf);
+    const get = (path, was) => fetch(path).then((r) => (r.ok ? r.json() : was));
+    Promise.all([get("api/outfit-drafts", drafts), get("api/outfit-drafts/items", itemMemos)]).then((got) => {
+      if (JSON.stringify(got) === JSON.stringify([drafts, itemMemos])) return;
+      [drafts, itemMemos] = got; if (mode === "edit") renderGrid(leaf);
     }).catch(() => {});
   }
   function draftCells(slot) {
@@ -61,8 +64,8 @@
     } catch (e) { toast(`올리지 못했습니다: ${e.message}`); }
   };
 
-  function openDraft(key, v = null) {
-    draftOpen = { key, v, view: draftOpen?.view || "poses", shown: "" };
+  function openDraft(key, v = null, view = draftOpen?.view || "poses") {
+    draftOpen = { key, v, view, shown: "" };
     setMode("draft");
     $("draft-title").textContent = ""; $("draft-about").textContent = "불러오는 중…";
     $("draft-frame").hidden = true; $("draft-state").hidden = true;
@@ -77,14 +80,14 @@
     open.v = d.v;
     $("draft-title").textContent = d.name;
     open.fixed = d.fixed;
-    $("draft-about").textContent = `${DRAFT_SLOTS[d.slot]} 시안 · v${d.v} · ${d.created}${d.fixed ? ` · 고친 조각 ${d.fixed}개` : ""}`;
+    $("draft-about").textContent = d.catalog ? `카탈로그의 ${POSE_SLOTS[d.slot]}` : `${DRAFT_SLOTS[d.slot]} 시안 · v${d.v} · ${d.created}${d.fixed ? ` · 고친 조각 ${d.fixed}개` : ""}`;
     $("btn-draft-memos").hidden = !d.memos;
     $("btn-draft-memos").textContent = `메모 ${d.memos}개 내보내기`;
     $("btn-draft-memos").href = `api/outfit-drafts/memos?key=${open.key}`;
     // 확정: nothing left to look at. Then only its SVG to take, and 반영 once the catalog has the same drawing
     const locked = !!d.confirmed;
-    ["btn-draft-upload", "btn-draft-confirm"].forEach((id) => { $(id).hidden = locked; });
-    $("btn-draft-trash").hidden = locked && !d.adopted;
+    ["btn-draft-upload", "btn-draft-confirm"].forEach((id) => { $(id).hidden = locked || d.catalog; });
+    $("btn-draft-trash").hidden = d.catalog || (locked && !d.adopted);
     $("btn-draft-trash").disabled = d.state === "making";
     $("btn-draft-confirm").disabled = d.state !== "ready" || d.count > 0;
     $("btn-draft-confirm").title = d.state !== "ready" ? "점검이 끝난 뒤에 확정할 수 있습니다" : d.count ? `볼 곳 ${d.count}개를 고치거나 괜찮다고 표시하면 확정할 수 있습니다` : "이 버전을 최종으로 정합니다";
