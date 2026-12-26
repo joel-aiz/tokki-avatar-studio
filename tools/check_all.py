@@ -200,10 +200,7 @@ def write_checklist():
     """docs/check-checklist.md: the cases once fixed (catalog/check_fixed.json) and the ones hidden as no problem
     (catalog/check_ignores.json), what to keep from coming back."""
     cell = lambda s: str(s or "").replace("|", "/").replace("\n", " ")  # noqa: E731
-    try:
-        from build import LABELS  # (kind, Korean label) per motion
-    except Exception:  # noqa: BLE001 - the names are cosmetic
-        LABELS = {}
+    from motion_names import LABELS  # (kind, Korean label) per motion
     motion = lambda m: LABELS.get(m, ("", m))[1] if m else ""  # noqa: E731
 
     def case_text(case):  # "motions|인상3 · 원피스 · 바벨|thanks|jump" -> 모션 · 인상3 · 원피스 · 바벨 · 감사 · 급변
@@ -513,7 +510,7 @@ def v2_outfits():
     mod = importlib.util.module_from_spec(spec)
     path = list(sys.path)
     spec.loader.exec_module(mod)
-    sys.path[:] = path  # (it puts its folder first: its build.py was then read for pipeline/build.py, write_checklist's names)
+    sys.path[:] = path  # (it puts its folder first: its modules are not to be read for the pipeline's)
     return list(mod.V2_ITEMS)
 
 

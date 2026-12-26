@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-import build
 import catalog_rig
 import motion_data
 import motion_edit
+import motion_names
 import motions
 import user_motions
 from motion_graphics_samples import flame, from_rest
@@ -115,13 +115,19 @@ def test_a_label_is_at_most_the_length_a_marker_may_have(tmp_path, monkeypatch):
     assert user_motions.labels()["u_hungry"] == ("감정", "다" * 60) and "u_hungry" in user_motions.load_all()
 
 
+def test_the_names_are_there_whichever_build_was_imported(monkeypatch):
+    """tools/pose_rig_lab has a build.py too: once the studio had imported it, every motion lost its Korean name."""
+    monkeypatch.setitem(sys.modules, "build", type(sys)("build"))
+    assert catalog_rig.motion_labels()["idle"] == ("동작", "기본 대기")
+
+
 def test_without_a_folder_or_without_files_nothing_is_listed(tmp_path, monkeypatch):
     code = {make().name for make in motions.ALL}
     for folder in (tmp_path / "not_there", tmp_path):  # no folder; an empty one
         monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", folder)
         assert user_motions.load_all() == {} and user_motions.labels() == {} and user_motions.trashed() == []
         assert set(catalog_rig.all_motions()) == code
-        assert catalog_rig.motion_labels() == build.LABELS and catalog_rig.motion_labels() is not build.LABELS
+        assert catalog_rig.motion_labels() == motion_names.LABELS and catalog_rig.motion_labels() is not motion_names.LABELS
     assert user_motions.dir_mtime() == tmp_path.stat().st_mtime  # (an empty folder: its own time)
     monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path / "not_there")
     assert user_motions.dir_mtime() == 0.0

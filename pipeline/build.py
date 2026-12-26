@@ -26,53 +26,13 @@ from auto_rig import build_rig, describe
 from export_lottie import export_lottie
 from export_svg import export_svg
 import motions
+from motion_names import LABELS
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"    # intermediate + verification
 OUTPUT = ROOT / "output"  # deliverables
 TOOLS = ROOT / "tools"
 BAKE_STEP = 2
-
-# motion name -> (kind, Korean label) shown on output/index.html
-LABELS = {
-    "idle": ("동작", "기본 대기"),
-    "wave": ("동작", "손 흔들기"),
-    "sway": ("동작", "살랑살랑"),
-    "talk": ("동작", "말하기"),
-    "smile": ("감정", "기쁨 · 웃음"),
-    "hop": ("감정", "신남 · 깡충"),
-    "angry": ("감정", "화남"),
-    "cry": ("감정", "슬픔 · 울음"),
-    "tired": ("감정", "피곤함"),
-    "nervous": ("감정", "긴장 · 초조"),
-    "scared": ("감정", "무서움 · 겁먹음"),
-    "surprised": ("감정", "놀람"),
-    "think": ("감정", "생각 중"),
-    "wink": ("감정", "윙크"),
-    "shy": ("감정", "부끄러움"),
-    "love": ("감정", "사랑에 빠짐"),
-    "bored": ("감정", "지루함"),
-    "dizzy": ("감정", "어지러움"),
-    "sulky": ("감정", "시무룩 · 짜증"),
-    "tease": ("감정", "깐죽거림 · 비웃음"),
-    "celebrate": ("감정", "축하 · 만세"),
-    "touched": ("감정", "감동"),
-    "doubt": ("감정", "의심"),
-    "unamused": ("감정", "어이없음"),
-    "disgust": ("감정", "역겨움 · 우웩"),
-    "curious": ("감정", "궁금함"),
-    "awkward": ("감정", "머쓱"),
-    "relief": ("감정", "안도"),
-    "realize": ("감정", "깨달음"),
-    "nod": ("동작", "끄덕임 (긍정)"),
-    "shake": ("동작", "도리도리 (부정)"),
-    "expect": ("감정", "기대 · 두근"),
-    "look_around": ("동작", "두리번거리기"),
-    "sorry": ("감정", "미안"),
-    "thanks": ("감정", "감사"),
-    "listen": ("동작", "경청 (듣는 중)"),
-    "ponder": ("동작", "생각 중 대기"),
-}
 
 
 def write_index(names):

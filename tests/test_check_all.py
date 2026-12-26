@@ -312,7 +312,7 @@ def test_each_parts_system_has_its_own_checks():
     assert list(check_all.GROUPS) == [g for row in ("common", "v1", "v2") for g, p in check_all.PARTS.items() if p == row]
     path = list(sys.path)
     outfits = check_all.v2_outfits()
-    assert sys.path == path  # (pipeline/build.py is still the `build` the checklist reads its names from)
+    assert sys.path == path  # (the lab's folder is not left in front of the pipeline's)
     assert outfits and all(o.split("/")[0] in ("top", "bottom") for o in outfits)
     assert set(check_all.QUICK_OUTLINE) <= set(outfits)
     setups = check_all.v2_setups()

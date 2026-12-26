@@ -66,6 +66,7 @@ from fragments import EYE_COVER_FADE, FACE_ITEM_FADE, REST, compose_layers, eye_
 from raster import part_mask
 from rig_model import Motion
 import catalog_store
+import motion_names
 import motions as motion_defs
 import user_motions
 
@@ -135,12 +136,8 @@ def all_motions():
 
 
 def motion_labels():
-    try:
-        from build import LABELS  # (kind, Korean label) per motion
-        labels = dict(LABELS)
-    except Exception:  # noqa: BLE001 - labels are cosmetic
-        labels = {}
-    return {**labels, **user_motions.labels()}
+    """(kind, Korean label) per motion"""
+    return {**motion_names.LABELS, **user_motions.labels()}
 
 
 def store_info(motions=None, catalog=None):
