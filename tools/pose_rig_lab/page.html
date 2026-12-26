@@ -3846,10 +3846,9 @@ const MOTIONS = {
     }
     t.ry.push([74, 0]); t.thighL.push([74, 0]); t.calfL.push([74, 0]); t.upperL.push([74, DOWN_L]); t.foreL.push([74, 0]); t.head.push([78, 0]);
     return { ...t, thighR: mirror(t.thighL), calfR: mirror(t.calfL), upperR: mirror(t.upperL), foreR: mirror(t.foreL) }; })() },
-  think: { label: "생각하기", desc: "동작02처럼 손을 턱에 댑니다. 손은 몸 앞으로 올라오고, 고개를 기울인 채 손가락으로 두 번 톡톡.", frames: 96,
+  think: { label: "생각하기", desc: "손을 턱에 댑니다. 손은 몸 앞으로 올라오고, 고개를 기울인 채 손가락으로 두 번 톡톡.", frames: 96,
     front: ["foreL"], tracks: { front: fade(2, 6, 88, 93),
-    upperL: T([[0, DOWN_L], [16, -30.2], [78, -30.2], [94, DOWN_L]]),
-    foreL: T([[0, 0], [12, -170], [20, -223.5], [40, -223.5], [44, -216], [48, -223.5], [52, -216], [56, -223.5], [78, -223.5], [94, 0]]),
+    foreL: T([[0, 0], [18, -160], [40, -160], [44, -153], [48, -160], [52, -153], [56, -160], [78, -160], [94, 0]]),
     head: T([[0, 0], [22, -5], [76, -5.5], [96, 0]]), ra: T([[0, 0], [18, -2], [78, -2], [94, 0]]),
     upperR: T([[0, DOWN_R], [20, DOWN_R + 3], [78, DOWN_R + 3], [94, DOWN_R]]),
     // looks up and to the side (toward the hand), the eyes ahead of the face; a blink as the thought ends

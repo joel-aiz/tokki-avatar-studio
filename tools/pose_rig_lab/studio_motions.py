@@ -69,7 +69,7 @@ CROSSED = {"upperL": -58, "foreL": -118, "upperR": 62, "foreR": 128, "front": ["
 DEFEND = {"upperL": -48, "foreL": -150, "upperR": 48, "foreR": 150, "front": ["foreL", "foreR"]}         # hands up before the chest
 HIP_L = {"upperL": -35, "foreL": -98}
 LIMP = {"upperL": -71, "foreL": -6, "upperR": 71, "foreR": 6}                                           # arms hanging heavy
-CHIN_L = {"upperL": -30.2, "foreL": -223.5, "front": ["foreL"]}                                          # 동작02's hand at the chin
+CHIN_L = {"upperL": -64, "foreL": -160, "front": ["foreL"]}                                              # CHIN_R mirrored (동작02's own hand, reached the other way round, folded the elbow through its upper arm: 223)
 CHIN_R = {"upperR": 64, "foreR": 160, "front": ["foreR"]}  # the studio's think (THINK_ARM): 동작02 mirrored met the cheek, not the chin
 PROP_L = {"upperL": -56, "foreL": -100, "front": ["foreL"]}                                              # the other arm across the belly
 PROP_R = {"upperR": 56, "foreR": 100, "front": ["foreR"]}
@@ -95,7 +95,7 @@ def P(*parts, keep=(), wig=(), dip=0, label="", act=None, behind=False):
 # behind=True: the arms are drawn behind the legs, pelvis and torso from the frame they start to move till they are
 # back at the rest (at the rest they touch nothing, so the switch does not show). The frames go out as "behind".
 BEHIND_SPANS = {}
-BEHIND = {"upperL": -72, "foreL": -62, "upperR": 72, "foreR": 62}  # the lab's pose 뒷짐: the hands hidden behind the hips
+BEHIND = {"upperL": -72, "foreL": -67, "upperR": 72, "foreR": 67}  # the lab's pose 뒷짐: the hands hidden behind the hips
 
 
 def note_behind(m, spec, *weights):
@@ -129,16 +129,16 @@ POSES = {
     "tired": P(LIMP, dip=3, label="팔이 축 늘어지고 무릎이 풀림"),
     "nervous": P({**CLASP_CHEST, "foreL": -118, "foreR": 118}, wig=[("foreL", 6, 6), ("foreR", -6, 6)], label="가슴 앞에서 손을 꼼지락"),
     "scared": P(DEFEND, dip=6, wig=[("foreL", 2, 4), ("foreR", -2, 4)], label="손을 가슴 앞으로 올려 움츠리고 떪",
-                act=A(tin=4, tout=12, over=0.15, lead="R", lag=1, live=0,
+                act=A(tin=8, tout=12, lead="R", lag=1, live=0,  # (no over: back_out goes nearly all the way in its first frames, 140 deg of an elbow in one)
                       body={"ry": 2.5, "head.oy": 2.5, "torso": -4, "head": -4, "face.turn": -0.35},
-                      says="4프레임에 확 움츠림(조금 지나쳤다 멈춤), 몸을 낮추고 목을 움츠리며 몸통·얼굴을 화면 왼쪽으로 피함")),
+                      says="8프레임에 확 움츠림, 몸을 낮추고 목을 움츠리며 몸통·얼굴을 화면 왼쪽으로 피함")),
     "think": P(PROP_L, keep=["upperR", "foreR"], label="왼팔로 턱 괸 팔꿈치를 받침"),
     "wink": P(HIP_L, {"upperR": 56, "foreR": -128}, label="한 손은 허리, 한 손은 얼굴 옆으로"),
     "shy": P(CLASP_LOW, label="손을 앞에 모음"),
     "love": P(CLASP_CHEST, label="가슴 앞에서 손을 맞잡음"),
     "bored": P(HIP_L, {"upperR": 70}, wig=[("upperR", 3, 30)], label="한 손은 허리, 한 팔은 축 늘어져 흔들림"),
     "sulky": P(CROSSED, label="팔짱",
-               act=A(tin=8, tout=12, over=0.1, lead="L", lag=4,
+               act=A(tin=8, tout=12, lead="L", lag=4,
                      body={"face.turn": 0.5, "face.pitch": -0.15, "head": 5, "torso": -2.5, **SULK_LEAN},
                      says="왼팔 먼저, 오른팔이 4프레임 뒤 위로 겹치며 팔짱, 얼굴을 홱 돌리고 턱을 들며 한쪽 다리에 체중")),
     "tease": P(HIP_L, CHIN_R, label="손으로 입가를 가리고 키득"),
