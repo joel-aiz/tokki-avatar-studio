@@ -4081,6 +4081,30 @@ function madeMotion(made) {
   return { group: "made", label: made.label, frames: n, tracks, front: front.length ? front : undefined, desc: made.about,
     studioFace: made.face && STUDIO_FACE?.motions[made.face] ? made.face : undefined };
 }
+// the feet kept where they stand and as flat as without the lean (`ra` turns the whole figure, its shoes too): the lean
+// taken off at the hips, each foot under its own place, the body as low as they need
+function planted(m) {
+  const n = m.frames, rest = worlds(down), LR = ["L", "R"], x0 = (sd) => RIG.pivots["calf" + sd][0];
+  const sole = Object.fromEntries(LR.map((sd) => [sd, apply(inv(rest["calf" + sd]), [x0(sd), FLOOR_Y])]));
+  const keys = { ry: [], thighL: [], calfL: [], thighR: [], calfR: [] };
+  for (let f = 0; f <= n; f++) {
+    const st = trackState(m, f), ra = st.root.angle, was = { ...st.angles }, foot = (sd) => apply(worlds(st, true)["calf" + sd], sole[sd]);
+    st.root.move[1] = 0;
+    st.root.angle = 0; const at = Object.fromEntries(LR.map((sd) => [sd, foot(sd)[0]])); st.root.angle = ra;
+    for (const sd of LR) {
+      let lo = -45, hi = 45;  // (a thigh turned +, its foot goes to the left)
+      for (let i = 0; i < 24; i++) {
+        const d = (lo + hi) / 2;
+        st.angles["thigh" + sd] = was["thigh" + sd] + d; st.angles["calf" + sd] = was["calf" + sd] - d - ra;
+        if (foot(sd)[0] > at[sd]) lo = d; else hi = d;
+      }
+      for (const b of ["thigh", "calf"]) keys[b + sd].push([f, st.angles[b + sd]]);
+    }
+    keys.ry.push([f, FLOOR_Y - Math.max(...LR.map((sd) => foot(sd)[1]))]);
+  }
+  Object.assign(m.tracks, keys);
+}
+planted(MOTIONS.sway);  // (not auto_sway, 살랑살랑: livelier with its feet swinging along, the user's choice 2026-12-27)
 const motionEnd = (m) => m.tracks ? m.frames : m.keys[m.keys.length - 1][0];
 const motionAt = (m, frame) => ({ ...motionState(m, frame), held: { L: heldAt(m, frame, "L"), R: heldAt(m, frame, "R"), LR: heldAt(m, frame, "LR") } });
 function motionState(m, frame) {
