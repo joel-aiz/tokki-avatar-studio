@@ -1851,7 +1851,7 @@ APP_VERSION = os.environ.get("APP_VERSION", "")  # (the app's own, `<YYYYMMDD>-<
 APP_LEFT_OUT = ("/api/outfit-drafts", "/api/joint-rules", "/api/rig-test/parts/check", "/api/rig-test/build", "/api/rig/reflect", "/api/acting", "/api/chat", "/api/models", "/api/checks", "/api/check-runs", "/api/check-kept",
                 "/api/check-ignores", "/api/check-base", "/api/engine-package", "/api/lab", "/lab", "/check-runs")
 # (of the 시안's, the app keeps what looks at an outfit of the catalog and its memos: pipeline/outfit_drafts.py ITEM)
-APP_KEPT = re.compile(r"/api/outfit-drafts/(items|memos|note|(top|bottom|setup|shoes|socks)[0-8]\d\d)")
+APP_KEPT = re.compile(r"/api/outfit-drafts/(items|memos|note|(top|bottom|setup|shoes|socks|spitem)[0-8]\d\d)")
 APP_LEFT_OUT_ACTIONS = ("check", "checkall", "package")  # the jobs of the 점검 and 패키지 tabs (new_job's action)
 APP_REFUSAL = {"error": "앱에 없는 기능입니다"}
 

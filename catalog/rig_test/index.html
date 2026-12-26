@@ -239,7 +239,7 @@
   /* 시안 (?view=draft): a designer's outfit in every pose, the places to look at first (the studio's drafts.js) */
   body.draft-view #grid > :is(.picks, .note, .rows) { display: none; }
   /* (움직여 보기 · 고치기: one outfit's 의상 조정 and 조각 수정, no rules of every outfit, no other avatar; 리깅 has the rest) */
-  :is(body:not(.draft-moves), .draft-feet) .lab-nav > .own { display: none; }
+  :is(body:not(.draft-moves), .draft-whole) .lab-nav > .own { display: none; }
   body.draft-moves :is(.lab-nav > :nth-child(n + 5):not(.own), .rig-target > .seg, .rig-target > .rig-target-label:first-child) { display: none; }
   #draftView h3 { margin: 18px 0 8px; font-size: 14px; }
   #draftView h3 span { color: var(--muted); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
@@ -3591,8 +3591,8 @@ function wear({ top, bottom, shoes, socks }) {
   $("outfitV2").value = top; $("outfitV2Bottom").value = bottom; $("outfitShoes").value = shoes; $("outfitSocks").value = socks; $("hipMode").value = hipOf(bottom);
 }
 // (the outfit of DRAFT, a catalog's one-piece whole, with the bottom or top it is looked at with)
-const DRAFT_FEET = /^(shoes|socks)$/.test(DRAFT?.slot);  // (drawn whole on a foot: no pieces to mend)
-const draftWorn = (other = "") => DRAFT.slot === "setup" ? setupWorn(DRAFT.key)
+const DRAFT_WHOLE = /^(shoes|socks|spitem)$/.test(DRAFT?.slot);  // (drawn whole, on a foot or over the body: no pieces to mend)
+const draftWorn = (other = "") => /^(setup|spitem)$/.test(DRAFT.slot) ? setupWorn(DRAFT.key)
   : { top: "", bottom: "", shoes: DRAFT.slot === "socks" ? "none" : "", socks: "", ...(/^(top|bottom)\//.test(other) ? { [other.split("/")[0]]: other } : {}), [DRAFT.slot]: DRAFT.id };
 if ($("outfitV2")) {
   // (a one-piece outfit's own top, bottom, shoes and socks are in their pickers, hidden: 일체형 puts them on)
@@ -4658,10 +4658,10 @@ if (motionsView) {
 }
 if (DRAFT && new URLSearchParams(location.search).get("view") !== "draft") {  // (움직여 보기: the 시안 worn, its motions at hand)
   wear(draftWorn());
-  if (DRAFT.slot === "setup") $("outfitSetup").value = DRAFT.key;
+  if (/^(setup|spitem)$/.test(DRAFT.slot)) $("outfitSetup").value = DRAFT.key;
   document.querySelector('#labNav button[data-pane="motion"]').click();
   document.body.classList.add("draft-moves");
-  document.body.classList.toggle("draft-feet", DRAFT_FEET);
+  document.body.classList.toggle("draft-whole", DRAFT_WHOLE);
   // (no slot: draft.py's checks, which wear what they like. Its own 의상 조정 alone; a 시안 has none until it is an item of the catalog. The outfit itself stays on)
   document.querySelector('#labNav button[data-pane="outfit"]').hidden = !DRAFT.catalog;
   document.querySelectorAll("#labPane [data-of]").forEach((el) => { el.hidden = !["setup", el.dataset.of].includes(DRAFT.slot); });
@@ -5580,7 +5580,7 @@ function drawDraft() {
   const of = DRAFT.slot, other = of === "bottom" ? "top" : "bottom", picker = $(of === "bottom" ? "outfitV2" : "outfitV2Bottom");
   const esc_ = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const picks = [...picker.options].filter((o) => !isSetup(o.value) && o.value !== DRAFT.id);
-  $("draftView").innerHTML = `<label class="draft-wear"${of === "setup" ? " hidden" : ""}>같이 입을 ${other === "top" ? "상의" : "하의"} <select id="draftWith">` +
+  $("draftView").innerHTML = `<label class="draft-wear"${/^(setup|spitem)$/.test(of) ? " hidden" : ""}>같이 입을 ${other === "top" ? "상의" : "하의"} <select id="draftWith">` +
     `${picks.map((o) => `<option value="${esc_(o.value)}">${esc_(o.textContent)}</option>`).join("")}</select></label>` +
     `<div id="draftLook"></div><div id="draftFine"></div>`;
   let cells = [];
@@ -5613,7 +5613,7 @@ function drawDraft() {
     $("gridZoomSet").hidden = !c.says?.length; $("gridZoomAdd").hidden = true;
     $("gridZoomSetNote").textContent = (c.says || []).join(" · ");
     $("draftNote").hidden = false; $("draftOk").hidden = !c.says || !!DRAFT.confirmed;  // (확정: memos alone)
-    $("draftFix").hidden = parent === window || !!DRAFT.confirmed || DRAFT_FEET; $("draftAi").hidden = $("draftFix").hidden || !c.at?.length || !!noteOf(c).ok;
+    $("draftFix").hidden = parent === window || !!DRAFT.confirmed || DRAFT_WHOLE; $("draftAi").hidden = $("draftFix").hidden || !c.at?.length || !!noteOf(c).ok;
     $("draftOk").textContent = noteOf(c).ok ? "다시 볼 곳으로" : "이대로 괜찮음";
     $("draftMemo").value = noteOf(c).memo || ""; $("draftNoteSays").textContent = "";
     $("gridZoom").hidden = false;
@@ -5664,6 +5664,7 @@ function drawDraft() {
 if (DRAFT && new URLSearchParams(location.search).get("view") === "draft") {
   document.body.classList.add("grid-view", "draft-view");
   $("draftView").hidden = false;
+  if (DRAFT.slot === "spitem") $("outfitSetup").value = DRAFT.key;  // (what special() draws)
   drawDraft();
   window.addEventListener("load", () => Promise.all(savedReads).then(() => $("draftWith").onchange()));
 } else if (new URLSearchParams(location.search).get("view") !== "grid") loadMade();

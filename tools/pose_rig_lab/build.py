@@ -205,7 +205,7 @@ def main(page_only=False):
                    .replace("/*SPITEMS_V2*/null", json.dumps(spitems_v2()))
                    .replace("/*TOP_FITS*/null", TOP_FITS.read_text() if TOP_FITS.exists() else "{}")
                    .replace("/*PARTS_EDIT_JS*/", PARTS_EDIT.read_text()))
-    V2_LIST.write_text(json.dumps([*V2_ITEMS, *(f"{slot}/{f.stem}" for slot, at in (("setup", SETUPS_V2), ("shoes", SHOES_V2), ("socks", SOCKS_V2)) for f in sorted(at.glob("*.svg")))]) + "\n")
+    V2_LIST.write_text(json.dumps([*V2_ITEMS, *(f"{slot}/{f.stem}" for slot, at in (("setup", SETUPS_V2), ("shoes", SHOES_V2), ("socks", SOCKS_V2), ("spitem", SPITEMS_V2)) for f in sorted(at.glob("*.svg")))]) + "\n")
     print(OUT, f"{OUT.stat().st_size // 1024} KB")
     for n, p in rig["poses"].items():
         big = {b: g for b, g in p["gaps"].items() if g > 0.5}

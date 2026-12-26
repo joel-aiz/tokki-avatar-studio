@@ -240,7 +240,8 @@ def test_a_draft_confirmed_waits_for_the_catalog_and_becomes_its_item(drafts, tm
 OWN = {"top001": {"shown": True, "of": ["top"], "fixed": ["outfitSetup", "outfitV2"]},
        "shoes001": {"shown": False, "of": [], "fixed": ["outfitSetup", "outfitShoes"]},
        "socks001": {"shown": False, "of": [], "fixed": ["outfitSetup", "outfitSocks"]},
-       "setup011": {"shown": True, "of": ["top", "bottom"], "fixed": ["outfitSetup", "outfitV2", "outfitV2Bottom"]}}
+       "setup011": {"shown": True, "of": ["top", "bottom"], "fixed": ["outfitSetup", "outfitV2", "outfitV2Bottom"]},
+       "spitem001": {"shown": False, "of": [], "fixed": ["outfitSetup"]}}
 
 
 def test_a_catalogs_outfit_is_looked_at_and_given_memos_too(store, drafts):  # noqa: F811
@@ -255,15 +256,17 @@ def test_a_catalogs_outfit_is_looked_at_and_given_memos_too(store, drafts):  # n
     assert out["kinds"] == {"after": "의상", "under": ["상의", "하의", "양말", "신발"], "count": True, "beside": True, "across": 7}, out["kinds"]
     assert out["opened"] == {"tabs": ["edit", "saved"], "menu": "items", "note": True}, out["opened"]
     for key, name, fix in (("top001", "상의", {"item": "top/top001", "top": "top/top001", "shoes": ""}),
-                           ("shoes001", "신발", {"shoes": "shoes/shoes001", "socks": "", "pieces": False}),
-                           ("socks001", "양말", {"shoes": "none", "socks": "socks/socks001", "pieces": False}),
-                           ("setup011", "셋업", {"item": "top/setup011", "top": "top/setup011", "shoes": "shoes/setup011"})):
-        assert out[key] == {"before": {"opens": False, "memo": None}, "after": {"opens": True, "memo": "메모 1"}, "upload": key != "setup011",
-                            "head": {"heads": ["포즈 11"], "picker": key != "setup011", "drawn": 11},
+                           ("shoes001", "신발", {"shoes": "shoes/shoes001", "socks": "", "whole": "", "pieces": False}),
+                           ("socks001", "양말", {"shoes": "none", "socks": "socks/socks001", "whole": "", "pieces": False}),
+                           ("setup011", "셋업", {"item": "top/setup011", "top": "top/setup011", "shoes": "shoes/setup011"}),
+                           ("spitem001", "스페셜", {"shoes": "", "socks": "", "whole": "spitem001", "pieces": False})):
+        alone = name in ("셋업", "스페셜")
+        assert out[key] == {"before": {"opens": False, "memo": None}, "after": {"opens": True, "memo": "메모 1"}, "upload": not alone,
+                            "head": {"heads": ["포즈 11"], "picker": not alone, "drawn": 11},
                             "bar": {"title": key, "about": f"카탈로그의 {name}", "shown": []},
-                            "large": [True, key[:3] in ("sho", "soc"), True], "fix": fix, "own": OWN[key]}, out[key]
+                            "large": [True, name in ("신발", "양말", "스페셜"), True], "fix": fix, "own": OWN[key]}, out[key]
     assert out["fitted"] is True
-    assert od.item_memos() == {"setup/setup011": 1, "shoes/shoes001": 1, "socks/socks001": 1, "top/top001": 1} and od.saved() == []
+    assert od.item_memos() == {"setup/setup011": 1, "shoes/shoes001": 1, "socks/socks001": 1, "spitem/spitem001": 1, "top/top001": 1} and od.saved() == []
     name, data = od.memo_file("top001")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         assert name == "memo_top001.zip" and z.namelist() == ["메모.md"] and "  > 소매를 <b>봐 주세요" in z.read("메모.md").decode()

@@ -41,8 +41,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await new Promise((ok) => setTimeout(ok, 1500));
       return [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === 'shoes001');
     });
-    for (const [name, id] of [['상의', 'top001'], ['신발', 'shoes001'], ['양말', 'socks001'], ['셋업', 'setup011']]) {
-      await tab(name === '셋업' ? 'tabs' : 'subtabs', name);
+    for (const [name, id] of [['상의', 'top001'], ['신발', 'shoes001'], ['양말', 'socks001'], ['셋업', 'setup011'], ['스페셜', 'spitem001']]) {
+      await tab(/셋업|스페셜/.test(name) ? 'tabs' : 'subtabs', name);
       await page.waitForFunction((id) => [...document.querySelectorAll('#grid .cell .name')].some((n) => n.textContent === id), {}, id);
       const got = out[id] = { before: await cell(id), upload: !!(await page.$('#grid .cell.upload')) };
       await cell(id, 'pick');
@@ -51,7 +51,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await cell(id, 'open');
       let frame = await posesOf();
       got.head = await frame.evaluate(() => ({ heads: [...document.querySelectorAll('#draftView h3')].map((h) => h.textContent), picker: document.getElementById('draftWith').checkVisibility(),
-        drawn: [...document.querySelectorAll('#draftView figure svg')].filter((s) => s.querySelector('[data-v2],[data-shoe],[data-sock]')).length }));
+        drawn: [...document.querySelectorAll('#draftView figure svg')].filter((s) => s.querySelector('[data-v2],[data-shoe],[data-sock]') || (special() && s.innerHTML.includes(special().body.match(/ d="([^"]{20,60})/)[1]))).length }));
       got.bar = await page.evaluate(() => ({ title: document.getElementById('draft-title').textContent, about: document.getElementById('draft-about').textContent,
         shown: ['btn-draft-trash', 'btn-draft-confirm', 'btn-draft-upload', 'draft-state', 'draft-done', 'draft-versions'].filter((i) => !document.getElementById(i).hidden) }));
       await frame.click('[data-cell="1"]');
@@ -60,11 +60,11 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await frame.click('#draftMemoSave');
       await page.waitForFunction(() => !document.getElementById('btn-draft-memos').hidden);
       await shot(`${id}-large`);
-      if (/^(shoes|socks)/.test(id)) {  // (drawn whole on a foot: worn in the moves, no pieces to mend)
+      if (/^(shoes|socks|spitem)/.test(id)) {  // (drawn whole: worn in the moves, no pieces to mend)
         await page.evaluate(() => document.querySelectorAll('#draft-view button')[1].click());
-        await page.waitForFunction(() => { try { return document.querySelector('#draft-frame').contentWindow.eval('document.body.classList.contains("draft-feet")'); } catch { return false; } }, { timeout: 30000 });
+        await page.waitForFunction(() => { try { return document.querySelector('#draft-frame').contentWindow.eval('document.body.classList.contains("draft-whole")'); } catch { return false; } }, { timeout: 30000 });
         frame = await (await page.$('#draft-frame')).contentFrame();
-        got.fix = await frame.evaluate(() => ({ shoes: document.getElementById('outfitShoes').value, socks: document.getElementById('outfitSocks').value,
+        got.fix = await frame.evaluate(() => ({ shoes: document.getElementById('outfitShoes').value, socks: document.getElementById('outfitSocks').value, whole: document.getElementById('outfitSetup').value,
           pieces: document.querySelector('#labNav [data-pane="parts"]').checkVisibility() }));
       } else {
       // 여기서 고치기: worn whole in the piece editor, which saves as the catalog's outfits' do

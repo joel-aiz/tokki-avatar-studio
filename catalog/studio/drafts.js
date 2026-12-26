@@ -14,7 +14,7 @@
   const DRAFT_SLOTS = { top: "상의", bottom: "하의", shoes: "신발", socks: "양말" };
   const DRAFT_FEET = ["shoes", "socks"];  // drawn from the front: taken as they are, no pieces to mend
   const DRAFT_NEAR = { top: "52 122 96 96", bottom: "58 166 84 84", shoes: "72 194 56 56", socks: "72 194 56 56" };  // where each is on the canvas
-  const POSE_SLOTS = { ...DRAFT_SLOTS, setup: "셋업" };  // the catalog's outfits looked at in every pose as a 시안 is
+  const POSE_SLOTS = { ...DRAFT_SLOTS, setup: "셋업", spitem: "스페셜" };  // the catalog's outfits looked at in every pose as a 시안 is
   let drafts = [];
   let itemMemos = {};         // {"top/top001": how many memos}, the catalog's outfits
   let draftOpen = null;       // the draft shown: {key, v, view: "poses" | "moves", shown: what the frame was loaded for}
@@ -111,7 +111,7 @@
     $("draft-state").hidden = !says;
     $("draft-state").querySelector(".need-text").textContent = says || "";
     $("btn-draft-again").hidden = d.state === "making";
-    $("draft-view").replaceChildren(...[["poses", "포즈별 보기"], ["moves", DRAFT_FEET.includes(d.slot) ? "움직여 보기" : "움직여 보기 · 고치기"]].map(([k, text]) =>
+    $("draft-view").replaceChildren(...[["poses", "포즈별 보기"], ["moves", [...DRAFT_FEET, "spitem"].includes(d.slot) ? "움직여 보기" : "움직여 보기 · 고치기"]].map(([k, text]) =>
       button(text, k === open.view, () => { open.view = k; open.fix = null; showDraft(); })));
     $("draft-versions").hidden = d.versions.length < 2;
     $("draft-versions").replaceChildren(...d.versions.map((v) => button(`v${v}`, v === d.v, () => { open.v = v; showDraft(); })));
