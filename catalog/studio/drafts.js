@@ -18,12 +18,12 @@
   let draftUpload = null;     // what the file picked is for: {slot} (a new draft) or {key} (its next version)
   let draftToken = 0;
 
-  function readDrafts(leaf) {
+  function readDrafts() {
     if (!DRAFTS_ON) return;
     const get = (path, was) => fetch(path).then((r) => (r.ok ? r.json() : was));
     Promise.all([get("api/outfit-drafts", drafts), get("api/outfit-drafts/items", itemMemos)]).then((got) => {
       if (JSON.stringify(got) === JSON.stringify([drafts, itemMemos])) return;
-      [drafts, itemMemos] = got; if (mode === "edit") renderGrid(leaf);
+      [drafts, itemMemos] = got; if (mode === "edit") renderEdit();  // (the tab open by now)
     }).catch(() => {});
   }
   function draftCells(slot) {

@@ -372,15 +372,15 @@
   }).catch(() => {});
   // the ones with a 의상 조정 or replaced pieces (/api/rig-test/adjusted), read again as the list is shown: 파츠 v2 saves them
   let adjusted = {};
-  function readAdjusted(leaf) {
+  function readAdjusted() {
     fetch("api/rig-test/adjusted").then((r) => (r.ok ? r.json() : {})).then((got) => {
       if (JSON.stringify(got) === JSON.stringify(adjusted)) return;
-      adjusted = got; renderGrid(leaf);
+      adjusted = got; if (mode === "edit") renderEdit();  // (the tab open by now)
     }).catch(() => {});
   }
   function renderGrid(leaf) {
-    if (V2_SLOTS.includes(leaf.slotKey)) readAdjusted(leaf);
-    if (POSE_SLOTS[leaf.slotKey]) readDrafts(leaf);
+    if (V2_SLOTS.includes(leaf.slotKey)) readAdjusted();
+    if (POSE_SLOTS[leaf.slotKey]) readDrafts();
     const slot = slots[leaf.slotKey];
     $("groups").replaceChildren(...(slot.itemGroups.length ? [
       button("전체", groupFilter === null, () => { groupFilter = null; renderGrid(leaf); }),
